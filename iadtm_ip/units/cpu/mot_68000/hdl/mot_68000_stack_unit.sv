@@ -18,18 +18,20 @@
 //      OP_RTR sequencing -- the caller reads o_ccr (low byte, RTR) or o_sr (the full
 //      word, RTE).
 //
-//      Exception entry pushes a frame of word-sized fields in increasing-address order
-//      from the pre-decremented SP, then reads the 2-word vector-table entry at
-//      vector*4 and returns it via o_pc:
+//      Exception entry pushes a frame of word-sized fields below SP, then reads the 2-word
+//      vector-table entry at vector*4 and returns it via o_pc. The words go out in the
+//      68000's order, which is not address order: PC lo, SR, PC hi, and for the long frame
+//      then the instruction register, access address lo, status word, access address hi.
+//      The frames, lowest address first:
 //        EXCEPTION      (groups 1/2, 6 bytes):  SR, PC hi, PC lo
 //        EXCEPTION_LONG (group 0, 14 bytes):    status word (R/W, I/N, FC), access
 //                                               address hi/lo, instruction register,
 //                                               SR, PC hi, PC lo
-//      INTERRUPT first runs an interrupt-acknowledge (IACK) read in CPU space at
-//      address $FFFFF0 | level<<1 | 1. /DTACK returns the vector number on D7-D0;
+//      INTERRUPT pushes the short frame's PC lo, then runs an interrupt-acknowledge (IACK)
+//      read in CPU space at address $FFFFF0 | level<<1 | 1. /DTACK returns the vector number on D7-D0;
 //      /VPA requests the autovector (24 + level); /BERR makes it a spurious interrupt
-//      (vector 24) rather than a bus error. It then pushes the short frame and fetches
-//      the vector like EXCEPTION.
+//      (vector 24) rather than a bus error. It then pushes SR and PC hi and fetches the
+//      vector like EXCEPTION.
 //      RESET_BOOT reads the reset vectors -- initial SSP from byte address 0, initial
 //      PC from 4 -- and returns them via o_sp/o_pc.
 //      READ is a single operand word read at i_target_pc (data space, or program space
@@ -128,7 +130,7 @@ module mot_68000_stack_unit
     logic [ 2:0]       r_int_level;
     logic              r_read_program;
     logic [6:0][15:0]  r_frame;                  // Entry frame words, index 0 at the lowest address
-    logic [ 2:0]       r_push_idx;
+    logic [ 2:0]       r_push_idx;               // Pushes made so far (w_word: which word that is)
     logic [ 2:0]       r_push_last;
 
     assign o_busy     = (r_state != IDLE);
@@ -158,7 +160,9 @@ module mot_68000_stack_unit
     // state the completing wait state leads to, w_cs the state whose command is driven.
     logic [ 4:0] w_nreq, w_cs;
     logic        w_chain;
-    logic [ 2:0] w_idx;
+    logic [ 2:0] w_idx, w_word;
+    logic        w_iack_next;                    // INTERRUPT: the IACK follows the first push
+    assign w_iack_next = (r_op == OP_INTERRUPT) && (r_push_idx == 3'd0);
     always_comb begin : NEXT_REQUEST
         case (r_state)
             CALL_HI_WAIT:     w_nreq = CALL_LO_REQ;
@@ -166,7 +170,8 @@ module mot_68000_stack_unit
             RTR_CCR_WAIT:     w_nreq = RTR_PC_HI_REQ;
             RTR_PC_HI_WAIT:   w_nreq = RET_LO_REQ;
             IACK_WAIT:        w_nreq = PUSH_REQ;
-            PUSH_WAIT:        w_nreq = (r_push_idx == r_push_last) ? VEC_HI_REQ : PUSH_REQ;
+            PUSH_WAIT:        w_nreq = (r_push_idx == r_push_last) ? VEC_HI_REQ
+                                     : w_iack_next                 ? IACK_REQ : PUSH_REQ;
             VEC_HI_WAIT:      w_nreq = VEC_LO_REQ;
             BOOT_SSP_HI_WAIT: w_nreq = BOOT_SSP_LO_REQ;
             BOOT_SSP_LO_WAIT: w_nreq = BOOT_PC_HI_REQ;
@@ -180,7 +185,26 @@ module mot_68000_stack_unit
                    : r_state;
     assign w_idx   = (w_chain && (r_state == PUSH_WAIT) && (w_nreq == PUSH_REQ)) ? r_push_idx + 3'd1
                                                                                   : r_push_idx;
-    assign w_push_adr = r_sp + {28'd0, w_idx, 1'b0};
+    // The frame word each push writes: PC lo, SR, PC hi (and IR, access lo, status, access hi).
+    always_comb begin : PUSH_ORDER
+        if (r_push_last == 3'd2)
+            case (w_idx)
+                3'd0:    w_word = 3'd2;
+                3'd1:    w_word = 3'd0;
+                default: w_word = 3'd1;
+            endcase
+        else
+            case (w_idx)
+                3'd0:    w_word = 3'd6;
+                3'd1:    w_word = 3'd4;
+                3'd2:    w_word = 3'd5;
+                3'd3:    w_word = 3'd3;
+                3'd4:    w_word = 3'd2;
+                3'd5:    w_word = 3'd0;
+                default: w_word = 3'd1;
+            endcase
+    end : PUSH_ORDER
+    assign w_push_adr = r_sp + {28'd0, w_word, 1'b0};
 
     always_comb begin : BUS_COMMAND
         o_bus_req   = 1'b0;
@@ -220,7 +244,7 @@ module mot_68000_stack_unit
                 o_bus_req  = 1'b1;
                 o_bus_wr   = 1'b1;
                 o_bus_adr  = w_push_adr[23:0];
-                o_bus_wdat = r_frame[w_idx];
+                o_bus_wdat = r_frame[w_word];
             end
             VEC_HI_REQ: begin
                 o_bus_req  = 1'b1;
@@ -291,7 +315,6 @@ module mot_68000_stack_unit
                                  : w_long            ? i_sp - 32'd14
                                  : w_entry           ? i_sp - 32'd6 : i_sp;
                     r_state     <= (i_op == OP_CALL)       ? (i_call_wait ? CALL_FETCH : CALL_HI_REQ)
-                                 : (i_op == OP_INTERRUPT)  ? IACK_REQ
                                  : w_entry                 ? PUSH_REQ
                                  : (i_op == OP_RESET_BOOT) ? BOOT_SSP_HI_REQ
                                  : (i_op == OP_READ)       ? READ_REQ
@@ -364,7 +387,10 @@ module mot_68000_stack_unit
                 PUSH_WAIT: if (i_bus_done) begin
                     if (i_bus_err) begin o_err <= 1'b1; r_state <= IDLE; end
                     else if (r_push_idx == r_push_last) r_state <= VEC_HI_WAIT;
-                    else begin r_push_idx <= r_push_idx + 3'd1; r_state <= PUSH_WAIT; end
+                    else begin
+                        r_push_idx <= r_push_idx + 3'd1;
+                        r_state    <= w_iack_next ? IACK_WAIT : PUSH_WAIT;
+                    end
                 end
                 VEC_HI_REQ: r_state <= VEC_HI_WAIT;
                 VEC_HI_WAIT: if (i_bus_done) begin

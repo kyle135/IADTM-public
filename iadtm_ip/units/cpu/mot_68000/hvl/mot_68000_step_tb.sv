@@ -16,11 +16,13 @@
 //               exception it takes) ends, the registers, SR, next-instruction address
 //               and every RAM byte the test lists are compared with the test's final
 //               state. Tests with an odd SSP are skipped (the preamble's RTE pops its
-//               frame from SSP-6). Bus-cycle order and clock counts are not
-//               compared (Gate 14, prefetch fidelity, is open); the measured clocks are
-//               reported against the test's.
+//               frame from SSP-6). The bus cycles are compared in order too (Gate 14)
+//               and counted apart: kind, address, FC, strobes and write data, from the
+//               third program read on (the RTE reads the test's first two words on the
+//               chip). Clock counts are only reported against the test's.
 //               Plusargs: +VEC=<file> (required), +MAX=<n> tests, +SHOW=<n> failures
-//               printed (default 10), +TRACE=1.
+//               printed (default 10), +SHOWBUS=<n> bus-order mismatches printed
+//               (default 0), +TRACE=1.
 //               Ends with $fatal if any test fails.
 //------------------------------------------------------------------------------
 `timescale 1ns/1ps
@@ -51,6 +53,15 @@ module mot_68000_step_tb;
     logic [15:0] pre [0:63];
     logic        pre_on;                             // overlay visible
     logic        frame_last = 1'b0;
+    // Bus cycles since the preamble ended: {write, fc, uds, lds, address, data}
+    typedef struct packed {
+        logic        wr;
+        logic [ 2:0] fc;
+        logic        uds, lds;
+        logic [23:0] adr;
+        logic [15:0] dat;
+    } bus_t;
+    bus_t        blog [$], bexp [$];
     wire  [23:0] badr = {adr, 1'b0};
     logic [23:0] frame_base;                         // RTE frame (SR, PC) the preamble pops
     logic [15:0] frame [0:2];
@@ -83,6 +94,8 @@ module mot_68000_step_tb;
         if (trace && !as_n && (as_states == 2))
             $display("    bus %s %06h fc=%0d %04h uds=%0b lds=%0b", rd_wr_n ? "rd" : "WR", badr, fc,
                      rd_wr_n ? w_rdat : dat, uds_n, lds_n);
+        if (rst_n && !pre_on && !as_n && (as_states == 2))
+            blog.push_back('{!rd_wr_n, fc, !uds_n, !lds_n, badr, rd_wr_n ? w_rdat : dat});
         // The RTE's last frame read ends the overlay, once that bus cycle ends.
         if (!as_n && rd_wr_n && w_frame_hit && (badr == frame_base + 24'd4))
             frame_last <= 1'b1;
@@ -116,6 +129,7 @@ module mot_68000_step_tb;
     string       vec_path;
     int          max_tests = 1 << 30, show = 10, trace = 0;
     int          n_run = 0, n_pass = 0, n_fail = 0, n_skip = 0, n_timeout = 0, n_fail_ae = 0, n_ae = 0;
+    int          show_bus = 0, n_bus = 0;        // Tests whose bus cycles all match, in order
     int          clk_hist [int];                 // Measured - expected clocks: count
     int          ae_hist [int];                  // The same, for address-error tests
 
@@ -164,6 +178,7 @@ module mot_68000_step_tb;
         void'($value$plusargs("MAX=%d", max_tests));
         void'($value$plusargs("SHOW=%d", show));
         void'($value$plusargs("TRACE=%d", trace));
+        void'($value$plusargs("SHOWBUS=%d", show_bus));
         aedump = $test$plusargs("AEDUMP");
         fd = $fopen(vec_path, "r");
         if (fd == 0) $fatal(1, "[step_tb] cannot open %s", vec_path);
@@ -187,12 +202,16 @@ module mot_68000_step_tb;
                 rc = $fscanf(fd, " M %h", n);
                 for (int i = 0; i < n; i++) rc = $fscanf(fd, " %h %h", a, b);
                 rc = $fscanf(fd, " L %h", clocks);
+                rc = $fscanf(fd, " B %h", n);
+                for (int i = 0; i < n; i++) rc = $fscanf(fd, " %h %h %h %h %h %h", a, a, a, a, a, a);
                 n_skip++;
                 continue;
             end
 
             // Run: reset into the preamble, count boundaries, stop after the test's.
             build_preamble(ir);
+            blog.delete();
+            bexp.delete();
             pre_on = 1'b1;
             rst_n  = 1'b0;
             repeat (4) @(posedge clk);
@@ -255,6 +274,45 @@ module mot_68000_step_tb;
             end
             rc = $fscanf(fd, " L %h", clocks);
 
+            // Bus cycles, in order. A TAS is one entry in the vectors and a read and a write
+            // here; its data isn't compared.
+            begin
+                int kind, efc, eadr, edat, euds, elds;
+                bit bus_bad;
+                bus_t g, x;
+                bus_bad = 0;
+                rc = $fscanf(fd, " B %h", n);
+                for (int i = 0; i < n; i++) begin
+                    rc = $fscanf(fd, " %h %h %h %h %h %h", kind, efc, eadr, edat, euds, elds);
+                    bexp.push_back('{kind == 1, 3'(efc), euds[0], elds[0], 24'(eadr) & 24'hFFFFFE, 16'(edat)});
+                    if (kind == 3) bexp.push_back('{1'b1, 3'(efc), euds[0], elds[0], 24'(eadr) & 24'hFFFFFE, 16'hxxxx});
+                end
+                for (int i = 0; (i < 400) && (blog.size() < bexp.size() + 2); i++) @(posedge clk);
+                for (int i = 0; i < bexp.size(); i++) begin
+                    if (i + 2 >= blog.size()) bus_bad = 1;
+                    else begin
+                        g = blog[i+2]; x = bexp[i];
+                        if ({g.wr, g.fc, g.uds, g.lds, g.adr} !== {x.wr, x.fc, x.uds, x.lds, x.adr}) bus_bad = 1;
+                        if (x.wr && !$isunknown(x.dat) &&
+                            ((x.uds && g.dat[15:8] !== x.dat[15:8]) || (x.lds && g.dat[7:0] !== x.dat[7:0]))) bus_bad = 1;
+                    end
+                end
+                if (!bus_bad) n_bus++;
+                else if (show_bus > 0) begin
+                    show_bus--;
+                    $display("BUS %s", name);
+                    for (int i = 0; i < bexp.size() || i + 2 < blog.size(); i++) begin
+                        $write("    ");
+                        if (i < bexp.size()) $write("%s %0d %06h %04h %b%b", bexp[i].wr ? "w" : "r", bexp[i].fc, bexp[i].adr,
+                                                    bexp[i].dat, bexp[i].uds, bexp[i].lds);
+                        else $write("                  ");
+                        if (i + 2 < blog.size()) $write("   |   %s %0d %06h %04h %b%b", blog[i+2].wr ? "w" : "r", blog[i+2].fc,
+                                                        blog[i+2].adr, blog[i+2].dat, blog[i+2].uds, blog[i+2].lds);
+                        $display("");
+                    end
+                end
+            end
+
             // Address-error tests end in the address-error handler (vector 3 at $0C).
             ae = ({8'h00, fr[18][23:0]} == ({rd_init(12), rd_init(13), rd_init(14), rd_init(15)} & 32'h00FFFFFF) + 32'd4);
             if (ae) n_ae++;
@@ -293,6 +351,7 @@ module mot_68000_step_tb;
 
         $display("[step_tb] %s: %0d run, %0d pass, %0d fail (%0d timeouts), %0d skipped (odd SSP); address-error tests %0d, of which %0d fail",
                  vec_path, n_run, n_pass, n_fail, n_timeout, n_skip, n_ae, n_fail_ae);
+        $display("[step_tb] bus order: %0d of %0d", n_bus, n_run);
         $write("[step_tb] measured clocks - test clocks:");
         foreach (clk_hist[k]) $write(" %0d:%0d", k, clk_hist[k]);
         $write("; address errors:");

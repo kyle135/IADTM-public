@@ -16,6 +16,9 @@ Output, all numbers hex, one test per block:
   F d0..d7 a0..a6 usp ssp sr pc             (final state)
   M <n> then n lines "addr byte"            (final RAM, bytes)
   L <clocks>
+  B <n> then n lines "kind fc addr data uds lds"  (the bus cycles in order: 1 write, 2 read,
+                                            3 TAS; address-error cycles, which never
+                                            assert /AS, are left out)
 The binary layout follows the repository's decode.py.
 """
 import struct
@@ -65,13 +68,16 @@ def read_test(buf, ptr):
     ptr += 8
     clocks, ntrans = struct.unpack_from("<II", buf, ptr)
     ptr += 8
+    bus = []
     for _ in range(ntrans):
         kind = buf[ptr]
         ptr += 5
         if kind != 0:
+            if kind <= 3:
+                bus.append((kind,) + struct.unpack_from("<IIIII", buf, ptr))
             ptr += 20
     return ptr, dict(name=name, iregs=iregs, ipf=ipf, iram=iram, fregs=fregs,
-                     fram=fram, clocks=clocks)
+                     fram=fram, clocks=clocks, bus=bus)
 
 
 def main():
@@ -99,6 +105,8 @@ def main():
         out.append("M %x" % len(t["fram"]))
         out.extend("%x %x" % (a, b) for a, b in sorted(t["fram"].items()))
         out.append("L %x" % t["clocks"])
+        out.append("B %x" % len(t["bus"]))
+        out.extend(" ".join("%x" % v for v in b) for b in t["bus"])
     out.append("E")
     open(sys.argv[2], "w").write("\n".join(out) + "\n")
     print("%s: %d tests" % (sys.argv[2], count))

@@ -149,11 +149,12 @@ timing_probe:
 # Gate 17: golden single-instruction vectors. STEP_TESTS is the v1/ directory of
 # https://github.com/SingleStepTests/m68000 (not in this repository). Fails if any file
 # passes fewer tests than sw/step_baseline.txt records; STEP_RECORD=1 rewrites it.
+# STEP_MAX=<n> runs each file's first n tests only, without the check; STEP_JOBS files at a time.
 STEP_TESTS ?=
 step_check:
 	@test -d "$(STEP_TESTS)" || { echo "Set STEP_TESTS to the SingleStepTests/m68000 v1/ directory"; exit 1; }
-	$(call vl_build,mot_68000_step_tb,$(MOT_68000_HVL_DIRECTORY)/mot_68000_step_tb.sv)
-	python3 sw/run_step_tests.py "$(STEP_TESTS)" obj_dir_mot_68000_step_tb/Vmot_68000_step_tb sw/step_baseline.txt $(if $(STEP_RECORD),--record)
+	$(call vl_build,mot_68000_step_tb,$(MOT_68000_HVL_DIRECTORY)/mot_68000_step_tb.sv) -MAKEFLAGS "OPT_FAST=-O2 OPT_SLOW=-O1"
+	python3 sw/run_step_tests.py "$(STEP_TESTS)" obj_dir_mot_68000_step_tb/Vmot_68000_step_tb sw/step_baseline.txt $(if $(STEP_RECORD),--record) $(if $(STEP_MAX),--max $(STEP_MAX)) $(if $(STEP_ONLY),--only '$(STEP_ONLY)')
 
 # Gate 10: the regression floor. One target, every check; it gates every later change.
 sw_regression:

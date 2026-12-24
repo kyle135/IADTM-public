@@ -1925,6 +1925,11 @@ vector file, and `hvl/mot_68000_step_tb.sv` runs it:
   later the bench compares D0-D7, A0-A6, USP, SSP, SR, the PC (MAME's PC is the next
   instruction's address plus 4, the prefetch; plus 0 after `STOP`) and every RAM byte
   the test lists. An odd next PC is followed to the address-error boundary.
+- The bus cycles are compared too (since rev 1.43), in order: read or write, address,
+  function code, strobes and write data, from the test's third program read on (the first
+  two words are the `RTE`'s prefetch). They are counted apart from the passes, as the
+  fourth column of `sw/step_baseline.txt`; `+SHOWBUS=n` prints the first n mismatches, the
+  vectors' cycles beside the core's. A TAS counts as a read and a write without its data.
 - Clock counts are only reported (histograms of measured minus expected, one of them for
   address errors; `+CLOCKS` lists each difference), not checked: Gate 13 covers timing. Since
   rev 1.39 every address error and all but 98 of the other 261,262 passing tests that are
@@ -1934,7 +1939,8 @@ vector file, and `hvl/mot_68000_step_tb.sv` runs it:
 
 `sw/run_step_tests.py` runs every file and compares the passes with
 `sw/step_baseline.txt`; any file that passes fewer tests fails the check, and
-`STEP_RECORD=1` rewrites the baseline. The run takes about seven minutes.
+`STEP_RECORD=1` rewrites the baseline. Files run in parallel (`STEP_JOBS`), about two
+minutes on eight processors; `STEP_MAX=n` runs only each file's first n tests, unchecked.
 
 Results (2026-12-14, Verilator 5.052): **317,380 of 317,500 (99.96%)**; 126 of the 127
 files pass all 2,500. The 120 failures are all in `MOVE.w`: a word MOVE to `-(An)`
@@ -2065,6 +2071,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.43 | 2026-12-24 | _pending_ | **Gate 14: the vectors' bus cycles are checked in order; exception frames go out in the 68000's order.** `mot_68000_step_tb` compares every bus cycle of each SingleStepTests case with the vectors (kind, address, function code, strobes, write data): 50.7% matched on a sample before this revision, 228,145 of 317,500 (71.9%) now; the rest is where the prefetches fall among an instruction's data cycles. `mot_68000_stack_unit` pushes PC lo, SR, PC hi, and for the long frame then IR, access address lo, status word, access address hi (it went up from the lowest address). An interrupt pushes PC lo before its acknowledge cycle, SR and PC hi after it; the vectors have no interrupts, so that order is not checked against them. Frame contents and times are unchanged. `run_step_tests.py`, `run_regression.py` and `timing_regression.py` run their simulations in parallel. `make regression`'s targets and `gate11_lint` pass, `step_check` 317,380 as before, Gate 13 1,745 cases with the seven known. | |
 | 1.43 | 2026-12-22 | `23f4d8d6b` | **Routed layout picture on Nangate45.** New section with the picture and the layout's size and timing at 10 ns (typical corner). No RTL change. | |
 | 1.42 | 2026-12-21 | `819e082` | **A bus error on JSR's destination is taken as the chip takes it (`VER-069`).** JSR now reads its destination's first word before it pushes the return address (`mot_68000_stack_unit`'s CALL waits for it: new inputs `i_call_wait`, `i_call_go`, `i_call_abort`). If that read ends in `/BERR` nothing is pushed, SP is unchanged, and the error is delivered at once rather than at the end of JSR's datasheet time. Before, the core pushed first, so the bus error frame sat 4 bytes lower over a stacked return address and the exception came 5 clocks late. Gate 13's case for it now measures 50 clocks and is gone from `sw/timing_known.txt`; its handler no longer drops a return address. Two new cases, bus errors on the destination of `jsr d16(An)` and `jsr abs.L`, make 1,745 (the old RTL fails all three, by 5, 4 and 3 clocks). JSR's own times are unchanged. `mot_68000_stack_tb` checks the wait, the push after it and the abort. `make gate11_lint`, `make regression` (with vasm 2.0e, as 2.0f's hosts were not reachable from the session) and `step_check` (317,380 of 317,500, as before) pass. Not rebuilt for a board. | `VER-069` (JSR bus error) |
 | 1.41 | 2026-12-20 | `d66136db` | **New output `o_halted`: the double bus fault as a plain signal (`BUG-092`).** `md`, `ng` and `mot_68000_system` took their halted status from the open-drain `/HALT` net (`!w_halt_n`), which Vivado builds as a constant 0, so on the ZedBoard the 32X's `make read` said the 68000 had halted while it ran. They now connect `o_halted`; `ss_scsp` leaves it open. No change to the core's behaviour. `mot_68000_bus_tb` checks on every clock that `o_halted` follows the double fault, and that it stays low while another device holds `/HALT`. `make gate11_lint` (no warnings) and `make regression` pass. | `BUG-092` (CPU part) |

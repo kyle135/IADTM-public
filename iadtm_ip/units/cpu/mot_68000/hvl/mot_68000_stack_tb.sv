@@ -229,17 +229,18 @@ module mot_68000_stack_tb;
         start = 1'b1;
         tick;
         start = 1'b0;
+        // The 68000 pushes PC lo first, then SR, then PC hi.
         while (!bus_busy) tick;
+        if (r_last_adr !== 24'h000106 || r_last_write !== 1'b1 || r_last_wdat !== 16'h1000)
+            $fatal(1, "EXCEPTION PC-lo-push mismatch: adr=%h data=%h", r_last_adr, r_last_wdat);
+        while (r_last_adr === 24'h000106) tick;
         if (r_last_adr !== 24'h000102 || r_last_write !== 1'b1 || r_last_wdat !== 16'hA710)
             $fatal(1, "EXCEPTION SR-push mismatch: adr=%h data=%h", r_last_adr, r_last_wdat);
+        while (r_last_adr === 24'h000102) tick;
+        if (r_last_adr !== 24'h000104 || r_last_write !== 1'b1 || r_last_wdat !== 16'h0000)
+            $fatal(1, "EXCEPTION PC-hi-push mismatch: adr=%h data=%h", r_last_adr, r_last_wdat);
         while (!stack_done) begin
             tick;
-            if (r_last_adr == 24'h000104 &&
-                (r_last_write !== 1'b1 || r_last_wdat !== 16'h0000))
-                $fatal(1, "EXCEPTION PC-hi-push mismatch: adr=%h data=%h", r_last_adr, r_last_wdat);
-            if (r_last_adr == 24'h000106 &&
-                (r_last_write !== 1'b1 || r_last_wdat !== 16'h1000))
-                $fatal(1, "EXCEPTION PC-lo-push mismatch: adr=%h data=%h", r_last_adr, r_last_wdat);
         end
         if (stack_error || stack_sp !== 32'h00000102 || stack_pc !== 32'h0000A123)
             $fatal(1, "EXCEPTION completion mismatch: error=%b SP=%h PC=%h",

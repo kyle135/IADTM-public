@@ -44,6 +44,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import mkhex
@@ -227,6 +228,7 @@ def compile_verilator(design: list[Path] | None) -> Path | None:
     hdl = [str(p) for p in design] if design else sorted(str(p) for p in (UNIT_DIR / "hdl").glob("*.sv"))
     result = run([verilator, "--binary", "--timing", "-O3", "-Wno-fatal", "-Wno-lint", "-Wno-style",
                   "--top-module", "mot_68000_program_tb", "-Mdir", str(VL_DIR), "-o", "program_tb",
+                  "-MAKEFLAGS", "OPT_FAST=-O2",
                   "-j", "8", *(["+define+PROGRAM_TB_NO_PEEK"] if design else []), *hdl, str(TB)])
     if result.returncode != 0:
         print("ERROR: Verilator build of the program bench failed")
@@ -273,6 +275,11 @@ def mcl68_where(address: int) -> str:
     return f"(after {label})"
 
 
+def jobs() -> int:
+    """How many programs to run at once: $SW_JOBS, or the processors less two."""
+    return int(os.environ.get("SW_JOBS") or max(1, (os.cpu_count() or 1) - 2))
+
+
 def simulate(name: str, hex_image: Path, plusargs: list[str], verbose: bool,
              timeout: int = 300, sim: list[str] | None = None) -> bool:
     cmd = [*(sim or SIM_CMD), f"+HEX={hex_image}", f"+TEST_NAME={name}", *plusargs]
@@ -287,15 +294,17 @@ def simulate(name: str, hex_image: Path, plusargs: list[str], verbose: bool,
     verdict = [line for line in out.splitlines() if line.startswith(("[PASS]", "[FAIL]"))]
     passed = result.returncode == 0 and bool(verdict) and verdict[0].startswith("[PASS]")
     summary = verdict[0] if verdict else "no result line"
-    print(f"  [{'PASS' if passed else 'FAIL'}]  {name:<20s}  {summary.split(' ', 2)[-1]}")
+    # Programs run at the same time: print each one's report in one piece.
+    report = [f"  [{'PASS' if passed else 'FAIL'}]  {name:<20s}  {summary.split(' ', 2)[-1]}"]
     if verbose or not passed:
         for line in out.splitlines():
             if not line.startswith(("[PASS]", "[FAIL]", "VCD", "- ")):
-                print(f"      {line}")
+                report.append(f"      {line}")
     if name.startswith("mcl68") and not passed:
         for address in re.findall(r"branch to itself at \$([0-9a-fA-F]+)|\[STUCK\] \$([0-9a-fA-F]+)", out):
             value = int(address[0] or address[1], 16)
-            print(f"      ${value:06X} {mcl68_where(value)}")
+            report.append(f"      ${value:06X} {mcl68_where(value)}")
+    print("\n".join(report), flush=True)
     return passed
 
 
@@ -368,28 +377,27 @@ def main() -> int:
         args.no_mcl68 = True
     if args.mcl68_only:
         args.functional_only = args.directed_only = True
-    if not args.functional_only:
-        print(f"Directed tests ({len(selected)})")
-        for body in selected:
-            hex_image = assemble(body, [body])
-            results[body] = hex_image is not None and simulate(body, hex_image, extra, args.verbose,
-                                                               timeout)
-    if not args.directed_only and not args.tests:
-        print(f"Functional test ({len(bodies)} test bodies in one program)")
-        hex_image = assemble("functional", bodies)
-        for name, plusargs in FUNCTIONAL_RUNS:
-            results[name] = hex_image is not None and simulate(name, hex_image, plusargs + extra,
-                                                               args.verbose, timeout)
+    # Every program is its own simulation: assemble them, then run them side by side, the
+    # longest (MCL68) started first.
+    runs: list[tuple[str, Path | None, list[str], int]] = []
     if (args.mcl68_only or (not args.directed_only and not args.functional_only and not args.tests)) \
             and not args.no_mcl68:
         if args.gate_level:
             print("Third-party test (MCL68): skipped at gate level (50 million bus states)")
         else:
-            print("Third-party test (MCL68, third_party/mcl68)")
-            hex_image = build_mcl68()
-            results["mcl68"] = hex_image is not None and simulate("mcl68", hex_image,
-                                                                  MCL68_PLUSARGS + extra,
-                                                                  args.verbose, 600)
+            runs.append(("mcl68", build_mcl68(), MCL68_PLUSARGS + extra, 3600))
+    if not args.directed_only and not args.tests:
+        hex_image = assemble("functional", bodies)
+        runs += [(name, hex_image, plusargs + extra, timeout) for name, plusargs in FUNCTIONAL_RUNS]
+    if not args.functional_only:
+        runs += [(body, assemble(body, [body]), extra, timeout) for body in selected]
+    if runs:
+        print(f"{len(runs)} programs, {jobs()} at a time: the directed tests, the functional test (all "
+              f"{len(bodies)} in one program) and the third-party MCL68 test, less any left out")
+        with ThreadPoolExecutor(jobs()) as pool:
+            done = {name: pool.submit(simulate, name, hex_image, plusargs, args.verbose, limit)
+                    for name, hex_image, plusargs, limit in runs if hex_image is not None}
+            results |= {name: name in done and done[name].result() for name, *_ in runs}
 
     failed = [name for name, ok in results.items() if not ok]
     print(f"\n{len(results) - len(failed)}/{len(results)} passed"

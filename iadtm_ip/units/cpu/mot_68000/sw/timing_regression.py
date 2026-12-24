@@ -18,11 +18,12 @@ import argparse
 import re
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import cycle_table as ct
 import mkhex
-from run_regression import find_verilator
+from run_regression import find_verilator, jobs
 
 SW_DIR = Path(__file__).resolve().parent
 UNIT_DIR = SW_DIR.parent
@@ -59,7 +60,7 @@ def compile_bench() -> bool:
         return False
     hdl = sorted(str(p) for p in (UNIT_DIR / "hdl").glob("*.sv"))
     r = run([verilator, "--binary", "--timing", "-O3", "-Wno-fatal", "-Wno-lint", "-Wno-style",
-             "--top-module", "mot_68000_program_tb", "-Mdir", str(VL_DIR), "-o", "ptb", "-j", "8",
+             "--top-module", "mot_68000_program_tb", "-Mdir", str(VL_DIR), "-o", "ptb", "-j", "8", "-MAKEFLAGS", "OPT_FAST=-O2",
              *hdl, str(BENCH_SRC)])
     if r.returncode != 0:
         print(r.stdout + r.stderr)
@@ -178,9 +179,10 @@ def main() -> int:
     total = 0
     known = load_known()
     groups: dict[str, list[tuple[float, str]]] = {}
-    for start in range(0, len(cases), PER_PROGRAM):
-        batch = cases[start:start + PER_PROGRAM]
-        marks = measure_batch(f"tm{start // PER_PROGRAM}", batch)
+    batches = [cases[start:start + PER_PROGRAM] for start in range(0, len(cases), PER_PROGRAM)]
+    with ThreadPoolExecutor(jobs()) as pool:            # each batch is its own simulation
+        measured = list(pool.map(measure_batch, [f"tm{i}" for i in range(len(batches))], batches))
+    for batch, marks in zip(batches, measured):
         if marks is None:
             return 1
         for i, case in enumerate(batch):
