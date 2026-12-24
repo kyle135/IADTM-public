@@ -4,8 +4,8 @@
 Author: Kyle D. Gilsdorf.
 **Status: step 1 passes in simulation and its board image meets timing (2026-12-23): 83% of the
 LUTs, 95% of the slices. The user (2026-12-24): the ZedBoard stays for this gate, and
-the CD block waits for the XC7K325T board ([D4](SS_SCOPE.md#3-decisions)). Step 2 passes in simulation
-(2026-12-24).**
+the CD block waits for the XC7K325T board ([D4](SS_SCOPE.md#3-decisions)). Steps 2 and 3 pass in
+simulation (2026-12-24).**
 
 Today `ss_scsp` is a register file: what is written reads back, and the B-bus reaches sound
 RAM, but nothing sounds and the 68000 waits at its first bus cycle. This gate makes the sound
@@ -198,6 +198,41 @@ updated.
   VDP2. `make scsp_samples`: test programs of our own (one tone, each loop mode, each envelope
   segment, pan, 32 slots at once), the RTL's output against the model's, sample for sample,
   over a fixed window.
+
+**Result (2026-12-24): passes in simulation.**
+
+- **Where:** `ss_scsp_slot` (the slots and the direct mix; sound RAM's fourth master), in
+  `ss_scsp`; the model `sw/tools/scsp_ref.py`. What both compute, and our choices marked
+  VERIFY: [`SS_HARDWARE.md`](SS_HARDWARE.md#ss_scsp-the-sound-block).
+- **`make scsp_samples`:** the 68000's `sw/snd/snd_pcm.s` (started by `sw/cpu/snd_pcm.S`)
+  plays six scenes: one tone and a pitch change; the four loop modes, and an alternating
+  loop shorter than one step; each envelope segment, EGHOLD with LPSLNK, key rate scaling;
+  DIPAN 00-1F, DISDL 6-0, each TL bit, SDIR, SBCTL, SSCTL; 32 slots at once (8- and 16-bit,
+  OCT −2 to 2) with MVOL F, 8, 1, 0; the sound stack with STWINH. The bench logs every
+  output sample and every slot register write the engine applied; the model, given that log
+  and sound RAM, computes the same samples. Sound RAM at once: 8,774 samples, 0 differ
+  (7,607 not silent), the sound stack's 64 words equal; slowed (+SLAT=9, the SH-2's bus
+  slowed): 8,824 samples, 0 differ. No sample tick found the engine still busy.
+- **Looked at, not only compared:** the tone's sawtooth repeats every 128 samples (256
+  samples at twice the speed); DIPAN's left-right difference is 3.0 dB a step (01: −3.0,
+  08: −24.1, 0E: −42.4), and 0F and 1F silence their side exactly. The first run showed
+  EGHOLD wrong in both model and RTL (D1 began from the attack's hidden level, so the slot
+  went silent at once); now D1 starts from 000, as figure 4.8 draws it.
+- **Planted bugs** (each in a scratch copy of `ss_scsp_slot`), each caught by the
+  comparison: interpolation with the wrong fraction bits (first difference at sample 515);
+  the reverse loop turning at LEA (1538); key off ignored (815); the pan's sides swapped
+  (915); an 8-bit word's bytes swapped (917); the sound stack's odd words in the other
+  generation (62 of 64 stack words equal; the first version of the test left only an even
+  slot playing at the end and missed it, so scene 6 now ends with slots 4-7 playing).
+- **Still passing:** `make snd_irq`, `make snd_cpu`, `make ss_smpc`, `make top_lint` (no
+  errors, 14 warnings, none in `ss_scsp*`), `make verilator_all` (12 benches; `ss_tb`'s
+  `top_idle` now asks for silent samples instead of none, since the SCSP gives a sample
+  every 44.1 kHz), the board's `make sim_check`; `make bios_check` and `make bios_pad` with
+  the same CRCs as step 2 (C2970D31, 495BAA7A). On the merge with `mot_68000` 1.46 (CHANGELOG
+  7.35): `verilator_all`, `snd_cpu`, `snd_irq`, `scsp_samples` and `top_lint` again.
+- **Open:** sound RAM is in the DDR on the board, where a read takes longer than in these
+  benches; 32 slots all moving more than one sample a sample need 64 reads a sample. Step 6
+  measures it (the engine counts late ticks, `o_ovr`).
 
 ### Step 4: LFO, FM and noise
 

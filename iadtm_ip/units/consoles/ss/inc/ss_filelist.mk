@@ -97,6 +97,7 @@ ALL_VERILOG_HDL_FILES += \
 	$(SS_HDL_DIRECTORY)/ss_cdblock.sv \
 	$(SS_HDL_DIRECTORY)/ss_arb.sv \
 	$(SS_HDL_DIRECTORY)/ss_scsp_ctl.sv \
+	$(SS_HDL_DIRECTORY)/ss_scsp_slot.sv \
 	$(SS_HDL_DIRECTORY)/ss_scsp.sv \
 	$(SS_HDL_DIRECTORY)/ss_v1_axi.sv \
 	$(SS_HDL_DIRECTORY)/ss_vdp1_mem.sv \

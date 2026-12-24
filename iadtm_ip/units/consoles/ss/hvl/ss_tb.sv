@@ -12,8 +12,9 @@
 //                 0x28); the slave is still in reset (no retired PC)
 //    top_idle     every clock: no cartridge, sound, CD or sector request, no VDP1 write
 //                 (VDP1 reads the framebuffer on display for VDP2's sprite layer from
-//                 Gate 6 step 6, the display off or not), no sound sample, the C-bus
-//                 with the master (owner 1)
+//                 Gate 6 step 6, the display off or not), the sound samples silent
+//                 (from Gate 7 step 3 the SCSP gives one every 44.1 kHz, silent when no
+//                 slot plays), the C-bus with the master (owner 1)
 //    top_video    the display is off: a pixel for every dot clock (within the 13
 //                 clocks of the picture's pipeline), every one black
 //  Failures accumulate; a nonzero count ends with $fatal.
@@ -93,7 +94,7 @@ module ss_tb;
         .i_len(v1_len), .i_wdat(v1_wdat), .i_wstrb(v1_wstrb), .o_gnt(v1_gnt),
         .o_rvalid(v1_rvalid), .o_rlast(v1_rlast), .o_rdat(v1_rdat));
 
-    int errors = 0, clocks = 0, writes = 0, pixels = 0;
+    int errors = 0, clocks = 0, writes = 0, pixels = 0, samples = 0;
 
     // C-bus memory writes (ready is req, so each clock with req and we is one write)
     always @(posedge clk) begin
@@ -120,10 +121,11 @@ module ss_tb;
             #1;
             clocks++;
             if (cart_req || (v1_req && v1_we) || s_req || cd_req || sec_req ||
-                smp_ce || owner != 2'd1 || clk352) begin
+                (smp_ce && (snd_l != 16'd0 || snd_r != 16'd0)) || owner != 2'd1 || clk352) begin
                 errors++;
-                if (errors <= 10) $display("FAIL top_idle at clock %0d: cart %b v1 write %b snd %b cd %b sec %b smp %b owner %0d clk352 %b", clocks, cart_req, v1_req && v1_we, s_req, cd_req, sec_req, smp_ce, owner, clk352);
+                if (errors <= 10) $display("FAIL top_idle at clock %0d: cart %b v1 write %b snd %b cd %b sec %b sample %b %04x %04x owner %0d clk352 %b", clocks, cart_req, v1_req && v1_we, s_req, cd_req, sec_req, smp_ce, snd_l, snd_r, owner, clk352);
             end
+            if (smp_ce) samples++;
             if (pix_ce) begin
                 pixels++;
                 if ({r, g, b} !== 24'd0) begin
@@ -132,7 +134,7 @@ module ss_tb;
                 end
             end
         end
-        $display("check top_idle: %0d clocks", clocks);
+        $display("check top_idle: %0d clocks, %0d silent samples", clocks, samples);
         $display("check top_video: %0d pixels", pixels);
         if (pixels < clocks / 2 - 13 || pixels > clocks / 2 + 1) begin
             errors++;

@@ -134,6 +134,41 @@ Step 2: `ss_scsp_ctl` gives the registers their timers, interrupts, DMA and MIDI
 - **MIDI** (H'404): no MIDI port; MOEMP reads 1, the buffers empty, and source 9 (MIDI out
   empty) is always pending.
 
+Step 3: `ss_scsp_slot` plays the 32 slots and mixes them, computing what our model
+`sw/tools/scsp_ref.py` computes, sample for sample.
+
+- **When:** once a sample (512 clocks of the 22.58 MHz enable) it outputs the sample it
+  computed the time before, applies the slot register and MVOL writes made since (they wait
+  in a 64-entry queue; a writer waits while it is full), then works through slots 0-31 in
+  turn. KYONEX acts as figure 4.2 shows: each slot with KYONB 1 that is off or releasing
+  starts; each with KYONB 0 that is sounding releases.
+- **Pitch** (4.2.5): the read position moves (1024 + FNS) × 2^OCT / 1024 samples a
+  sample, OCT signed (−8 to 7). It is kept as 17.18 fixed point.
+- **The data:** SA in bytes; 16-bit words at SA + 2n, or 8-bit bytes at SA + n made
+  16-bit (big-endian, as the 68000 sees them). Linear interpolation between the data at the
+  position and the one after it, with 10 bits of the fraction. Each slot keeps the two
+  values it read, so it reads sound RAM only when its position moves on. SBCTL inverts the
+  sign bit and the others; SSCTL 2 gives zeros (1, noise, is step 4).
+- **Loops** (4.2.1, figure 4.4): LSA and LEA count samples from SA. Off: the slot stops when
+  the position reaches LEA. Normal: back by LEA − LSA. Reverse: forward to LSA, then from
+  LEA backward to LSA, again and again. Alternating: forward to LEA, backward to LSA, forward
+  again.
+- **The envelope** (4.2.2): a 10-bit attenuation, 000 loudest, 3FF silent, in steps of
+  6/64 dB. Each segment moves it by a rate (below). The attack falls to 000; with
+  LPSLNK it then holds 000 until the position reaches LSA, and the slot goes to D1 at that
+  moment wherever the attack has got to. With EGHOLD the output holds 000 through the
+  attack while the attack's time runs as usual, and D1 starts from 000. D1 rises until its
+  top five bits reach DL; D2 goes on to 3FF; the release goes to 3FF and the slot stops.
+- **Level:** the slot's attenuation is the envelope + 4 × TL (TL bit 0 = 0.375 dB, bit 4 =
+  6 dB: table 4.18); SDIR leaves both out. The direct mix adds (7 − DISDL) × 6 dB and
+  DIPAN's 3 dB steps on one side (table 4.21; 0F and 1F silence that side). An attenuation
+  a becomes the gain 2^(−a/64) from a 64-entry table and a shift.
+- **The sum:** all slots' left and right, then MVOL, then clipped to 16 bits.
+- **The sound stack** (H'600-H'67F): each slot writes its output after the envelope and TL
+  (before the mix) at word 32 × g + n, g changing each sample; a slot that is off writes 0;
+  STWINH stops the writes. CA (H'408 bits 10-7) is the read position of slot MSLC divided by
+  4096.
+
 Our choices, marked VERIFY until a document or a console says otherwise:
 
 | Choice | Why |
@@ -147,11 +182,22 @@ Our choices, marked VERIFY until a document or a console says otherwise:
 | SCILV bit 7 serves sources 7-10 | Table 4.3 gives SCILV only 8 bits |
 | A source's set wins over a SCIRE reset on the same clock | Not stated |
 | MIDI out empties at once, so source 9 is always pending | There is no MIDI port on the console's board we copy |
+| Slot register writes take effect at the next sample, in the order written | The manual doesn't say when a write reaches a slot |
+| The envelope's rates: rate r (0-31) becomes e = 2r + k, at most 63, k the key rate scaling (KRS + OCT, 0-15; none when KRS = F); each sample the attenuation moves (4 + e mod 4) × 2^(e div 4) / 8192 steps; an attack with e of 62 or 63 is at 000 at once | "00 = minimum, 1F = maximum" only (decision 2): judged by ear on the board |
+| The attack is linear in dB, like the other segments | Figure 4.8 draws straight lines |
+| EGHOLD: the output holds 000 during the attack and D1 starts from 000 | The text says "held at 000H" with EGHOLD = 1; figure 4.8 has its two drawings the other way round |
+| LPSLNK: D1 begins when the position reaches LSA, wherever the attack is | Figures 4.9-4.11 |
+| A 10-bit attenuation in steps of 6/64 dB; TL adds 4 steps per bit 0 | TL's table: bit 0 is 0.4 dB, bit 4 6 dB |
+| Interpolation with 10 fraction bits, rounding down | Linear interpolation is all the manual says |
+| A slot that is off adds nothing and writes 0 to the stack | Not stated |
+| The stack's two generations alternate each sample | "Two generations" only (table 4.4) |
+| MVOL: 3 dB a step below F, 0 silent | MVOL's levels are not given |
+| The loop's ends: off stops at LEA; normal loops when the position reaches LEA; a step longer than the loop lands on LSA (normal), LEA (reverse) or the far end (alternating) | Figure 4.4 shows the order of the parts, not the end samples |
 
 ## Blocks still idle
 
-In `ss_scsp`, the slots, envelope, LFO and DSP (Gate 7 steps 3-5): those registers keep what
-is written and nothing sounds. The other blocks are covered gate by gate in
+In `ss_scsp`, the LFO, FM, noise and the DSP (Gate 7 steps 4-5): those registers keep what
+is written. The slots sound (step 3), in simulation; the codec comes in step 6. The other blocks are covered gate by gate in
 [`SS_GATES.md`](SS_GATES.md).
 
 ## Checks

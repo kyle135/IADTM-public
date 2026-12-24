@@ -294,6 +294,33 @@ snd_cpu:
 	cd $(SS_SND_DIR) && sim/Vss_scu_sys_tb +ROM=snd.hex +SND=1 && \
 	    sim/Vss_scu_sys_tb +ROM=snd.hex +SND=1 +CE_GAP=3 +LAT=7 +SLAT=9 +verilator+seed+17
 
+# Gate 7 step 3 (doc/SS_GATE7.md): the slots and the direct mix. sw/snd/snd_pcm.s plays
+# (started by sw/cpu/snd_pcm.S); the bench logs the SCSP's samples and the slot register
+# writes, and sw/tools/scsp_ref.py computes the same samples: they must be equal, every
+# one. Sound RAM at once, then with latency.
+SS_PCM_DIR := obj_ss_pcm
+scsp_samples:
+	mkdir -p $(SS_PCM_DIR)
+	$(VASM) -Fbin -m68000 -no-opt -quiet -o $(SS_PCM_DIR)/snd_pcm.bin \
+	    $(SS_DIRECTORY)/sw/snd/snd_pcm.s
+	$(PYTHON) $(SS_DIRECTORY)/sw/tools/mk_ss_rom.py snd_pcm --out $(SS_PCM_DIR)/snd_pcm.hex \
+	    --build $(SS_PCM_DIR)/programs --cross $(SH_CROSS) \
+	    --attach $(SS_PCM_DIR)/snd_pcm.bin@4000
+	$(VERILATOR) --binary --sv --timing --top-module ss_scu_sys_tb \
+	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
+	    $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir $(SS_PCM_DIR)/sim -o Vss_scu_sys_tb \
+	    $(VERILOG_HDL_FILES) $(SS_HVL_DIRECTORY)/ss_v1mem_model.sv \
+	    $(SS_HVL_DIRECTORY)/ss_scu_sys_tb.sv
+	cd $(SS_PCM_DIR) && sim/Vss_scu_sys_tb +ROM=snd_pcm.hex +SND=3 +TIMEOUT=400000000 \
+	    +PCMLOG=pcm0.log +PCMSTK=stk0.txt +PCMRAM=ram0.bin
+	$(PYTHON) $(SS_DIRECTORY)/sw/tools/scsp_ref.py $(SS_PCM_DIR)/pcm0.log $(SS_PCM_DIR)/ram0.bin \
+	    --stack $(SS_PCM_DIR)/stk0.txt
+	cd $(SS_PCM_DIR) && sim/Vss_scu_sys_tb +ROM=snd_pcm.hex +SND=3 +TIMEOUT=400000000 \
+	    +CE_GAP=3 +LAT=7 +SLAT=9 +verilator+seed+23 \
+	    +PCMLOG=pcm1.log +PCMSTK=stk1.txt +PCMRAM=ram1.bin
+	$(PYTHON) $(SS_DIRECTORY)/sw/tools/scsp_ref.py $(SS_PCM_DIR)/pcm1.log $(SS_PCM_DIR)/ram1.bin \
+	    --stack $(SS_PCM_DIR)/stk1.txt
+
 # Gate 7 step 2 (doc/SS_GATE7.md): the SCSP's timers, interrupts and DMA. sw/snd/snd_irq.s
 # (the 68000's checks) attached to sw/cpu/snd_irq.S as for snd_cpu; the bench times each
 # timer request (+SND=2). Sound RAM at once, then with latency.
@@ -479,7 +506,7 @@ vdp1_scenes:
 	for n in 1 2 3; do grep -hE 'FAIL|check' $(VDP1_OBJ)/run$$n.log; \
 	    grep -h '^PASS' $(VDP1_OBJ)/run$$n.log || rc=1; done; exit $$rc
 
-.PHONY: help sim snd_cpu snd_irq vdp1_ref vdp1_scenes vdp2_ref vdp2_scenes top_lint ss_dual bios_check bios_pad cdb_probe cdb_probe_screen scu_probe ss_smpc ss_devregs scu_dma vdp2_frames vdp1_frames scu_dsp_ref scu_dsp_trace sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
+.PHONY: help sim snd_cpu snd_irq scsp_samples vdp1_ref vdp1_scenes vdp2_ref vdp2_scenes top_lint ss_dual bios_check bios_pad cdb_probe cdb_probe_screen scu_probe ss_smpc ss_devregs scu_dma vdp2_frames vdp1_frames scu_dsp_ref scu_dsp_trace sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
 
 # Gate 3 step 6: the CD block probe (sw/cdb_probe), run on the user's Saturn. cdb_probe
 # builds cdb_probe.bin for H'0600_4000 with sh-elf GCC; cdb_probe_screen checks its
@@ -546,6 +573,7 @@ help:
 	@echo "  bios_pad BIOS=<f>    - Gate 9: the BIOS's language screen moved by a pad on port 1"
 	@echo "  snd_cpu              - Gate 7: the 68000's own test from sound RAM, started by the master"
 	@echo "  snd_irq              - Gate 7: the SCSP's timers, interrupts and DMA, both CPUs"
+	@echo "  scsp_samples         - Gate 7: the slots and mixer, every sample against sw/tools/scsp_ref.py"
 	@echo "  cdb_probe            - Gate 3: the CD block probe for a real Saturn (needs sh-elf GCC)"
 	@echo "  cdb_probe_screen     - Gate 3: the probe's screen code on the host (PGM pages)"
 	@echo "  sh2_board_sim        - Gate 2: the ZedBoard smoke test's system, one round, Verilator"

@@ -30,6 +30,12 @@
 //      B-bus's longwords are two sound RAM cycles, so another master's cycle may come
 //      between their halves.
 //
+//      Gate 7 step 3: ss_scsp_slot plays the 32 slots and mixes them (o_l, o_r once a
+//      sample with o_smp_ce). It is sound RAM's fourth master, for reads. Writes to the
+//      slot registers and MVOL (H'000-H'403) also go to its queue, which they wait on
+//      when it is full; they take effect at the next sample. KYONEX reads 0; H'408
+//      reads CA for the slot MSLC names; H'600-H'67F read the sound stack.
+//
 //      Gate 3 step 3 (doc/SS_GATE3.md): the registers. H'000-H'FFF (the slots, the
 //      common registers H'400-H'42F, the DSP H'700-H'EE3; mirrored every 4 KB) are an
 //      ss_regfile that keeps what is written, so a program reads back what it wrote
@@ -168,7 +174,7 @@ module ss_scsp
     logic        w_rf_req, w_rf_we, w_rf_ready;
     logic [9:0]  w_rf_idx, r_ridx;
     logic [3:0]  w_rf_be;
-    logic [31:0] w_rf_wdat, w_rf_rdat;
+    logic [31:0] w_rf_wdat, w_rf_rdat, w_rf_rdat0;
 
     ss_arb #(.N(3)) u_rarb
     (   .i_clk   ( i_clk                         ),
@@ -177,8 +183,9 @@ module ss_scsp
         .i_ready ( w_rf_ready                    ),
         .o_gnt   ( w_rg                          ));
 
+    logic        w_q_full;                      // the slot engine's write queue
+
     always_comb begin
-        w_rf_req  = |(w_rg & {w_dr_req, w_c_reg, w_br_req});
         w_rf_idx  = i_b_ofs[11:2];
         w_rf_we   = i_b_we;
         w_rf_be   = i_b_be;
@@ -194,6 +201,9 @@ module ss_scsp
             w_rf_be   = w_dr_be;
             w_rf_wdat = w_dr_wdat;
         end
+        // a write to the slots or MVOL waits while the slot engine's queue is full
+        w_rf_req  = |(w_rg & {w_dr_req, w_c_reg, w_br_req}) &&
+                    !(w_rf_we && w_rf_idx <= 10'h100 && w_q_full);
     end
 
     ss_regfile #(.WORDS(1024)) u_regs
@@ -204,7 +214,7 @@ module ss_scsp
         .i_be    ( w_rf_be    ),
         .i_wdat  ( w_rf_wdat  ),
         .o_ready ( w_rf_ready ),
-        .o_rdat  ( w_rf_rdat  ));
+        .o_rdat  ( w_rf_rdat0 ));
 
     // ss_regfile takes a cycle when it is asked and not answering
     wire w_rf_take = w_rf_req && !w_rf_ready;
@@ -212,13 +222,28 @@ module ss_scsp
 
     assign w_cr_ready = w_rg[1] && w_rf_ready;
 
+    // what the slot engine adds to the registers' reads
+    logic [4:0]  r_mslc;
+    logic [3:0]  w_ca;
+    logic [31:0] w_sous;
+    always_ff @(posedge i_clk)
+        if (!i_rst_n) r_mslc <= '0;
+        else if (w_rf_take && w_rf_we && w_rf_idx == 10'h102 && w_rf_be[3])
+            r_mslc <= w_rf_wdat[31:27];
+    always_comb begin
+        w_rf_rdat = w_rf_rdat0;
+        if (r_ridx < 10'h100 && r_ridx[2:0] == 3'd0) w_rf_rdat[28] = 1'b0;     // KYONEX
+        if (r_ridx == 10'h102) w_rf_rdat[31:16] = {5'd0, w_ca, 7'd0};         // MSLC, CA
+        if (r_ridx[9:5] == 5'b01100) w_rf_rdat = w_sous;                      // H'600-H'67F
+    end
+
     //-----------------------------------------------------------------------------------
     // The common registers' behaviour
     //-----------------------------------------------------------------------------------
     logic        w_dm_req, w_dm_we;
     logic [18:0] w_dm_adr;
     logic [15:0] w_dm_wdat;
-    logic [2:0]  w_mg;                          // sound RAM's grant
+    logic [3:0]  w_mg;                          // sound RAM's grant
     logic        w_smp;                         // a sample: the slots' pace (step 3)
 
     ss_scsp_ctl u_ctl
@@ -276,15 +301,18 @@ module ss_scsp
         .i_mem_ready ( w_bm_ready          ),
         .i_mem_rdat  ( i_mem_rdat          ));
 
-    ss_arb #(.N(3)) u_marb
-    (   .i_clk   ( i_clk                         ),
-        .i_rst_n ( i_rst_n                       ),
-        .i_req   ( {w_dm_req, w_c_ram, w_bm_req} ),
-        .i_ready ( i_mem_ready                   ),
-        .o_gnt   ( w_mg                          ));
+    logic        w_sm_req;                      // the slot engine (master 3)
+    logic [18:0] w_sm_adr;
+
+    ss_arb #(.N(4)) u_marb
+    (   .i_clk   ( i_clk                                   ),
+        .i_rst_n ( i_rst_n                                 ),
+        .i_req   ( {w_sm_req, w_dm_req, w_c_ram, w_bm_req} ),
+        .i_ready ( i_mem_ready                             ),
+        .o_gnt   ( w_mg                                    ));
 
     always_comb begin
-        o_mem_req  = |(w_mg & {w_dm_req, w_c_ram, w_bm_req});
+        o_mem_req  = |(w_mg & {w_sm_req, w_dm_req, w_c_ram, w_bm_req});
         o_mem_adr  = w_bm_adr;
         o_mem_we   = w_bm_we;
         o_mem_be   = w_bm_be;
@@ -299,6 +327,10 @@ module ss_scsp
             o_mem_we   = w_dm_we;
             o_mem_be   = 2'b11;
             o_mem_wdat = w_dm_wdat;
+        end else if (w_mg[3]) begin
+            o_mem_adr  = w_sm_adr;
+            o_mem_we   = 1'b0;
+            o_mem_be   = 2'b11;
         end
     end
     assign w_bm_ready = w_mg[0] && i_mem_ready;
@@ -308,13 +340,35 @@ module ss_scsp
     assign o_b_ready  = i_b_sel ? (w_rg[0] && w_rf_ready) : w_ram_ready;
     assign o_b_rdat   = i_b_sel ? w_rdat : w_ram_rdat;
 
-    // Gate 7 step 3: the slots; silence until then
     //-----------------------------------------------------------------------------------
-    assign o_smp_ce   = 1'b0;
-    assign o_l        = '0;
-    assign o_r        = '0;
+    // The slots and the direct mix
+    //-----------------------------------------------------------------------------------
+    logic [7:0]  w_ovr;
 
-    wire unused = &{1'b0, w_smp, i_cdda_ce, i_cdda_l, i_cdda_r, w_adr[23:21],
-                    w_adr[19], w_halt_n};
+    ss_scsp_slot u_slot
+    (   .i_clk     ( i_clk                                            ),
+        .i_rst_n   ( i_rst_n                                          ),
+        .i_smp     ( w_smp                                            ),
+        .i_wr      ( w_rf_take && w_rf_we && w_rf_idx <= 10'h100      ),
+        .i_idx     ( w_rf_idx[8:0]                                    ),
+        .i_be      ( w_rf_be                                          ),
+        .i_wdat    ( w_rf_wdat                                        ),
+        .o_full    ( w_q_full                                         ),
+        .o_m_req   ( w_sm_req                                         ),
+        .o_m_adr   ( w_sm_adr                                         ),
+        .i_m_ready ( w_mg[3] && i_mem_ready                           ),
+        .i_m_rdat  ( i_mem_rdat                                       ),
+        .i_mslc    ( r_mslc                                           ),
+        .o_ca      ( w_ca                                             ),
+        .i_sidx    ( r_ridx[4:0]                                      ),
+        .o_sous    ( w_sous                                           ),
+        .o_smp_ce  ( o_smp_ce                                         ),
+        .o_l       ( o_l                                              ),
+        .o_r       ( o_r                                              ),
+        .o_ovr     ( w_ovr                                            ));
+
+    // the CD's audio (EXTS) goes through the DSP's mixer: step 5
+    wire unused = &{1'b0, i_cdda_ce, i_cdda_l, i_cdda_r, w_adr[23:21], w_adr[19],
+                    w_halt_n, w_ovr};
 endmodule
 `default_nettype wire

@@ -18,6 +18,10 @@
 //      With +SND=1 it runs Gate 7 step 1 (doc/SS_GATE7.md, sw/cpu/snd.S, make snd_cpu):
 //      the SCU's DMA is not used, so scu_owner is left out, and the checks below are made.
 //      Sound RAM then answers after 0 to +SLAT clocks (0: at once, as before).
+//      +SND=3 is Gate 7 step 3 (sw/cpu/snd_pcm.S, make scsp_samples): the bench writes
+//      the slot engine's every output sample and applied register write to +PCMLOG, the
+//      sound stack as it was at the last sample to +PCMSTK and sound RAM to +PCMRAM, for
+//      sw/tools/scsp_ref.py; snd_pcm checks that no sample tick found the engine busy.
 //      +SND=2 is Gate 7 step 2 (sw/cpu/snd_irq.S, make snd_irq): snd_cpu is left out and
 //      snd_timer is made instead.
 //
@@ -35,6 +39,7 @@
 //                    after each SNDON, none while held in reset; it and the B-bus both
 //                    asked for sound RAM on the same clock at least once
 //        snd_hold    a sound RAM cycle doesn't change while it waits for ready
+//        snd_pcm     (+SND=3) samples and writes logged; the slot engine never late
 //        snd_timer   (+SND=2) each timer request comes (255 - TIMx) x 2^TxCTL samples
 //                    after its TIMx write, or 256 x 2^TxCTL after its last request;
 //                    timer A requested with each TACTL 0-7; the 68000 took interrupts
@@ -202,6 +207,41 @@ module ss_scu_sys_tb;
         iack_q <= !dut.u_scsp.w_as_n && dut.u_scsp.w_fc == 3'b111;
     end
 
+    // +SND=3: the slot engine's samples and writes, for sw/tools/scsp_ref.py
+    int          pcm_fd = 0, pcm_ticks = 0, pcm_writes = 0;
+    logic [15:0] pcm_stk [64];
+    always @(posedge clk) if (rst_n && snd == 3 && pcm_fd != 0) begin
+        if (dut.u_scsp.o_smp_ce) begin
+            $fdisplay(pcm_fd, "O %04x %04x", dut.u_scsp.o_l, dut.u_scsp.o_r);
+            pcm_ticks++;
+            for (int w = 0; w < 32; w++) begin
+                pcm_stk[2 * w]     = dut.u_scsp.u_slot.r_stk_e[w];
+                pcm_stk[2 * w + 1] = dut.u_scsp.u_slot.r_stk_o[w];
+            end
+        end
+        if (dut.u_scsp.u_slot.w_apply) begin
+            $fdisplay(pcm_fd, "W %03x %x %08x", dut.u_scsp.u_slot.w_ap_idx,
+                      dut.u_scsp.u_slot.w_ap_be, dut.u_scsp.u_slot.w_ap_wdat);
+            pcm_writes++;
+        end
+    end
+
+    task automatic pcm_dump();
+        string f;
+        int    fd;
+        $fclose(pcm_fd);
+        if ($value$plusargs("PCMSTK=%s", f)) begin
+            fd = $fopen(f, "w");
+            for (int w = 0; w < 64; w++) $fdisplay(fd, "%04x", pcm_stk[w]);
+            $fclose(fd);
+        end
+        if ($value$plusargs("PCMRAM=%s", f)) begin
+            fd = $fopen(f, "wb");
+            for (int a = 0; a < 524288; a++) $fwrite(fd, "%c", sm[a]);
+            $fclose(fd);
+        end
+    endtask
+
     // Memories: BIOS (512 KB), WRAM-L and WRAM-H (1 MB each); backup RAM reads 0.
     logic [31:0] bios  [131072];
     logic [31:0] wraml [262144];
@@ -283,6 +323,10 @@ module ss_scu_sys_tb;
         void'($value$plusargs("DOT=%d", dot));
         void'($value$plusargs("STAY=%d", stay));
         void'($value$plusargs("SND=%d", snd));
+        if (snd == 3) begin
+            string f;
+            if ($value$plusargs("PCMLOG=%s", f)) pcm_fd = $fopen(f, "w");
+        end
         void'($value$plusargs("SLAT=%d", slat));
         for (int k = 0; k < 131072; k++) bios[k] = '0;
         for (int k = 0; k < 262144; k++) begin wraml[k] = '0; wramh[k] = '0; end
@@ -312,6 +356,13 @@ module ss_scu_sys_tb;
             if (t_checked == 0 || t_wrong != 0 || t_ctl_seen != 8'hFF || iacks[2] == 0 ||
                 iacks[3] == 0 || iacks[4] == 0 || iacks[6] == 0 || iacks[1] != 0 ||
                 iacks[5] != 0 || iacks[7] != 0) fail("snd_timer");
+        end else if (snd == 3) begin
+            $display("check snd_pcm: 68000 RESULT %04x STEP %0d; %0d samples and %0d slot register writes logged; %0d ticks found the slot engine busy",
+                     {sm[19'h7FF02], sm[19'h7FF03]}, {sm[19'h7FF08], sm[19'h7FF09]},
+                     pcm_ticks, pcm_writes, dut.u_scsp.u_slot.o_ovr);
+            if (pcm_fd != 0) pcm_dump();
+            if (pcm_ticks == 0 || pcm_writes == 0 || dut.u_scsp.u_slot.o_ovr != 0)
+                fail("snd_pcm");
         end else begin
             $display("check snd_cpu: 68000 RESULT %04x STEP %0d RUNS %0d; cycles to sound RAM %0d, %0d, to the registers %0d, %0d (first and second SNDON), %0d while in reset; both asked %0d times",
                      {sm[19'h7FF02], sm[19'h7FF03]}, {sm[19'h7FF08], sm[19'h7FF09]},
