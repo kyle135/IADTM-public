@@ -17,7 +17,7 @@
 //                   26.8465 MHz. Never on two clocks in a row, also across a CKCHG, as
 //                   D7's two-clock paths need.
 //        i_ce_dot   every fourth i_ce_sys: the VDP2's dot clock (6.71 or 7.16 MHz)
-//        i_ce_scsp  22.5792 MHz; i_ce_68k every other i_ce_scsp (11.2896 MHz)
+//        i_ce_scsp  22.5792 MHz; i_ce_68k with it (a bus state each, two a 68000 clock: 11.2896 MHz)
 //        i_ce_smpc  4 MHz
 //
 //      The DDR (BASE, then as ss_ddr lays it out): BIOS at BASE, WRAM-L +1 MB, WRAM-H
@@ -148,7 +148,7 @@ module ss_zed_core
     // Clock enables
     //-----------------------------------------------------------------------------------
     logic [31:0] r_acc_sys, r_acc_scsp, r_acc_smpc;
-    logic        r_ce_sys, r_ce_dot, r_ce_scsp, r_ce_68k, r_ce_smpc, r_68k_ph;
+    logic        r_ce_sys, r_ce_dot, r_ce_scsp, r_ce_68k, r_ce_smpc;
     logic [1:0]  r_dot_ph;
 
     wire  [32:0] w_sys  = {1'b0, r_acc_sys}  + {1'b0, INC_SYS320};
@@ -160,7 +160,7 @@ module ss_zed_core
         if (!i_rst_n) begin
             r_acc_sys <= '0; r_acc_scsp <= '0; r_acc_smpc <= '0;
             r_ce_sys <= 1'b0; r_ce_dot <= 1'b0; r_ce_scsp <= 1'b0; r_ce_68k <= 1'b0;
-            r_ce_smpc <= 1'b0; r_68k_ph <= 1'b0; r_dot_ph <= '0; o_ce_count <= '0;
+            r_ce_smpc <= 1'b0; r_dot_ph <= '0; o_ce_count <= '0;
         end else begin
             r_acc_sys  <= w_sys[31:0];
             r_acc_scsp <= w_scsp[31:0];
@@ -170,8 +170,7 @@ module ss_zed_core
             if (w_sys_ce) r_dot_ph <= r_dot_ph + 2'd1;
             if (r_ce_sys) o_ce_count <= o_ce_count + 32'd1;
             r_ce_scsp  <= w_scsp[32];
-            r_ce_68k   <= w_scsp[32] && r_68k_ph;
-            if (w_scsp[32]) r_68k_ph <= !r_68k_ph;
+            r_ce_68k   <= w_scsp[32];          // one bus state; the CPU clock is two
             r_ce_smpc  <= w_smpc[32];
         end
     end

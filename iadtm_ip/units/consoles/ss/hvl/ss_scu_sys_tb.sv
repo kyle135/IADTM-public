@@ -15,6 +15,10 @@
 //      sound RAM as bytes, answered at once; the cartridge (CS0) reads a pattern of its
 //      address and ignores writes.
 //
+//      With +SND=1 it runs Gate 7 step 1 (doc/SS_GATE7.md, sw/cpu/snd.S, make snd_cpu):
+//      the SCU's DMA is not used, so scu_owner is left out, and the checks below are made.
+//      Sound RAM then answers after 0 to +SLAT clocks (0: at once, as before).
+//
 //      With +FRAMES=<n> it also saves VDP2's frames (Gate 5 step 6, sw/cpu/vdp2.S, make
 //      vdp2_frames): the first whole frame after the program's step (PHASE) becomes k goes
 //      to frame<k>.rgb, for k = 1 to n, as R, G, B bytes; vdp2_frames.py compares them.
@@ -25,6 +29,10 @@
 //        scu_owner   the SCU's DMA (C-bus master 0) made C-bus cycles
 //        frames      every frame was saved whole, its step unchanged (+FRAMES)
 //        scu_hold    a C-bus cycle doesn't change while it waits for ready
+//        snd_cpu     (+SND) the 68000 made bus cycles to sound RAM and to the registers
+//                    after each SNDON, none while held in reset; it and the B-bus both
+//                    asked for sound RAM on the same clock at least once
+//        snd_hold    a sound RAM cycle doesn't change while it waits for ready
 //      Failures accumulate; a nonzero count ends with $fatal.
 //  Date:        2026-12-17
 //---------------------------------------------------------------------------------------
@@ -43,7 +51,7 @@ module ss_scu_sys_tb;
     always #5 clk = ~clk;
 
     int unsigned ce_gap = 0, lat = 0, timeout = 4000000, trace = 0;
-    int unsigned frames = 0, dot = 2, stay = 0;
+    int unsigned frames = 0, dot = 2, stay = 0, snd = 0, slat = 0;
     string rom_file = "scu.hex";
 
     // i_ce_sys: one clock in 2 to 2 + ce_gap. The other enables as in ss_tb.
@@ -61,7 +69,7 @@ module ss_scu_sys_tb;
     int unsigned n = 0;
     always @(posedge clk) n <= n + 1;
     wire ce_dot = (n % dot == dot - 1);
-    wire ce_scsp = n[0], ce_68k = (n[1:0] == 2'd3);
+    wire ce_scsp = n[0], ce_68k = n[0];
     wire ce_smpc = (n[3:0] == 4'd15);
 
     logic        v1_req, v1_we, v1_gnt, v1_rvalid, v1_rlast;
@@ -87,9 +95,13 @@ module ss_scu_sys_tb;
     // even byte (bits 15-8). The cartridge reads a pattern of its address.
     logic [7:0]  sm  [524288];
     wire  [15:0] s_rdat  = {sm[{s_adr[18:1], 1'b0}], sm[{s_adr[18:1], 1'b1}]};
+    int unsigned s_cnt = 0;                     // clocks left before ready (+SLAT)
+    wire         s_ready = s_req && s_cnt == 0;
     wire  [31:0] cart_rdat = {cart_ofs[15:2], 2'b00, ~cart_ofs[15:2], 2'b11} ^ 32'h5A3C_96E1;
     always @(posedge clk) begin
-        if (s_req && s_we) begin
+        if (s_req && !s_ready) s_cnt <= s_cnt - 1;
+        if (s_ready) s_cnt <= $urandom_range(0, slat);
+        if (s_ready && s_we) begin
             if (s_be[1]) sm[{s_adr[18:1], 1'b0}] <= s_wdat[15:8];
             if (s_be[0]) sm[{s_adr[18:1], 1'b1}] <= s_wdat[7:0];
         end
@@ -109,7 +121,7 @@ module ss_scu_sys_tb;
         .i_v1mem_gnt(v1_gnt), .i_v1mem_rvalid(v1_rvalid), .i_v1mem_rlast(v1_rlast),
         .i_v1mem_rdat(v1_rdat),
         .o_smem_req(s_req), .o_smem_adr(s_adr), .o_smem_we(s_we), .o_smem_be(s_be),
-        .o_smem_wdat(s_wdat), .i_smem_ready(s_req), .i_smem_rdat(s_rdat),
+        .o_smem_wdat(s_wdat), .i_smem_ready(s_ready), .i_smem_rdat(s_rdat),
         .o_cdmem_req(cd_req), .o_cdmem_adr(cd_adr), .o_cdmem_we(cd_we),
         .o_cdmem_be(cd_be), .o_cdmem_wdat(cd_wdat), .i_cdmem_ready(cd_req),
         .i_cdmem_rdat(16'h0),
@@ -130,6 +142,23 @@ module ss_scu_sys_tb;
         errors++;
         if (errors <= 20) $display("FAIL %s at %0t", s, $time);
     endtask
+
+    // +SND: the 68000's cycles, counted by SNDON (1, 2); the sound RAM port held.
+    int   c_ram[3] = '{0, 0, 0}, c_reg[3] = '{0, 0, 0}, c_held = 0, both_asked = 0, sndons = 0;
+    logic snd_on_q = 1'b0, s_wait_q = 1'b0;
+    logic [18:0] s_adr_q; logic s_we_q; logic [1:0] s_be_q; logic [15:0] s_wdat_q;
+    always @(posedge clk) if (rst_n) begin
+        if (dut.w_snd_on && !snd_on_q) sndons = sndons + 1;
+        snd_on_q <= dut.w_snd_on;
+        if (dut.u_scsp.w_c_ram && dut.u_scsp.w_cm_ready) c_ram[sndons > 2 ? 2 : sndons]++;
+        if (dut.u_scsp.w_c_reg && dut.u_scsp.w_cr_ready) c_reg[sndons > 2 ? 2 : sndons]++;
+        if (!dut.w_snd_on && !dut.u_scsp.w_as_n) c_held++;
+        if (dut.u_scsp.w_c_ram && dut.u_scsp.w_bm_req) both_asked++;
+        if (s_wait_q && (!s_req || s_adr != s_adr_q || s_we != s_we_q || s_be != s_be_q ||
+                         (s_we && s_wdat != s_wdat_q))) fail("snd_hold");
+        s_wait_q <= s_req && !s_ready;
+        s_adr_q <= s_adr; s_we_q <= s_we; s_be_q <= s_be; s_wdat_q <= s_wdat;
+    end
 
     // Memories: BIOS (512 KB), WRAM-L and WRAM-H (1 MB each); backup RAM reads 0.
     logic [31:0] bios  [131072];
@@ -211,12 +240,15 @@ module ss_scu_sys_tb;
         void'($value$plusargs("FRAMES=%d", frames));
         void'($value$plusargs("DOT=%d", dot));
         void'($value$plusargs("STAY=%d", stay));
+        void'($value$plusargs("SND=%d", snd));
+        void'($value$plusargs("SLAT=%d", slat));
         for (int k = 0; k < 131072; k++) bios[k] = '0;
         for (int k = 0; k < 262144; k++) begin wraml[k] = '0; wramh[k] = '0; end
         for (int k = 0; k < 524288; k++) sm[k] = '0;
         wramh[I_CFG] = stay;
         $readmemh(rom_file, bios);
-        $display("ss_scu_sys_tb: ROM %s, CE_GAP %0d, LAT %0d", rom_file, ce_gap, lat);
+        $display("ss_scu_sys_tb: ROM %s, CE_GAP %0d, LAT %0d, SLAT %0d", rom_file, ce_gap,
+                 lat, slat);
         repeat (8) @(posedge clk);
         rst_n <= 1'b1;
         while (wramh[I_STAT_M] == 0 && clocks < timeout) begin
@@ -228,8 +260,17 @@ module ss_scu_sys_tb;
         $display("check scu_result: STAT_M %08x at step %0d after %0d clocks, %0d memory cycles",
                  wramh[I_STAT_M], wramh[I_PHASE], done_at, cycles);
         if (wramh[I_STAT_M] != 1) fail("scu_result");
-        $display("check scu_owner: %0d C-bus cycles by the SCU's DMA", dma_cycles);
-        if (dma_cycles == 0) fail("scu_owner");
+        if (snd == 0) begin
+            $display("check scu_owner: %0d C-bus cycles by the SCU's DMA", dma_cycles);
+            if (dma_cycles == 0) fail("scu_owner");
+        end else begin
+            $display("check snd_cpu: 68000 RESULT %04x STEP %0d RUNS %0d; cycles to sound RAM %0d, %0d, to the registers %0d, %0d (first and second SNDON), %0d while in reset; both asked %0d times",
+                     {sm[19'h7FF02], sm[19'h7FF03]}, {sm[19'h7FF08], sm[19'h7FF09]},
+                     {sm[19'h7FF00], sm[19'h7FF01]}, c_ram[1], c_ram[2], c_reg[1], c_reg[2],
+                     c_held, both_asked);
+            if (c_ram[1] == 0 || c_ram[2] == 0 || c_reg[1] == 0 || c_reg[2] == 0 ||
+                c_held != 0 || both_asked == 0) fail("snd_cpu");
+        end
         if (frames != 0) $display("check frames: %0d of %0d saved", saved, frames);
         if (saved != int'(frames)) fail("frames");
         if (errors != 0) $fatal(1, "ss_scu_sys_tb: %0d failures", errors);

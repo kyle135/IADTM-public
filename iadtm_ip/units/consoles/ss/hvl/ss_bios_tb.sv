@@ -50,9 +50,12 @@
 //        bios_vdp2_frame  the frame and the state were saved (+VDP2_VB)
 //        bios_snd    sound RAM cycles reached the DDR, and the model's sound RAM
 //                    holds what the BIOS's test wrote (not all zero)
+//        bios_68k    (a log, not a check; Gate 7 step 1) the 68000's bus cycles, its
+//                    reads and writes of the registers, and the eight program
+//                    addresses it fetched most: where the BIOS's sound driver waits
 //      The run passes when bios_vdp2 and bios_menu (and bios_slave with +SLAVE=1) have
 //      happened, and bios_ddr holds.
-//  Date:        2026-12-23 (Gate 9 step 2: the pad)
+//  Date:        2026-12-23 (Gate 9 step 2: the pad; Gate 7 step 1: the 68000's log)
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 `default_nettype none
@@ -77,7 +80,7 @@ module ss_bios_tb;
     logic        clk352;
     logic [31:0] acc_sys = '0, acc_scsp = '0, acc_smpc = '0;
     logic        ce_sys = 1'b0, ce_dot = 1'b0, ce_scsp = 1'b0, ce_68k = 1'b0;
-    logic        ce_smpc = 1'b0, ph_68k = 1'b0;
+    logic        ce_smpc = 1'b0;
     logic [1:0]  ph_dot = '0;
     wire  [32:0] w_sys  = {1'b0, acc_sys}  + {1'b0, INC_SYS320};
     wire  [32:0] w_scsp = {1'b0, acc_scsp} + {1'b0, INC_SCSP};
@@ -91,8 +94,7 @@ module ss_bios_tb;
         ce_dot   <= w_sys_ce && ph_dot == 2'd3;
         if (w_sys_ce) ph_dot <= ph_dot + 2'd1;
         ce_scsp  <= w_scsp[32];
-        ce_68k   <= w_scsp[32] && ph_68k;
-        if (w_scsp[32]) ph_68k <= !ph_68k;
+        ce_68k   <= w_scsp[32];             // a 68000 bus state: 11.2896 MHz CPU
         ce_smpc  <= w_smpc[32];
     end
 
@@ -469,6 +471,34 @@ module ss_bios_tb;
         if (dut.u_smpc.w_go && dut.u_smpc.i_wdat == 8'h10 && dut.u_smpc.r_ireg[1][3]) n_pen++;
     end
 
+    // The 68000 (Gate 7 step 1): its cycles and where it fetches.
+    int unsigned k_cycles = 0, k_reg_rd = 0, k_reg_wr = 0;
+    int unsigned k_fetch[int];
+    logic        k_as_q = 1'b1;
+    always @(posedge clk) begin
+        if (!dut.u_scsp.w_as_n && k_as_q) begin
+            k_cycles++;
+            if (dut.u_scsp.w_fc[1:0] == 2'b10) k_fetch[{dut.u_scsp.w_adr[19:1], 1'b0}]++;
+            else if (dut.u_scsp.w_adr[20]) begin
+                if (dut.u_scsp.w_rd_wr_n) k_reg_rd++; else k_reg_wr++;
+            end
+        end
+        k_as_q <= dut.u_scsp.w_as_n;
+    end
+    task automatic log_68k();
+        int unsigned left[int];
+        string s = "";
+        left = k_fetch;
+        for (int k = 0; k < 8 && left.size() > 0; k++) begin
+            int best = 0, best_n = -1;
+            foreach (left[a]) if (int'(left[a]) > best_n) begin best = a; best_n = left[a]; end
+            s = {s, $sformatf(" %05x(%0d)", best, best_n)};
+            left.delete(best);
+        end
+        $display("check bios_68k: %0d bus cycles, registers read %0d and written %0d, %0d program addresses; most fetched:%s",
+                 k_cycles, k_reg_rd, k_reg_wr, k_fetch.size(), s);
+    endtask
+
     int errors = 0;
     initial begin
         void'($value$plusargs("BIOS=%s", bios_file));
@@ -511,6 +541,7 @@ module ss_bios_tb;
         $display("check bios_snd: %0d sound RAM and %0d VDP1 cycles through the DDR, %0d sound RAM bytes not 0",
                  n_snd, n_v1, n_snd_nz);
         if (n_snd == 0 || n_snd_nz == 0) begin errors++; $display("FAIL bios_snd"); end
+        log_68k();
         if (u_mem.n_proto != 0 || u_mem.n_bad != 0 || d_err) begin
             errors++; $display("FAIL bios_ddr");
         end

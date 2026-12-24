@@ -268,6 +268,29 @@ scu_dma:
 	cd $(SS_SCU_DMA_DIR) && sim/Vss_scu_sys_tb +ROM=scu.hex && \
 	    sim/Vss_scu_sys_tb +ROM=scu.hex +CE_GAP=3 +LAT=7 +verilator+seed+13
 
+# Gate 7 step 1 (doc/SS_GATE7.md): the sound CPU. sw/snd/snd_test.s (the 68000's own
+# test, assembled with vasm) is attached to sw/cpu/snd.S at H'4000 of the BIOS slot; the
+# master copies it to sound RAM, starts the 68000 with SNDON, checks what it wrote, then
+# SNDOFF and SNDON again; on hvl/ss_scu_sys_tb.sv, with sound RAM answering at once and
+# then after 0 to +SLAT clocks.
+SS_SND_DIR := obj_ss_snd
+VASM       ?= $(firstword $(wildcard $(IADTM_IP_DIRECTORY)/units/cpu/mot_68000/sw/tools/vasm/vasmm68k_mot) \
+                $(IADTM_IP_DIRECTORY)/units/cpu/mot_68000/sw/bin/vasm)
+snd_cpu:
+	mkdir -p $(SS_SND_DIR)
+	$(VASM) -Fbin -m68000 -no-opt -quiet -o $(SS_SND_DIR)/snd_test.bin \
+	    $(SS_DIRECTORY)/sw/snd/snd_test.s
+	$(PYTHON) $(SS_DIRECTORY)/sw/tools/mk_ss_rom.py snd --out $(SS_SND_DIR)/snd.hex \
+	    --build $(SS_SND_DIR)/programs --cross $(SH_CROSS) \
+	    --attach $(SS_SND_DIR)/snd_test.bin@4000
+	$(VERILATOR) --binary --sv --timing --top-module ss_scu_sys_tb \
+	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
+	    $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir $(SS_SND_DIR)/sim -o Vss_scu_sys_tb \
+	    $(VERILOG_HDL_FILES) $(SS_HVL_DIRECTORY)/ss_v1mem_model.sv \
+	    $(SS_HVL_DIRECTORY)/ss_scu_sys_tb.sv
+	cd $(SS_SND_DIR) && sim/Vss_scu_sys_tb +ROM=snd.hex +SND=1 && \
+	    sim/Vss_scu_sys_tb +ROM=snd.hex +SND=1 +CE_GAP=3 +LAT=7 +SLAT=9 +verilator+seed+17
+
 # Gate 5 step 6 (doc/SS_GATE5.md): sw/cpu/vdp2.S on the whole top, four VDP2 pictures set
 # up by the SH-2 and the SCU's DMA; each frame compared with the reference model's.
 SS_VDP2_FRAMES_DIR := obj_ss_vdp2_frames
@@ -433,7 +456,7 @@ vdp1_scenes:
 	for n in 1 2 3; do grep -hE 'FAIL|check' $(VDP1_OBJ)/run$$n.log; \
 	    grep -h '^PASS' $(VDP1_OBJ)/run$$n.log || rc=1; done; exit $$rc
 
-.PHONY: help sim vdp1_ref vdp1_scenes vdp2_ref vdp2_scenes top_lint ss_dual bios_check bios_pad cdb_probe cdb_probe_screen scu_probe ss_smpc ss_devregs scu_dma vdp2_frames vdp1_frames scu_dsp_ref scu_dsp_trace sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
+.PHONY: help sim snd_cpu vdp1_ref vdp1_scenes vdp2_ref vdp2_scenes top_lint ss_dual bios_check bios_pad cdb_probe cdb_probe_screen scu_probe ss_smpc ss_devregs scu_dma vdp2_frames vdp1_frames scu_dsp_ref scu_dsp_trace sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
 
 # Gate 3 step 6: the CD block probe (sw/cdb_probe), run on the user's Saturn. cdb_probe
 # builds cdb_probe.bin for H'0600_4000 with sh-elf GCC; cdb_probe_screen checks its
@@ -498,6 +521,7 @@ help:
 	@echo "  scu_dsp_trace        - Gate 4: the SCU DSP in RTL against its reference model"
 	@echo "  bios_check BIOS=<f>  - Gate 3: the user's BIOS on the whole top, to its menu loop"
 	@echo "  bios_pad BIOS=<f>    - Gate 9: the BIOS's language screen moved by a pad on port 1"
+	@echo "  snd_cpu              - Gate 7: the 68000's own test from sound RAM, started by the master"
 	@echo "  cdb_probe            - Gate 3: the CD block probe for a real Saturn (needs sh-elf GCC)"
 	@echo "  cdb_probe_screen     - Gate 3: the probe's screen code on the host (PGM pages)"
 	@echo "  sh2_board_sim        - Gate 2: the ZedBoard smoke test's system, one round, Verilator"

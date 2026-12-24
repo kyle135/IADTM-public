@@ -2,7 +2,7 @@
 
 `FEAT-082`, Gate 7 of [`SS_GATES.md`](SS_GATES.md#gate-7-scsp-and-the-sound-cpu).
 Author: Kyle D. Gilsdorf.
-**Status: the plan and its two decisions are confirmed (2026-12-23). No step has started.**
+**Status: step 1 passes in simulation (2026-12-23); its fit build is next. Steps 2-6 not started.**
 
 Today `ss_scsp` is a register file: what is written reads back, and the B-bus reaches sound
 RAM, but nothing sounds and the 68000 waits at its first bus cycle. This gate makes the sound
@@ -83,6 +83,36 @@ updated.
   about 11,000-12,000 LUTs on the ML505 and the image is at 66% LUTs and 82% slices, so this is
   the first measurement of whether the sound block fits ([SS_SCOPE.md](SS_SCOPE.md#fit-checkpoints)).
 
+**Results (2026-12-23):**
+- **The bus.** `ss_scsp`: a 68000 cycle starts at /AS with a data strobe and ends with
+  /DTACK when the data is there. A20 picks sound RAM or the registers, and each of the two
+  has the B-bus and the 68000 as masters, round-robin. The choices without a document are
+  in [`SS_HARDWARE.md`](SS_HARDWARE.md#ss_scsp-the-sound-block), marked VERIFY.
+- **A fix on the way.** `i_ce_68k` came at 11.2896 MHz, but `mot_68000` takes one enable a
+  bus state, two a CPU clock: the 68000 would have run at 5.6 MHz. It now comes with every
+  `i_ce_scsp` (22.5792 MHz) in `ss_zed_core` and every bench. The board bench's clock check
+  wants 22.5792 MHz.
+- **`make snd_cpu`:** `sw/snd/snd_test.s` (vasm) attached to `sw/cpu/snd.S`
+  (`mk_ss_rom.py --attach`) on `ss_scu_sys_tb` (`+SND=1`). PASS with sound RAM answering at
+  once and with 0-9 clocks of latency (`+SLAT=9`, `+CE_GAP=3 +LAT=7`). Both times the
+  68000 passed all its checks: words, bytes, longwords, the top of sound RAM, the
+  registers by word, byte and longword, and the word from the SH-2. The SH-2 saw the 68000's
+  writes, and SNDOFF held it: it wrote nothing in reset. SNDON started it again from its
+  reset vector (RUNS = 2). The 68000 and the B-bus asked for sound RAM on the same clock 44
+  and 1,142 times.
+- **Planted bugs** (in a scratch copy): the 68000's byte lanes swapped stop it at its byte
+  check (RESULT H'BAD3, the SH-2's check H'105); an arbiter that drops its owner fails
+  `snd_hold`, a sound RAM cycle changing while it waits.
+- **`make bios_check`** (US 1.01a): PASS, its frame at V-blank 200 equal to both models'
+  (CRC 4C42B3F3), no DDR error. The BIOS loads its sound driver and gives SNDOFF and SNDON
+  (clocks 53.1 and 55.9 million). The 68000 then makes 3.4 million bus cycles: 33,695
+  register reads and 2,511 writes. It waits in a loop at sound RAM H'011DA-H'011FE, logged as
+  `bios_68k`.
+- **Still passing:** `make top_lint` (no errors, 14 warnings, none in `ss_scsp`); `make ss_smpc`, `make ss_dual`, `make ss_devregs`,
+  `make verilator_all` (12 benches), the board's `make sim_check` (both clock modes and with
+  jitter, the 68000's enable at 22.58 MHz).
+- **Fit:** not measured yet; the board build is next.
+
 ### Step 2: timers, interrupts and DMA
 
 - Timers A, B and C with their prescalers (tables 4.26-4.29), the sample interrupt, the
@@ -130,4 +160,5 @@ updated.
 
 To be filled in as the steps make them. Known now: the DSP's instruction layout (decision 1);
 the envelope's steps, the noise generator, the interpolation's and mixer's rounding
-(decision 2).
+(decision 2). Step 1: the 68000's address decode (A19, A21-A23 not decoded), no fixed wait
+states, round-robin between the B-bus and the 68000 ([`SS_HARDWARE.md`](SS_HARDWARE.md#ss_scsp-the-sound-block)).

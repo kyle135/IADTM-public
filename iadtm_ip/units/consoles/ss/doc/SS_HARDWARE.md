@@ -36,7 +36,8 @@ same clock it sees `req`. Byte enables are big-endian, as on the SH-2: bit 3 is 
 
 One fabric clock, `i_clk`, and clock enables from the board: `i_ce_sys` (the SH-2s, SCU
 and VDP1, 26.8465 or 28.6364 MHz: `o_clk352` from the SMPC says which), `i_ce_dot` (VDP2),
-`i_ce_scsp` (22.5792 MHz), `i_ce_68k` (the 68000's bus states) and `i_ce_smpc`. A clock
+`i_ce_scsp` (22.5792 MHz), `i_ce_68k` (the 68000's bus states: 22.5792 MHz, two to a
+11.2896 MHz CPU clock, as `mot_68000` counts them) and `i_ce_smpc`. A clock
 generator (`ss_clkgen`) comes with the first board build.
 
 ### Resets
@@ -100,11 +101,33 @@ has an interrupt source yet: `i_irl` is 0 until the SCU's interrupt controller
 (Gate 4). The core's own checks are in its README; here, `ss_tb` boots the master
 from a small BIOS.
 
+## `ss_scsp`: the sound block
+
+Gate 7 ([`SS_GATE7.md`](SS_GATE7.md)). Step 1: the sound CPU. `mot_68000` runs from sound
+RAM, held in reset until the SMPC's SNDON and again at SNDOFF.
+
+- **Its bus:** a cycle starts when /AS and a data strobe are low and ends with /DTACK as soon
+  as the data is there. A20 = 0 is sound RAM, A20 = 1 the registers (manual 1.1, table 1.1).
+  An interrupt acknowledge answers 0 until step 2.
+- **Two masters:** sound RAM (one 16-bit port, `o_mem_*`) and the registers (an
+  `ss_regfile`, still without behaviour) each go to the B-bus or the 68000: a free port to
+  whichever asks, to the one not served last when both do. A B-bus longword is two sound
+  RAM cycles, and a 68000 cycle may come between them. A port whose master's request goes
+  away (SNDOFF in the middle of a cycle) is freed.
+
+Our choices, marked VERIFY until a document or a console says otherwise:
+
+| Choice | Why |
+| --- | --- |
+| A19 and A21-A23 are not decoded: sound RAM repeats at H'080000, the registers every 4 KB from H'100000, and both again every 2 MB | Table 1.1 gives only the two windows |
+| No fixed wait states for the 68000; it waits only for the memory | The manual gives no access time for the 68000's side |
+| Round-robin between the B-bus and the 68000 | The manual says both reach sound RAM, not in what order |
+
 ## Blocks still idle
 
-`ss_vdp2` (Gates 5 and 8),
-`ss_vdp1` (Gate 6), `ss_scsp` (Gate 7; `mot_68000` is instantiated and held in reset),
-`ss_smpc` (Gates 3 and 9) and `ss_cdblock` (Gate 10). Each answers its bus at once with 0.
+In `ss_scsp`, the slots, timers, interrupts, DMA and DSP (Gate 7 steps 2-5): the registers
+keep what is written and nothing sounds. The other blocks are covered gate by gate in
+[`SS_GATES.md`](SS_GATES.md).
 
 ## Checks
 

@@ -3,7 +3,9 @@
 
 Writes it as a $readmemh file of big-endian longwords (the program linked at 0, as
 run_sh2_trace.py builds it), zero-padded to a whole longword; with --bin also as raw
-bytes, for the ZedBoard's DDR.
+bytes, for the ZedBoard's DDR. --attach FILE@OFFSET places FILE's length in bytes (a
+big-endian longword) and then FILE at OFFSET in the image (Gate 7: the 68000's program
+that sw/cpu/snd.S copies to sound RAM).
 """
 
 import argparse
@@ -23,11 +25,22 @@ def main():
     p.add_argument("--bin", help="also write the image as raw bytes (big-endian, as the "
                    "DDR holds it on the ZedBoard)")
     p.add_argument("--cross", default="sh-elf-")
+    p.add_argument("--attach", action="append", default=[], metavar="FILE@OFFSET",
+                   help="place FILE's length and bytes at OFFSET (hex) in the image")
     args = p.parse_args()
     os.makedirs(args.build, exist_ok=True)
     source = os.path.join(HERE, "..", "cpu", f"{args.program}.S")
     image = assemble(source, os.path.join(args.build, args.program), args.cross)
     print(f"{args.program}: {len(image)} bytes")
+    for item in args.attach:
+        path, _, where = item.rpartition("@")
+        offset = int(where, 16)
+        if offset < len(image):
+            sys.exit(f"--attach {item}: the program ends at {len(image):#x}")
+        with open(path, "rb") as f:
+            data = f.read()
+        image = image.ljust(offset, b"\0") + len(data).to_bytes(4, "big") + data
+        print(f"{args.program}: attached {path} ({len(data)} bytes) at {offset:#x}")
     image = image.ljust((len(image) + 3) // 4 * 4, b"\0")
     if args.bin:
         with open(args.bin, "wb") as out:

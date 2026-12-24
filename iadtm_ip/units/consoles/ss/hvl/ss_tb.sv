@@ -40,7 +40,7 @@ module ss_tb;
     // Clock enables: system every 2, dot every 2, SCSP every 2, 68000 every 4, SMPC 16.
     int unsigned n = 0;
     always @(posedge clk) n <= n + 1;
-    wire ce_sys = n[0], ce_dot = n[0], ce_scsp = n[0], ce_68k = (n[1:0] == 2'd3);
+    wire ce_sys = n[0], ce_dot = n[0], ce_scsp = n[0], ce_68k = n[0];
     wire ce_smpc = (n[3:0] == 4'd15);
 
     logic        v1_req, v1_we, v1_gnt, v1_rvalid, v1_rlast;

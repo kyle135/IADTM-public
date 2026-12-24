@@ -31,7 +31,7 @@
 //        zed_ddr    no AXI protocol error, no address outside the model, no o_ddr_err
 //        zed_ce     the clock enables: i_ce_sys never on two clocks in a row, at
 //                   26.8465 MHz (o_clk352 is 0 after reset); i_ce_dot on every fourth
-//                   i_ce_sys; i_ce_scsp at 22.5792 MHz, i_ce_68k on every other one;
+//                   i_ce_sys; i_ce_scsp at 22.5792 MHz, i_ce_68k with each (bus states);
 //                   i_ce_smpc at 4 MHz. Each count within 2 of the exact rate's over
 //                   the run.
 //      +CLK352=1 holds o_clk352 at 1 from reset (as CKCHG352 would leave it): i_ce_sys
@@ -172,7 +172,7 @@ module ss_zed_core_tb;
 
     // The clock enables
     longint n_clk = 0, n_sys = 0, n_dot = 0, n_scsp = 0, n_68k = 0, n_smpc = 0;
-    int     sys_since_dot = 0, scsp_since_68k = 0;
+    int     sys_since_dot = 0;
     logic   sys_q = 1'b0;
     always @(posedge clk) if (rst_n) begin
         n_clk++;
@@ -184,12 +184,9 @@ module ss_zed_core_tb;
             if (!dut.r_ce_sys || sys_since_dot != 4) fail("zed_ce: i_ce_dot not on every fourth i_ce_sys");
             sys_since_dot = 0;
         end
-        if (dut.r_ce_scsp) begin n_scsp++; scsp_since_68k++; end
-        if (dut.r_ce_68k) begin
-            n_68k++;
-            if (!dut.r_ce_scsp || scsp_since_68k != 2) fail("zed_ce: i_ce_68k not on every other i_ce_scsp");
-            scsp_since_68k = 0;
-        end
+        if (dut.r_ce_scsp) n_scsp++;
+        if (dut.r_ce_68k) n_68k++;
+        if (dut.r_ce_68k != dut.r_ce_scsp) fail("zed_ce: i_ce_68k not with i_ce_scsp");
         if (dut.r_ce_smpc) n_smpc++;
     end
 
@@ -334,7 +331,7 @@ module ss_zed_core_tb;
         rate("sys",  n_sys,  sys_hz);
         rate("dot",  n_dot,  sys_hz / 4.0);
         rate("scsp", n_scsp, 22.5792e6);
-        rate("68k",  n_68k,  11.2896e6);
+        rate("68k",  n_68k,  22.5792e6);
         rate("smpc", n_smpc, 4.0e6);
         if (errors != 0) $fatal(1, "ss_zed_core_tb: %0d failures", errors);
         $display("ss_zed_core_tb: PASS");
