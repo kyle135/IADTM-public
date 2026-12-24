@@ -244,7 +244,9 @@ hardware that is only roughly right fails again at a later gate.
       `+TRACE=<file>` (a FIFO will do) and run `tools/ip4_trace.py` on it.
 - [x] The same with every power-on test, on the core of `e8f70ccc`: 4D1-3.1 (2026-12-24, 69.6 million
       instructions, 976 exceptions, one interrupt), through its menu, `help`, `printenv` and a disk boot.
-- [ ] The same with 4D1-3.0 and 2.1 (running on 2026-12-24).
+- [x] The same with 4D1-3.0 (2026-12-24): 104.7 million instructions, 976 exceptions, one interrupt, from
+      power-on to `>>`. The session ends there; the disk boot of 3.0 is in the short trace above.
+- [ ] The same with 4D1-2.1 (running on 2026-12-24).
 - [x] The PROM's cache and TLB tests pass on the core, in the whole board (Gate 6,
       `make prom_check`). They needed these changes to it: `BC0F`, which the PROM uses to wait for
       the write buffer (`BC0_ENABLE`), and byte and halfword stores that invalidate the word in
@@ -434,6 +436,7 @@ Gate 10's disk controller is in that image, simulated with a card model. Gates 1
 | 0.9 | 2026-12-17 | `ba9beee9` | Rev -010's Run Diagnostics tried: it loads `sash` from `bootfile` and passes it the root partition's `/stand/ide`. The DS1215 model now keeps the time the PROM writes (it went back to host time, year 2026, which the PROMs reject); new `--rtc` ([revisions](doc/prom_analysis.md#other-revisions)). |
 | 0.10 | 2026-12-17 | `4ae623f3` | Rev -010's Recover System tried: it looks for a tape drive in the inventory, else asks for a network host and boots `sash.IP4` from `bootp()HOST:/dev/tape` with `--m initstate=3`; with no Ethernet board it reports that it can't load and returns to the menu ([revisions](doc/prom_analysis.md#other-revisions)). |
 | 0.30 | 2026-12-24 | `8f9475d7` | Gate 4: the trace also matches on SGI's PROM, 4D1-3.0 and 2.1, with the short set of power-on tests, the monitor and a disk boot. |
+| 0.34 | 2026-12-24 | _pending_ | Gate 4: 4D1-3.0 matches the model with every power-on test, up to its prompt. |
 | 0.33 | 2026-12-24 | `a8b07eb1` | Gate 4: 4D1-3.1 matches the model with every power-on test. The board sets `r3000_caches`' new `ISOLATE_UNCACHED` to 1, its behaviour until now. |
 | 0.32 | 2026-12-24 | `cdc55b75` | Gate 4: the short sessions of 4D1-3.0 and 2.1 match the model on the core of `e8f70ccc` as well. |
 | 0.31 | 2026-12-24 | `8e25fac7` | Every check passes on the core of `e8f70ccc` (`trace_check` with 24 random programs). Model: a 1 written to SR.PE clears it, found by tracing the PROM's cache test. `trace_random.py` writes PE and keeps linking branches out of load delay slots. |
