@@ -5,7 +5,7 @@ The [Saturn core](../../../../iadtm_ip/units/consoles/ss/README.md) on the ZedBo
 D1). The C-bus memories (BIOS, WRAM-L, WRAM-H, backup RAM) are in the Zynq PS's DDR, reached through S_AXI_HP0; the
 processing system is used for nothing but its DDR. Both SH-2s, the SCU, SMPC, VDP1, VDP2, SCSP (its registers and the
 68000) and the CD block's register face run; there is no picture, sound, pad or disc yet (Gates 5-10).
-Since then: the picture (Gates 5-6) and, in simulation, the pads (Gate 9, USB controllers in JC).
+Since then: the picture (Gates 5-6) and the pads (Gate 9: USB controllers in JC; on the board 2026-12-23).
 
 | Field | Value |
 | --- | --- |

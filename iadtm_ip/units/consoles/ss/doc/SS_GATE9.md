@@ -3,9 +3,10 @@
 `FEAT-082`, Gate 9 of [`SS_GATES.md`](SS_GATES.md#gate-9-smpc-peripherals-and-backup-ram).
 Author: Kyle D. Gilsdorf.
 **Status: the pad part's plan and its two decisions are confirmed (2026-12-23). It is taken
-before Gates 7 and 8, at the user's request. Steps 1 (INTBACK's peripheral data) and 2 (the BIOS with a pad) pass in simulation. Step 3's
-build pieces (the USB controllers, `pad.S`, `make read SS_TEST=pad`) pass in simulation; its
-bitstream meets timing; the board run is next.**
+before Gates 7 and 8, at the user's request. Steps 1 (INTBACK's peripheral data) and 2 (the BIOS with a pad) pass in simulation. Step 3, the
+board, passes too (2026-12-23): every Saturn button reads right from a USB controller in JC, and
+the US BIOS goes on past its language screen at a press. Open: the VERIFY items below, a second
+controller on port 2 on the board, backup RAM and the port pins.**
 
 Today the SMPC answers INTBACK with its status (OREG0-15) only, and the ZedBoard has no pad.
 This part of Gate 9 gives INTBACK the peripheral data of two standard pads, and puts the
@@ -131,7 +132,18 @@ Results so far (2026-12-23):
 - `make bit` meets timing (fabric clock WNS +0.091 ns, WHS +0.023 ns; the USB host's 48 MHz
   clock +10.4 ns): 35,184 LUTs (66.1%; +1,347 for the USB host), slices 81.8%, 15,353 registers,
   BRAM 133 of 140 as before, 15 DSPs.
-- Not yet: the board run.
+- **On the board (2026-12-23), the 6.91 bitstream:** `make program SS_TEST=pad`; `pad.S` reads
+  INTBACK every frame (700 reads after 700 frames, no DDR error). With one controller (the
+  SNES-style pad) in JC, port 1 reads H'F1 FFFF at rest and port 2 H'F0 (empty). A watcher
+  sampling H'150 and H'154 over JTAG 17 times a second saw each press alone, in order: Up, Down,
+  Left, Right, Start; the controller's Y, B, A as the Saturn's A, B, C; its L, X, R as X, Y, Z;
+  Select with L as L and Select with R as R (Select alone: nothing). That is all 13 buttons of
+  table 3.10, each as decision 1 says. `make read SS_TEST=pad` names the same.
+- Then `make program SS_BIOS=<US 1.01a>`: the language screen came up, and a press on the pad
+  took the BIOS past it (the user: "I actually just started the console ... looks good"); the
+  master runs at H'0601_2F48 instead of the menu loop, no DDR error.
+- Not checked on the board: a second controller (port 2; the bench covers it), and the highlight
+  moving between languages (the simulation covers it, `make bios_pad`).
 
 ## Decisions marked VERIFY
 
