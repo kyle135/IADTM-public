@@ -18,6 +18,8 @@
 //      With +SND=1 it runs Gate 7 step 1 (doc/SS_GATE7.md, sw/cpu/snd.S, make snd_cpu):
 //      the SCU's DMA is not used, so scu_owner is left out, and the checks below are made.
 //      Sound RAM then answers after 0 to +SLAT clocks (0: at once, as before).
+//      +SND=2 is Gate 7 step 2 (sw/cpu/snd_irq.S, make snd_irq): snd_cpu is left out and
+//      snd_timer is made instead.
 //
 //      With +FRAMES=<n> it also saves VDP2's frames (Gate 5 step 6, sw/cpu/vdp2.S, make
 //      vdp2_frames): the first whole frame after the program's step (PHASE) becomes k goes
@@ -33,6 +35,10 @@
 //                    after each SNDON, none while held in reset; it and the B-bus both
 //                    asked for sound RAM on the same clock at least once
 //        snd_hold    a sound RAM cycle doesn't change while it waits for ready
+//        snd_timer   (+SND=2) each timer request comes (255 - TIMx) x 2^TxCTL samples
+//                    after its TIMx write, or 256 x 2^TxCTL after its last request;
+//                    timer A requested with each TACTL 0-7; the 68000 took interrupts
+//                    at levels 2, 3, 4 and 6 (its acknowledge cycles) and no other
 //      Failures accumulate; a nonzero count ends with $fatal.
 //  Date:        2026-12-17
 //---------------------------------------------------------------------------------------
@@ -160,6 +166,42 @@ module ss_scu_sys_tb;
         s_adr_q <= s_adr; s_we_q <= s_we; s_be_q <= s_be; s_wdat_q <= s_wdat;
     end
 
+    // +SND=2: each timer request against the manual's formula, in samples
+    int   t_since[3] = '{0, 0, 0}, t_val[3] = '{-1, -1, -1};   // -1 none, 256: free-running
+    int   t_checked = 0, t_wrong = 0, iacks[8] = '{0, 0, 0, 0, 0, 0, 0, 0};
+    logic [7:0] t_ctl_seen = '0;
+    logic iack_q = 1'b0;
+    always @(posedge clk) if (rst_n && snd == 2) begin
+        for (int t = 0; t < 3; t++) begin
+            int ctl;
+            ctl = int'(dut.u_scsp.u_ctl.w_ctl[t]);
+            if (dut.u_scsp.u_ctl.w_load[t]) begin
+                t_since[t] = 0;
+                t_val[t]   = int'(dut.u_scsp.u_ctl.w_val[t]);   // TxCTL takes effect with it
+            end else begin
+                if (dut.u_scsp.u_ctl.o_smp) t_since[t]++;
+                if (dut.u_scsp.u_ctl.w_fire[t]) begin
+                    int want;
+                    want = (t_val[t] == 256 ? 256 : 255 - t_val[t]) << ctl;
+                    if (t_val[t] >= 0) begin
+                        t_checked++;
+                        if (t_since[t] != want) begin
+                            t_wrong++;
+                            $display("FAIL snd_timer: timer %c TxCTL %0d after %0d samples, want %0d",
+                                     8'h41 + t, ctl, t_since[t], want);
+                        end
+                        if (t == 0) t_ctl_seen[ctl] = 1'b1;
+                    end
+                    t_since[t] = 0;
+                    t_val[t]   = 256;
+                end
+            end
+        end
+        if (!dut.u_scsp.w_as_n && dut.u_scsp.w_fc == 3'b111 && !iack_q)
+            iacks[dut.u_scsp.w_adr[3:1]]++;
+        iack_q <= !dut.u_scsp.w_as_n && dut.u_scsp.w_fc == 3'b111;
+    end
+
     // Memories: BIOS (512 KB), WRAM-L and WRAM-H (1 MB each); backup RAM reads 0.
     logic [31:0] bios  [131072];
     logic [31:0] wraml [262144];
@@ -263,6 +305,13 @@ module ss_scu_sys_tb;
         if (snd == 0) begin
             $display("check scu_owner: %0d C-bus cycles by the SCU's DMA", dma_cycles);
             if (dma_cycles == 0) fail("scu_owner");
+        end else if (snd == 2) begin
+            $display("check snd_timer: %0d requests timed, %0d wrong; timer A's TACTL seen %b; 68000 acknowledges by level %p; its RESULT %04x STEP %0d",
+                     t_checked, t_wrong, t_ctl_seen, iacks, {sm[19'h7FF02], sm[19'h7FF03]},
+                     {sm[19'h7FF08], sm[19'h7FF09]});
+            if (t_checked == 0 || t_wrong != 0 || t_ctl_seen != 8'hFF || iacks[2] == 0 ||
+                iacks[3] == 0 || iacks[4] == 0 || iacks[6] == 0 || iacks[1] != 0 ||
+                iacks[5] != 0 || iacks[7] != 0) fail("snd_timer");
         end else begin
             $display("check snd_cpu: 68000 RESULT %04x STEP %0d RUNS %0d; cycles to sound RAM %0d, %0d, to the registers %0d, %0d (first and second SNDON), %0d while in reset; both asked %0d times",
                      {sm[19'h7FF02], sm[19'h7FF03]}, {sm[19'h7FF08], sm[19'h7FF09]},

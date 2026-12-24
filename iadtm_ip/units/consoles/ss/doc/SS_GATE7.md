@@ -4,7 +4,8 @@
 Author: Kyle D. Gilsdorf.
 **Status: step 1 passes in simulation and its board image meets timing (2026-12-23): 83% of the
 LUTs, 95% of the slices. The user (2026-12-24): the ZedBoard stays for this gate, and
-the CD block waits for the XC7K325T board ([D4](SS_SCOPE.md#3-decisions)). Step 2 started 2026-12-24.**
+the CD block waits for the XC7K325T board ([D4](SS_SCOPE.md#3-decisions)). Step 2 passes in simulation
+(2026-12-24).**
 
 Today `ss_scsp` is a register file: what is written reads back, and the B-bus reaches sound
 RAM, but nothing sounds and the 68000 waits at its first bus cycle. This gate makes the sound
@@ -144,6 +145,49 @@ updated.
 - **Check:** 68000 and SH-2 test programs of our own: each timer's period against table 4.30,
   each interrupt reaching its level, a DMA in both directions and with GA (zero fill).
 
+**Result (2026-12-24): passes in simulation.**
+
+- **Where:** `ss_scsp_ctl` (timers, interrupts, DMA, MIDI flags) and `ss_arb` (a round-robin
+  for three masters) in `ss_scsp`; the 68000's interrupt acknowledge now takes /VPA. See
+  [`SS_HARDWARE.md`](SS_HARDWARE.md#ss_scsp-the-sound-block).
+- **`make snd_irq`:** `sw/snd/snd_irq.s` (the 68000's checks) attached to `sw/cpu/snd_irq.S`
+  (the master SH-2's), on the whole top, once with sound RAM at once and once with the
+  SH-2's bus slowed and sound RAM answering 0-9 clocks late. Both pass: the 68000's RESULT
+  H'600D at its step 11, the SH-2's STAT_M 1. On the way:
+  - MIDI reads empty; a 1 to SCIPD bit 5 interrupts the 68000 (level 2), from the 68000 and
+    later from the SH-2.
+  - Timer A with TACTL 0-7, timer B (TBCTL 1) and C (TCCTL 3): the bench times every
+    request, 18 in all, each (255 − TIMx) × 2^TxCTL samples after its write, or 256 ×
+    2^TxCTL after the one before: 0 wrong. Timer A at level 6, B and C at 3, and each
+    request seen in SCIPD as its own bit.
+  - The sample interrupt (level 3 by SCILV bit 7): 2-10 within timer A's 9 samples. With
+    sound RAM at once the 68000 takes nearly every one; slowed, its handler outlasts a
+    sample and requests merge.
+  - DMA: 16 words from sound RAM to the DSP's coefficients (H'100700), back to sound RAM, then
+    GA writing 8 words of zeros to sound RAM and 4 to the registers, the word after each left
+    alone; each ends with EX reading 0 and one level-4 interrupt.
+  - MCIEB and MCIPD bit 5: the SCU's vector H'46 on the SH-2, taken once; its handler resets
+    MCIPD with MCIRE.
+  - The 68000 acknowledged levels 2, 3, 4 and 6 only.
+- **Planted bugs** (each in a scratch copy of `ss_scsp_ctl`): SCILV bit 7 serving sources
+  6-10 (timer A then interrupts at level 3, over and over) stops the 68000 at its step 4;
+  the DMA's direction reversed fails its step 7 (RESULT H'BA07); GA writing the last word
+  read instead of zeros fails step 9 (H'BA09); a timer one count early fails `snd_timer`
+  at every TxCTL (2 samples for 3, 4 for 6, ...). Each also stops the SH-2 at H'103.
+- **`make bios_check`** (US 1.01a): PASS, the frame at V-blank 200 equal to both models'
+  (CRC now C2970D31). The BIOS's sound driver now gets its timers and interrupts: its
+  68000 reads the registers 14,794 times and writes them 16,282 times (33,695 and 2,511
+  before), and still waits in its loop at H'011DA-H'011FE.
+- **`make bios_pad`:** the highlight still moves to Italiano ("Messages will be in
+  Italian", looked at in the saved frame); the frame's CRC is now 495BAA7A (both models
+  agree), as the driver's new timing shifts the menu's animation again, so `BIOS_PAD_CRC`
+  was changed from DDF45C54.
+- **Still passing:** `make snd_cpu` (both runs, the same cycle counts as step 1), `make
+  top_lint` (no errors, 14 warnings, none in `ss_scsp`, `ss_scsp_ctl` or `ss_arb`), `make
+  ss_smpc`, `make verilator_all` (12 benches), the board's `make sim_check`. Run again after
+  merging the 68000's new exception-frame order (`mot_68000` 1.43): `snd_irq`, `snd_cpu`,
+  `top_lint`, `bios_check`, `bios_pad` and the board's `sim_check` pass, with the same CRCs.
+
 ### Step 3: the PCM slots and the mixer
 
 - The slot engine, one slot at a time within each 44.1 kHz sample (512 SCSP clocks for 32
@@ -183,4 +227,7 @@ updated.
 To be filled in as the steps make them. Known now: the DSP's instruction layout (decision 1);
 the envelope's steps, the noise generator, the interpolation's and mixer's rounding
 (decision 2). Step 1: the 68000's address decode (A19, A21-A23 not decoded), no fixed wait
-states, round-robin between the B-bus and the 68000 ([`SS_HARDWARE.md`](SS_HARDWARE.md#ss_scsp-the-sound-block)).
+states, round-robin between the B-bus and the 68000. Step 2: the DMA's place in the
+round-robin, a TIMx write's first period (255 − TIMx counts, then 256), the prescaler's
+restart, SCILV bit 7 for sources 7-10, a source winning over its reset, MIDI out always empty
+([`SS_HARDWARE.md`](SS_HARDWARE.md#ss_scsp-the-sound-block)).

@@ -108,12 +108,31 @@ RAM, held in reset until the SMPC's SNDON and again at SNDOFF.
 
 - **Its bus:** a cycle starts when /AS and a data strobe are low and ends with /DTACK as soon
   as the data is there. A20 = 0 is sound RAM, A20 = 1 the registers (manual 1.1, table 1.1).
-  An interrupt acknowledge answers 0 until step 2.
+  An interrupt acknowledge is answered with /VPA (an autovector, 24 + its level), from
+  step 2.
 - **Two masters:** sound RAM (one 16-bit port, `o_mem_*`) and the registers (an
   `ss_regfile`, still without behaviour) each go to the B-bus or the 68000: a free port to
   whichever asks, to the one not served last when both do. A B-bus longword is two sound
   RAM cycles, and a 68000 cycle may come between them. A port whose master's request goes
-  away (SNDOFF in the middle of a cycle) is freed.
+  away (SNDOFF in the middle of a cycle) is freed. From step 2 the registers have a third
+  master, the SCSP's DMA, and sound RAM too (`ss_arb`, round-robin over three).
+
+Step 2: `ss_scsp_ctl` gives the registers their timers, interrupts, DMA and MIDI flags.
+
+- **Timers A, B and C** (H'418-H'41C) count once every 2^TxCTL samples (a sample is 512
+  clocks of the 22.58 MHz enable). A write of TIMx starts the count there; the request comes
+  when it reaches H'FF, and the count goes on from H'00, so every 256 × 2^TxCTL samples.
+- **Interrupts.** Sources 0-10 as table 4.3 lists them (INT0-2N, MIDI in, DMA end, CPU,
+  timers A-C, MIDI out, sample) set SCIPD and MCIPD; SCIRE and MCIRE reset them, and a 1
+  written to bit 5 of SCIPD or MCIPD sets it. The 68000's level is the highest
+  SCILV2-0 value among the enabled (SCIEB) pending sources, SCILV bit 7 covering sources
+  7-10. The main side's request (MCIPD & MCIEB) goes to the SCU, where it is the sound
+  request (bit 6, vector H'46).
+- **DMA** (H'412-H'416): EX starts it; DTLG bytes move a word at a time between sound RAM
+  at DMEA and the registers at DRGA, DI = 0 to the registers, DI = 1 to sound RAM. GA writes
+  zeros without reading. EX reads 1 while it runs; the end sets source 4.
+- **MIDI** (H'404): no MIDI port; MOEMP reads 1, the buffers empty, and source 9 (MIDI out
+  empty) is always pending.
 
 Our choices, marked VERIFY until a document or a console says otherwise:
 
@@ -122,11 +141,17 @@ Our choices, marked VERIFY until a document or a console says otherwise:
 | A19 and A21-A23 are not decoded: sound RAM repeats at H'080000, the registers every 4 KB from H'100000, and both again every 2 MB | Table 1.1 gives only the two windows |
 | No fixed wait states for the 68000; it waits only for the memory | The manual gives no access time for the 68000's side |
 | Round-robin between the B-bus and the 68000 | The manual says both reach sound RAM, not in what order |
+| The DMA shares the same round-robin, and takes no fixed time per word | The manual gives no DMA timing |
+| A TIMx write starts that count, so the first request comes after 255 − TIMx counts, then every 256 | Table 4.30's longest time (TIMx 0) suggests 256 counts; whether a write's first period is 255 or 256 is not stated |
+| The prescaler restarts when TIMx is written | Not stated |
+| SCILV bit 7 serves sources 7-10 | Table 4.3 gives SCILV only 8 bits |
+| A source's set wins over a SCIRE reset on the same clock | Not stated |
+| MIDI out empties at once, so source 9 is always pending | There is no MIDI port on the console's board we copy |
 
 ## Blocks still idle
 
-In `ss_scsp`, the slots, timers, interrupts, DMA and DSP (Gate 7 steps 2-5): the registers
-keep what is written and nothing sounds. The other blocks are covered gate by gate in
+In `ss_scsp`, the slots, envelope, LFO and DSP (Gate 7 steps 3-5): those registers keep what
+is written and nothing sounds. The other blocks are covered gate by gate in
 [`SS_GATES.md`](SS_GATES.md).
 
 ## Checks

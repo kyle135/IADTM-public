@@ -211,7 +211,7 @@ bios_check:
 # the board shows, and with one press 6EC8B1E8, Francais. Since Gate 7 step 1 the sound
 # driver runs and the menu's animation reaches V-blank 260 at another phase: DDF45C54, still
 # Italiano with "Messages will be in Italian" (seen on the saved frame, 2026-12-23).
-BIOS_PAD_CRC ?= DDF45C54
+BIOS_PAD_CRC ?= 495BAA7A
 bios_pad:
 	$(MAKE) bios_check SS_BIOS_VB=260 SS_BIOS_DIR=obj_ss_bios_pad \
 	    BIOS_ARGS="+PAD1=1 +PRESS0=210:2000 +PRESS1=216:0 +PRESS2=230:2000 +PRESS3=236:0"
@@ -293,6 +293,26 @@ snd_cpu:
 	    $(SS_HVL_DIRECTORY)/ss_scu_sys_tb.sv
 	cd $(SS_SND_DIR) && sim/Vss_scu_sys_tb +ROM=snd.hex +SND=1 && \
 	    sim/Vss_scu_sys_tb +ROM=snd.hex +SND=1 +CE_GAP=3 +LAT=7 +SLAT=9 +verilator+seed+17
+
+# Gate 7 step 2 (doc/SS_GATE7.md): the SCSP's timers, interrupts and DMA. sw/snd/snd_irq.s
+# (the 68000's checks) attached to sw/cpu/snd_irq.S as for snd_cpu; the bench times each
+# timer request (+SND=2). Sound RAM at once, then with latency.
+SS_SND_IRQ_DIR := obj_ss_snd_irq
+snd_irq:
+	mkdir -p $(SS_SND_IRQ_DIR)
+	$(VASM) -Fbin -m68000 -no-opt -quiet -o $(SS_SND_IRQ_DIR)/snd_irq.bin \
+	    $(SS_DIRECTORY)/sw/snd/snd_irq.s
+	$(PYTHON) $(SS_DIRECTORY)/sw/tools/mk_ss_rom.py snd_irq --out $(SS_SND_IRQ_DIR)/snd_irq.hex \
+	    --build $(SS_SND_IRQ_DIR)/programs --cross $(SH_CROSS) \
+	    --attach $(SS_SND_IRQ_DIR)/snd_irq.bin@4000
+	$(VERILATOR) --binary --sv --timing --top-module ss_scu_sys_tb \
+	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
+	    $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir $(SS_SND_IRQ_DIR)/sim -o Vss_scu_sys_tb \
+	    $(VERILOG_HDL_FILES) $(SS_HVL_DIRECTORY)/ss_v1mem_model.sv \
+	    $(SS_HVL_DIRECTORY)/ss_scu_sys_tb.sv
+	cd $(SS_SND_IRQ_DIR) && sim/Vss_scu_sys_tb +ROM=snd_irq.hex +SND=2 +TIMEOUT=200000000 && \
+	    sim/Vss_scu_sys_tb +ROM=snd_irq.hex +SND=2 +TIMEOUT=200000000 +CE_GAP=3 +LAT=7 +SLAT=9 \
+	    +verilator+seed+19
 
 # Gate 5 step 6 (doc/SS_GATE5.md): sw/cpu/vdp2.S on the whole top, four VDP2 pictures set
 # up by the SH-2 and the SCU's DMA; each frame compared with the reference model's.
@@ -459,7 +479,7 @@ vdp1_scenes:
 	for n in 1 2 3; do grep -hE 'FAIL|check' $(VDP1_OBJ)/run$$n.log; \
 	    grep -h '^PASS' $(VDP1_OBJ)/run$$n.log || rc=1; done; exit $$rc
 
-.PHONY: help sim snd_cpu vdp1_ref vdp1_scenes vdp2_ref vdp2_scenes top_lint ss_dual bios_check bios_pad cdb_probe cdb_probe_screen scu_probe ss_smpc ss_devregs scu_dma vdp2_frames vdp1_frames scu_dsp_ref scu_dsp_trace sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
+.PHONY: help sim snd_cpu snd_irq vdp1_ref vdp1_scenes vdp2_ref vdp2_scenes top_lint ss_dual bios_check bios_pad cdb_probe cdb_probe_screen scu_probe ss_smpc ss_devregs scu_dma vdp2_frames vdp1_frames scu_dsp_ref scu_dsp_trace sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
 
 # Gate 3 step 6: the CD block probe (sw/cdb_probe), run on the user's Saturn. cdb_probe
 # builds cdb_probe.bin for H'0600_4000 with sh-elf GCC; cdb_probe_screen checks its
@@ -525,6 +545,7 @@ help:
 	@echo "  bios_check BIOS=<f>  - Gate 3: the user's BIOS on the whole top, to its menu loop"
 	@echo "  bios_pad BIOS=<f>    - Gate 9: the BIOS's language screen moved by a pad on port 1"
 	@echo "  snd_cpu              - Gate 7: the 68000's own test from sound RAM, started by the master"
+	@echo "  snd_irq              - Gate 7: the SCSP's timers, interrupts and DMA, both CPUs"
 	@echo "  cdb_probe            - Gate 3: the CD block probe for a real Saturn (needs sh-elf GCC)"
 	@echo "  cdb_probe_screen     - Gate 3: the probe's screen code on the host (PGM pages)"
 	@echo "  sh2_board_sim        - Gate 2: the ZedBoard smoke test's system, one round, Verilator"

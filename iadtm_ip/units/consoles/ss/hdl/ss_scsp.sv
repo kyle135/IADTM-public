@@ -19,12 +19,16 @@
 //      states). Manual 1.1, table 1.1: A20 = 0 is sound RAM (H'000000-H'07FFFF; A19 is
 //      not decoded, so H'080000 mirrors it), A20 = 1 the registers (H'100000-H'100EE3,
 //      mirrored every 4 KB as from the B-bus). A21-A23 are not decoded (VERIFY: the
-//      manual gives only the two windows). An interrupt acknowledge (FC = 7) answers at
-//      once with 0 until step 2 gives the SCSP its interrupts (/IPL is held off).
-//      Sound RAM and the registers each have two masters, the B-bus and the 68000; a
-//      free port goes to whichever asks, and to the one not served last when both do.
-//      The B-bus's longwords are two sound RAM cycles, so a 68000 cycle may come between
-//      their halves.
+//      manual gives only the two windows).
+//
+//      Gate 7 step 2: ss_scsp_ctl gives the common registers their behaviour (the
+//      timers, the interrupts, the DMA, MIDI; see there). The 68000's /IPL is its
+//      level; an interrupt acknowledge (FC = 7) is answered with /VPA, an autovector
+//      (manual 4.2.12: "an auto vector interrupt from level 1 to 7"). o_irq is the
+//      main side's request to the SCU. Sound RAM and the registers each have three
+//      masters, the B-bus, the 68000 and the DMA, granted round-robin by ss_arb. The
+//      B-bus's longwords are two sound RAM cycles, so another master's cycle may come
+//      between their halves.
 //
 //      Gate 3 step 3 (doc/SS_GATE3.md): the registers. H'000-H'FFF (the slots, the
 //      common registers H'400-H'42F, the DSP H'700-H'EE3; mirrored every 4 KB) are an
@@ -32,7 +36,7 @@
 //      (the BIOS's H'0200 to H'400 among it). No register has behaviour until Gate 7.
 //      Gate 3 step 5: the B-bus reaches sound RAM through ss_b16 (the BIOS writes it
 //      and reads it back); the 68000, the slots and the DSP do not yet (Gate 7).
-//  Date:        2026-12-23
+//  Date:        2026-12-24
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ss_scsp
@@ -88,6 +92,8 @@ module ss_scsp
     logic [23:1] w_adr;
     logic [2:0]  w_fc;
     logic        r_c_done;                      // the cycle's data is there: /DTACK
+    logic        w_c_vpa;                       // an interrupt acknowledge: /VPA
+    logic [2:0]  w_ipl;                         // the SCSP's level to the 68000
     logic [15:0] r_c_rdat;                      // read data, held until /AS rises
 
     /* verilator lint_off PINCONNECTEMPTY */
@@ -104,7 +110,7 @@ module ss_scsp
         .o_adr      ( w_adr               ),
         .t_dat      ( w_dat               ),
         .o_fc       ( w_fc                ),
-        .i_ipl_n    ( 3'b111              ),  // Gate 7 step 2: SCSP interrupts
+        .i_ipl_n    ( ~w_ipl              ),
         .i_berr_n   ( 1'b1                ),
         .t_halt_n   ( w_halt_n            ),
         .i_br_n     ( 1'b1                ),
@@ -112,7 +118,7 @@ module ss_scsp
         .i_bgack_n  ( 1'b1                ),
         .o_e        (                     ),
         .o_vma_n    (                     ),
-        .i_vpa_n    ( 1'b1                ),
+        .i_vpa_n    ( !w_c_vpa            ),
         .o_clk      (                     ),
         .o_bus_oe_n (                     ),
         .o_adr_oe_n (                     ),
@@ -130,18 +136,17 @@ module ss_scsp
     wire  [1:0] w_c_be = {!w_uds_n, !w_lds_n};  // D15-D8, D7-D0
 
     logic        w_cr_ready, w_cm_ready;        // the two ports, for the 68000
-    logic [31:0] w_rf_rdat;
+    logic [31:0] w_rdat;                        // the registers' read data, live fields in
     logic [15:0] w_cm_rdat;
+
+    assign w_c_vpa = !w_as_n && w_c_iack;
 
     always_ff @(posedge i_clk) begin
         if (!i_rst_n || w_as_n) r_c_done <= 1'b0;
         else if (w_c_strobe && !r_c_done) begin
-            if (w_c_iack) begin
+            if (w_c_reg && w_cr_ready) begin
                 r_c_done <= 1'b1;
-                r_c_rdat <= '0;
-            end else if (w_c_reg && w_cr_ready) begin
-                r_c_done <= 1'b1;
-                r_c_rdat <= w_adr[1] ? w_rf_rdat[15:0] : w_rf_rdat[31:16];
+                r_c_rdat <= w_adr[1] ? w_rdat[15:0] : w_rdat[31:16];
             end else if (w_c_ram && w_cm_ready) begin
                 r_c_done <= 1'b1;
                 r_c_rdat <= w_cm_rdat;
@@ -152,51 +157,99 @@ module ss_scsp
     assign w_dat = (!w_as_n && w_rd_wr_n && r_c_done) ? r_c_rdat : 16'hzzzz;
 
     //-----------------------------------------------------------------------------------
-    // Registers: the B-bus or the 68000
+    // Registers: the B-bus, the 68000 or the DMA (masters 0, 1, 2)
     //-----------------------------------------------------------------------------------
     wire         w_br_req = i_b_req && i_b_sel;
-    logic [1:0]  r_r_own;                       // 0 free, 1 B-bus, 2 68000
-    logic        r_r_last;                      // the last served was the 68000
-    logic        w_r_b, w_r_c;                  // who has the port this clock
-    logic        w_rf_ready;
+    logic        w_dr_req, w_dr_we;
+    logic [9:0]  w_dr_idx;
+    logic [3:0]  w_dr_be;
+    logic [31:0] w_dr_wdat;
+    logic [2:0]  w_rg;                          // the grant
+    logic        w_rf_req, w_rf_we, w_rf_ready;
+    logic [9:0]  w_rf_idx, r_ridx;
+    logic [3:0]  w_rf_be;
+    logic [31:0] w_rf_wdat, w_rf_rdat;
+
+    ss_arb #(.N(3)) u_rarb
+    (   .i_clk   ( i_clk                         ),
+        .i_rst_n ( i_rst_n                       ),
+        .i_req   ( {w_dr_req, w_c_reg, w_br_req} ),
+        .i_ready ( w_rf_ready                    ),
+        .o_gnt   ( w_rg                          ));
 
     always_comb begin
-        w_r_b = 1'b0; w_r_c = 1'b0;
-        case (r_r_own)
-            2'd1:    w_r_b = 1'b1;
-            2'd2:    w_r_c = 1'b1;
-            default: if (w_br_req && w_c_reg) begin
-                         w_r_b = r_r_last; w_r_c = !r_r_last;
-                     end else begin
-                         w_r_b = w_br_req; w_r_c = w_c_reg;
-                     end
-        endcase
-    end
-
-    always_ff @(posedge i_clk) begin
-        if (!i_rst_n) begin
-            r_r_own <= '0; r_r_last <= 1'b0;
-        end else if ((w_r_b || w_r_c) && w_rf_ready) begin
-            r_r_own <= '0; r_r_last <= w_r_c;
-        end else if (w_r_b && w_br_req) r_r_own <= 2'd1;
-        else if (w_r_c && w_c_reg)      r_r_own <= 2'd2;
-        else                            r_r_own <= '0;  // its request went away
+        w_rf_req  = |(w_rg & {w_dr_req, w_c_reg, w_br_req});
+        w_rf_idx  = i_b_ofs[11:2];
+        w_rf_we   = i_b_we;
+        w_rf_be   = i_b_be;
+        w_rf_wdat = i_b_wdat;
+        if (w_rg[1]) begin
+            w_rf_idx  = w_adr[11:2];
+            w_rf_we   = !w_rd_wr_n;
+            w_rf_be   = w_adr[1] ? {2'b00, w_c_be} : {w_c_be, 2'b00};
+            w_rf_wdat = {w_dat, w_dat};
+        end else if (w_rg[2]) begin
+            w_rf_idx  = w_dr_idx;
+            w_rf_we   = w_dr_we;
+            w_rf_be   = w_dr_be;
+            w_rf_wdat = w_dr_wdat;
+        end
     end
 
     ss_regfile #(.WORDS(1024)) u_regs
-    (   .i_clk   ( i_clk                                                       ),
-        .i_req   ( (w_r_b && w_br_req) || (w_r_c && w_c_reg)                   ),
-        .i_idx   ( w_r_c ? w_adr[11:2] : i_b_ofs[11:2]                         ),
-        .i_we    ( w_r_c ? !w_rd_wr_n : i_b_we                                 ),
-        .i_be    ( w_r_c ? (w_adr[1] ? {2'b00, w_c_be} : {w_c_be, 2'b00}) : i_b_be ),
-        .i_wdat  ( w_r_c ? {w_dat, w_dat} : i_b_wdat                           ),
-        .o_ready ( w_rf_ready                                                  ),
-        .o_rdat  ( w_rf_rdat                                                   ));
+    (   .i_clk   ( i_clk      ),
+        .i_req   ( w_rf_req   ),
+        .i_idx   ( w_rf_idx   ),
+        .i_we    ( w_rf_we    ),
+        .i_be    ( w_rf_be    ),
+        .i_wdat  ( w_rf_wdat  ),
+        .o_ready ( w_rf_ready ),
+        .o_rdat  ( w_rf_rdat  ));
 
-    assign w_cr_ready = w_r_c && w_rf_ready;
+    // ss_regfile takes a cycle when it is asked and not answering
+    wire w_rf_take = w_rf_req && !w_rf_ready;
+    always_ff @(posedge i_clk) if (w_rf_take) r_ridx <= w_rf_idx;
+
+    assign w_cr_ready = w_rg[1] && w_rf_ready;
 
     //-----------------------------------------------------------------------------------
-    // Sound RAM: the B-bus (through ss_b16) or the 68000
+    // The common registers' behaviour
+    //-----------------------------------------------------------------------------------
+    logic        w_dm_req, w_dm_we;
+    logic [18:0] w_dm_adr;
+    logic [15:0] w_dm_wdat;
+    logic [2:0]  w_mg;                          // sound RAM's grant
+    logic        w_smp;                         // a sample: the slots' pace (step 3)
+
+    ss_scsp_ctl u_ctl
+    (   .i_clk      ( i_clk                       ),
+        .i_rst_n    ( i_rst_n                     ),
+        .i_ce_scsp  ( i_ce_scsp                   ),
+        .i_wr       ( w_rf_take && w_rf_we        ),
+        .i_idx      ( w_rf_idx                    ),
+        .i_be       ( w_rf_be                     ),
+        .i_wdat     ( w_rf_wdat                   ),
+        .i_ridx     ( r_ridx                      ),
+        .i_rf_rdat  ( w_rf_rdat                   ),
+        .o_rdat     ( w_rdat                      ),
+        .o_dr_req   ( w_dr_req                    ),
+        .o_dr_idx   ( w_dr_idx                    ),
+        .o_dr_we    ( w_dr_we                     ),
+        .o_dr_be    ( w_dr_be                     ),
+        .o_dr_wdat  ( w_dr_wdat                   ),
+        .i_dr_ready ( w_rg[2] && w_rf_ready       ),
+        .o_dm_req   ( w_dm_req                    ),
+        .o_dm_adr   ( w_dm_adr                    ),
+        .o_dm_we    ( w_dm_we                     ),
+        .o_dm_wdat  ( w_dm_wdat                   ),
+        .i_dm_ready ( w_mg[2] && i_mem_ready      ),
+        .i_dm_rdat  ( i_mem_rdat                  ),
+        .o_ipl      ( w_ipl                       ),
+        .o_mc_irq   ( o_irq                       ),
+        .o_smp      ( w_smp                       ));
+
+    //-----------------------------------------------------------------------------------
+    // Sound RAM: the B-bus (through ss_b16), the 68000 or the DMA (masters 0, 1, 2)
     //-----------------------------------------------------------------------------------
     logic        w_ram_ready;
     logic [31:0] w_ram_rdat;
@@ -223,53 +276,45 @@ module ss_scsp
         .i_mem_ready ( w_bm_ready          ),
         .i_mem_rdat  ( i_mem_rdat          ));
 
-    logic [1:0]  r_m_own;                       // 0 free, 1 B-bus, 2 68000
-    logic        r_m_last;
-    logic        w_m_b, w_m_c;
+    ss_arb #(.N(3)) u_marb
+    (   .i_clk   ( i_clk                         ),
+        .i_rst_n ( i_rst_n                       ),
+        .i_req   ( {w_dm_req, w_c_ram, w_bm_req} ),
+        .i_ready ( i_mem_ready                   ),
+        .o_gnt   ( w_mg                          ));
 
     always_comb begin
-        w_m_b = 1'b0; w_m_c = 1'b0;
-        case (r_m_own)
-            2'd1:    w_m_b = 1'b1;
-            2'd2:    w_m_c = 1'b1;
-            default: if (w_bm_req && w_c_ram) begin
-                         w_m_b = r_m_last; w_m_c = !r_m_last;
-                     end else begin
-                         w_m_b = w_bm_req; w_m_c = w_c_ram;
-                     end
-        endcase
+        o_mem_req  = |(w_mg & {w_dm_req, w_c_ram, w_bm_req});
+        o_mem_adr  = w_bm_adr;
+        o_mem_we   = w_bm_we;
+        o_mem_be   = w_bm_be;
+        o_mem_wdat = w_bm_wdat;
+        if (w_mg[1]) begin
+            o_mem_adr  = {w_adr[18:1], 1'b0};
+            o_mem_we   = !w_rd_wr_n;
+            o_mem_be   = w_c_be;
+            o_mem_wdat = w_dat;
+        end else if (w_mg[2]) begin
+            o_mem_adr  = w_dm_adr;
+            o_mem_we   = w_dm_we;
+            o_mem_be   = 2'b11;
+            o_mem_wdat = w_dm_wdat;
+        end
     end
-
-    always_ff @(posedge i_clk) begin
-        if (!i_rst_n) begin
-            r_m_own <= '0; r_m_last <= 1'b0;
-        end else if ((w_m_b || w_m_c) && o_mem_req && i_mem_ready) begin
-            r_m_own <= '0; r_m_last <= w_m_c;
-        end else if (w_m_b && w_bm_req) r_m_own <= 2'd1;
-        else if (w_m_c && w_c_ram)      r_m_own <= 2'd2;
-        else                            r_m_own <= '0;  // its request went away (SNDOFF)
-    end
-
-    assign o_mem_req  = (w_m_b && w_bm_req) || (w_m_c && w_c_ram);
-    assign o_mem_adr  = w_m_c ? {w_adr[18:1], 1'b0} : w_bm_adr;
-    assign o_mem_we   = w_m_c ? !w_rd_wr_n : w_bm_we;
-    assign o_mem_be   = w_m_c ? w_c_be : w_bm_be;
-    assign o_mem_wdat = w_m_c ? w_dat : w_bm_wdat;
-    assign w_bm_ready = w_m_b && i_mem_ready;
-    assign w_cm_ready = w_m_c && i_mem_ready;
+    assign w_bm_ready = w_mg[0] && i_mem_ready;
+    assign w_cm_ready = w_mg[1] && i_mem_ready;
     assign w_cm_rdat  = i_mem_rdat;
 
-    assign o_b_ready  = i_b_sel ? (w_r_b && w_rf_ready) : w_ram_ready;
-    assign o_b_rdat   = i_b_sel ? w_rf_rdat  : w_ram_rdat;
+    assign o_b_ready  = i_b_sel ? (w_rg[0] && w_rf_ready) : w_ram_ready;
+    assign o_b_rdat   = i_b_sel ? w_rdat : w_ram_rdat;
 
-    // Gate 7: the rest is idle
+    // Gate 7 step 3: the slots; silence until then
     //-----------------------------------------------------------------------------------
     assign o_smp_ce   = 1'b0;
     assign o_l        = '0;
     assign o_r        = '0;
-    assign o_irq      = 1'b0;
 
-    wire unused = &{1'b0, i_ce_scsp, i_cdda_ce, i_cdda_l, i_cdda_r, w_adr[23:21],
+    wire unused = &{1'b0, w_smp, i_cdda_ce, i_cdda_l, i_cdda_r, w_adr[23:21],
                     w_adr[19], w_halt_n};
 endmodule
 `default_nettype wire
