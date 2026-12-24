@@ -827,10 +827,11 @@ default is 1. Shortest system clock period in ns, on the same logic outside the 
 
 | Seed | CPU of 2026-12-19 (`f5126984`) | `404e8b89` | `0398e999` (CHANGELOG 7.24) |
 | --- | --- | --- | --- |
-| 1 | 38.644 | 39.853 | not run yet |
+| 1 | 38.644 | 39.853 | 39.850 |
 | 2 | 37.286 | 38.613 | 38.276 |
-| 3 | 39.355 | 39.913 | not run yet |
-| 4 | 37.444 | 39.189 | not run yet |
+| 3 | 39.355 | 39.913 | 38.554 |
+| 4 | 37.444 | 39.189 | 39.924 |
+| Mean | 38.18 | 39.39 | 39.15 |
 
 `make netlist_check` passes on the CPU of `0398e999` as well.
 
