@@ -118,7 +118,10 @@ module registers_tb;
         .wb_c_set            ( 2'd0                         ),
         .ss_set              ( 2'd0                         ),
         .ss_adr              ( 5'd0                         ),
-        .ss_dat              (                              )
+        .ss_dat              (                              ),
+        .sl_byp_v            ( 1'b0                         ), // no load slot
+        .sl_byp_adr          ( '0                           ),
+        .sl_byp_dat          ( '0                           )
     );
 
     //-------------------------------------------------------------------------

@@ -97,9 +97,9 @@ module registers
     //---------------------------------------//------------------------------------------
     // The load slot (mips32_1 LOAD_SLOT)    // Description(s)
     //---------------------------------------//------------------------------------------
-    input  wire         sl_byp_v = 1'b0,     // A load's value reaches RD's operands...
-    input  wire [O-1:0] sl_byp_adr = '0,     // ...for this register (below a write from EX)
-    input  wire [D-1:0] sl_byp_dat = '0
+    input  wire         sl_byp_v,            // A load's value reaches RD's operands...
+    input  wire [O-1:0] sl_byp_adr,          // ...for this register (below a write from EX)
+    input  wire [D-1:0] sl_byp_dat           // (tie all three to 0 without LOAD_SLOT)
 );   
    
     //-----------------------------------------------------------------------------------
