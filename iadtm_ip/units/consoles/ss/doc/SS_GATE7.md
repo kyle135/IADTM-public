@@ -1,0 +1,133 @@
+# Saturn Gate 7: SCSP and the sound CPU
+
+`FEAT-082`, Gate 7 of [`SS_GATES.md`](SS_GATES.md#gate-7-scsp-and-the-sound-cpu).
+Author: Kyle D. Gilsdorf.
+**Status: the plan and its two decisions are confirmed (2026-12-23). No step has started.**
+
+Today `ss_scsp` is a register file: what is written reads back, and the B-bus reaches sound
+RAM, but nothing sounds and the 68000 waits at its first bus cycle. This gate makes the sound
+block work: the 68EC000 running its driver from sound RAM, the SCSP's 32 slots, envelope, LFO,
+FM, mixer, timers, interrupts, DMA and the effects DSP, and the ZedBoard's codec playing it.
+
+Sources:
+- **Sega's SCSP User's Manual (1997)**, the HTML copy at infochunk.com
+  (`segahtml_en/hard/scsp`): chapter 1 (the sound block, its memory map, start-up, interrupts),
+  2 (specifications), 3 (the two CPU interfaces), 4 (every register: the slot registers, tables
+  4.1-4.33, figures 4.2-4.59) and 5 (the DSP: figure 5.1 and its memories).
+- **Sega's SCSP/DSP Assembler User's Manual** (`segahtml_en/sndt/tool/dasm`): the DSP's
+  instructions, operands and coefficient formats as the assembler writes them.
+- **The BIOS:** the user's dump, for the 68000 driver it loads and the sounds it plays.
+- Sega's copyright: read there, kept on disk only (outside the repository), never copied in.
+- **No emulator or SDK source** ([the evidence rule](SS_GATES.md#what-counts-as-evidence)).
+
+## Decisions
+
+Confirmed by the user on 2026-12-23.
+
+1. **The DSP is built, its instruction layout marked VERIFY.** No Sega document found gives
+   where each field (TRA, TWT, TWA, XSEL, YSEL, IRA, IWT, IWA, TABLE, MWT, MRD, EWT, EWA,
+   ADRL, FRCL, SHFT, YRL, NEGB, ZERO, BSEL, NOFL, COEF, MASA, ADREB, NXADR) sits in the 64-bit
+   MPRO word: figure 5.1 names the fields and their widths, the assembler manual shows only hex.
+   The data path follows figure 5.1; the field positions are one table, chosen by us and marked
+   VERIFY, and the DSP's output (EFREG to the mixer) is off by default until a document gives the
+   layout. Changing the layout then changes that table only.
+2. **Where the manual gives no number, our own values, judged by ear.** The envelope's step
+   for each rate (AR, D1R, D2R and RR say only "00 = minimum, 1F = maximum"), the LFO's noise
+   generator, and the interpolation's and mixer's rounding are chosen from the manual's
+   descriptions. Each is marked VERIFY in [`SS_HARDWARE.md`](SS_HARDWARE.md), and the check is by
+   ear on the board (the BIOS's sounds, test tones of our own): the user's Saturn doesn't
+   power on, so it can't be measured.
+
+## What the manual gives
+
+- **The sound block** (1.1, table 1.1): the 68EC000 at 11.2896 MHz sees sound RAM at
+  H'000000-H'07FFFF and the SCSP's registers at H'100000-H'100EE3; the SH-2 sees them at
+  H'05A0_0000 and H'05B0_0000. The SH-2 must not use byte accesses. The 68000 can't reach the
+  main block. RESET and TAS are not to be used.
+- **The slots** (4.1, tables 4.1-4.2): 32 slots of 32 bytes at H'100000-H'1003F7: key on and
+  off (KYONEX, KYONB), the sample's start, loop start and loop end (SA, LSA, LEA), 8- or 16-bit
+  two's complement (8B), loop modes (LPCTL: none, normal, reverse, alternating), the envelope
+  (AR, D1R, D2R, RR, DL, KRS, EGHOLD, LPSLNK), FM input (MDL, MDXSL, MDYSL), level (TL),
+  pitch (OCT, FNS: table 4.13), LFO (LFORE, LFOF, PLFOWS, PLFOS, ALFOWS, ALFOS: tables
+  4.14-4.17), the mixer (ISEL, IMXL, DISDL, DIPAN, EFSDL, EFPAN), and SBCTL / SSCTL (sound
+  source: sound RAM, noise or zero).
+- **The common registers** (table 4.3): MVOL, DB, M4 (the memory size); RBL / RBP (the DSP's
+  ring buffer); MIDI (MIBUF, MOBUF and their flags); the slot monitor (MSLC, CA, SGC, EG);
+  DMA (DMEA, DRGA, DTLG, GA, DI, EX); the timers (TACTL / TIMA, TBCTL / TIMB, TCCTL / TIMC:
+  tables 4.26-4.30); the interrupts (SCIEB, SCIPD, SCIRE, SCILV0-2 to the 68000 with
+  autovectored levels; MCIEB, MCIPD, MCIRE to the SCU: table 4.31, figures 4.55-4.58).
+- **The sound stack** (table 4.4): each slot's output, two generations, for FM.
+- **The DSP** (5, table 4.5): COEF (64 × 13 bits), MADRS (32 × 16 bits), MPRO (128 × 64 bits),
+  TEMP (128 × 24, a ring that moves by one each sample), MEMS (32 × 24), MIXS (16 × 20), EXTS
+  (2 × 16, the CD's audio), EFREG (16 × 16); 128 steps a sample, a 24 × 13 multiplier and a
+  26-bit adder.
+- **The output:** 44.1 kHz stereo, linear interpolation of the sample data.
+
+## The steps
+
+Each step ends with its own bench passing, the earlier ones still passing (`make ss_smpc`,
+`make bios_check`, `make bios_pad`, the board's `make sim_check`), and the docs and CHANGELOG
+updated.
+
+### Step 1: the sound CPU
+
+- `mot_68000` on the SCSP's 68000 interface: sound RAM and the registers at their 68000
+  addresses, held in reset until SNDON and again at SNDOFF, as now. The interrupt lines come in
+  step 2.
+- **A test program of our own** in 68000 assembly (`sw/snd/`, assembled with vasm): it writes
+  known words to sound RAM and the registers, reads them back and leaves a result word that an
+  SH-2 program reads.
+- **Check:** the bench above; the BIOS still reaches its language screen (F1B01B06), now with
+  its 68000 driver running (where it waits, logged).
+- **Fit:** build the board image at once and record LUTs, slices and block RAM. The 68000 is
+  about 11,000-12,000 LUTs on the ML505 and the image is at 66% LUTs and 82% slices, so this is
+  the first measurement of whether the sound block fits ([SS_SCOPE.md](SS_SCOPE.md#fit-checkpoints)).
+
+### Step 2: timers, interrupts and DMA
+
+- Timers A, B and C with their prescalers (tables 4.26-4.29), the sample interrupt, the
+  interrupt controller to the 68000 (levels by SCILV0-2, autovectored) and to the SCU, the
+  SCSP's DMA between its registers and sound RAM (DMEA, DRGA, DTLG, DI, GA, EX), and MIDI's
+  registers reading as an empty buffer.
+- **Check:** 68000 and SH-2 test programs of our own: each timer's period against table 4.30,
+  each interrupt reaching its level, a DMA in both directions and with GA (zero fill).
+
+### Step 3: the PCM slots and the mixer
+
+- The slot engine, one slot at a time within each 44.1 kHz sample (512 SCSP clocks for 32
+  slots): key on and off, the address pointer (OCT, FNS) and the loop modes, 8- and 16-bit
+  data with linear interpolation, the envelope (decision 2), TL, the direct mix (DISDL, DIPAN)
+  and MVOL; the slot monitor and the sound stack.
+- **The reference:** `sw/tools/scsp_ref.py`, our own model from the manual, as for VDP1 and
+  VDP2. `make scsp_samples`: test programs of our own (one tone, each loop mode, each envelope
+  segment, pan, 32 slots at once), the RTL's output against the model's, sample for sample,
+  over a fixed window.
+
+### Step 4: LFO, FM and noise
+
+- The LFO (its four waveforms and noise, pitch and amplitude modulation: tables 4.14-4.17),
+  FM through the sound stack (MDL, MDXSL, MDYSL, self-feedback: figures 4.24-4.37), SBCTL /
+  SSCTL's noise and zero sources.
+- **Check:** `make scsp_samples` with test programs for each.
+
+### Step 5: the DSP
+
+- The data path of figure 5.1 with the field positions in one table (decision 1); MIXS from
+  the slots (ISEL, IMXL), EXTS from the CD-audio input, the ring buffer in sound RAM (RBL,
+  RBP), EFREG to the mixer (EFSDL, EFPAN). The output is off by default.
+- **Check:** `scsp_ref.py`'s DSP on programs of our own, in our encoding, sample for sample;
+  each field alone.
+
+### Step 6: the board
+
+- Sound RAM on its own HP port (with a small cache if the slot and DSP reads need it: 32 slot
+  reads a sample are 1.4 million a second), the codec through `adau1761_out` at 44.1 kHz (no
+  resampling), SW5 volume as on every ZedBoard console.
+- **Check:** the build meets timing and fits; test tones of our own sound right; the BIOS's
+  menu sounds and start-up sound, by ear (the user).
+
+## Decisions marked VERIFY
+
+To be filled in as the steps make them. Known now: the DSP's instruction layout (decision 1);
+the envelope's steps, the noise generator, the interpolation's and mixer's rounding
+(decision 2).
