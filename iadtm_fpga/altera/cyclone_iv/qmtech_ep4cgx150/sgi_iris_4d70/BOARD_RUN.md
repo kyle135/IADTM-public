@@ -13,7 +13,8 @@ and B need only the bare core board.
 - A 5 V supply for the **DC5V POWER** barrel jack. The USB cable alone leaves the FPGA in reset.
 - A USB-Blaster on the JTAG header.
 - A USB-C cable to the connector marked **USB POWER & USART** (the console).
-- A computer with Quartus 18.0, `make` and Python 3, and a serial terminal.
+- A computer with Quartus 18.0 **and a licence valid for that computer**, `make` and Python 3, and a serial
+  terminal.
 - SGI's 4D1-3.0 PROM, `ip4prom.070-009x-009.bin`, 262,144 bytes, MD5
   `95ffd9674ec1047bbb6f6e625b3dc39f`. Use this version first: 2.1 also works, and 3.1 shows a menu instead of
   `>>`.
@@ -25,7 +26,26 @@ end the LEDs are D3 (power), D2 (disk) and D1 (driven by the PROM).
 
 ### 1. Build the image
 
-Take the latest `main`. It must include CHANGELOG 7.64, or Quartus stops with errors.
+Take the latest `main`. It must include CHANGELOG 7.99: without 7.64 Quartus stops with errors, and 7.99
+corrects the FPU.
+
+Quartus Standard needs a licence that Altera issued for the computer it runs on. Tell it where the file is;
+this Makefile does not:
+
+```sh
+export LM_LICENSE_FILE=/path/to/license.dat
+```
+
+Quartus checks the licence first, so a problem shows within seconds of starting the build:
+
+- `Error (292025): License file is not specified.` `LM_LICENSE_FILE` is not set in this shell.
+- `Error (292028): Specified license is not valid for this machine.` The licence is not for this
+  computer. Get one from Altera's licensing centre for it.
+
+Quartus Lite is free and needs no licence file. It has not been tried with this image: check first that its device
+list has EP4CGX150DF27I7.
+
+Then build, in the same shell:
 
 ```sh
 git pull --ff-only
@@ -122,6 +142,7 @@ Take the first line that fits. Copy the whole console text before pressing anyth
 
 | What you see | Likely cause | Try |
 | --- | --- | --- |
+| `Error (292025)` or `Error (292028)` from the build | The Quartus licence | Part A, step 1 |
 | `quartus_pgm` finds no device, or a broken chain | No 5 V on the barrel jack, or the cable | Check D3 and the jack, then `jtagconfig` |
 | Nothing on the console, D1 never changes | The image is not running | Load it again; check that `quartus_pgm` says it succeeded; press KEY0 |
 | Nothing on the console, D1 changes | The serial link | Check the port and 9600 8N1; close other programs using it |

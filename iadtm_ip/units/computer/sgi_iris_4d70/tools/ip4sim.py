@@ -639,8 +639,9 @@ class IP4(ip7sim.Machine):
 
     # ---- R2010 FPU. Arithmetic is exact (Fraction) and rounded in the FCSR's mode;
     # infinities follow IEEE 754 in hardware. What the R2010 leaves to software (MAME's
-    # notes and the PROM's own FPU test, which passes): a tiny result, NaN or denormal
-    # operands, cvt.w out of range with the V trap off, and conversions that disagree with
+    # notes, the PROM's own FPU test, which passes, and the manuals in doc/prom_analysis.md):
+    # a tiny result, denormal and quiet NaN operands, an invalid operation (a signalling NaN
+    # and cvt.w out of range included) with the V trap off, and conversions that disagree with
     # the last-result latch below raise Unimplemented (cause E only, destination
     # unchanged). A cause whose enable is set, or E, drives CPU interrupt 3 (Cause bit 13)
     # until the FCSR is rewritten; the interrupt stops the instruction that raised it.
@@ -682,7 +683,7 @@ class IP4(ip7sim.Machine):
         return t[1] in (16, 17) and fmt in (16, 17) and t[1] != fmt
 
     def f_decode(self, fmt, bits):
-        """('num', Fraction) | ('inf', sign) | ('bad', None) for NaN and denormals."""
+        """('num', Fraction) | ('inf', sign) | ('denormal' | 'qnan' | 'snan', None)."""
         from fractions import Fraction
         if fmt == 20:
             v = bits - (1 << 32) if bits & 0x80000000 else bits
@@ -693,9 +694,11 @@ class IP4(ip7sim.Machine):
         e = (bits >> (p - 1)) & ((1 << eb) - 1)
         m = bits & ((1 << (p - 1)) - 1)
         if e == (1 << eb) - 1:
-            return ('inf', sign) if m == 0 else ('bad', None)
+            if m == 0:
+                return 'inf', sign
+            return ('snan' if m >> (p - 2) else 'qnan'), None   # legacy MIPS NaNs
         if e == 0:
-            return ('num', Fraction(0) if not sign else -Fraction(0)) if m == 0 else ('bad', None)
+            return ('num', Fraction(0) if not sign else -Fraction(0)) if m == 0 else ('denormal', None)
         bias = (1 << (eb - 1)) - 1
         v = Fraction((1 << (p - 1)) | m) * Fraction(2) ** (e - bias - (p - 1))
         return 'num', -v if sign else v
@@ -720,7 +723,7 @@ class IP4(ip7sim.Machine):
             q, inex = self.f_round_int(v, rm)
             if not -0x80000000 <= q <= 0x7FFFFFFF:
                 # Out of range: Invalid if that trap is enabled, else left to software.
-                raise _Invalid() if self.fcr31 & 0x800 else _Unimpl()
+                self.f_invalid()
             return q & M32, inex
         eb, p = self.FMTS[fmt]
         tot = eb + p
@@ -754,40 +757,36 @@ class IP4(ip7sim.Machine):
         eb, p = self.FMTS[fmt]
         return (sign << (eb + p - 1)) | (((1 << eb) - 1) << (p - 1))
 
-    DEFAULT_NAN = {16: 0x7FBFFFFF, 17: 0x7FF7FFFFFFFFFFFF}
+    def f_invalid(self):
+        """An invalid operation: V if its trap is enabled, else left to software, as the FPU
+        makes no NaN (IDT 79R3081 manual, table 6.9)."""
+        raise _Invalid() if self.fcr31 & 0x800 else _Unimpl()
 
-    def f_infinity(self, f, fmt, out, fd, ka, a, kb, b):
-        """Arithmetic with an infinite operand, done in hardware (IEEE 754). Signs: an
-        infinity's is in a / b, a finite operand's comes from its value."""
-        def sign(k, v):
-            return v if k == 'inf' else int(v < 0)
-        sa = sign(ka, a)
+    def f_infinity(self, f, fmt, out, fd, ka, a, kb, b, sa, sb):
+        """Arithmetic with an infinite operand, done in hardware (IEEE 754). sa and sb are
+        the operands' sign bits, a zero's included."""
         invalid = False
         if f in (0, 1):
-            sb = sign(kb, b) ^ (f == 1)
+            sb ^= f == 1
             if ka == 'inf' and kb == 'inf' and sa != sb:
                 invalid = True
             res = ('inf', sa if ka == 'inf' else sb)
         elif f == 2:
-            sb = sign(kb, b)
             if (ka != 'inf' and a == 0) or (kb != 'inf' and b == 0):
                 invalid = True
             res = ('inf', sa ^ sb)
         elif f == 3:
-            sb = sign(kb, b)
             if ka == 'inf' and kb == 'inf':
                 invalid = True
             res = ('inf', sa ^ sb) if ka == 'inf' else ('zero', sa ^ sb)
         elif f in (32, 33):
             res = ('inf', sa)
         elif f == 36:                                           # cvt.w of infinity
-            raise _Invalid() if self.fcr31 & 0x800 else _Unimpl()
+            self.f_invalid()
         else:
             raise _Unimpl()
         if invalid:
-            if self.f_raise(0x10, True):
-                self.f_put(out, fd, self.DEFAULT_NAN[out])
-            return
+            self.f_invalid()
         eb, p = self.FMTS[out]
         if res[0] == 'inf':
             self.f_put(out, fd, self.f_inf_bits(out, res[1]))
@@ -796,7 +795,7 @@ class IP4(ip7sim.Machine):
 
     def f_trap_latch(self):
         f, out, fd = self.__dict__.get('f_cur', (48, 16, 0))
-        if f < 48:
+        if f < 4 or f in (32, 33, 36):                          # not ABS, NEG or a compare
             self.f_latch(out, fd)
 
     def fpu_irq(self, precise=False):
@@ -852,12 +851,24 @@ class IP4(ip7sim.Machine):
         out = {32: 16, 33: 17, 36: 20}.get(f, fmt)
         self.f_cur = (f, out, fd)
         try:
-            ka, a = self.f_decode(fmt, self.f_bits(fmt, fs))
+            if f == 6:                                          # MOV: any value, causes cleared
+                self.fgr[fd] = self.fgr[fs]
+                if fmt == 17:
+                    self.fgr[fd | 1] = self.fgr[fs | 1]
+                self.fpu_irq()
+                return
             two = f < 4 or f >= 48
+            if not two and f not in (5, 7, 32, 33, 36):
+                raise _Unimpl()                                 # an encoding the R2010 lacks
+            ka, a = self.f_decode(fmt, self.f_bits(fmt, fs))
             kb, b = self.f_decode(fmt, self.f_bits(fmt, ft)) if two else ('num', None)
-            if ka == 'bad' or kb == 'bad':
+            if 'denormal' in (ka, kb) or f in (32, 33) and self.f_mismatch(fmt, fs):
                 raise _Unimpl()
-            if f in (32, 33) and self.f_mismatch(fmt, fs):
+            if 'snan' in (ka, kb):
+                self.f_invalid()
+            if 'qnan' in (ka, kb):                              # invalid in CVT.W, signalling compares
+                if f == 36 or f >= 48 and f & 8:
+                    self.f_invalid()
                 raise _Unimpl()
             if f >= 48:                                         # a compare that completes clears the latch
                 self.flatch = None
@@ -870,8 +881,9 @@ class IP4(ip7sim.Machine):
                 c = f & 15
                 res = ((c & 4) and av < bv) or ((c & 2) and av == bv)
                 self.fcr31 = (self.fcr31 | 0x00800000) if res else (self.fcr31 & ~0x00800000)
+                self.fpu_irq()
                 return
-            if f in (5, 6, 7):                                  # ABS MOV NEG: bit copies
+            if f in (5, 7):                                     # ABS NEG: sign changes
                 bits = self.f_bits(fmt, fs)
                 top = 1 << (self.FMTS[fmt][0] + self.FMTS[fmt][1] - 1)
                 if f == 5: bits &= ~top
@@ -880,13 +892,9 @@ class IP4(ip7sim.Machine):
                     self.fgr[fd & ~1], self.fgr[fd | 1] = bits & M32, bits >> 32
                 else:
                     self.fgr[fd] = bits & M32
+                self.fpu_irq()
                 return
             out = {32: 16, 33: 17, 36: 20}.get(f, fmt)
-            if ka == 'inf' or kb == 'inf':
-                self.f_infinity(f, fmt, out, fd, ka, a, kb, b)
-                self.fpu_irq(True)
-                return
-
             def sgn(n):                                         # sign bit of a register operand
                 if fmt == 20:
                     return self.fgr[n] >> 31
@@ -894,6 +902,10 @@ class IP4(ip7sim.Machine):
                 return (self.f_bits(fmt, n) >> (eb + p - 1)) & 1
             sa = sgn(fs)
             sb = sgn(ft) if two else 0
+            if ka == 'inf' or kb == 'inf':
+                self.f_infinity(f, fmt, out, fd, ka, a, kb, b, sa, sb)
+                self.fpu_irq(True)
+                return
             # Sign of an exact zero result (IEEE 754): products and quotients XOR the signs;
             # a sum of two zeros of one sign keeps it; any other zero sum is +0, or -0 when
             # rounding toward minus infinity; conversions keep the operand's sign.
@@ -910,7 +922,7 @@ class IP4(ip7sim.Machine):
             elif f == 3:
                 if b == 0:
                     if a == 0:
-                        raise _Unimpl()
+                        self.f_invalid()
                     if self.f_raise(0x08, True):                # Z: result is infinity
                         eb, p = self.FMTS[fmt]
                         s = (a < 0) != (self.f_bits(fmt, ft) >> (eb + p - 1) & 1)

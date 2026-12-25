@@ -140,7 +140,9 @@
 //      even/odd pairs (FPR[n] low word, FPR[n | 1] high), by a floating_point at
 //      D = 64 and fp_convert_d, built only when R3000A = 1, under the same E rules.
 //  11. [DONE] R2010 = 1 (with R3000A = 1): the R2010 of the SGI 4D/70. FCR0 reads
-//      0x0000_0200, and the last-result latch makes some CVT.S.D and CVT.D.S E.
+//      0x0000_0200, and the last-result latch makes some CVT.S.D and CVT.D.S E. A quiet
+//      NaN operand is E too, unless the op is invalid and Enable.V traps it, and MOV
+//      clears Cause.
 //---------------------------------------------------------------------------------------
 import coprocessor_1_hdl_pkg::*;
 `default_nettype wire
@@ -274,6 +276,7 @@ module coprocessor_1
     wire fp_dnorm_a = (fpr_a_dat[30:23] == 8'h00) && (fpr_a_dat[22:0] != '0);
     wire fp_dnorm_b = (fpr_b_dat[30:23] == 8'h00) && (fpr_b_dat[22:0] != '0);
     wire fp_nan_a   = (fpr_a_dat[30:23] == 8'hFF) && (fpr_a_dat[22:0] != '0);
+    wire fp_nan_b   = (fpr_b_dat[30:23] == 8'hFF) && (fpr_b_dat[22:0] != '0);
 
     //   R3000A double precision (the R3010's D format): a double is the pair fs, fs | 1
     //   (fs is even: the core makes an odd one Unimplemented), low word in the even
@@ -291,19 +294,20 @@ module coprocessor_1
     wire fp_dnorm_a64 = (fpr_a64[62:52] == 11'h000) && (fpr_a64[51:0] != '0);
     wire fp_dnorm_b64 = (fpr_b64[62:52] == 11'h000) && (fpr_b64[51:0] != '0);
     wire fp_nan_a64   = (fpr_a64[62:52] == 11'h7FF) && (fpr_a64[51:0] != '0);
+    wire fp_nan_b64   = (fpr_b64[62:52] == 11'h7FF) && (fpr_b64[51:0] != '0);
     //   CMP_STAGE = 1: these, the compare results and the R2010 latch's match are registered
     //   (r_*), so the way from the FPRs to a trap, which goes on through the core's exception
     //   logic, is cut in two. C.cond, ABS and NEG, which use them in their only clock, are
     //   held in EX for a second one (fp_cls_wait is their first, in which they do nothing).
     //   An arithmetic op uses them in its last clock and takes no longer.
-    wire [4:0] w_cls = fp_dbl_in ? {fp_snan_a64, fp_snan_b64, fp_dnorm_a64, fp_dnorm_b64, fp_nan_a64}
-                                 : {fp_snan_a,   fp_snan_b,   fp_dnorm_a,   fp_dnorm_b,   fp_nan_a};
-    logic [4:0] r_cls;
+    wire [5:0] w_cls = fp_dbl_in ? {fp_snan_a64, fp_snan_b64, fp_dnorm_a64, fp_dnorm_b64, fp_nan_a64, fp_nan_b64}
+                                 : {fp_snan_a,   fp_snan_b,   fp_dnorm_a,   fp_dnorm_b,   fp_nan_a,   fp_nan_b};
+    logic [5:0] r_cls;
     always_ff @(posedge i_clk or negedge i_rst_n)
         if (!i_rst_n) r_cls <= '0;
         else          r_cls <= w_cls;
-    wire fp_snan_a_x, fp_snan_b_x, fp_dnorm_a_x, fp_dnorm_b_x, fp_nan_a_x;
-    assign {fp_snan_a_x, fp_snan_b_x, fp_dnorm_a_x, fp_dnorm_b_x, fp_nan_a_x} = CMP_STAGE ? r_cls : w_cls;
+    wire fp_snan_a_x, fp_snan_b_x, fp_dnorm_a_x, fp_dnorm_b_x, fp_nan_a_x, fp_nan_b_x;
+    assign {fp_snan_a_x, fp_snan_b_x, fp_dnorm_a_x, fp_dnorm_b_x, fp_nan_a_x, fp_nan_b_x} = CMP_STAGE ? r_cls : w_cls;
     wire fp_cls_op    = cp1_fp_en && ((cp1_fp_op == FP_CMP) || (cp1_fp_op == FP_ABS) || (cp1_fp_op == FP_NEG));
     wire fp_cls_wait  = CMP_STAGE && fp_cls_op && cp1_fp_first;
 
@@ -365,10 +369,14 @@ module coprocessor_1
                          (cp1_fp_op == FP_CVT_FF);
     wire fp_reads_b    = (cp1_fp_op <= FP_CMP);
     wire r3k_dnorm     = R3000A && ((fp_reads_a && fp_dnorm_a_x) || (fp_reads_b && fp_dnorm_b_x));
+    //   R2010: a quiet NaN operand is E as well, where the op is not a trapped Invalid
+    wire r2k_qnan      = R3000A && R2010 && ((fp_reads_a && fp_nan_a_x && !fp_snan_a_x) ||
+                                             (fp_reads_b && fp_nan_b_x && !fp_snan_b_x));
     wire r3k_sign_op   = R3000A && cp1_fp_en && !fp_cls_wait && ((cp1_fp_op == FP_ABS) || (cp1_fp_op == FP_NEG));
-    wire r3k_sign_e    = r3k_sign_op && (r3k_dnorm || (fp_snan_a_x && !fcsr_en_v));
+    wire r3k_sign_e    = r3k_sign_op && (r3k_dnorm || r2k_qnan || (fp_snan_a_x && !fcsr_en_v));
     wire r3k_sign_v    = r3k_sign_op && !r3k_dnorm && fp_snan_a_x && fcsr_en_v;
     wire r3k_sign_trap = r3k_sign_e || r3k_sign_v;
+    wire r2k_mov       = R3000A && R2010 && cp1_fp_en && (cp1_fp_op == FP_MOV);     // clears Cause
     //   MIPS32 (R3000A = 0): ABS.S and NEG.S are arithmetic in legacy NaN mode. A
     //   signalling NaN in fs is Invalid: Cause.V, and the default NaN 0x7FBF_FFFF and
     //   Flags.V with Enable.V clear, or a trap with it set (FPR[fd] and Flags kept).
@@ -641,7 +649,7 @@ module coprocessor_1
     //   Cause = E, FCC (C) and Flags unchanged.
     logic fp_cond_true;
     wire  fp_cmp_inv  = fp_snan_a_x | fp_snan_b_x | (cp1_fp_cond[3] & fpc_unordered);
-    wire  r3k_cmp_e   = R3000A && fp_is_cmp && (r3k_dnorm || (fp_cmp_inv && !fcsr_en_v));
+    wire  r3k_cmp_e   = R3000A && fp_is_cmp && (r3k_dnorm || (fp_cmp_inv ? !fcsr_en_v : r2k_qnan));
     wire  fp_cmp_trap = fp_is_cmp && fp_cmp_inv && fcsr_en_v && !r3k_cmp_e;
 
     always_comb begin : fp_cond_eval
@@ -733,7 +741,7 @@ module coprocessor_1
     wire r3k_ff_qnan = fp_is_ff && fp_nan_a_x && !fp_snan_a_x;
     wire r2k_latch_e;                                       // R2010: the last-result latch
     wire r3k_arith_e = R3000A && (r3k_dnorm || r3k_ff_qnan || r2k_latch_e ||
-                       (fp_cause_vec[CP1_EXC_V] ? !fcsr_en_v : r3k_tiny));
+                       (fp_cause_vec[CP1_EXC_V] ? !fcsr_en_v : (r3k_tiny || r2k_qnan)));
     wire fp_trap = fp_done && (r3k_arith_e ||
         |(fp_cause_vec[CP1_EXC_V:CP1_EXC_I] & fcsr[CP1_FCSR_ENABLE_MSB:CP1_FCSR_ENABLE_LSB]));
 
@@ -888,6 +896,8 @@ module coprocessor_1
             end else if (r3k_sign_op) begin
                 // R3000A ABS.S/NEG.S: Cause = E, V (trapped) or nothing; no Flags
                 fcsr[CP1_FCSR_CAUSE_MSB:CP1_FCSR_CAUSE_LSB] <= {r3k_sign_e, r3k_sign_v, 4'b0000};
+            end else if (r2k_mov) begin
+                fcsr[CP1_FCSR_CAUSE_MSB:CP1_FCSR_CAUSE_LSB] <= '0;
             end else if (m32_sign_op) begin
                 // MIPS32 ABS.S/NEG.S: Cause = V or nothing; unless that traps, V into Flags
                 fcsr[CP1_FCSR_CAUSE_MSB:CP1_FCSR_CAUSE_LSB] <= {1'b0, m32_sign_v, 4'b0000};

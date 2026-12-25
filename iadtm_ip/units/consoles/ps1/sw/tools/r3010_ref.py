@@ -204,6 +204,7 @@ class R3010:
                 try:
                     if kind == "snan":
                         self.invalid()
+                    self.quiet(kind)
                 except _Trap as trap:
                     self.set_cause(trap.cause)             # V enabled: trap, fd unchanged
                     return
@@ -241,6 +242,9 @@ class R3010:
         if kind == "denormal":
             raise Unimplemented("denormal operand")
 
+    def quiet(self, *kinds):
+        """A quiet NaN operand, where the operation is not invalid: no exception here."""
+
     def invalid(self):
         """V: a trap when enabled, else Unimplemented."""
         if not self.fcsr & (V << 7):
@@ -265,6 +269,7 @@ class R3010:
         try:
             if "snan" in (ka, kb):
                 self.invalid()
+            self.quiet(ka, kb)
             if ka == "qnan":
                 return a, 0
             if kb == "qnan":
@@ -348,6 +353,7 @@ class R3010:
         try:
             if "snan" in (ka, kb) or (unordered and cond & 8):
                 self.invalid()
+            self.quiet(ka, kb)
         except _Trap as trap:
             self.set_cause(trap.cause)                     # V enabled: trap, C unchanged
             return
@@ -376,7 +382,12 @@ def _ordered(bits, f=S):
 
 
 class R2010(R3010):
-    """The R2010 of the SGI 4D/70: FCR0 = 0x200 and the last-result latch.
+    """The R2010 of the SGI 4D/70: FCR0 = 0x200, quiet NaNs, MOV and the last-result latch.
+
+    A quiet NaN operand is Unimplemented, unless the operation is invalid (CVT.W, a
+    signalling compare, a signalling NaN beside it) and Enable.V is set: then V traps.
+    MOV clears Cause and copies any value. Documents lean this way without settling it
+    (computer/sgi_iris_4d70/doc/prom_analysis.md, "Where Core and Model Differed").
 
     It remembers the register pair and format of its latest arithmetic or conversion
     result, even one that trapped, with the value the pair then held. CVT.S.D or CVT.D.S
@@ -393,6 +404,10 @@ class R2010(R3010):
     def cfc(self, rd):
         return 0x200 if rd == 0 else super().cfc(rd)
 
+    def quiet(self, *kinds):
+        if "qnan" in kinds:
+            raise Unimplemented("quiet NaN operand")
+
     def pair(self, r):
         return self.fgr[r], self.fgr[r + 1]
 
@@ -400,6 +415,11 @@ class R2010(R3010):
         fmt, fn = (ins >> 21) & 0x1F, ins & 0x3F
         ft, fs, fd = (ins >> 16) & 31, (ins >> 11) & 31, (ins >> 6) & 31
         f = {FMT_S: S, FMT_D: D}.get(fmt)
+        if f and fn == 6:
+            super().cop1(ins)
+            if not (fs | fd) & 1:
+                self.set_cause(0)
+            return
         if f and fn >= 0x30:
             super().cop1(ins)
             if not (fs | ft) & 1 and not self.fcsr & 0x3F000:

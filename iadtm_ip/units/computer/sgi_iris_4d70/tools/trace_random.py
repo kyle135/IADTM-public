@@ -12,8 +12,7 @@ and faults of every kind, in delay slots too, with timer and software interrupts
 throughout. It ends in a branch to itself. tools/ip4_trace.py compares the trace.
 
 What the R2000 leaves undefined is avoided: reading a register in its load delay slot, HI
-and LO just after a move from them, division by zero, and two TLB entries for one page. So
-are the FPU operands on which model and core are known to differ (Gate 5).
+and LO just after a move from them, division by zero, and two TLB entries for one page.
 """
 import argparse, random
 
@@ -189,6 +188,28 @@ class Gen:
             d = g.choice(GP)
             self.e(NOP, 0x44800000 | g.choice(GP) << 16 | f << 11, NOP, 0x44000000 | d << 16 | f << 11)
             self.bad = {d}
+            return
+        if k < 0.55:                                            # zeros, infinities, denormals, NaNs
+            fmt = g.choice([16, 17])
+            a, b, d = (2 * v for v in g.sample(range(16), 3))
+            for f in (a, b):
+                hi = g.choice([0, 0x7F800000, 0x7FC00000, 0x3FC00000, 1] if fmt == 16 else
+                              [0, 0x7FF00000, 0x7FF80000, 0x3FF80000, 1]) | g.randrange(2) << 31
+                lo = g.choice([0, 0, 1])
+                self.e(LUI(1, hi >> 16), ORI(1, 1, hi & 0xFFFF if fmt == 17 else hi & 0xFFFF | lo),
+                       0x44800000 | 1 << 16 | (f + (fmt == 17)) << 11, ORI(1, 0, lo),
+                       0x44800000 | 1 << 16 | (f + (fmt == 16)) << 11, NOP)
+            self.e(ORI(1, 0, g.choice([0, 0x800, 0xF80]) | g.randrange(4)), 0x44C00000 | 1 << 16 | 31 << 11, NOP)
+            op = 0x44000000 | fmt << 21
+            two = op | b << 16 | a << 11
+            one = op | a << 11 | d << 6
+            x = g.choice(GP[:-2])
+            for ins in g.sample([two | d << 6 | g.randrange(4), two | 0x30 | g.randrange(16), one | 6,
+                                 one | g.choice([5, 7]), one | 0x24, one | (0x21 if fmt == 16 else 0x20)], 3):
+                self.e(ins, NOP, NOP, 0x44400000 | x << 16 | 31 << 11, NOP, NOP)          # CFC1 FCSR
+            self.e(i(0x39, RAM1, d, g.randrange(16) * 4), i(0x39, RAM1, d + 1, g.randrange(16) * 4),
+                   0x44C00000 | 31 << 11, NOP)                                            # FCSR = 0
+            self.bad = {x}
             return
         # Two small integers, not 0, converted, then an operation, its FCSR and a compare
         a, b, d = g.sample(range(16), 3)

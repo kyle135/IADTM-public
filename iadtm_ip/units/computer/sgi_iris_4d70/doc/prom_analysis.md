@@ -132,8 +132,8 @@ first version of this model failed this one at entry 172. What the table establi
   cause bits (entry 173).
 - **`cvt.w` out of range:** Unimplemented when the V enable is clear (entry 0, also in
   MAME's notes), Invalid when it is set (entry 85).
-- **Unimplemented:** a tiny result, or a NaN or denormal operand (`c.lt.d` of a denormal,
-  entry 169).
+- **Unimplemented:** a tiny result, or a denormal operand (`c.lt.d` of a denormal, entry
+  169). NaN operands are [below](#where-core-and-model-differed).
 - **The sign of an exact zero** follows IEEE 754 (`0 * -x` is `-0`, entry 130).
 - **The last-result latch.** The R2010 remembers the register pair and format of its most
   recent result. A `cvt.s` or `cvt.d` that reads that pair in the other format (single
@@ -150,21 +150,22 @@ first version of this model failed this one at entry 172. What the table establi
 The last-result latch is inferred from these entries, not from a data sheet; an R2010
 manual or a real IP4 would confirm it.
 
-### Where Core and Model Differ
+### Where Core and Model Differed
 
-`mips32_1` with `FPA_R2010 = 1` follows `r3010_ref.py`; `ip4sim.py` differs from it on the
-operands below. They were found by running both on every pair of zero, 1.5, the infinities,
-a denormal and both kinds of NaN, in S and D, with the V trap off and on, for ADD, SUB, MUL,
-DIV, ABS, MOV, NEG, C.EQ, C.LT and the CVTs from S and D. The PROM's test passes on both.
+Until 2026-12-25 `mips32_1` with `FPA_R2010 = 1` and `ip4sim.py` disagreed on the operands
+below, which the PROM's test does not settle. Both now do what the last column says, chosen
+from the documents listed under the table. `make verilator_r2010_check` compares them on
+every operation it generates.
 
-| Case | Core | Model | Documents |
-|---|---|---|---|
-| Invalid operation on infinities (inf - inf, 0 * inf, inf / inf), V trap off | E, no result | V, writes a NaN | **Core.** [A] table 6.9 gives E, and page 6-39 says the FPA "always signals an Unimplemented exception because it does not create the NaN" |
-| 0 / 0, V trap on | V | E | **Core.** [A] table 6.9: V when the trap is enabled |
-| Signalling NaN operand, V trap on | V | E | **Leans to the core.** [A] table 6.9 gives V, but page 6-40 lists any NaN operand under E |
-| Quiet NaN operand in arithmetic, ABS, NEG or a compare | Passed on, or compared as unordered; V if a signalling compare or CVT.W with the V trap on | E | **Leans to the model.** [A] page 6-40 lists "Not-a-Number (NaN) Operand" under E, and [B] counts "source quiet NaN" among the causes of floating-point interrupts. Against: the note in [A] table 6.9, "quiet NaN source produces quiet NaN result" |
-| MOV: Cause | Kept | Cleared | **Leans to the model.** [C] page 6-14: the exception field is loaded by each floating-point operation "excluding loads, stores, and unformatted moves"; MOV.S and MOV.D are formatted |
-| MOV of a NaN or denormal | Copied | E | **Leans to the core for NaNs.** [A] page 6-39: MOV "is not considered to be an arithmetic operation", so a signalling NaN is not invalid there. Nothing found on denormals |
+| Case | Core did | Model did | Documents | Both now |
+|---|---|---|---|---|
+| Invalid operation on infinities (inf - inf, 0 * inf, inf / inf), V trap off | E, no result | V, wrote a NaN | [A] table 6.9 gives E, and page 6-39 says the FPA "always signals an Unimplemented exception because it does not create the NaN" | E, no result |
+| 0 / 0, V trap on | V | E | [A] table 6.9: V when the trap is enabled | V |
+| Signalling NaN operand, V trap on | V | E | [A] table 6.9 gives V, but page 6-40 lists any NaN operand under E. **Not settled** | V |
+| Quiet NaN operand in arithmetic, ABS, NEG or a compare | Passed it on, or compared as unordered | E | [A] page 6-40 lists "Not-a-Number (NaN) Operand" under E, and [B] counts "source quiet NaN" among the causes of floating-point interrupts. Against: the note in [A] table 6.9, "quiet NaN source produces quiet NaN result". **Not settled** | E |
+| Quiet NaN in CVT.W or a signalling compare, V trap on | V | E | [A] page 6-39 lists both as invalid operations. **Not settled**, as above | V |
+| MOV: Cause | Kept | Cleared | [C] page 6-14: the exception field is loaded by each floating-point operation "excluding loads, stores, and unformatted moves"; MOV.S and MOV.D are formatted. **Not settled** | Cleared |
+| MOV of a NaN or denormal | Copied | E | [A] page 6-39: MOV "is not considered to be an arithmetic operation". Nothing found on denormals. **Not settled** | Copied |
 
 - [A] IDT 79R3081 Hardware User's Manual, Rev 1.2, 1992: an R3010-class FPA, not an R2010.
 - [B] MIPS RISC/os Programmer's Reference Manual, Volume II, `fpi(3)`, February 1989. It
@@ -174,7 +175,7 @@ DIV, ABS, MOV, NEG, C.EQ, C.LT and the CVTs from S and D. The PROM's test passes
   Page 6-17 also allows E for NaN operands, as an option.
 
 All three are on bitsavers. None is the "R2010 Floating Point Coprocessor Architecture"
-that [B] cites; that document, or a test on a real R2010, would settle the rest.
+that [B] cites; that document, or a test on a real R2010, would settle the rows marked so.
 
 ## SCSI
 

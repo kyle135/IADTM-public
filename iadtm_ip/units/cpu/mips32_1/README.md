@@ -1157,7 +1157,8 @@ the default build is unchanged.
   [map](doc/MIPS32_1_4KEC_R3000A_MAP.md) §3.6.
 - **R2010 (`FPA_R2010 = 1`):** the same FPA with FCR0 `0x200` and the R2010's last-result
   latch: a CVT.S.D or CVT.D.S that reads the pair the latest result went to, in the other
-  format, is Unimplemented. The 4D/70 PROM's FPU test checks it. `make
+  format, is Unimplemented. The 4D/70 PROM's FPU test checks it. A quiet NaN operand is
+  Unimplemented too (Invalid, if the operation is and its trap is on), and MOV clears Cause. `make
   verilator_r2010_check` compares random programs with `r3010_ref.py` and the 4D/70 model.
 - **COP0:** `coprocessor_0_r3000a.sv` replaces `coprocessor_0.sv`: BadVAddr (r8), SR (r12,
   written through the mask `0xF27FFF3F`, `0xF25FFF3F` with the TLB), Cause (r13, only IP1:0 writable), EPC (r14) and
@@ -2692,6 +2693,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 8.02 | 2026-12-25 | _pending_ | **An interrupted CTC1 writes nothing in the R3000A mode; the R2010's NaNs and MOV.** `BUG-104`: a CTC1 at which an interrupt was taken wrote FCSR anyway, and one clearing FCSR.Cause dropped IP5 before the handler read it. With `FPA_R2010 = 1` a quiet NaN operand is Unimplemented, or Invalid if the operation is and its trap is on, and MOV clears Cause. Found and checked with the SGI 4D/70's `trace_check`; other builds are unchanged. | `BUG-104` |
 | 8.01 | 2026-12-25 | `0dd8d3eb` | **Quartus 18.0 reads `alu_fast_add` and `instruction_memory` again.** `alu_fast_add`'s final assertion sits between `synthesis translate_off` and `translate_on` too (Quartus cannot parse it and does not define `SYNTHESIS`), and `instruction_memory`'s `g_fast_next` declares its `genvar` before the loop. No logic changes; `verilator_core_lint` and `verilator_fast_add_check` pass, and the QMTECH EP4CGX150's synthesis has 0 errors (CHANGELOG 7.64). | |
 | 8.00 | 2026-12-25 | `fcb087a7` | **`alu_fast_add` in sky130 cells for `asic_top`.** With `FAST_ADD_SKY130` defined, which only IADTM_1000's LibreLane build does, the adder is `sky130_prefix_add`: the same Kogge-Stone tree, made of library cells that synthesis cannot rebuild. One 32-bit adder, placed on its own, goes from 2.2 to 1.2 ns. Proven equal to the generic one at 32 and 33 bits (`make check-fast-add`). No other build changes |
 | 7.99 | 2026-12-25 | `847e8b45` | **Status.FR leaves the slowest paths of `asic_top`.** An FPR read in RD (`FP_CMP_STAGE` with `ADDRESS_PIPE`) was compared with Status.FR in EX, and the wait that follows holds back stores. RD now decides it: an MFHC1 right behind a write of Status reads its FPR again, one clock more even when FR stays the same. No other instruction and no other build changes: Yosys proves `coprocessor_1` the same as before at its defaults. | |

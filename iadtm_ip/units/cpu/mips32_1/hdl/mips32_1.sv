@@ -4048,6 +4048,10 @@ module mips32_1
     wire         cp1_lwc1_we    = ex_cp1_lwc1 && ex_mem_read && !memory_stall && !exception_taken;
     wire         cp1_core_en    = ex_cp1_en || ex_cp1_lwc1;
     wire         cp1_core_we    = ex_cp1_we || cp1_lwc1_we;
+    // R3000A mode: a CTC1 that an interrupt stops writes nothing, as FCSR drives an interrupt:
+    // one that cleared FCSR.Cause would drop IP5 before the handler read it (BUG-104). In
+    // the MIPS32 mode it writes early and again after ERET, with the same result.
+    wire         cp1_core_ctrl_we = ex_cp1_ctrl_we && !(R3000A && exception_req);
     wire [D-1:0] cp1_core_wdata = cp1_lwc1_we ? memory_read_data : ex_cp1_wdata;
 
     // CP1 outputs. With FPU_ENABLE = 0 nothing reads u_coprocessor_1, and every CP1 encoding
@@ -4107,7 +4111,7 @@ module mips32_1
         //--------------------------------------------//---------------------------------
         // Control-Register Interface (CFC1 / CTC1)   // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
-        .cp1_ctrl_we         ( FPU_ENABLE && ex_cp1_ctrl_we ), // [I][1] Ctrl-reg write enable (CTC1)
+        .cp1_ctrl_we         ( FPU_ENABLE && cp1_core_ctrl_we ), // [I][1] Ctrl-reg write enable (CTC1)
         .cp1_ctrl_addr       ( FPU_ENABLE ? ex_cp1_ctrl_adr : {O{1'b0}} ), // [I][O] Ctrl-reg address: instr[15:11] (fs)
         .cp1_ctrl_wdata      ( FPU_ENABLE ? ex_cp1_ctrl_wdata : {D{1'b0}} ), // [I][D] Ctrl-reg write data (GPR[rt])
         .cp1_ctrl_rdata      ( cp1_ctrl_rdata_fpu  ), // [O][D] Ctrl-reg read data → write-back (CFC1)

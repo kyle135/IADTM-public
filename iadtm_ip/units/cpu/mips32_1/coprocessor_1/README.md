@@ -86,7 +86,11 @@ Implemented in [`hdl/coprocessor_1.sv`](hdl/coprocessor_1.sv):
    a completed compare clears it; it lapses while the pair holds another value. The rule is
    inferred from the 4D/70 PROM's FPU test
    ([analysis](../../../computer/sgi_iris_4d70/doc/prom_analysis.md#fpu-test)), not from a
-   data sheet. Checked by the core's `make verilator_r2010_check`.
+   data sheet. A quiet NaN operand is E too, unless the operation is invalid (CVT.W, a
+   signalling compare, a signalling NaN beside it) and Enable.V is set, which traps V; and
+   MOV clears Cause. Documents lean this way without settling it
+   ([table](../../../computer/sgi_iris_4d70/doc/prom_analysis.md#where-core-and-model-differed)).
+   Checked by the core's `make verilator_r2010_check`.
 11. `CMP_STAGE = 1` (either mode; the core's `FP_CMP_STAGE`): the operand classes, the
    compare results and the R2010 latch's match are registered, so C.cond, ABS and NEG are
    held in EX for a second clock. Results, FCSR and traps are the same.

@@ -258,13 +258,11 @@ hardware that is only roughly right fails again at a later gate.
 - [x] The last-result latch that sends some `cvt.s` and `cvt.d` to software
       ([FPU test](doc/prom_analysis.md#fpu-test)): `FPA_R2010 = 1` in `mips32_1`, checked
       against the model on random programs (`make verilator_r2010_check`).
-- [ ] Operands on which the core and the model still differ, checked against documents on
-      2026-12-25 ([what they say](doc/prom_analysis.md#where-core-and-model-differ)). Nothing
-      is changed yet. The PROM's FPU test passes on both, so it settles none of them.
-      - Invalid operation: the documents support the core. The model needs the fix.
-      - Quiet NaN operand: they lean towards the model (Unimplemented), but not conclusively.
-      - MOV: they lean towards the model on Cause (cleared) and towards the core on NaNs
-        (copied, no trap).
+- [x] The core and the model agree on NaNs, invalid operations and MOV, where they differed
+      until 2026-12-25 ([table](doc/prom_analysis.md#where-core-and-model-differed)).
+      `make verilator_r2010_check` and `make trace_check` compare them on these operands.
+- [ ] What a real R2010 does with NaN operands and MOV: the documents found lean one way
+      without settling it. The R2010 architecture document or a real R2010 would.
 - [x] The PROM's FPU test passes on the core (Gate 6, `make prom_check`).
 
 ### Gate 6 - System top level
@@ -439,6 +437,7 @@ Gate 10's disk controller is in that image, simulated with a card model. Gates 1
 | 0.9 | 2026-12-17 | `ba9beee9` | Rev -010's Run Diagnostics tried: it loads `sash` from `bootfile` and passes it the root partition's `/stand/ide`. The DS1215 model now keeps the time the PROM writes (it went back to host time, year 2026, which the PROMs reject); new `--rtc` ([revisions](doc/prom_analysis.md#other-revisions)). |
 | 0.10 | 2026-12-17 | `4ae623f3` | Rev -010's Recover System tried: it looks for a tape drive in the inventory, else asks for a network host and boots `sash.IP4` from `bootp()HOST:/dev/tape` with `--m initstate=3`; with no Ethernet board it reports that it can't load and returns to the menu ([revisions](doc/prom_analysis.md#other-revisions)). |
 | 0.30 | 2026-12-24 | `8f9475d7` | Gate 4: the trace also matches on SGI's PROM, 4D1-3.0 and 2.1, with the short set of power-on tests, the monitor and a disk boot. |
+| 0.37 | 2026-12-25 | _pending_ | Gate 5: core and model agree on NaNs, invalid operations and MOV; `make trace_check` now covers them and found `BUG-104` in `mips32_1`, fixed. SGI's three PROMs pass again, traced past their FPU test. |
 | 0.36 | 2026-12-25 | `09591f7d` | Gate 5: the operands on which the core's FPU and the model differ, listed and checked against MIPS and IDT documents ([table](doc/prom_analysis.md#where-core-and-model-differ)). No code changed. |
 | 0.35 | 2026-12-24 | `d41117e6` | Gate 4: 4D1-2.1 matches the model with every power-on test, so all three PROMs do. |
 | 0.34 | 2026-12-24 | `ac8190e3` | Gate 4: 4D1-3.0 matches the model with every power-on test, up to its prompt. |

@@ -8,10 +8,8 @@ r3010_ref.R2010 gives, and whether the operation trapped. Half the program runs 
 FPA's interrupt enabled: its handler, like the SGI PROM's, saves, overwrites and restores
 the registers, clears Cause and steps over the operation.
 
-The expected values are also checked against the 4D/70 board model (ip4sim.py), whose FPU
-passes the PROM's own test. The two differ in known ways that the PROM's test is not known to
-settle: NaN operands, invalid operations on infinities, and Cause after MOV.
-Those are not compared (the count is printed).
+Every operation is also run on the 4D/70 board model (ip4sim.py), whose FPU passes the
+PROM's own test, and must leave the same FCSR and registers there.
 """
 import argparse
 import pathlib
@@ -104,10 +102,10 @@ def value(rng):
     high = rng.getrandbits(1) << 31 | rng.choice((1023, 1024, 1010, 1040, 1060, 1200)) << 20 | rng.getrandbits(20)
     k = rng.random()
     if k < .08:
-        low = rng.choice((0, 0x80000000, 1, 0x7F800000, 0x7F7FFFFF, 0x00800000, 0x7F800001, 0x7FC00000))
+        low = rng.choice((0, 0x80000000, 1, 0x7F800000, 0x7F7FFFFF, 0x00800000, 0x7F800001, 0x7FC00000, 0xFF800000))
     elif k < .14:
         low, high = rng.choice(((0, 0), (0, 0x80000000), (1, 0), (0, 0x7FF00000), (M32, 0x7FEFFFFF),
-                                (0, 0x00100000), (1, 0x7FF00000), (0, 0x7FF80000)))
+                                (0, 0x00100000), (1, 0x7FF00000), (0, 0x7FF80000), (0, 0xFFF00000)))
     return low, high
 
 
@@ -117,7 +115,7 @@ def operation(rng, fpa):
     if last and rng.random() < .5:
         fs = last[1]                                        # read the latest result
     odd = [(r, fmt) for r in REGS for f, fmt in ((S, FMT_S), (D, FMT_D))
-           if classify(fpa.get(f, r), f)[0] in ('denormal', 'snan')]
+           if classify(fpa.get(f, r), f)[0] in ('denormal', 'snan', 'qnan')]
     if last and odd and rng.random() < .2:                  # a compare that traps leaves the latch
         fs, fmt = rng.choice(odd)
         return 0x44000030 | fmt << 21 | ft << 16 | fs << 11 | rng.randrange(16)
@@ -149,23 +147,13 @@ class Board:
         m.fgr, m.fcr31, m.flatch = [0] * 32, 0, None
 
     def differs(self, ins, before, after):
-        """Run ins from before's state. None: a known difference; else did it disagree?"""
+        """Run ins from before's state: does it disagree?"""
         m = self.m
         m.fgr, m.fcr31 = list(before.fgr), before.fcsr
-        fmt, fn = (ins >> 21) & 31, ins & 63
+        fmt = (ins >> 21) & 31
         ft, fs = (ins >> 16) & 31, (ins >> 11) & 31
         m.cop1(ins, 17, fmt, ft, fs)
-        f = {FMT_S: S, FMT_D: D}.get(fmt)
-        kinds = [classify(before.get(f, r), f)[0] for r in ((fs, ft) if fn < 4 or fn >= 0x30 else (fs,))] if f else []
-        known = (fn == 6 or 'qnan' in kinds or 'snan' in kinds
-                 or ('inf' in kinds and fn < 4) or kinds == ['zero', 'zero'] and fn == 3
-                 or fn in (4, 0x0C, 0x15) or (fn in (5, 7) and 'denormal' in kinds))
-        bad = (m.fcr31, m.fgr) != (after.fcsr, after.fgr)
-        if known:
-            to = {S: 16, D: 17, None: 20}
-            m.flatch = after.last and (after.last[1], to[after.last[0]], *after.last[2])
-            return None
-        return bad
+        return (m.fcr31, m.fgr) != (after.fcsr, after.fgr)
 
 
 def main():
@@ -177,7 +165,8 @@ def main():
     rng = random.Random(args.seed)
     fpa, board = R2010(), Board()
     text, table = [HEAD], []
-    latched = compared = traps = 0
+    latched = traps = 0
+    nans = {'qnan': 0, 'snan': 0}
 
     def load(r):
         for n, w in zip((r, r + 1), value(rng)):
@@ -204,10 +193,14 @@ def main():
         plain.fgr, plain.fcsr = list(before.fgr), before.fcsr
         plain.cop1(ins)
         latched += plain.fcsr != fpa.fcsr
-        diff = board.differs(ins, before, fpa)
-        if diff:
+        if board.differs(ins, before, fpa):
             sys.exit(f"operation {i} ({ins:08x}): r3010_ref {fpa.fcsr:08x}, ip4sim {board.m.fcr31:08x}")
-        compared += diff is not None
+        f = {FMT_S: S, FMT_D: D}.get((ins >> 21) & 31)
+        if f:
+            fn = ins & 63
+            used = [(ins >> 11) & 31] + ([(ins >> 16) & 31] if fn < 4 or fn >= 0x30 else [])
+            for k in {classify(before.get(f, r), f)[0] for r in used} & set(nans):
+                nans[k] += 1
         seen = fpa.fcsr
         if irq and fpa.line():
             traps += 1
@@ -222,7 +215,7 @@ def main():
     text += [f"    .word {w:#x}" for w in table]
     pathlib.Path(args.out).write_text("\n".join(text) + "\n")
     print(f"r2010_random: seed {args.seed}, {args.count} operations, {latched} stopped by the latch, "
-          f"{traps} traps taken, {compared} also match ip4sim")
+          f"{traps} traps taken, {nans['qnan']} with a quiet and {nans['snan']} with a signalling NaN; all match ip4sim")
     if not latched:
         sys.exit("no operation met the latch")
 
