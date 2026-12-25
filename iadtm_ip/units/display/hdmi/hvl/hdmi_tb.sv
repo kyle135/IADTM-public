@@ -15,7 +15,8 @@
 //                D. hdmi: every clock the three encoded channels are compared with the
 //                   reference model (blue = {VSYNC, HSYNC} control tokens, green/red =
 //                   CTL 0), the pixel data round-trips, video/sync timing totals match
-//                   the programmed frame and the pseudo-serial outputs follow bit 0.
+//                   the programmed frame and the pseudo-serial outputs follow bit 0. The
+//                   tokens come two clocks after their pixels.
 //---------------------------------------------------------------------------------------
 `timescale 1ns / 1ps
 module hdmi_tb;
@@ -240,6 +241,8 @@ module hdmi_tb;
     logic [9:0] exp_r, exp_g, exp_b;        // expected tokens for the next edge
     logic [7:0] exp_dr, exp_dg, exp_db;     // pixel bytes behind those tokens
     logic       exp_de;
+    logic [7:0] in_r, in_g, in_b;           // inputs and timing one clock ago (two-stage encoders)
+    logic       in_hs, in_vs, in_de;
     integer     hd_bad_tok, hd_bad_rt, hd_bad_ser, hd_bad_bal, hd_bad_x, hd_chk;
     integer     cum_r, cum_g, cum_b;
     integer     warm, win, win_act, win_hsl, win_vsl, win_hs_edges;
@@ -251,6 +254,8 @@ module hdmi_tb;
             cum_r = 0; cum_g = 0; cum_b = 0;
             chk_en = 1'b0;
             warm = 0; win = 0;
+            in_r = 8'h00; in_g = 8'h00; in_b = 8'h00;
+            in_hs = 1'b0; in_vs = 1'b0; in_de = 1'b0;
         end
         else begin
             if (chk_en) begin
@@ -286,12 +291,14 @@ module hdmi_tb;
                 prev_hs = u_hdmi.h_sync;
                 warm++;
             end
-            // Expectation for the next edge from the values the encoders see at this edge
-            model_enc(red_i,   1'b0,         1'b0,         u_hdmi.active_video, mc_r, exp_r);
-            model_enc(green_i, 1'b0,         1'b0,         u_hdmi.active_video, mc_g, exp_g);
-            model_enc(blue_i,  u_hdmi.h_sync, u_hdmi.v_sync, u_hdmi.active_video, mc_b, exp_b);
-            exp_dr = red_i; exp_dg = green_i; exp_db = blue_i;
-            exp_de = u_hdmi.active_video;
+            // The tokens after this edge are of the inputs sampled one edge ago: two clocks of latency
+            model_enc(in_r, 1'b0,  1'b0,  in_de, mc_r, exp_r);
+            model_enc(in_g, 1'b0,  1'b0,  in_de, mc_g, exp_g);
+            model_enc(in_b, in_hs, in_vs, in_de, mc_b, exp_b);
+            exp_dr = in_r; exp_dg = in_g; exp_db = in_b;
+            exp_de = in_de;
+            in_r  = red_i; in_g = green_i; in_b = blue_i;
+            in_hs = u_hdmi.h_sync; in_vs = u_hdmi.v_sync; in_de = u_hdmi.active_video;
             chk_en = 1'b1;
         end
     end : MONITOR

@@ -91,6 +91,8 @@ control-period control bits; channels 1 (Green) and 2 (Red) carry fixed
 2. **Video data period** (`de=1`): 8b→10b minimum-transition XOR/XNOR encode
    (`tmds_encoder`'s "step 1"), then a DC-balancing polarity choice driven by
    the running-disparity accumulator (`tmds_encoder`'s "step 2").
+   `tmds_encoder`'s `PIPELINE` parameter (default 0, as `dvi_tx` uses it) registers the word
+   between the two steps, for a faster clock and one more clock of latency.
 3. **Serialization**: each 10-bit TMDS word is sent 2 bits per `clk_5x`
    period (DDR), LSB first, via `dvi_serializer`.
 

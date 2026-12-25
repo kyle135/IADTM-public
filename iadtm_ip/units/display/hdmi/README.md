@@ -29,11 +29,12 @@ and the physical 10:1 serializer is a stub.
 `tmds_encoder` implements the DVI 1.0 algorithm for one channel. `de` high encodes `data`
 (XOR/XNOR transition minimisation, then conditional inversion against the running disparity
 `r_cnt`); `de` low sends the control token selected by `{c1, c0}` and clears `r_cnt`. `tmds`
-is registered (one clock of latency); bit 0 is transmitted first.
+is registered (one clock of latency); bit 0 is transmitted first. `PIPELINE = 1` adds a register
+between the two steps, for one more clock of latency and the same symbols; `hdmi` uses it.
 
 In `hdmi`, the three channels follow the DVI assignment: blue carries `{VSYNC, HSYNC}` on
 `{c1, c0}`, green carries CTL0/CTL1 and red CTL2/CTL3 (both 0 in DVI mode). The TMDS outputs
-lag the pixel inputs by one pixel clock.
+lag the pixel inputs by two pixel clocks.
 
 ---
 
@@ -72,7 +73,18 @@ plain-SystemVerilog bench (52 checks); it also compiles
 | C. DC balance | 200-clock runs of 0x00 and 0xFF, alternating 0x80/0x7F, a ramp, all 65536 byte pairs and 60000 random bytes with random blanking gaps: stream disparity stays within +/-10 (8 observed), and every token matches an integer reference model of the DVI algorithm |
 | D. `hdmi` | A 32 x 13 clock frame (16 x 6 active) run for 4 frames: every clock all three channels equal the reference model, blue carries the HSYNC/VSYNC control tokens, green and red carry CTL 0, pixel data round-trips, per-channel disparity bounded, active/HSYNC/VSYNC totals match the programmed timing, serial outputs follow bit 0 and the clock pair follows `clk_pixel` |
 
-Mutation checks (nine encoder and four `hdmi` mutants) are all caught by the bench.
+Mutation checks (nine encoder and four `hdmi` mutants) are all caught by the bench, as are four
+mutants of the pipeline register (`de`, `c0` or the data word bypassing it, and a wrong reset value).
+QuestaSim passes the bench too. Known problem: built with Verilator 5.052 without `--trace` (the
+Makefile passes `--trace`), the bench can report one false token mismatch, with the RTL from
+before the pipeline register as well; the cause is not known.
+
+## Timing
+
+`make librelane` (sky130A, 10 ns, after routing): worst setup slack +0.79 ns at the slow corner
+(100 C, 1.60 V) and +1.81 ns at the typical corner, hold met at every corner, DRC, LVS and antenna
+checks clean, 1,392 standard cells. Without the encoders' pipeline register the slow corner missed
+by 0.89 ns.
 
 ---
 

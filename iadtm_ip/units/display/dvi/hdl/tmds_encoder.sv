@@ -20,10 +20,18 @@
 //              selected by c1/c0, and the disparity counter resets to 0 (the
 //              spec requires DC balance only within/across the active-video
 //              region between control periods, which start fresh).
+//
+//              Latency is one clock. PIPELINE = 1 registers the word between
+//              the two steps, with c0, c1 and de, for a faster clock and one
+//              more clock of latency; the symbols are the same.
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module tmds_encoder
-(   //--------------------------------------//-------------------------------------------
+#(  //--------------------------------------//-------------------------------------------
+    // Parameters                           // Descriptions
+    //--------------------------------------//-------------------------------------------
+    parameter bit PIPELINE = 1'b0           // 1 = register between steps 1 and 2
+)  (//--------------------------------------//-------------------------------------------
     // Global Signals                       // Descriptions
     //--------------------------------------//-------------------------------------------
     input  wire       clk,                  // Pixel clock
@@ -145,6 +153,43 @@ module tmds_encoder
     // input held at its initial value (e.g. black, data = 8'h00) never triggers it in Icarus.
     always_comb w_qm = step1_encode(data);
 
+    // What step 2 works on: step 1's result and the controls, or registers of them
+    wire [8:0] w_qm_s;
+    wire       w_c0_s, w_c1_s, w_de_s;
+
+    generate
+        if (PIPELINE) begin : g_pipeline
+            reg [8:0] r_qm;
+            reg       r_c0, r_c1, r_de;
+
+            always_ff @(posedge clk) begin : STEP1_REG
+                if (!rst_n) begin
+                    r_qm <= 9'd0;
+                    r_c0 <= 1'b0;
+                    r_c1 <= 1'b0;
+                    r_de <= 1'b0;           // Control token 00, as the output's reset value
+                end
+                else begin
+                    r_qm <= w_qm;
+                    r_c0 <= c0;
+                    r_c1 <= c1;
+                    r_de <= de;
+                end
+            end : STEP1_REG
+
+            assign w_qm_s = r_qm;
+            assign w_c0_s = r_c0;
+            assign w_c1_s = r_c1;
+            assign w_de_s = r_de;
+        end : g_pipeline
+        else begin : g_direct
+            assign w_qm_s = w_qm;
+            assign w_c0_s = c0;
+            assign w_c1_s = c1;
+            assign w_de_s = de;
+        end : g_direct
+    endgenerate
+
     //-----------------------------------------------------------------------------------
     // Sequential logic
     //-----------------------------------------------------------------------------------
@@ -153,9 +198,9 @@ module tmds_encoder
             r_cnt <= 5'sd0;
             tmds  <= 10'b1101010100; // control token {c1,c0}=00, a safe reset value
         end
-        else if (!de) begin
+        else if (!w_de_s) begin
             r_cnt <= 5'sd0; // disparity resets at the start of each control period
-            case ({c1, c0})
+            case ({w_c1_s, w_c0_s})
                 2'b00: tmds <= 10'b1101010100;
                 2'b01: tmds <= 10'b0010101011;
                 2'b10: tmds <= 10'b0101010100;
@@ -163,8 +208,8 @@ module tmds_encoder
             endcase
         end
         else begin
-            tmds  <= step2_encode(w_qm, r_cnt);
-            r_cnt <= step2_disparity(w_qm, r_cnt);
+            tmds  <= step2_encode(w_qm_s, r_cnt);
+            r_cnt <= step2_disparity(w_qm_s, r_cnt);
         end
     end
 

@@ -15,7 +15,8 @@
 //              vendor OSERDESE2 / ALTLVDS_TX primitives for real hardware.
 //
 //              Supports: 640x480@60 Hz, 1280x720@60 Hz (parameterizable).
-//              The TMDS outputs lag the pixel inputs by one pixel clock (encoder register).
+//              The TMDS outputs lag the pixel inputs by two pixel clocks (the encoder's output
+//              register and, for a faster clock, its PIPELINE register).
 //
 // References:  DVI 1.0 specification, section 3.2.2 — TMDS encoding algorithm
 //---------------------------------------------------------------------------------------
@@ -76,15 +77,32 @@ module hdmi
     //-----------------------------------------------------------------------------------
     wire [9:0] tmds_red, tmds_green, tmds_blue;
 
-    tmds_encoder u_enc_blue  (.clk(clk_pixel), .rst_n(rst_n), .data(blue_i),
-                              .c0(h_sync), .c1(v_sync), .de(active_video),
-                              .tmds(tmds_blue));
-    tmds_encoder u_enc_green (.clk(clk_pixel), .rst_n(rst_n), .data(green_i),
-                              .c0(1'b0),   .c1(1'b0),   .de(active_video),
-                              .tmds(tmds_green));
-    tmds_encoder u_enc_red   (.clk(clk_pixel), .rst_n(rst_n), .data(red_i),
-                              .c0(1'b0),   .c1(1'b0),   .de(active_video),
-                              .tmds(tmds_red));
+    tmds_encoder #(.PIPELINE(1'b1)) u_enc_blue
+    (   .clk   ( clk_pixel    ),
+        .rst_n ( rst_n        ),
+        .data  ( blue_i       ),
+        .c0    ( h_sync       ),
+        .c1    ( v_sync       ),
+        .de    ( active_video ),
+        .tmds  ( tmds_blue    ));
+
+    tmds_encoder #(.PIPELINE(1'b1)) u_enc_green
+    (   .clk   ( clk_pixel    ),
+        .rst_n ( rst_n        ),
+        .data  ( green_i      ),
+        .c0    ( 1'b0         ),
+        .c1    ( 1'b0         ),
+        .de    ( active_video ),
+        .tmds  ( tmds_green   ));
+
+    tmds_encoder #(.PIPELINE(1'b1)) u_enc_red
+    (   .clk   ( clk_pixel    ),
+        .rst_n ( rst_n        ),
+        .data  ( red_i        ),
+        .c0    ( 1'b0         ),
+        .c1    ( 1'b0         ),
+        .de    ( active_video ),
+        .tmds  ( tmds_red     ));
 
     //-----------------------------------------------------------------------------------
     // 10:1 Serialiser — STUB (replace with OSERDESE2 / ALTLVDS_TX for synthesis)
