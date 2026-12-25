@@ -166,7 +166,17 @@ Questa (2026-12-25: all pass in both).
   on the `IOBS` of the same pin pair. **Result (2026-12-25): all constraints met
   (`clk_pixel` logic 9.5 ns of 39.7; `clk_5x` drives only the `OSERDES`), 8
   `OSERDES`, 11 IOBs, 101 registers and 335 LUTs; the four pairs on banks 13
-  and 17, each on one pin pair.**
+  and 17, each on one pin pair.** The top's colour is `dvi_tx_tb`'s
+  `colour(x, y)`, for the next check.
+- `hvl/dvi_tx_v5_gate_tb.sv` (`make virtex5_tx_gate_check`, part of
+  `virtex5_check`, about 5 minutes): that post-route netlist from netgen, with
+  SIMPRIM cells and SDF timing, checked for one whole 640x480 frame by
+  `dvi_tx_tb`'s receiver model (every pixel, syncs, tokens, N against P). The
+  receiver samples 2 ns after each edge of its clock, so the bench measures
+  each lane's delay after `clk_5x`'s edges and gives it `clk_5x` delayed by the
+  lanes' mean; lanes more than 1 ns apart fail the run. **Result (2026-12-25):
+  1 frame, 307,200 pixels, 0 errors, no timing-check violations; the lanes
+  leave 2.12 to 2.14 ns after a `clk_5x` edge.**
 
 Both a standalone `tmds_encoder`/`dvi_serializer` build and the full
 `dvi_tx` top level (with `TECHNOLOGY="GENERIC"`, the default) were also run
@@ -218,10 +228,11 @@ SDF timing (Verification above). Not yet done:
 - No hardware run. The ML505's DVI connector is driven by a Chrontel CH7301C,
   not raw TMDS, so no board in the repository uses this path today.
 - `dvi_tx` with `TECHNOLOGY="VIRTEX5"` is simulated whole over the UNISIM
-  models (`virtex5_tx_check`) and built through MAP and PAR with its `LVDS_25`
-  pairs (`virtex5_tx_par`), but its post-route netlist is not simulated: the
-  gate-level run covers `dvi_serializer` alone. The PAR build leaves pins to the
-  tools, so a board design still needs its own pins and banks.
+  models (`virtex5_tx_check`), built through MAP and PAR with its `LVDS_25`
+  pairs (`virtex5_tx_par`), and its post-route netlist simulated for one frame
+  (`virtex5_tx_gate_check`). The PAR build leaves pins to the tools, so a board
+  design still needs its own pins, banks and clocking (the bench's two clocks
+  are ideal and aligned; a board's come from one PLL or DCM).
 - MAP warns (`PhysDesignRules:1350/1351`) that the slave carries `INIT_OQ`
   and `SRVAL_OQ` with OQ unused. XST writes those defaults on every
   `OSERDES`; the warning comes with any width-expansion slave and changes

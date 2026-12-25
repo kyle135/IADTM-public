@@ -12,6 +12,8 @@
 //              colour comes from the pixel position, one register late
 //              (PIXEL_LATENCY 1), so only the clocks, reset and the four TMDS pairs
 //              are pins. A build check, not a board design: no pins are placed.
+//              The colour is dvi_tx_tb's colour(x, y), so its receiver model checks
+//              the post-route netlist (hvl/dvi_tx_v5_gate_tb.sv).
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module dvi_tx_v5_top (
@@ -26,7 +28,7 @@ module dvi_tx_v5_top (
     wire [10:0] w_x, w_y;
     reg  [23:0] r_rgb;
 
-    always @(posedge clk_pixel) r_rgb <= {w_x[7:0], w_y[7:0], w_x[7:0] ^ w_y[7:0]};
+    always @(posedge clk_pixel) r_rgb <= {w_x[7:0], 8'(w_y * 16 + 3), w_x[7:0] ^ 8'(w_y << 4) ^ 8'hA5};
 
     dvi_tx #( .PIXEL_LATENCY ( 1 ), .TECHNOLOGY ( "VIRTEX5" ) ) u_tx (
         .clk_pixel   ( clk_pixel     ),

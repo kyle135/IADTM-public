@@ -33,9 +33,10 @@ questa_all:   .questa.simulate.timestamp
 # VER-016: dvi_serializer's VIRTEX5 path (Virtex-5 OSERDES pair) against GENERIC, in
 # Questa: first over the UNISIM OSERDES model, then as ISE's post-PAR SIMPRIM netlist
 # with SDF timing for the ML505's part (XST, NGDBuild, MAP, PAR, TRCE, netgen); then the
-# whole dvi_tx with it (virtex5_tx_check), and the whole dvi_tx through MAP and PAR with
-# LVDS_25 pairs (virtex5_tx_par). Every run must print SIMULATION PASS, and TRCE must
-# report no timing errors.
+# whole dvi_tx with it (virtex5_tx_check), the whole dvi_tx through MAP and PAR with
+# LVDS_25 pairs (virtex5_tx_par), and that post-route netlist with SDF for one 640x480
+# frame (virtex5_tx_gate_check, about 5 minutes). Every run must print SIMULATION PASS,
+# and TRCE must report no timing errors.
 V5_DIR      := .virtex5_check
 V5_TOP      := dvi_serializer_v5_top
 V5_PART     := $(XILINX_ISE_SYNTH_PART)
@@ -47,7 +48,7 @@ V5_UCF      := $(abspath hvl/$(V5_TOP).ucf)
 V5_VSIM_DO  := "onerror {quit -f}; run -all; quit -f"
 V5_PASS     = grep -q 'SIMULATION PASS' $(1) && ! grep -qE 'SIMULATION FAIL|MISMATCH|\*\* (Error|Fatal)' $(1)
 
-virtex5_check: virtex5_rtl_check virtex5_gate_check virtex5_tx_check virtex5_tx_par
+virtex5_check: virtex5_rtl_check virtex5_gate_check virtex5_tx_check virtex5_tx_par virtex5_tx_gate_check
 
 # The whole dvi_tx with TECHNOLOGY="VIRTEX5" (OSERDES serializers, OBUFDS pads) in
 # hvl/dvi_tx_tb.sv, beside its four portable instances, over the UNISIM models.
@@ -109,6 +110,22 @@ virtex5_tx_par:
 	grep -E 'All constraints were met|Number of OSERDESs|Number of bonded IOBs' $(V5_TX_DIR)/$(V5_TX_TOP).twr $(V5_TX_DIR)/$(V5_TX_TOP)_map.mrp
 	grep -qE 'Number of OSERDESs: +8$$' $(V5_TX_DIR)/$(V5_TX_TOP)_map.mrp
 	awk -F'|' -f $(abspath hvl/dvi_tx_v5_pads.awk) $(V5_TX_DIR)/$(V5_TX_TOP)_pad.txt
+	cd $(V5_TX_DIR) && $(XILINX_ISE_ENV) $(XILINX_ISE_BIN)/netgen -w -sim -ofmt verilog -sdf_anno true \
+		-pcf $(V5_TX_TOP).pcf $(V5_TX_TOP).ncd $(V5_TX_TOP)_timesim.v > netgen.log
+
+# That post-route netlist, with SDF, checked for one whole 640x480 frame by dvi_tx_tb's
+# receiver model (hvl/dvi_tx_v5_gate_tb.sv). Needs virtex5_tx_par's build.
+virtex5_tx_gate_check:
+	test -f $(V5_TX_DIR)/$(V5_TX_TOP)_timesim.v || $(MAKE) --no-print-directory virtex5_tx_par
+	cd $(V5_TX_DIR) && $(VLIB) work > vlib.log
+	cd $(V5_TX_DIR) && $(VLOG) -work work -sv \
+		-y $(call to_win,$(V5_XSRC)/simprims) +libext+.v \
+		$(call to_win,$(V5_XSRC)/glbl.v) $(V5_TX_TOP)_timesim.v \
+		$(call to_win,$(abspath hvl/dvi_tx_tb.sv)) $(call to_win,$(abspath hvl/dvi_tx_v5_gate_tb.sv)) > vlog.log
+	cd $(V5_TX_DIR) && $(VSIM) -c -t ps +transport_int_delays +pulse_int_e/0 +pulse_int_r/0 \
+		work.dvi_tx_v5_gate_tb work.glbl -do $(V5_VSIM_DO) < /dev/null > vsim.log; true
+	grep -E '^# \[(dvi_tx_v5_gate_tb|VIRTEX5 netlist)\]|MISMATCH|SDF Back' $(V5_TX_DIR)/vsim.log | head -20
+	$(call V5_PASS,$(V5_TX_DIR)/vsim.log)
 
 virtex5_gate_check: $(V5_DIR)/gate/$(V5_TOP)_timesim.v
 	cd $(V5_DIR)/gate && $(VLIB) work > vlib.log
@@ -121,4 +138,4 @@ virtex5_gate_check: $(V5_DIR)/gate/$(V5_TOP)_timesim.v
 	grep -E '^# \[dvi_serializer_v5_tb\]|MISMATCH|SDF' $(V5_DIR)/gate/vsim.log | head -20
 	$(call V5_PASS,$(V5_DIR)/gate/vsim.log)
 
-.PHONY: clean verilator_all xilinx_all questa_all virtex5_check virtex5_rtl_check virtex5_gate_check virtex5_tx_check virtex5_tx_par
+.PHONY: clean verilator_all xilinx_all questa_all virtex5_check virtex5_rtl_check virtex5_gate_check virtex5_tx_check virtex5_tx_par virtex5_tx_gate_check
