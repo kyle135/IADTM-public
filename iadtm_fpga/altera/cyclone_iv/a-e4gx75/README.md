@@ -6,8 +6,8 @@
 This directory targets the A-E4GX V3.0 PCI Express development board fitted
 with an Intel/Altera Cyclone IV GX EP4CGX75. The maintained image (Quartus
 project `bringup/gx75_bringup`) runs on the board with a PCIe Gen1 x4 endpoint,
-1 GiB of DDR2 on a hand-written controller, and a two-core `mips32_1x4` CPU
-(`NUM_CORES = 2`) that runs firmware the host loads. It grew out of a staged bring-up on 2026-11-27 (see
+1 GiB of DDR2 on a hand-written controller, and a two-core `mips32_1x2` CPU
+(shared 256-byte caches) that runs firmware the host loads. It grew out of a staged bring-up on 2026-11-27 (see
 **Hardware Bring-Up**). The earlier design in `syn/` (dual-core `mips32_1x2`
 on ALTMEMPHY DDR2 and an Avalon-ST PCIe wrapper) never elaborated and was
 retired on 2026-11-27; it remains in the git history before that date.
@@ -16,7 +16,7 @@ retired on 2026-11-27; it remains in the git history before that date.
 
 | Field | Value |
 | --- | --- |
-| Status | On the board: JTAG, clocks, LEDs, buttons, PCIe Gen1 x4 (BAR0 registers, BAR2 DDR2 window), 1 GiB DDR2 and a two-core `mips32_1x4` CPU running host-loaded firmware (both cores, 2026-12-24) |
+| Status | On the board: JTAG, clocks, LEDs, buttons, PCIe Gen1 x4 (BAR0 registers, BAR2 DDR2 window), 1 GiB DDR2 and a two-core `mips32_1x2` CPU running host-loaded firmware (both cores; `mips32_1x4` 2026-12-24, `mips32_1x2` 2026-12-25) |
 | Maturity | **Hardware verified**, timing closed |
 | Board | A-E4GX V3.0 (silkscreen `A-E4GX V30`) |
 | FPGA | Cyclone IV GX `EP4CGX75CF23I7N` |
@@ -42,7 +42,7 @@ unchanged for another fitted device.
 
 These are device capacities, not current design utilization. Consult the
 Quartus compilation reports under `bringup/output_files/` after a build;
-the current image uses about 35 k LEs and 2.3 Mbit of block RAM.
+the current image uses about 65 k LEs (89%) and 2.3 Mbit of block RAM.
 
 ## Board Hardware
 
@@ -75,8 +75,8 @@ EEPROM is not wired to the FPGA (SDA/SCL only have pull-ups).
            TX VOD / pre-emphasis)              |
                                                +-- BAR2 256 MiB --> gx75_ddr2_port --+
                                                                                       |
- mips32_1x4 --+-- boot ROM 16 KiB, program RAM 128 KiB (gx75_ahb_ram)                |
- (2 cores,    |
+ mips32_1x2 --+-- boot ROM 16 KiB, program RAM 128 KiB (gx75_ahb_ram)                |
+ (2 cores,    +-- CORE_RUN (0x1FFE_00C0, in the top)                                |
               +-- mailbox (gx75_mailbox) <--> BAR0 0x3000                             |
               +-- gx75_ahb_ddr2 -----------------------------> gx75_ddr2_arb <-------+
                                                                     |
@@ -115,6 +115,7 @@ CPU (physical; kseg0/kseg1 add `0x8000_0000`/`0xA000_0000`):
 | `0x1000_0000`-`0x1000_00FF` | Mailbox |
 | `0x1001_0000`-`0x1001_00FF` | DDR2 calibration registers (`gx75_ddr2_csr`) |
 | `0x1FC0_0000`-`0x1FC0_3FFF` | Boot ROM (reset vector) |
+| `0x1FFE_00C0` | `CORE_RUN`: bit 1 lets core 1 run (bit 0 reads 1) |
 | `0x2000_0000`-`0x5FFF_FFFF` | DDR2, all 1 GiB (through the TLB) |
 
 ## Repository Layout
@@ -538,7 +539,10 @@ Notes:
   and sampled by the read-capture registers at `r_t` = 22; the SDC gives those
   paths two cycles (the AER build missed them by 72 ps at 150 MHz).
 
-### Two cores (`mips32_1x4`, 2026-12-24)
+### Two cores, first image (`mips32_1x4`, 2026-12-24)
+
+Replaced on 2026-12-25 by `mips32_1x2` (next section); the figures below are
+`mips32_1x4`'s.
 
 ```bash
 make fw                           # also sw/fw/smp.hex for the board bench
@@ -578,10 +582,56 @@ counter 200,000 of 200,000, no coherency errors), and core 1 is back in its park
 after each; the loader's heartbeat is 1.8 times the single core's (code from the
 I-cache). The `HW-030` trigger on this image: 0 of 100 windows of 3 s.
 
+### Two cores with `mips32_1x2` (2026-12-25)
+
+The CPU is now `mips32_1x2`, the two-core complex, in place of `mips32_1x4` at two
+cores, on the same buses and map. `mips32_1x2` gained a system-bus mode for this
+(CHANGELOG 7.76, its README 1.7): `SYSTEM_BUS = 1` leaves out its own boot ROM and
+decoder and puts its I- and D-ports on the board's buses; `DCACHE_WRITE_THROUGH = 1`;
+`CACHE_LINES = 16`. Both cores share one I-cache and one D-cache (16 lines of 16 bytes,
+held in registers), so the D-side needs no snooping. Uncached (kseg1) accesses go around
+the caches (`mips32_1x2_uncached_split`), so the firmware's view of the mailbox, the
+calibration block and kseg1 DDR2 is unchanged. `CACHE` ops 0x00 and 0x01 (and `SYNCI`)
+from either core clear the whole I- or D-cache. Core 1 has no FPU (`FPU_ENABLE = 2'b01`).
+`CORE_RUN` (`0x1FFE_00C0`) is now a register in `gx75_bringup_top`: bit 1 lets core 1 run,
+and bit 0 reads 1. There is no interrupt controller in the complex.
+
+Firmware 1.2 is unchanged (comments only; `make fw` gives byte-identical images). The host
+script's `smp` now clears mailbox word 16 before the load: it could see the last run's
+"SMP1" before the new program wrote "SMP0", and read the results as all zeros (3 of the
+first 61 runs on this image; never seen with `mips32_1x4`, which starts the program sooner;
+CHANGELOG 7.91).
+
+Build (Quartus 18.0, `xvfb-run -a make bit`): 65,428 LEs (89%), 24,061 registers,
+2.28 Mbit of block RAM. The two caches take 9,451 LEs (6,749 for the D-cache), since
+their lines are registers, not M9Ks. The default fitter seed missed the DDR2 PLL's
+150 MHz clock by 0.143 ns (the DDR2 port FIFO to the controller, unchanged logic); the
+qsf now sets `SEED 4`, which meets every check: worst setup slack 0.372 ns (PCIe core
+clock), DDR2 clk[0] setup 0.391 ns, hold 0.084 ns, CPU clock setup slack 3.369 ns at
+25 MHz. Board bench (`make board_check`, including G5b): passes.
+
+On the board (loaded over JTAG; the flash still holds the November image): firmware
+`00010200`; `gx75_cpu.py smp` passes 40 of 40 runs after the host fix (CPUNum 0 and 1,
+the counter 200,000 of 200,000, no coherency errors). Speed against `mips32_1x4`:
+
+| | `mips32_1x4` | `mips32_1x2` |
+| --- | ---: | ---: |
+| Loader heartbeat, core 1 held | — | 1.00 M/s |
+| Loader heartbeat, core 1 parked | 1.47 M/s | 0.77 M/s |
+| Core 1 heartbeat (park loop) | 1.47 M/s | 1.03 M/s |
+| `gx75_cpu.py smp`, one run with host overhead | 0.36 s | 0.6-0.77 s |
+| `HW-030` trial: CPU DDR2 tests per 3 s window | 59 | 48 |
+
+The cores share the caches and the buses, so they slow each other; `mips32_1x4` gives
+each core 4 KB caches of its own. `HW-030` trigger on this image: 0 of 10 idle windows
+and 0 of 100 test windows of 3 s; one-hour soak (1,200 windows of 3 s,
+CPU DDR2 test and host BAR0 reads): 0 failed, no DDR2 test errors, and `smp` passes 5 of 5
+after it.
+
 ### Next stages
 
-1. Programs for both cores beyond the check: an inter-processor interrupt from
-   `mips32_1x4_irq_ctrl`, and `START_PC` instead of the park loop.
+1. Programs for both cores beyond the check. `mips32_1x2` has no interrupt
+   controller, so an inter-processor interrupt needs one in the top.
 2. `HW-030`: images built from `main` show no errors on the 12 V (2026-12-24,
    including a one-hour soak); next the current image in the flash. If the
    errors come back, scope 3.3 V, 1.2 V and 2.5 V.

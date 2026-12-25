@@ -6,7 +6,7 @@
  */
 #include "gx75.h"
 
-#define FW_VERSION 0x00010200u   /* 1.2: two cores (mips32_1x4) */
+#define FW_VERSION 0x00010200u   /* 1.2: two cores (mips32_1x4, then mips32_1x2) */
 
 /* Bytes of the calibration burst (gx75_ddr2_controller, row 0): beat b, lane L */
 static const uint8_t cal_base[4] = { 0xA5u, 0x5Au, 0xF0u, 0x0Fu };

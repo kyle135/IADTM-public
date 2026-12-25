@@ -1,6 +1,6 @@
 /* Author: Kyle D. Gilsdorf */
 /*
- * Two-core check for the mips32_1x4 (NUM_CORES = 2) image (sw/host/gx75_cpu.py smp).
+ * Two-core check for the two-core image, mips32_1x2 (sw/host/gx75_cpu.py smp).
  * Core 0 runs main from the loader; it lets core 1 run (CORE_RUN), hands it core1()
  * through the boot ROM's park loop (MB_C1_ENTRY), and the two cores then, at the same
  * time and on cached (kseg0) program-RAM data:
@@ -9,7 +9,8 @@
  *   2. add 1 to one shared counter N times each with LL/SC (none may be lost);
  *   3. write alternate words of the same 64 cache lines, each core its own words, with
  *      a pattern of its number and the pass, and read the other core's words back
- *      (every write must reach the other core's D-cache: write-through and snooping).
+ *      (every write must be seen by the other core: mips32_1x2's cores share one D-cache;
+ *      mips32_1x4's per-core D-caches needed write-through and snooping).
  *
  * Results in mailbox words 16-31:
  *   16 "SMP0" once running, "SMP1" when done

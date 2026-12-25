@@ -38,7 +38,7 @@
 //        G5 a CPU DDR2 test over the mailbox (CMD_TEST, 8 KiB) while the host writes
 //           and reads BAR2 at the same time (the HW-030 traffic pattern); its words
 //           checked in the DRAM model as well.
-//        G5b both cores (mips32_1x4, NUM_CORES = 2): sw/fw/smp.hex, written into DDR2
+//        G5b both cores (mips32_1x2): sw/fw/smp.hex, written into DDR2
 //           through BAR2 and started by the loader, lets core 1 run, gives it a
 //           function through the park loop, and both cores add to one counter with
 //           LL/SC and write alternate words of shared cache lines; no update lost,

@@ -12,6 +12,11 @@ set_global_assignment -name PROJECT_OUTPUT_DIRECTORY output_files
 set_global_assignment -name NUM_PARALLEL_PROCESSORS ALL
 set_global_assignment -name MIN_CORE_JUNCTION_TEMP "-40"
 set_global_assignment -name MAX_CORE_JUNCTION_TEMP 100
+# Fitter seed. With mips32_1x2 (16-line caches) the default seed, 1, missed the DDR2 PLL's
+# 150 MHz clock by 0.143 ns (Slow 1200mV 100C); seeds 2 and 3 missed by 0.100 and 0.008 ns;
+# seed 4 meets every check (DDR2 clk[0] setup +0.391 ns). The design is close to full
+# (89% of LEs), so a change elsewhere may need another seed.
+set_global_assignment -name SEED 4
 set_global_assignment -name RESERVE_ALL_UNUSED_PINS_WEAK_PULLUP "AS INPUT TRI-STATED WITH WEAK PULL-UP"
 set_global_assignment -name CYCLONEII_RESERVE_NCEO_AFTER_CONFIGURATION "USE AS REGULAR IO"
 # Configuration flash: 64 Mbit, EPCS64-compatible (silicon ID 0x16; the vendor docs
@@ -38,16 +43,15 @@ set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/gx75_ahb_ddr2.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/gx75_ddr2_arb.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/gx75_mailbox.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../hdl/gx75_ddr2_csr.sv
-# CPU (stage 4): mips32_1x4 with two cores. The ML505 source list without its
-# peripherals, the complex's own files, plus add.sv: without XILINX_ISE the CPU
-# uses the configurable adder wrapper.
+# CPU (stage 4): mips32_1x2 with two cores (SYSTEM_BUS). The ML505 source list without
+# its peripherals, the complex's own files and its caches, plus add.sv: without XILINX_ISE
+# the CPU uses the configurable adder wrapper.
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/math/hdl/math_common_pkg.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/ahb_n_to_1_arbiter.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/icache_4kb.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/dcache_4kb.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/mips32_1x4_irq_ctrl.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/mips32_1x4_debug.sv
-set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1x4/hdl/mips32_1x4.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cache/direct_mapped_cache_controller/hdl/direct_mapped_cache_controller.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/ahb/ahb_direct_mapped_cache/hdl/ahb_direct_mapped_cache.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/ahb/ahb_arbiter/hdl/ahb_arbiter.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1x2/hdl/mips32_1x2_uncached_split.sv
+set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1x2/hdl/mips32_1x2.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1/hdl/mips32_1_hdl_pkg.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1/alu/hdl/alu.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../../../../../iadtm_ip/units/cpu/mips32_1/alu/hdl/alu_add_subtract.sv

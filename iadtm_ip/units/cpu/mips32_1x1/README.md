@@ -13,8 +13,9 @@
 [`mips32_1`](../mips32_1/README.md) core whose AHB-Lite instruction and data masters
 go straight to the wrapper's ports. It is the minimal wrapper — the multi-core
 arbitration and cache work lives in [`mips32_1x2`](../mips32_1x2/README.md) and
-[`mips32_1x4`](../mips32_1x4/README.md). It is the CPU of the A-E4GX (EP4CGX75)
-bring-up image (`iadtm_fpga/altera/cyclone_iv/a-e4gx75`).
+[`mips32_1x4`](../mips32_1x4/README.md). It was the CPU of the A-E4GX (EP4CGX75)
+bring-up image (`iadtm_fpga/altera/cyclone_iv/a-e4gx75`) until 2026-12-24; that image
+now runs two cores in `mips32_1x2`.
 
 ## Overview
 

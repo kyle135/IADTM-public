@@ -14,16 +14,18 @@
 //      hand-written DDR2 controller (gx75_ddr2_controller, 150 MHz), driven
 //      from the host through BAR0, with the 1 GiB DDR2 visible through BAR2
 //      (256 MiB, paged by a BAR0 register) via gx75_ddr2_port. Stage 4 adds a
-//      CPU on 25 MHz (gx75_pcie_pll c2): mips32_1x4 with two cores (FEAT-015's complex,
-//      NUM_CORES = 2), per-core 4 KB I- and D-caches (write-through, kept coherent by
-//      snooping), core 1 without an FPU and held in reset until core 0 sets its
-//      CORE_RUN bit (0x1FFE_00C0, served inside the complex):
+//      CPU on 25 MHz (gx75_pcie_pll c2): mips32_1x2, two cores sharing a 256-byte
+//      I-cache and a 256-byte write-through D-cache (SYSTEM_BUS: this top decodes the
+//      whole map; uncached accesses go around the caches, and CACHE invalidates them),
+//      core 1 without an FPU and held in reset until core 0 sets its CORE_RUN bit
+//      (0x1FFE_00C0, a register here):
 //
 //      CPU physical map (data port; the instruction port sees only the RAMs):
 //          0x0000_0000 - 0x0001_FFFF  128 KiB program RAM (block RAM)
 //          0x0800_0000 - 0x0FFF_FFFF  DDR2, first 128 MiB (kseg1 0xA800_0000)
 //          0x1000_0000 - 0x1000_00FF  mailbox, 64 words (host: BAR0 0x3000)
 //          0x1FC0_0000 - 0x1FC0_3FFF  16 KiB boot ROM (sw/fw/boot_rom.hex)
+//          0x1FFE_00C0                CORE_RUN: bit 1 = 1 lets core 1 run (core 0 always runs)
 //          0x2000_0000 - 0x5FFF_FFFF  DDR2, all 1 GiB (through the TLB)
 //      Anything else reads 0 and ignores writes. The host holds the CPU in
 //      reset with BAR0 0x2038 = 0. The CPU and the host's BAR2 window share the
@@ -225,12 +227,16 @@ module gx75_bringup_top
     wire w_d_ram = d_HSEL & (d_HADDR[31:17] == 15'd0);
     wire w_d_mb  = d_HSEL & (d_HADDR[31:8]  == 24'h1000_00);
     wire w_d_csr = d_HSEL & (d_HADDR[31:8]  == 24'h1001_00);       // DDR2 calibration
+    wire w_d_run = d_HSEL & (d_HADDR[31:2]  == 30'h07FF_8030);     // CORE_RUN, 0x1FFE_00C0
     wire w_d_lo  = (d_HADDR[31:27] == 5'b0_0001);                 // 0x0800_0000 - 0x0FFF_FFFF
     wire w_d_hi  = (d_HADDR[31:29] == 3'b001) | (d_HADDR[31:29] == 3'b010); // 0x2000_0000 - 0x5FFF_FFFF
     wire w_d_dd  = d_HSEL & (w_d_lo | w_d_hi);
     wire [29:0] w_d_dd_addr = w_d_lo ? {3'd0, d_HADDR[26:0]} : (d_HADDR[29:0] - 30'h2000_0000);
     reg  [1:0] r_i_sel;                           // Instruction data phase: 1 ROM, 2 RAM
-    reg  [2:0] r_d_sel;                           // Data data phase: 1 ROM, 2 RAM, 3 mailbox, 4 DDR2
+    reg  [2:0] r_d_sel;                           // Data data phase: 1 ROM, 2 RAM, 3 mailbox, 4 DDR2,
+                                                  // 5 DDR2 calibration, 6 CORE_RUN
+    reg        r_core1_run;                       // CORE_RUN bit 1 (CPU clock)
+    reg        r_run_we;                          // The data phase writes CORE_RUN
     reg  [1:0]    r_ddr_s1 = 2'd0, r_ddr_s2 = 2'd0;   // init done, locked (J10 domain)
 
     // test_in settings from Altera's c4gx_gen1x4 example: FPGA mode, compliance
@@ -487,29 +493,41 @@ module gx75_bringup_top
     //-----------------------------------------------------------------------------------
     // Module instantiations: CPU
     //-----------------------------------------------------------------------------------
-    mips32_1x4 #(
-        .ADDR_BITS      ( 32      ),
-        .DATA_BITS      ( 32      ),
-        .NUM_CORES      ( 2       ),
-        .DCACHE_ENABLE  ( 1'b1    ),
-        .CORE_RUN_RESET ( 4'b0001 ),     // core 1 waits for core 0's CORE_RUN write
-        .FPU_ENABLE     ( 4'b0001 ),     // CP1 on core 0 only (fit)
-        .DEBUG_ENABLE   ( 1'b0    ))     // virtual JTAG node 0 is gx75_jtag_debug
+    mips32_1x2 #(
+        .NUM_CORES            ( 2       ),
+        .FPU_ENABLE           ( 2'b01   ),   // CP1 on core 0 only (fit)
+        .SYSTEM_BUS           ( 1'b1    ),   // this top decodes the whole map
+        .DCACHE_WRITE_THROUGH ( 1'b1    ),   // the host reads DDR2 behind the D-cache
+        .CACHE_LINES          ( 16      ))   // 256 bytes each
     u_cpu
-    (   .clk      ( w_cpu_clk   ),
-        .rst_n    ( w_cpu_rst_n ),
+    (   .cpu_clk  ( w_cpu_clk   ),
+        .cpu_rst_n( w_cpu_rst_n ),
+        .core_enable ( {r_core1_run, 1'b1} ),
         .i_HSEL   ( i_HSEL      ), .i_HADDR ( i_HADDR ), .i_HWRITE ( i_HWRITE ), .i_HSIZE ( i_HSIZE ),
         .i_HTRANS ( i_HTRANS    ), .i_HPROT ( i_HPROT ), .i_HWDATA ( i_HWDATA ),
         .i_HRDATA ( i_HRDATA    ), .i_HREADY( i_HREADY),
         .d_HSEL   ( d_HSEL      ), .d_HADDR ( d_HADDR ), .d_HWRITE ( d_HWRITE ), .d_HSIZE ( d_HSIZE ),
         .d_HTRANS ( d_HTRANS    ), .d_HPROT ( d_HPROT ), .d_HWDATA ( d_HWDATA ),
         .d_HRDATA ( d_HRDATA    ), .d_HREADY( d_HREADY),
+        // SYSTEM_BUS leaves the peripheral port idle: d_* carries every data access
+        .p_HSEL   ( ), .p_HWRITE ( ), .p_HTRANS ( ), .p_HSIZE ( ), .p_HADDR ( ), .p_HWDATA ( ),
+        .p_HRDATA ( 32'd0 ), .p_HREADY ( 1'b1 ),
         // No interrupt, NMI, soft-reset or EJTAG sources in this top (FEAT-051)
         .hw_irq   ( 6'b0 ), .nmi ( 2'b0 ), .soft_reset ( 2'b0 ), .dint ( 2'b0 ),
-        .dbg_tck  ( 1'b0 ), .dbg_tdi ( 1'b0 ), .dbg_tdo ( ), .dbg_cdr ( 1'b0 ), .dbg_sdr ( 1'b0 ),
-        .dbg_udr  ( 1'b0 ),
         .ej_tck(1'b0), .ej_tms(1'b0), .ej_tdi(1'b0), .ej_trst_n(1'b0), // no EJTAG probe (FEAT-086)
         .ej_tdo(), .ej_tdo_oe(), .ej_prrst(), .ej_perrst());
+
+    // CORE_RUN (0x1FFE_00C0): bit 1 lets core 1 run; reads {30'd0, bit 1, 1}. No wait states.
+    always @(posedge w_cpu_clk or negedge w_cpu_rst_n) begin
+        if (!w_cpu_rst_n) begin
+            r_core1_run <= 1'b0;
+            r_run_we    <= 1'b0;
+        end
+        else begin
+            if (r_run_we) r_core1_run <= d_HWDATA[1];
+            if (d_HREADY) r_run_we <= w_d_run && d_HTRANS[1] && d_HWRITE;
+        end
+    end
 
     gx75_ahb_ram #(.AW(12), .WRITABLE(0), .INIT_FILE("../sw/fw/boot_rom.hex")) u_boot_rom
     (   .clk ( w_cpu_clk ), .rst_n ( w_cpu_rst_n ),
@@ -559,7 +577,8 @@ module gx75_bringup_top
     assign i_HREADY = 1'b1;
     assign d_HRDATA = (r_d_sel == 3'd1) ? w_rom_d_rdata : (r_d_sel == 3'd2) ? w_ram_d_rdata :
                       (r_d_sel == 3'd3) ? w_mb_rdata    : (r_d_sel == 3'd4) ? w_dd_rdata    :
-                      (r_d_sel == 3'd5) ? w_csr_rdata   : 32'd0;
+                      (r_d_sel == 3'd5) ? w_csr_rdata   :
+                      (r_d_sel == 3'd6) ? {30'd0, r_core1_run, 1'b1} : 32'd0;
     assign d_HREADY = (r_d_sel == 3'd1) ? w_rom_d_ready : (r_d_sel == 3'd2) ? w_ram_d_ready :
                       (r_d_sel == 3'd3) ? w_mb_ready    : (r_d_sel == 3'd4) ? w_dd_ready    :
                       (r_d_sel == 3'd5) ? w_csr_ready   : 1'b1;
@@ -575,7 +594,7 @@ module gx75_bringup_top
             if (d_HREADY)
                 r_d_sel <= !(d_HSEL && d_HTRANS[1]) ? 3'd0 :
                            w_d_rom ? 3'd1 : w_d_ram ? 3'd2 : w_d_mb ? 3'd3 : w_d_dd ? 3'd4 :
-                           w_d_csr ? 3'd5 : 3'd0;
+                           w_d_csr ? 3'd5 : w_d_run ? 3'd6 : 3'd0;
         end
     end
 
