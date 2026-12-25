@@ -7,6 +7,8 @@ states only the open issue.
 
 **Last audited:** 2026-12-21 (every row checked against the repository at `e67ce723` and against the open GitHub issues)
 
+**Last revised:** 2026-12-25 at `cf716278` (descriptions cut back to the open issue, four rows brought up to date: CHANGELOG 7.70; the 42 rows match the 42 open GitHub issues, whose bodies and titles were brought in line with them)
+
 ## Priority and Category Rules
 
 | Priority | Meaning |
