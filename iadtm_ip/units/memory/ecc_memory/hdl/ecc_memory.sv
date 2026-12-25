@@ -145,7 +145,7 @@ module ecc_memory
     //=================================================================================
     // Written in Verilog-2001 form so both sv2v-fronted Yosys (yosys-synth) and Yosys's
     // native Verilog frontend (orfs_synth, constant-function eval) accept it.
-    function integer calc_parity_bits;
+    function automatic integer calc_parity_bits;
         input integer dw;
         integer found;
         integer p;
@@ -160,7 +160,7 @@ module ecc_memory
 
     // Codeword width helper — exported via $function name so the port list above can use it.
     // code 0: Hamming SECDED, N + P + 1 bits. code 1: Reed-Solomon, (ceil(N / sym) + 2 * t) symbols.
-    function integer calc_codeword_width;
+    function automatic integer calc_codeword_width;
         input integer dw;
         input integer code;
         input integer sym;
@@ -174,7 +174,7 @@ module ecc_memory
     endfunction
 
     // Primitive polynomial (including the x^m term) of GF(2^m), m = 3..8.
-    function integer prim_poly;
+    function automatic integer prim_poly;
         input integer m;
         begin
             case (m)
@@ -221,7 +221,7 @@ module ecc_memory
 
     // alpha^e for e = 0 .. 2*NF-1 (the sequence repeats after NF entries, so exponents below 2*NF
     // need no modulo reduction).
-    function [2*NF*SYM-1:0] build_alpha;
+    function automatic [2*NF*SYM-1:0] build_alpha;
         input integer n;                                      // number of table entries (2 * NF)
         integer e;
         reg [SYM:0] x;
@@ -241,7 +241,7 @@ module ecc_memory
     localparam [2*NF*SYM-1:0] ALPHA_TAB = build_alpha(2 * NF);
 
     // 1 / x for x = 1 .. NF (entry 0 is 0): the inverse of alpha^e is alpha^(NF-e).
-    function [(NF+1)*SYM-1:0] build_inv;
+    function automatic [(NF+1)*SYM-1:0] build_inv;
         input integer n;                                      // NF
         integer e;
         reg [SYM-1:0] v;
@@ -258,13 +258,13 @@ module ecc_memory
 
     localparam [(NF+1)*SYM-1:0] INV_TAB = build_inv(NF);
 
-    function [SYM-1:0] gf_alpha;                              // alpha^e for 0 <= e < 2*NF
+    function automatic [SYM-1:0] gf_alpha;                              // alpha^e for 0 <= e < 2*NF
         input integer e;
         begin
             gf_alpha = ALPHA_TAB[e*SYM +: SYM];
         end
     endfunction
-    function [SYM-1:0] gf_mul;
+    function automatic [SYM-1:0] gf_mul;
         input [SYM-1:0] a;
         input [SYM-1:0] b;
         integer i;
@@ -282,14 +282,14 @@ module ecc_memory
         end
     endfunction
 
-    function [SYM-1:0] gf_inv;                                // 1 / a (0 for a = 0)
+    function automatic [SYM-1:0] gf_inv;                                // 1 / a (0 for a = 0)
         input [SYM-1:0] a;
         begin
             gf_inv = INV_TAB[a*SYM +: SYM];
         end
     endfunction
     // Generator polynomial coefficients g_0 .. g_R (g_R = 1) of (x + a^1) ... (x + a^R).
-    function [(R+1)*SYM-1:0] build_gen;
+    function automatic [(R+1)*SYM-1:0] build_gen;
         input integer nroots;                                 // R
         integer i;
         integer j;
@@ -312,7 +312,7 @@ module ecc_memory
 
     // Systematic RS encoder: {data symbols, check symbols}; the check symbols are the remainder
     // of d(x) * x^R modulo g(x), produced by the usual LFSR division.
-    function [NS*SYM-1:0] rs_encode;
+    function automatic [NS*SYM-1:0] rs_encode;
         input [K*SYM-1:0] d;
         integer i;
         integer j;
@@ -334,7 +334,7 @@ module ecc_memory
     // The symbol and the power of alpha go through variables: Vivado 2024.2 xsim returns X
     // for a call whose arguments are a variable-index part-select and another function call,
     // as in gf_mul(cw[pos*SYM +: SYM], gf_alpha(...)) (VER-020).
-    function [4*SYM-1:0] rs_syn;
+    function automatic [4*SYM-1:0] rs_syn;
         input [NS*SYM-1:0] cw;
         integer j;
         integer pos;
@@ -358,7 +358,7 @@ module ecc_memory
     endfunction
 
     // RS decoder: {ded, sec, corrected codeword}.
-    function [NS*SYM+1:0] rs_decode;
+    function automatic [NS*SYM+1:0] rs_decode;
         input [NS*SYM-1:0] cw;
         integer pos;
         integer cnt;
@@ -457,7 +457,7 @@ module ecc_memory
     //   RS      : data part = the K data symbols, check part = the R check symbols
     //=================================================================================
     // Hamming only: codeword position of data bit i (the positions that are not a power of two, in order).
-    function [16*N-1:0] build_dpos;
+    function automatic [16*N-1:0] build_dpos;
         input integer cwidth;                                 // Hamming codeword width
         integer pos;
         integer di;
@@ -476,7 +476,7 @@ module ecc_memory
 
     localparam [16*N-1:0] DPOS_TAB = build_dpos(N + P + 1);
 
-    function [CD-1:0] cw_dpart;
+    function automatic [CD-1:0] cw_dpart;
         input [C-1:0] cw;
         integer i;
         reg [CIW-1:0] dpos;
@@ -492,7 +492,7 @@ module ecc_memory
             end
         end
     endfunction
-    function [CC-1:0] cw_cpart;
+    function automatic [CC-1:0] cw_cpart;
         input [C-1:0] cw;
         integer pos;
         begin
@@ -508,7 +508,7 @@ module ecc_memory
         end
     endfunction
 
-    function [C-1:0] cw_join;
+    function automatic [C-1:0] cw_join;
         input [CD-1:0] dp;
         input [CC-1:0] cp;
         integer pos;
@@ -539,7 +539,7 @@ module ecc_memory
     localparam int HC = N + P + 1;
     localparam int HW = 1 << P;
 
-    function [HC-1:0] ham_encode;
+    function automatic [HC-1:0] ham_encode;
         input [N-1:0] d;
         integer didx;
         integer pos;
@@ -564,7 +564,7 @@ module ecc_memory
     endfunction
 
     // Returns {ded, sec, data[N-1:0]}.
-    function [N+1:0] ham_decode;
+    function automatic [N+1:0] ham_decode;
         input [HC-1:0] cw;
         reg [P-1:0]  syndrome;
         reg          overall_parity;
