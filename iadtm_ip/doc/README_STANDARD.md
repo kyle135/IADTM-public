@@ -339,7 +339,10 @@ Use two sub-sections: Flow (§9.1) and LibreLane Results (§9.2).
   several clock ports, or a clock divided by a flip-flop, the runner writes
   `.librelane_prep/<top>_native/clocks.sdc` with all of them, ports
   asynchronous to each other and a divided clock at half its source. A unit
-  that needs other constraints names its file in `LIBRELANE_SDC_FILE`. Check
+  that needs other constraints names its file in `LIBRELANE_SDC_FILE`. A unit
+  with hard macros puts their views, placement and power hookup in a JSON file
+  of LibreLane variables named in `LIBRELANE_CONFIG_FILE` (example:
+  `units/memory/ecc_memory/syn/librelane.json`). Check
   the `Clock:` line and any `WARNING` the runner prints. The repository-wide
   preparation check is
   `make -C iadtm_ip librelane-prepare`; it skips directories marked with

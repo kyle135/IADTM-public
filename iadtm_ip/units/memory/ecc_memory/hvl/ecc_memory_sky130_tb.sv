@@ -8,13 +8,14 @@
 // Module:          ecc_memory_sky130_tb
 // Description:     ecc_memory on the Sky130 hard-macro path (`SKY130_SRAM`, N = 8, D = 1024),
 //                  with the OpenRAM behavioural model of sky130_sram_1kbyte_1rw1r_8x1024_8
-//                  (hvl/sky130_sram/) in place of the black box (VER-044). Two DUTs on
-//                  independent clocks (wclk 10 ns, rclk 14 ns): u_scrub with SCRUB_ENABLE = 1
-//                  and u_plain with the default options. Faults are placed in the macros' own
+//                  (hvl/sky130_sram/) in place of the black box (VER-044). Three DUTs on
+//                  independent clocks (wclk 10 ns, rclk 14 ns): u_scrub with SCRUB_ENABLE = 1,
+//                  u_plain with the default options and u_sync with SYNC_STATUS = 1, as the
+//                  LibreLane build has it. Faults are placed in the macros' own
 //                  arrays. Run with `make verilator_sky130`.
 //
 // Test Plan (u_scrub unless noted):
-//   S1 — both DUTs map onto two macro instances each (the generate branch is taken)
+//   S1 — the DUTs map onto two macro instances each (the generate branch is taken)
 //   S2 — fill all 1024 words, read back: data exact, sec = ded = 0; padding bits 15:13 are 0
 //   S3 — rdata holds while rena is low; rrst clears it until the next read
 //   S4 — idle scrubbing: single-bit faults in 64 words (both macros, all 13 codeword bits) are
@@ -24,6 +25,8 @@
 //        the written data without ded, user writes pre-empt write-backs, and once idle every
 //        fault is repaired and every stored codeword is clean
 //   S6 — u_plain: fill, read back, a single-bit fault reads sec = 1, a double-bit one ded = 1
+//   S7 — u_sync: a read every clock, over words with no, one and two faults: rdata, sec and ded
+//        come one rclk after u_plain's, hold while rena is low, and rrst clears them
 //
 //-------------------------------------------------------------------------------------------------
 `timescale 1ns/1ps
@@ -70,6 +73,19 @@ module ecc_memory_sky130_tb;
         .sec(p_sec), .ded(p_ded), .i_inject_mask({C{1'b0}}),
         .o_scrub_busy(p_busy_unused), .o_scrub_addr(p_saddr_unused),
         .o_scrub_correct(p_correct_unused)
+    );
+
+    wire [N-1:0] y_rdata;
+    wire         y_sec, y_ded;
+    wire         y_busy_unused, y_correct_unused;
+    wire [A-1:0] y_saddr_unused;
+
+    ecc_memory #(.N(N), .D(D), .SYNC_STATUS(1)) u_sync (
+        .wclk(wclk), .wrst(wrst), .wadr(wadr), .wena(wena), .wdata(wdata),
+        .rclk(rclk), .rrst(rrst), .radr(radr), .rena(rena), .rdata(y_rdata),
+        .sec(y_sec), .ded(y_ded), .i_inject_mask({C{1'b0}}),
+        .o_scrub_busy(y_busy_unused), .o_scrub_addr(y_saddr_unused),
+        .o_scrub_correct(y_correct_unused)
     );
 
     //-----------------------------------------------------------------------------
@@ -125,6 +141,11 @@ module ecc_memory_sky130_tb;
     task automatic p_flip(input int a, input int b);
         if (b < 8) u_plain.gen_sky130_sram.gen_slice[0].ram.mem[a][b]     = ~u_plain.gen_sky130_sram.gen_slice[0].ram.mem[a][b];
         else       u_plain.gen_sky130_sram.gen_slice[1].ram.mem[a][b - 8] = ~u_plain.gen_sky130_sram.gen_slice[1].ram.mem[a][b - 8];
+    endtask
+
+    task automatic y_flip(input int a, input int b);
+        if (b < 8) u_sync.gen_sky130_sram.gen_slice[0].ram.mem[a][b]     = ~u_sync.gen_sky130_sram.gen_slice[0].ram.mem[a][b];
+        else       u_sync.gen_sky130_sram.gen_slice[1].ram.mem[a][b - 8] = ~u_sync.gen_sky130_sram.gen_slice[1].ram.mem[a][b - 8];
     endtask
 
     //-----------------------------------------------------------------------------
@@ -293,6 +314,38 @@ module ecc_memory_sky130_tb;
         p_flip(6, 0); p_flip(6, 12);
         rd(6);
         check(p_ded && !p_sec, "S6", $sformatf("double fault: sec=%b ded=%b", p_sec, p_ded));
+
+        //--- S7 ---------------------------------------------------------------------
+        for (a = 0; a < 64; a++) begin                // word a: a % 3 faults
+            wr(a, refm[a] ^ 8'h5A);
+            if (a % 3 >= 1) y_flip(a, a % C);
+            if (a % 3 == 2) y_flip(a, (a + 5) % C);
+        end
+        repeat (4) @(posedge wclk);
+        @(posedge rclk); #1; rena = 1'b1; radr = '0;
+        for (i = 1; i < 260; i++) begin
+            @(posedge rclk); #1;                      // edge i takes the address of read i - 1
+            radr = A'(i % 64);
+            #12;                                      // 1 ns before edge i + 1, when the macro shows read i - 1
+            if (i >= 2) begin                         // edge i registered the result of read i - 2
+                a = (i - 2) % 64;
+                check(y_sec == (a % 3 == 1) && y_ded == (a % 3 == 2) && (a % 3 == 2 || y_rdata == refm[a]), "S7",
+                      $sformatf("word %0d: rdata=%h exp %h sec=%b ded=%b", a, y_rdata, refm[a], y_sec, y_ded));
+            end
+        end
+        rena = 1'b0;                                  // the last read taken was word 258 % 64 = 2
+        rd(4);
+        check(y_ded, "S7", "word 2 not at the output just before the next edge");
+        repeat (4) begin
+            @(posedge rclk); #13;
+            check(y_rdata == refm[4] && y_sec && !y_ded, "S7",
+                  $sformatf("does not hold with rena low: rdata=%h exp %h sec=%b", y_rdata, refm[4], y_sec));
+        end
+        rrst = 1'b1;
+        @(posedge rclk); #1; rrst = 1'b0;
+        check(y_rdata == '0 && !y_sec && !y_ded, "S7", "rrst does not clear the registered outputs");
+        @(posedge rclk); #1;
+        check(y_rdata == '0 && !y_sec && !y_ded, "S7", "old data back after rrst");
 
         //--- Summary ----------------------------------------------------------------
         $display("[TEST] PASS: %0d  FAIL: %0d", pass_count, fail_count);

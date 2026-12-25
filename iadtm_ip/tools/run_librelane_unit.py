@@ -44,6 +44,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--extra-lib", type=Path, action="append", default=[])
     parser.add_argument("--extra-verilog-model", type=Path, action="append", default=[])
     parser.add_argument("--require-cell", action="append", default=[])
+    # JSON file of LibreLane variables, applied over the ones this script sets
+    parser.add_argument("--config-file", type=Path)
     # KEY=VALUE LibreLane variables applied last; VALUE is parsed as JSON when it can be
     # (true, 0.1, ["a"]), otherwise kept as a string
     parser.add_argument("--config-override", action="append", default=[])
@@ -228,6 +230,8 @@ def main() -> int:
             raise SystemExit("--die-area requires four coordinates: x_min y_min x_max y_max")
         config["FP_SIZING"] = "absolute"
         config["DIE_AREA"] = die_area
+    if args.config_file:
+        config.update(json.loads(args.config_file.read_text()))
     for override in args.config_override:
         key, sep, value = override.partition("=")
         if not sep or not key:

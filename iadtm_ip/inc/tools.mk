@@ -425,6 +425,10 @@ LIBRELANE_SDC_FILE ?=
 # Extra LibreLane variables for one unit, as KEY=VALUE words (VALUE parsed as JSON),
 # e.g. RUN_POST_GRT_RESIZER_TIMING=true
 LIBRELANE_CONFIG_OVERRIDES ?=
+# A JSON file of LibreLane variables for one unit, for what does not fit there: macro placement
+# (MACROS), power hookup. dir:: is the unit's directory, pdk_dir:: the PDK's. LIBRELANE_CONFIG_OVERRIDES
+# wins over it.
+LIBRELANE_CONFIG_FILE ?=
 # Optional unit-specific timing/report command after synthesis or the full flow.
 LIBRELANE_POST_RUN_COMMAND ?=
 # Optional visualization command after the full physical flow.
@@ -462,6 +466,7 @@ define run_librelane
 		$(addprefix --extra-lib ,$(LIBRELANE_EXTRA_LIBS)) \
 		$(addprefix --extra-verilog-model ,$(LIBRELANE_EXTRA_VERILOG_MODELS)) \
 		$(addprefix --require-cell ,$(LIBRELANE_REQUIRED_CELLS)) \
+		$(if $(LIBRELANE_CONFIG_FILE),--config-file "$(LIBRELANE_CONFIG_FILE)") \
 		$(addprefix --config-override ,$(LIBRELANE_CONFIG_OVERRIDES)) \
 		--slang-options="$(LIBRELANE_SLANG_OPTS)" $(2)
 endef

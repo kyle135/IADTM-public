@@ -26,13 +26,13 @@ VERILATOR_CFLAGS        := -O0
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(TOP_NAME)/inc/$(TOP_NAME)_filelist.mk)
 -include $(abspath $(IADTM_VIP_DIRECTORY)/units/$(IP_NAME)/$(TOP_NAME)/inc/$(TOP_NAME)_filelist.mk)
-SKY130_SRAM_ROOT        := $(firstword $(wildcard $(LIBRELANE_PDK_ROOT)/ciel/sky130/versions/*/sky130A/libs.ref/sky130_sram_macros))
 SKY130_SRAM_NAME        := sky130_sram_1kbyte_1rw1r_8x1024_8
-LIBRELANE_SLANG_OPTS    := -D SKY130_SRAM
-LIBRELANE_EXTRA_LEFS    := $(SKY130_SRAM_ROOT)/lef/$(SKY130_SRAM_NAME).lef
-LIBRELANE_EXTRA_GDS     := $(SKY130_SRAM_ROOT)/gds/$(SKY130_SRAM_NAME).gds
-LIBRELANE_EXTRA_LIBS    := $(SKY130_SRAM_ROOT)/lib/$(SKY130_SRAM_NAME)_TT_1p8V_25C.lib
-LIBRELANE_EXTRA_VERILOG_MODELS := $(THIS_MAKEFILE_DIRECTORY)/hdl/$(SKY130_SRAM_NAME)_bb.v
+# SYNC_STATUS=1 registers the read data and status outputs, one more rclk cycle of
+# latency. The SRAM macros read on the falling clock edge, so without it only half
+# a clock is left for the read, the ECC decode and the output delay.
+LIBRELANE_SLANG_OPTS    := -D SKY130_SRAM -G SYNC_STATUS=1
+# The two SRAM macros' views, placement and power, and the synthesis settings
+LIBRELANE_CONFIG_FILE   := $(THIS_MAKEFILE_DIRECTORY)syn/librelane.json
 LIBRELANE_REQUIRED_CELLS := $(SKY130_SRAM_NAME)=2
 #----------------------------------------------------------------------------------------
 # HDL/HVL ingredients

@@ -79,6 +79,7 @@ codes are selectable at elaboration time:
    - 9.2 [Legacy Mapped Synthesis (sky130hd)](#92-legacy-mapped-synthesis-sky130hd)
    - 9.3 [Code and Storage Options (generic Yosys)](#93-code-and-storage-options-generic-yosys)
    - 9.4 [FPGA Block RAM (Quartus, Vivado)](#94-fpga-block-ram-quartus-vivado)
+   - 9.5 [Sky130 Layout with the SRAM Macros (LibreLane)](#95-sky130-layout-with-the-sram-macros-librelane)
 10. [Known Issues / TODO](#10-known-issues--todo)
 11. [Revision History](#11-revision-history)
 
@@ -103,6 +104,10 @@ each 13-bit SECDED codeword across two
 `sky130_sram_1kbyte_1rw1r_8x1024_8` hard macros; the upper three physical
 bits are padding. The build requires both macro cells to survive synthesis
 and fails otherwise. Other geometries retain the inferred-memory path.
+The LibreLane build sets `SYNC_STATUS=1` (in the unit's Makefile), so there
+`rdata` / `sec` / `ded` come one `rclk` cycle later than at the defaults: the
+macro reads on the falling edge, and half a cycle is too short for the read,
+the ECC decode and the output delay at 10 ns.
 The macro drives a read's data only from the falling edge of the read's
 clock cycle until just after the next rising edge, so on this path the
 read data is valid half a cycle after the read edge (not at once, as from
@@ -496,7 +501,7 @@ modes. The Sky130 hard-macro path is not used when splitting.
 | File | Status | Description |
 |------|--------|-------------|
 | `hvl/ecc_memory_tb.sv` | **Complete** | Directed self-checking testbench with two clocks (100 MHz `wclk`, ~71 MHz `rclk`), four DUT instances (default, `INJECT_PORT=1`, `SYNC_STATUS=1`, `SCRUB_ENABLE=1` single-clock), a shadow memory model, and direct fault injection via hierarchical access; plus the `ecc_env` module instantiated for fourteen Hamming / Reed-Solomon / split-storage / scrubber configurations, all on independent clocks |
-| `hvl/ecc_memory_sky130_tb.sv` | **Complete** | The Sky130 hard-macro path (`SKY130_SRAM`) with the macro's behavioural model, `SCRUB_ENABLE=1` and the default options, on independent clocks (§7.4) |
+| `hvl/ecc_memory_sky130_tb.sv` | **Complete** | The Sky130 hard-macro path (`SKY130_SRAM`) with the macro's behavioural model, `SCRUB_ENABLE=1`, the default options and `SYNC_STATUS=1`, on independent clocks (§7.4) |
 | `hvl/sky130_sram/` | Third-party | OpenRAM behavioural model of `sky130_sram_1kbyte_1rw1r_8x1024_8` from [efabless/sky130_sram_macros](https://github.com/efabless/sky130_sram_macros) at `ebfbf577` (Apache-2.0, `LICENSE` beside it); its only change is `VERBOSE = 0` |
 
 ### 7.2 Test Cases
@@ -592,28 +597,31 @@ make verilator_sky130  # Sky130 macro path with the OpenRAM model (§7.4); veril
 
 `make verilator_sky130` builds `hvl/ecc_memory_sky130_tb.sv` with `-DSKY130_SRAM` and the
 OpenRAM behavioural model of `sky130_sram_1kbyte_1rw1r_8x1024_8` (`hvl/sky130_sram/`) in place
-of the black box `hdl/*_bb.v`, which LibreLane uses. Two DUTs, `N = 8`, `D = 1024`: `u_scrub`
-with `SCRUB_ENABLE = 1` and `u_plain` with the defaults, `wclk` 10 ns, `rclk` 14 ns. The model
+of the black box `hdl/*_bb.v`, which LibreLane uses. Three DUTs, `N = 8`, `D = 1024`: `u_scrub`
+with `SCRUB_ENABLE = 1`, `u_plain` with the defaults and `u_sync` with `SYNC_STATUS = 1`, as
+LibreLane builds it; `wclk` 10 ns, `rclk` 14 ns. The model
 writes and reads on the falling edge after the edge that samples a request, gives read data
 3 ns later and sets it to X 1 ns after the next rising edge. Faults go into the macros' own
 arrays.
 
 | Test | DUT | Scenario |
 |------|-----|----------|
-| S1 | both | The `gen_sky130_sram` branch is elaborated (two macros each) |
-| S2 | both | Fill all 1024 words and read back: data exact, `sec = ded = 0`; padding bits 15:13 stored as 0; both DUTs store the same words; no write-back on clean data |
+| S1 | `u_scrub`, `u_plain` | The `gen_sky130_sram` branch is elaborated (two macros each) |
+| S2 | `u_scrub`, `u_plain` | Fill all 1024 words and read back: data exact, `sec = ded = 0`; padding bits 15:13 stored as 0; both DUTs store the same words; no write-back on clean data |
 | S3 | `u_scrub` | `rdata` holds for five `rclk` cycles with `rena` low; `rrst` reads 0 until the next read |
 | S4 | `u_scrub` | Idle scrubbing: single-bit faults in 64 words, every codeword bit in both macros; one `o_scrub_correct` pulse per fault, and every stored word equals the clean one bit for bit; a double-bit fault across both macros is not written and reads `ded = 1` |
 | S5 | `u_scrub` | 6,000 random steps in 32 words: user writes, reads (written data, never `ded`), idle gaps and new faults while the scrubber runs; user writes pre-empt write-backs; once idle every stored word is clean |
 | S6 | `u_plain` | Read-back; a single-bit fault reads `sec = 1` with the data corrected, a double-bit one `ded = 1` |
+| S7 | `u_sync` | A read every clock over words with no, one and two faults: `rdata`, `sec` and `ded` come one `rclk` after `u_plain`'s, hold while `rena` is low, and `rrst` clears them |
 
-Last run (Verilator 5.052, 2026-12-21): **4621 PASS, 0 FAIL**; S5 placed 758 faults, the
+Last run (Verilator 5.052, 2026-12-25): **4886 PASS, 0 FAIL**; S5 placed 758 faults, the
 scrubber wrote back 102 (user writes replaced the rest first) and 18 write-backs were pre-empted.
 Before this bench `rdata` on this path did not hold: it became X (0 in Verilator) one
 nanosecond after the `rclk` edge after a read, and `rrst` cleared it only while high; S3
 fails on that RTL. Five mutants of the macro wiring are caught: no scrub write-back
 (`web0` from the user write alone), the user's codeword written back, the scrubber decoding
-port 1, no scrub read (`csb0` from writes alone), and the hold register always selected.
+port 1, no scrub read (`csb0` from writes alone), and the hold register always selected. S7
+also fails with `SYNC_STATUS` off (259 checks) and with output registers that ignore `rrst` (1).
 
 ---
 
@@ -744,6 +752,24 @@ code (`N = 16`, `SYM = 4`, `RS_T = 1`) and `SYNC_STATUS = 1` map to block RAM as
 `SCRUB_ENABLE = 1`, Quartus serves the scrubber's `wclk` read from a second copy of the RAM
 (26,624 bits in all) rather than building one true-dual-port RAM.
 
+### 9.5 Sky130 Layout with the SRAM Macros (LibreLane)
+
+`make librelane` (LibreLane 3.0.5, OpenROAD 26Q2-1164, sky130A, `sky130_fd_sc_hd`; 2026-12-25), `N = 8`,
+`D = 1024`, `SYNC_STATUS = 1`, both clocks 10 ns with 2 ns taken by the I/O delays. The macros' placement
+and power hookup and the timing settings are in [`syn/librelane.json`](syn/librelane.json).
+
+| Item | Result |
+|------|--------|
+| Die | 1100 x 640 um, two `sky130_sram_1kbyte_1rw1r_8x1024_8`, 3,654 standard cells (3,252 of them tap cells; fill not counted) |
+| Worst setup slack | +2.30 ns typical (`tt_025C_1v80`), +0.31 ns slow (`ss_100C_1v60`) |
+| Worst hold slack | +0.33 ns typical, +0.12 ns fast (`ff_n40C_1v95`) |
+| Routing, antenna, power grid | 0 violations |
+| DRC (Magic and KLayout), LVS | 0 errors; the netlists match |
+
+With `SYNC_STATUS = 0` the same flow misses setup at the typical corner (-0.19 ns) and the slow one
+(-2.42 ns): the macros read on the falling edge, which leaves half a clock for the read, the
+decoder and the output delay.
+
 ---
 
 ## 10. Known Issues / TODO
@@ -757,12 +783,15 @@ No known functional issues. Optional enhancements parked for later:
 - **Vendor-RAM mapping of the split arrays.** `SPLIT_STORAGE = 1` keeps `mem_d` / `mem_c` as
       inferred arrays; only the joint `N = 8`, `D = 1024` Hamming configuration maps onto the
       Sky130 hard macros (`SKY130_SRAM`).
-- **Sky130 macro path: simulated, not yet built.** `make verilator_sky130` (§7.4) runs it on
-      the OpenRAM behavioural model. The hold register (§1) captures the macro's `dout1` on the
-      `rclk` edge after a read (VERIFY: `dout1`'s hold time after `clk1` covers that capture).
-      `make librelane` (3.0.5, 2026-12-25) synthesizes it and then stops at
-      `OpenROAD.GeneratePDN` with "Design has unplaced macros": the unit's LibreLane
-      configuration has no placement for the two macros, so there is no layout or routed timing.
+- **Sky130 macro path: simulated and laid out, not made.** `make verilator_sky130` (§7.4) runs it on
+      the OpenRAM behavioural model, and `make librelane` (3.0.5, 2026-12-25) lays it out with
+      `SYNC_STATUS=1`: setup at 10 ns and hold are met at all nine corners (table in §9.5). Open:
+      the PDK has the macro's timing for the typical corner only, so the slow and fast corners use
+      that for the macro; 111 max-slew and 2 max-capacitance warnings remain at the worst corner
+      (at the typical one most are the macro library's 0.04 ns input limit); Magic's DRC takes the
+      macro as a black box, since the PDK's own SRAM layout gives millions of errors there. The
+      hold register (§1) captures the macro's `dout1` on the `rclk` edge after a read (VERIFY:
+      `dout1`'s hold time after `clk1` covers that capture). The layout has not been simulated.
 - **Vivado xsim call-argument miscompile (tool, worked around).** Vivado 2024.2 xsim returns X
       for a function call whose arguments are a variable-index part-select and another function
       call, such as `gf_mul(cw[pos*SYM +: SYM], gf_alpha(e))`, in functions and `always` blocks
@@ -790,3 +819,4 @@ No known functional issues. Optional enhancements parked for later:
 | 2026-11-05 | Kyle Gilsdorf  | **`make xilinx_all` uses the shared recipe (`BUG-014`).** The unit's local xsim recipe moved to `iadtm_ip/inc/tools.mk`; the unit keeps its pass check through `XILINX_SIM_PASS_REGEX`. Vivado 2023.2 xsim: 29679 PASS, 0 FAIL. | `BUG-014` |
 | 2026-12-21 | Kyle Gilsdorf  | **The Sky130 macro path is simulated, with the scrubber (`VER-044`).** New `hvl/sky130_sram/` (the OpenRAM behavioural model of `sky130_sram_1kbyte_1rw1r_8x1024_8`, Apache-2.0), `hvl/ecc_memory_sky130_tb.sv` and `make verilator_sky130`, which `verilator_all` now runs. The scrubber's read, check and write-back through port 0 work as on the inferred path. The bench found that `rdata` did not hold after a read on this path, as the macro drives `dout1` only until just after the next `rclk` edge: `gen_sky130_sram` now keeps the last word in a 13-bit register (`rd_hold`) and uses the `rd_clr` flag for `rrst`, as the other paths do. Verilator 5.052: 4621 PASS, 0 FAIL; `ecc_memory_tb` 29660 PASS, 0 FAIL, unchanged. LibreLane not run. | `VER-044` |
 | 2026-12-25 | Kyle Gilsdorf  | **The functions are `automatic` (`BUG-098`).** As static functions, their shared arguments got one driver per call from the slang front end, so LibreLane's converted Verilog had nets driven by two gates (34 Yosys `check` problems at the defaults, now 0). No change in behaviour: `make verilator_all` passes, and the converted netlist matches the RTL on 100,000 random reads without injected errors. `make librelane` now gets as far as the power grid (§10). | `BUG-098` |
+| 2026-12-25 | Kyle Gilsdorf  | **`make librelane` lays the Sky130 macro path out and meets 10 ns (§9.5).** New `syn/librelane.json` places the two SRAM macros and connects their power; the LibreLane build sets `SYNC_STATUS=1`, one more `rclk` cycle of read latency there. The RTL and the defaults are unchanged. `ecc_memory_sky130_tb` has a third DUT with `SYNC_STATUS=1` (S7). Verilator 5.052: 4886 PASS, 0 FAIL; `ecc_memory_tb` 29660 PASS, 0 FAIL. | • Two unplaced macros stopped the flow at the power grid<br>• Setup missed at 10 ns with combinational outputs |
