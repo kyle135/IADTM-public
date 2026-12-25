@@ -33,9 +33,9 @@ LDCOMMON  := -nostdlib -Wl,--build-id=none -Wl,--orphan-handling=error
 
 ROM_WORDS := 4096
 
-.PHONY: all boot app smp toolcheck clean disasm
+.PHONY: all boot app smp ipi toolcheck clean disasm
 
-all: boot app smp
+all: boot app smp ipi
 
 toolcheck:
 	@CROSS_PREFIX="$(CROSS_PREFIX)" tools/check_toolchain.sh
@@ -77,6 +77,13 @@ smp: toolcheck
 	$(MAKE) APP=smp out/smp.bin
 	$(PYTHON) tools/bin_to_word_hex.py --endian little out/smp.bin smp.hex
 	@echo "[fw] smp: $$(wc -l < smp.hex) words -> smp.hex"
+
+# IPIs through the interrupt controller, the same way: ipi.hex for the board bench (G5c),
+# sw/host/gx75_cpu.py ipi on the card.
+ipi: toolcheck
+	$(MAKE) APP=ipi out/ipi.bin
+	$(PYTHON) tools/bin_to_word_hex.py --endian little out/ipi.bin ipi.hex
+	@echo "[fw] ipi: $$(wc -l < ipi.hex) words -> ipi.hex"
 
 disasm: out/boot.elf
 	$(OBJDUMP) -d $<

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Author: Kyle D. Gilsdorf
-"""Talk to the bring-up image's mips32_1x1 through the mailbox (BAR0 0x3000).
+"""Talk to the bring-up image's CPU (mips32_1x2, two cores) through the mailbox (BAR0 0x3000).
 
     gx75_cpu.py status                 decode the CPU-written mailbox words
     gx75_cpu.py reset                  pulse the CPU reset (BAR0 0x2038)
@@ -11,6 +11,8 @@
     gx75_cpu.py core-run <mask>        CORE_RUN = mask | 1 (bit 1 lets core 1 run)
     gx75_cpu.py smp [file.bin]         run the two-core check (sw/fw/out/smp.bin) and
                                        report it; exit status 0 only on a pass
+    gx75_cpu.py ipi [file.bin]         IPI ping-pong between the cores through the interrupt
+                                       controller (sw/fw/out/ipi.bin); exit 0 only on a pass
 
 The layout matches sw/fw/src/gx75.h.
 """
@@ -131,6 +133,31 @@ def smp(path):
     return w[1] == 1
 
 
+IPI_ERRORS = {1: 'PASS', 2: 'core 1 never started', 3: 'the ping-pong did not finish',
+              4: 'an IPI count is wrong', 5: 'wrong messages, spurious entries or messages left pending',
+              6: "a core's own loop never ran"}
+CPU_HZ = 25_000_000
+
+
+def ipi(path):
+    mb_set(MB_APP, 0)                           # clear the last run's "IPI1" first
+    load(path)
+    t = time.time()
+    while mb(MB_APP) != 0x49504931:             # "IPI1"
+        if time.time() - t > 60:
+            sys.exit(f'ipi: no result in 60 s (word 16 {mb(MB_APP):08x})')
+        time.sleep(0.05)
+    w = [mb(MB_APP + i) for i in range(12)]
+    print(f"ipi: {IPI_ERRORS.get(w[1], f'error {w[1]}')} in {time.time() - t:.1f} s")
+    print(f'  IPIs taken: core 0 {w[2]}, core 1 {w[3]} of {w[11]}; messages seen {w[4]:#x} and {w[5]:#x}')
+    print(f'  spurious entries {w[6]}, left pending {w[7]:#x}')
+    if w[3]:
+        print(f'  {w[8]} clocks for {w[2] + w[3]} IPIs: {w[8] / (w[2] + w[3]):.0f} clocks '
+              f'({w[8] / (w[2] + w[3]) / CPU_HZ * 1e6:.2f} us at 25 MHz) from one IPI to the next')
+    print(f'  own loops meanwhile: core 0 {w[9]}, core 1 {w[10]}')
+    return w[1] == 1
+
+
 def main():
     c = sys.argv[1] if len(sys.argv) > 1 else 'status'
     if c == 'status':
@@ -159,6 +186,10 @@ def main():
     elif c == 'smp':
         here = os.path.dirname(os.path.abspath(__file__))
         ok = smp(sys.argv[2] if len(sys.argv) > 2 else os.path.join(here, '../fw/out/smp.bin'))
+        sys.exit(0 if ok else 1)
+    elif c == 'ipi':
+        here = os.path.dirname(os.path.abspath(__file__))
+        ok = ipi(sys.argv[2] if len(sys.argv) > 2 else os.path.join(here, '../fw/out/ipi.bin'))
         sys.exit(0 if ok else 1)
     else:
         sys.exit(__doc__)

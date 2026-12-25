@@ -43,6 +43,11 @@
 //           function through the park loop, and both cores add to one counter with
 //           LL/SC and write alternate words of shared cache lines; no update lost,
 //           every word read back right, CPUNum 0 and 1; the loader idle again.
+//        G5c IPIs through mips32_1x2's interrupt controller: sw/fw/ipi.hex, loaded the
+//           same way, moves both cores' vectors into the program and plays IPI
+//           ping-pong (16 each way) while each core counts in its own loop; every
+//           IPI taken once, with the right message, none spurious or left pending;
+//           the loader idle and core 1 parked again.
 //        G6 transceiver settings (HW-030): after the core leaves reset the block has
 //           written VOD 4, pre-emphasis 0 (BAR0 0x2040); a host write of other values
 //           and a read-back; a link down restores the generated values and the board
@@ -155,6 +160,7 @@ module gx75_board_tb;
     localparam logic [31:0] ST_BOOT = 1, ST_TEST = 2, ST_IDLE = 3, CMD_TEST = 1, CMD_LOAD_GO = 2;
     localparam int MB_APP = 16, MB_ARG2 = 36, MB_C1_STATE = 40;
     localparam logic [31:0] SMP_DONE = 32'h534D_5031, C1_IDLE = 32'h4331_0003;
+    localparam logic [31:0] IPI_DONE = 32'h4950_4931;   // "IPI1" (sw/fw/src/ipi.c)
 
     // Wait until a mailbox word has a value (polling every 20 us)
     task automatic mb_wait(input int k, input logic [31:0] want, input int max_us, output logic [31:0] v);
@@ -432,6 +438,52 @@ module gx75_board_tb;
             check(v == C1_IDLE, $sformatf("G5b core 1 back in its park loop (%h)", v));
         end
         note("G5b two cores done");
+
+        // G5c IPI ping-pong through the interrupt controller, from DDR2 offset 16 MiB
+        begin
+            automatic logic [31:0] img [0:4095];
+            automatic int n = 0;
+            automatic logic [31:0] r, c0, c1, m0, m1;
+            for (int i = 0; i < 4096; i++) img[i] = 32'hxxxx_xxxx;
+            $readmemh("../sw/fw/ipi.hex", img);
+            while (n < 4096 && !$isunknown(img[n])) n++;
+            n = (n + 1) & ~1;
+            check(n > 0, $sformatf("G5c ipi.hex read (%0d words)", n));
+            set_page(0);
+            for (int i = 0; i < n; i += 2)
+                b2_wr(28'h100_0000 + 28'(4 * i), {img[i + 1], img[i]}, 8'hFF);
+            b2_drain();
+            mb_wr(MB_APP, 32'd0);
+            mb_wr(MB_APP + 12, 32'd16);         // IPIs core 1 takes
+            mb_rd(MB_ACK, seq);
+            mb_wr(MB_ARG0, 32'h0100_0000);
+            mb_wr(MB_ARG1, 32'(4 * n));
+            mb_wr(MB_ARG2, 32'h8000_0000);
+            mb_wr(MB_CMD, CMD_LOAD_GO);
+            mb_wr(MB_CMD_SEQ, seq + 1);
+            mb_wait(MB_APP, IPI_DONE, 20000, v);
+            check(v == IPI_DONE, $sformatf("G5c the program finished (word 16 %h)", v));
+            mb_rd(MB_APP + 1, r);
+            mb_rd(MB_APP + 2, c0);
+            mb_rd(MB_APP + 3, c1);
+            mb_rd(MB_APP + 4, m0);
+            mb_rd(MB_APP + 5, m1);
+            note($sformatf("G5c result %0d: IPIs %0d and %0d, messages %h and %h", r, c0, c1, m0, m1));
+            check(r == 32'd1, $sformatf("G5c IPI check passes (result %0d)", r));
+            check(c0 == 32'd15 && c1 == 32'd16, $sformatf("G5c IPIs taken %0d and %0d", c0, c1));
+            check(m0 == 32'd2 && m1 == 32'd1, $sformatf("G5c messages %h and %h", m0, m1));
+            mb_rd(MB_APP + 6, v);
+            mb_rd(MB_APP + 7, r);
+            check(v == 0 && r == 0, $sformatf("G5c spurious %0d, left pending %h", v, r));
+            mb_rd(MB_APP + 9, c0);
+            mb_rd(MB_APP + 10, c1);
+            check(c0 != 0 && c1 != 0, $sformatf("G5c own loops ran (%0d and %0d)", c0, c1));
+            mb_wait(MB_STATE, ST_IDLE, 2000, v);
+            check(v == ST_IDLE, $sformatf("G5c loader idle again (state %0d)", v));
+            mb_wait(MB_C1_STATE, C1_IDLE, 2000, v);
+            check(v == C1_IDLE, $sformatf("G5c core 1 back in its park loop (%h)", v));
+        end
+        note("G5c IPIs done");
 
         // G6 transceiver settings
         b0_rd(16'h2040, d);

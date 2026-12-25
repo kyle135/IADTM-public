@@ -76,7 +76,7 @@ EEPROM is not wired to the FPGA (SDA/SCL only have pull-ups).
                                                +-- BAR2 256 MiB --> gx75_ddr2_port --+
                                                                                       |
  mips32_1x2 --+-- boot ROM 16 KiB, program RAM 128 KiB (gx75_ahb_ram)                |
- (2 cores,    +-- CORE_RUN (0x1FFE_00C0, in the top)                                |
+ (2 cores,    |   (interrupt controller, IPIs and CORE_RUN inside, 0x1FFE_0000)      |
               +-- mailbox (gx75_mailbox) <--> BAR0 0x3000                             |
               +-- gx75_ahb_ddr2 -----------------------------> gx75_ddr2_arb <-------+
                                                                     |
@@ -115,7 +115,7 @@ CPU (physical; kseg0/kseg1 add `0x8000_0000`/`0xA000_0000`):
 | `0x1000_0000`-`0x1000_00FF` | Mailbox |
 | `0x1001_0000`-`0x1001_00FF` | DDR2 calibration registers (`gx75_ddr2_csr`) |
 | `0x1FC0_0000`-`0x1FC0_3FFF` | Boot ROM (reset vector) |
-| `0x1FFE_00C0` | `CORE_RUN`: bit 1 lets core 1 run (bit 0 reads 1) |
+| `0x1FFE_0000`-`0x1FFE_00FF` | Inside `mips32_1x2` (`IRQ_CTRL`): per core n at +0x10 n `IRQ_MASK`, `IRQ_STATUS`, `IPI_PENDING`, `IPI_SET`; `START_PC` at +0x80; `CORE_RUN` at +0xC0 (bit 1 lets core 1 run, bit 0 reads 1) |
 | `0x2000_0000`-`0x5FFF_FFFF` | DDR2, all 1 GiB (through the TLB) |
 
 ## Repository Layout
@@ -628,10 +628,46 @@ and 0 of 100 test windows of 3 s; one-hour soak (1,200 windows of 3 s,
 CPU DDR2 test and host BAR0 reads): 0 failed, no DDR2 test errors, and `smp` passes 5 of 5
 after it.
 
+### Interrupt controller and IPIs (2026-12-25)
+
+```bash
+make fw                           # also sw/fw/ipi.hex for the board bench
+sw/host/gx75_cpu.py ipi           # IPI ping-pong (sw/fw/out/ipi.bin)
+```
+
+`mips32_1x2` now has its interrupt controller (`IRQ_CTRL = 1`, CHANGELOG 7.94):
+`mips32_1x4_irq_ctrl` on the complex's shared data bus, answering `0x1FFE_0000`-`0x1FFE_00FF`
+itself. Each core has an `IRQ_MASK` for the six `hw_irq` lines (this top drives none yet)
+and eight IPI messages: a write to the other core's `IPI_SET` raises its line 4
+(Cause.IP6) until it clears `IPI_PENDING`. `CORE_RUN` moves from the top into the
+controller at the same address (`CORE_RUN_RESET = 2'b01`), so firmware 1.2 runs unchanged.
+
+`sw/fw/src/ipi.c`: the boot ROM's exception vectors (Status.BEV = 1) only stop the core,
+so each core points EBase at the program's own 4 KiB-aligned vectors and clears BEV, then
+puts both back at the end for the park loop and the loader. Core 0 sends core 1 one IPI;
+each handler clears its messages and answers the other core until core 1 has taken N
+(10,000; mailbox word 28 sets it), while both cores count in loops of their own. Board
+bench G5c runs it with N = 16: passes, with G5b and the rest of `make board_check`.
+
+Build (Quartus 18.0, `SEED 4` unchanged): 64,968 LEs (88%), 24,159 registers, 2.28 Mbit
+of block RAM (460 LEs fewer than the image before it). Every check met: worst setup
+slack 0.198 ns (PCIe core clock), DDR2 clk[0] setup 0.203 ns, hold 0.100 ns, CPU clock setup slack 3.394 ns at 25 MHz.
+
+On the board (loaded over JTAG; the flash still holds the November image): firmware
+`00010200`, core 1 held in reset after boot (the controller's `CORE_RUN_RESET`), loader
+heartbeat 0.77 M/s and core 1's 1.03 M/s once parked, as before. `gx75_cpu.py ipi` passes
+5 of 5 runs: 10,000 and 9,999 IPIs taken, messages 0x1 and 0x2, no spurious entries and
+nothing left pending; 8,839,778 clocks for 19,999 IPIs, 442 clocks (17.7 us) from one IPI
+to the next, handler entry and exit on both cores included. `gx75_cpu.py smp` passes 21 of
+21 (`CORE_RUN` now in the controller). `HW-030` trigger: 0 of 10 idle and 0 of 100 test
+windows of 3 s (48 CPU DDR2 tests per window); one-hour soak
+(1,200 windows of 3 s, CPU DDR2 test and host BAR0 reads, 12:40-13:48): 0 failed, no DDR2
+test errors, and `smp` 5 of 5 and `ipi` pass after it.
+
 ### Next stages
 
-1. Programs for both cores beyond the check. `mips32_1x2` has no interrupt
-   controller, so an inter-processor interrupt needs one in the top.
+1. Interrupt sources for `hw_irq`: a host doorbell in BAR0 (so the host can interrupt a
+   chosen core through `IRQ_MASK`), then timers or GPIO.
 2. `HW-030`: images built from `main` show no errors on the 12 V (2026-12-24,
    including a one-hour soak); next the current image in the flash. If the
    errors come back, scope 3.3 V, 1.2 V and 2.5 V.

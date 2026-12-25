@@ -76,8 +76,16 @@
 #define C1_IDLE         0x43310003u     /* "C1" + ST_IDLE: in the park loop          */
 #define C1_RUN          0x43310005u     /* "C1" + ST_RUN: calling MB_C1_ENTRY        */
 
-/* gx75_bringup_top's CORE_RUN register (physical 0x1FFE_00C0): bit 1 = 0 holds core 1
-   in reset; core 0 always runs (bit 0 reads 1) */
+/* mips32_1x2's interrupt controller (IRQ_CTRL; physical 0x1FFE_0000, kseg1 0xBFFE_0000).
+   Core n's bank at +0x10 n: IRQ_MASK (hw_irq lines it takes; this top drives none),
+   IRQ_STATUS, IPI_PENDING (write 1 to clear) and IPI_SET (write 1 to send). A pending
+   IPI drives the core's hw_irq line 4, Cause.IP6. CORE_RUN: bit 1 = 0 holds core 1 in
+   reset; core 0 always runs (bit 0 reads 1). */
+#define IRQC_BANK(n)    (0xBFFE0000u + 0x10u * (n))
+#define IRQ_MASK(n)     REG32(IRQC_BANK(n) + 0x0u)
+#define IRQ_STATUS(n)   REG32(IRQC_BANK(n) + 0x4u)
+#define IPI_PENDING(n)  REG32(IRQC_BANK(n) + 0x8u)
+#define IPI_SET(n)      REG32(IRQC_BANK(n) + 0xCu)
 #define CORE_RUN        REG32(0xBFFE00C0u)
 
 /* Invalidate the whole I-cache / D-cache (CACHE ops 0x00 / 0x01). mips32_1x2's caches are
