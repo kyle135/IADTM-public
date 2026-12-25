@@ -27,7 +27,7 @@
 //              All other topologies output raw (unsigned) carry-out.
 //
 //              Also available but not selectable via add:
-//                carry_look_ahead_generator  — XOR-based flat CLA
+//                carry_look_ahead_generator  — tree of four-way CLA groups
 //                reduced_full_add           — AND/OR/NOT-only 1-bit adder
 //
 //-----------------------------------------------------------------------------

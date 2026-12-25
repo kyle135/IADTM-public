@@ -39,7 +39,7 @@ add  (TOP parameter selects one of the following)
 └── brent_kung_add             ← Brent-Kung parallel prefix, O(2 log₂ D)
 
 Standalone (not selectable via add wrapper):
-├── carry_look_ahead_generator  ← XOR-based flat CLA (alternative to carry_look_ahead_add)
+├── carry_look_ahead_generator  ← tree of four-way look-ahead groups, O(log₄ D)
 ├── reduced_full_add           ← AND/OR/NOT 1-bit full adder (used by carry_save_add)
 ├── full_add                  ← XOR-based 1-bit full adder (used by RCA, Skip, Select)
 └── half_add                  ← 1-bit half adder
@@ -81,7 +81,7 @@ Standalone (not selectable via add wrapper):
 | `reduced_full_add.sv`            | Primitive       | Gate-level | O(1)       | ✅ Fixed |
 | `ripple_carry_add.sv`            | Serial carry    | Structural | O(D)       | ✅ Fixed |
 | `carry_look_ahead_add.sv`        | Flat CLA        | Dataflow   | O(D) ³     | ✅ Fixed |
-| `carry_look_ahead_generator.sv`  | Flat CLA        | Dataflow   | O(D) ³     | ✅ Impl  |
+| `carry_look_ahead_generator.sv`  | CLA tree        | Dataflow   | O(log₄ D)  | ✅ Impl  |
 | `block_carry_look_ahead_add.sv`  | Two-level CLA   | Structural | O(B+D/B)   | ✅ New   |
 | `carry_skip_add.sv`              | Blocked ripple  | Structural | O(√D)      | ✅ Impl  |
 | `carry_save_add.sv`              | Serial carry    | Structural | O(D)       | ✅ Impl  |
@@ -114,6 +114,21 @@ Standalone (not selectable via add wrapper):
 | `kogge_stone_add`   | Kogge-Stone parallel-prefix adder. 6 unrolled `generate` stages (dist=1,2,4,8,16,32). O(log₂ D) depth, O(D log₂ D) area. |
 | `brent_kung_add`    | Brent-Kung parallel-prefix adder. Up-sweep + down-sweep in `generate` blocks. O(2 log₂ D) depth, O(D) area. |
 
+## Changed (2026-12-25): `carry_look_ahead_generator` is a look-ahead tree
+
+It had been the chain of note 3 and missed 10 ns at sky130's slow corner. Each group of
+four bits, and then of four groups, now works out its carries at once from the members'
+generates and propagates, for any `D`. LibreLane 3.0.5 with `DELAY 1` synthesis, D = 32,
+2 ns taken by each of the input and output delays, after routing:
+
+| Version | Slack, typical (`tt_025C_1v80`) | Slack, slow (`ss_100C_1v60`) | Cells |
+|---------|--------------------------------:|-----------------------------:|------:|
+| Carry chain | +1.19 ns | -2.79 ns | 402 |
+| Look-ahead tree | +3.14 ns | +0.56 ns | 510 |
+
+Yosys proves it equal to `a + b + ci`, for every input, at 15 widths from 1 to 64 bits.
+`make sim` and `make verilator_all` pass (Verilator 5.052).
+
 ## Historical Yosys Synthesis Results
 
 All modules synthesised with **Yosys 0.64** targeting the **Nangate45 45 nm**
@@ -123,7 +138,8 @@ D = 32 bits.  No clock constraint applied — delay is the combinational
 arrival time at the worst output pin reported by ABC `stime`.
 
 These legacy Nangate45 measurements predate the shared LibreLane flow and are
-retained for historical comparison only.
+retained for historical comparison only. The `carry_look_ahead_generator` figures
+are of its old bit-to-bit carry chain, replaced on 2026-12-25 (below).
 
 ### Primitives
 
@@ -224,7 +240,7 @@ graph TB
 | 3     | Carry Skip                | `carry_skip_add`             |
 | 4     | Carry Save                | `carry_save_add`             |
 | 5     | Carry Select              | `carry_select_add`           |
-| 6     | Carry Look-Ahead (XOR)    | `carry_look_ahead_generator` |
+| 6     | Carry Look-Ahead (tree)   | `carry_look_ahead_generator` |
 | 7     | Kogge-Stone               | `kogge_stone_add`            |
 | 8     | Brent-Kung                | `brent_kung_add`             |
 
@@ -271,7 +287,7 @@ add/
 │   ├── block_carry_look_ahead_add.sv      ← Two-level blocked CLA
 │   ├── brent_kung_add.sv                  ← Brent-Kung parallel prefix ✦ New
 │   ├── carry_look_ahead_add.sv            ← Flat CLA (AND/OR/NOT gates)
-│   ├── carry_look_ahead_generator.sv      ← Flat CLA (XOR-based)
+│   ├── carry_look_ahead_generator.sv      ← CLA tree of four-way groups
 │   ├── carry_save_add.sv                  ← Ripple using reduced_full_add
 │   ├── carry_select_add.sv                ← Dual-adder blocks + mux
 │   ├── carry_skip_add.sv                  ← Blocked ripple + skip bypass

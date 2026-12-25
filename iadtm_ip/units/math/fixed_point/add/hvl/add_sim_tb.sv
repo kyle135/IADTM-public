@@ -13,7 +13,7 @@
 //                [3] carry_skip_add             (blocked ripple + bypass)
 //                [4] carry_save_add             (reduced_full_add chain)
 //                [5] carry_select_add           (dual-adder + mux)
-//                [6] carry_look_ahead_generator  (flat CLA, XOR-based)
+//                [6] carry_look_ahead_generator  (CLA tree, O(log D))
 //                [7] kogge_stone_add            (parallel prefix, O(log D))
 //                [8] brent_kung_add             (parallel prefix, O(2 log D))
 //
