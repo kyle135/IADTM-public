@@ -1,0 +1,11 @@
+`verilator_config
+// Waivers for LibreLane's Verilator lint step (LINTER_VLT in the Makefile).
+//
+// LibreLane lints with powered models of the sky130 cells, but sky130_prefix_add.sv
+// instantiates the cells without power pins, as the layout tools connect those later. That is
+// four PINMISSING warnings for each of its cells, about 94,000 in all. A missing signal pin
+// still warns.
+lint_off -rule PINMISSING -file "*/asic_top_slang_normalized.v" -match "Instance has missing pin: 'VPWR'*"
+lint_off -rule PINMISSING -file "*/asic_top_slang_normalized.v" -match "Instance has missing pin: 'VGND'*"
+lint_off -rule PINMISSING -file "*/asic_top_slang_normalized.v" -match "Instance has missing pin: 'VPB'*"
+lint_off -rule PINMISSING -file "*/asic_top_slang_normalized.v" -match "Instance has missing pin: 'VNB'*"
