@@ -24,6 +24,9 @@
 //  REWORK (2026-10-31) - BAUD is 32 bits (FEAT-037); at 16 bits 65535 was the
 //  fastest rate. Each PSTRB bit writes its own byte of BAUD; a write to either
 //  low byte used to load both.
+//  REWORK (2026-12-25) - The timing generator's rate multiply has a clock of its own
+//  (RATE_PIPE), so a new BAUD or CTRL oversampling setting takes effect one clock
+//  later; it took 10 ns from the BAUD register at sky130's slow corner (HW-041).
 //
 //  STATUS register ($0C) bit map (read):
 //      [0] rx_valid   - a received byte is waiting   (UART_RXRDY = $01)
@@ -274,7 +277,8 @@ module apb_uart
     #(  //-----------------------------------------//------------------------------------
         // Parameters                              // Descriptions
         //-----------------------------------------//------------------------------------
-        .CLK_FREQ          ( CLK_FREQ           )) // APB clock frequency (Hz)
+        .CLK_FREQ          ( CLK_FREQ           ), // APB clock frequency (Hz)
+        .RATE_PIPE         ( 1'b1               )) // The rate's multiply in a clock of its own
     u_uart_timing                                  //
     (   //-----------------------------------------//------------------------------------
         // Global Signals                          // Size & Descriptions

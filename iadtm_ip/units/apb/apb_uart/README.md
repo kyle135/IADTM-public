@@ -30,6 +30,20 @@ rx_valid is still set overwrites RXDATA and sets rx_overrun.
 clock of `CLK_FREQ / BAUD`. The fastest rate is a tick every two clocks,
 `CLK_FREQ / 32` at 16x or `CLK_FREQ / 26` at 13x; a higher BAUD runs at that rate.
 
+The timing generator is built with `RATE_PIPE = 1`: its rate multiply (BAUD x 32 or
+x 26) has a clock of its own, so a new BAUD or oversampling setting takes effect one
+clock later. In one clock it missed 10 ns at sky130's slow corner (`HW-041`).
+
+## sky130 timing (10 ns)
+
+`make librelane`, LibreLane 3.0.17 (Nix), the shared flow of CHANGELOG 7.92, after
+routing; DRC, LVS and antenna checks clean:
+
+| Build | Slack, typical (`tt_025C_1v80`) | Slack, slow (`ss_100C_1v60`) | Hold | Cells |
+|-------|--------------------------------:|-----------------------------:|-----:|------:|
+| Multiply in the same clock | +2.83 ns | -0.28 ns | +0.11 ns | 3,181 |
+| `RATE_PIPE = 1` | +2.93 ns | +0.33 ns | +0.10 ns | 2,958 |
+
 ## Verification
 
 ```bash
