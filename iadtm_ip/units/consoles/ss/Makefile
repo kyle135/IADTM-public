@@ -294,32 +294,36 @@ snd_cpu:
 	cd $(SS_SND_DIR) && sim/Vss_scu_sys_tb +ROM=snd.hex +SND=1 && \
 	    sim/Vss_scu_sys_tb +ROM=snd.hex +SND=1 +CE_GAP=3 +LAT=7 +SLAT=9 +verilator+seed+17
 
-# Gate 7 steps 3 and 4 (doc/SS_GATE7.md): the slots, the LFO, FM, noise and the direct
-# mix. sw/snd/snd_pcm.s plays (started by sw/cpu/snd_pcm.S); the bench logs the SCSP's
-# samples and the slot register writes, and sw/tools/scsp_ref.py computes the same
-# samples: they must be equal, every one. Sound RAM at once, then with latency.
+# Gate 7 steps 3 to 5 (doc/SS_GATE7.md): the slots, the LFO, FM, noise, the mixer and
+# the DSP. sw/snd/snd_pcm.s plays (started by sw/cpu/snd_pcm.S), with the DSP programs
+# of sw/tools/scsp_dsp_prog.py; the bench (built with the DSP on) logs the SCSP's samples,
+# the register writes, EXTS and the DSP's sound RAM reads, and sw/tools/scsp_ref.py
+# computes the same samples: they must be equal, every one, and so must the DSP's
+# reads, what it wrote to sound RAM and its TEMP, MEMS and EFREG. Sound RAM at once,
+# then with latency.
 SS_PCM_DIR := obj_ss_pcm
 scsp_samples:
 	mkdir -p $(SS_PCM_DIR)
-	$(VASM) -Fbin -m68000 -no-opt -quiet -o $(SS_PCM_DIR)/snd_pcm.bin \
+	$(PYTHON) $(SS_DIRECTORY)/sw/tools/scsp_dsp_prog.py $(SS_PCM_DIR)/snd_dsp.inc
+	$(VASM) -Fbin -m68000 -no-opt -quiet -I$(SS_PCM_DIR) -o $(SS_PCM_DIR)/snd_pcm.bin \
 	    $(SS_DIRECTORY)/sw/snd/snd_pcm.s
 	$(PYTHON) $(SS_DIRECTORY)/sw/tools/mk_ss_rom.py snd_pcm --out $(SS_PCM_DIR)/snd_pcm.hex \
 	    --build $(SS_PCM_DIR)/programs --cross $(SH_CROSS) \
 	    --attach $(SS_PCM_DIR)/snd_pcm.bin@4000
-	$(VERILATOR) --binary --sv --timing --top-module ss_scu_sys_tb \
+	$(VERILATOR) --binary --sv --timing --top-module ss_scu_sys_tb -GSCSP_DSP=1 \
 	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
 	    $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir $(SS_PCM_DIR)/sim -o Vss_scu_sys_tb \
 	    $(VERILOG_HDL_FILES) $(SS_HVL_DIRECTORY)/ss_v1mem_model.sv \
 	    $(SS_HVL_DIRECTORY)/ss_scu_sys_tb.sv
 	cd $(SS_PCM_DIR) && sim/Vss_scu_sys_tb +ROM=snd_pcm.hex +SND=3 +TIMEOUT=400000000 \
-	    +PCMLOG=pcm0.log +PCMSTK=stk0.txt +PCMRAM=ram0.bin
+	    +PCMLOG=pcm0.log +PCMSTK=stk0.txt +PCMRAM=ram0.bin +PCMDSP=dsp0.txt
 	$(PYTHON) $(SS_DIRECTORY)/sw/tools/scsp_ref.py $(SS_PCM_DIR)/pcm0.log $(SS_PCM_DIR)/ram0.bin \
-	    --stack $(SS_PCM_DIR)/stk0.txt
+	    --stack $(SS_PCM_DIR)/stk0.txt --dsp $(SS_PCM_DIR)/dsp0.txt
 	cd $(SS_PCM_DIR) && sim/Vss_scu_sys_tb +ROM=snd_pcm.hex +SND=3 +TIMEOUT=400000000 \
 	    +CE_GAP=3 +LAT=7 +SLAT=9 +verilator+seed+23 \
-	    +PCMLOG=pcm1.log +PCMSTK=stk1.txt +PCMRAM=ram1.bin
+	    +PCMLOG=pcm1.log +PCMSTK=stk1.txt +PCMRAM=ram1.bin +PCMDSP=dsp1.txt
 	$(PYTHON) $(SS_DIRECTORY)/sw/tools/scsp_ref.py $(SS_PCM_DIR)/pcm1.log $(SS_PCM_DIR)/ram1.bin \
-	    --stack $(SS_PCM_DIR)/stk1.txt
+	    --stack $(SS_PCM_DIR)/stk1.txt --dsp $(SS_PCM_DIR)/dsp1.txt
 
 # Gate 7 step 2 (doc/SS_GATE7.md): the SCSP's timers, interrupts and DMA. sw/snd/snd_irq.s
 # (the 68000's checks) attached to sw/cpu/snd_irq.S as for snd_cpu; the bench times each
@@ -573,7 +577,7 @@ help:
 	@echo "  bios_pad BIOS=<f>    - Gate 9: the BIOS's language screen moved by a pad on port 1"
 	@echo "  snd_cpu              - Gate 7: the 68000's own test from sound RAM, started by the master"
 	@echo "  snd_irq              - Gate 7: the SCSP's timers, interrupts and DMA, both CPUs"
-	@echo "  scsp_samples         - Gate 7: the slots and mixer, every sample against sw/tools/scsp_ref.py"
+	@echo "  scsp_samples         - Gate 7: the slots, mixer and DSP, every sample against sw/tools/scsp_ref.py"
 	@echo "  cdb_probe            - Gate 3: the CD block probe for a real Saturn (needs sh-elf GCC)"
 	@echo "  cdb_probe_screen     - Gate 3: the probe's screen code on the host (PGM pages)"
 	@echo "  sh2_board_sim        - Gate 2: the ZedBoard smoke test's system, one round, Verilator"

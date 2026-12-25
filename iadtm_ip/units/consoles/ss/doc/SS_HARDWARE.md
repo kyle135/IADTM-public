@@ -197,6 +197,60 @@ Step 4 adds the LFO, FM and noise to `ss_scsp_slot` (and to the model):
   manual says: 20 a slot's own latest output, 00 the one before; 1F slot n − 1's latest,
   3F the one before.
 
+Step 5 adds the effect DSP, `ss_scsp_dsp` (and `Dsp` in the model; manual 4.3 and chapter 5,
+figure 5.1, and the SCSP/DSP Assembler User's Manual):
+
+- **Its input:** each slot adds its output (after the envelope, TL and ALFO, as on the stack)
+  into MIXS[ISEL] at IMXL's level: 0 dB at 7, 6 dB less each step down, nothing at 0. MIXS is
+  20 bits, 4 below the slot's 16, and has no overflow protection (4.2.7): the sum wraps. EXTS
+  is the CD's last stereo sample when the slots are done.
+- **A run:** once a sample, after the slots, the 128 steps of MPRO in order. In a step:
+  INPUTS by IRA (MEMS 00-1F, MIXS 20-2F, EXTS 30-31, 0 above) and TEMP at TRA + MDEC_CT;
+  X is TEMP or INPUTS (XSEL); Y is FRC_REG, COEF[COEF], YREG bits 23-11 or 0 and YREG bits
+  15-4 (YSEL: the assembler's YREGH and YREGL); B is TEMP or SFT_REG (BSEL), 0 with ZERO,
+  negated with NEGB. SFT_REG = X × Y / 4096 + B, 26 bits. The shifter gives 24 bits: SHFT 0
+  ×1 and 1 ×2 with overflow protection, 2 ×2 and 3 ×1 without (the assembler's S1-S3).
+- **Sound RAM:** MRD reads and MWT writes the word at MADRS[MASA] + ADRS_REG (with ADREB) +
+  NXADR + MDEC_CT, kept inside the ring buffer (RBL: 8K to 64K words) that starts at RBP × 4K
+  words. With TABLE the address leaves out MDEC_CT and the ring (16 bits from RBP). NOFL
+  keeps the data's top 16 bits; without it, our 16-bit form below. IWT puts the data read in
+  MEMS[IWA].
+- **Stores** use the step's own result: TEMP[TWA + MDEC_CT] (TWT); EFREG[EWA], the shifter's
+  top 16 bits (EWT); FRC_REG (FRCL: the shifter's bits 23-11, or 0 and bits 11-0 at SHFT 3);
+  ADRS_REG (ADRL: INPUTS bits 23-16 with their sign, or the shifter's bits 23-12 at SHFT 3:
+  the assembler's store modes A and B); YREG = INPUTS (YRL). MDEC_CT goes down by one a run,
+  so TEMP and the ring buffer move by one each sample.
+- **The output:** EFREG 0-15 with slots 0-15's EFSDL / EFPAN and EXTS 0-1 with slots 16-17's
+  (table 4.24), levels and pans as DISDL / DIPAN, join the sum before MVOL. A run works on its
+  sample's MIXS, so EFREG reaches the output one sample after the slots that fed it.
+- **Off by default.** The instruction layout is ours (below), so `ss_scsp`'s DSP parameter is
+  0 except in `make scsp_samples`'s bench: the DSP doesn't run and EFREG stays out of the mix
+  (a program written for the SCSP's own layout would read and write sound RAM wrongly in
+  ours). EXTS still goes through EFSDL, and the registers keep what is written.
+- **The registers:** writes to COEF, MADRS, MPRO, TEMP, MEMS, EFREG and H'400 (RBL, RBP) go
+  through the slot engine's queue and wait while the DSP runs. TEMP, MEMS, MIXS and EFREG read
+  the DSP's own (TEMP at its index in the buffer, MDEC_CT left out); a write to MIXS is lost.
+- **Time:** three clocks a step and each memory cycle, about 400 clocks a run; it runs while
+  the slots work on the next sample, and the slot engine waits for it before its effect mix.
+
+Our instruction layout (bits of the 64-bit MPRO word; H'800 + 8s holds bits 63-48 of step s):
+
+| Bits | Field | Bits | Field | Bits | Field |
+| --- | --- | --- | --- | --- | --- |
+| 63-57 | TRA | 37-33 | IWA | 19 | YRL |
+| 56 | TWT | 31 | TABLE | 18 | NEGB |
+| 55-49 | TWA | 30 | MWT | 17 | ZERO |
+| 47 | XSEL | 29 | MRD | 16 | BSEL |
+| 46-45 | YSEL | 28 | EWT | 15 | NOFL |
+| 44-39 | IRA | 27-24 | EWA | 14-9 | COEF (its address) |
+| 38 | IWT | 23 | ADRL | 8-4 | MASA |
+| | | 22 | FRCL | 3 | ADREB |
+| | | 21-20 | SHFT | 2 | NXADR |
+
+Bits 48, 32, 1 and 0 are unused. Sound RAM's 16-bit form (NOFL 0) is ours too: the sign, a
+4-bit shift e (how many of the bits below the sign repeat it, at most 11) and the 11 bits that
+follow the sign once the value is shifted left by e; read back, they are shifted right by e.
+
 Our choices, marked VERIFY until a document or a console says otherwise:
 
 | Choice | Why |
@@ -230,11 +284,23 @@ Our choices, marked VERIFY until a document or a console says otherwise:
 | FM's displacement moves the read only, not the position or the loop | "The waveform address pointer adds the phase" |
 | MDXSL / MDYSL 3C-3F read the word's old data | Table 4.16 and the slot connection formula, with the pipeline of figure 4.25 |
 | SDIR leaves out ALFO with EG and TL | Not stated |
+| The DSP's field positions in MPRO (the table above) | No Sega document gives them (decision 1): figure 5.1 names the fields and widths, the assembler manual shows only hex |
+| A DSP step in order: operands, multiply and add, memory, stores; a store takes the step's own result | The assembler's view ("no need to be aware of pipeline processing"); the SCSP's pipeline is not given |
+| X × Y / 4096 rounded down, a 26-bit sum that wraps | Figure 5.1's widths; COEF's format (4096 = 1.0) |
+| MRD and MWT in one step: the read, then the write | Not stated |
+| ADRS_REG adds as a signed 12-bit number | Store mode A gives it INPUTS's sign |
+| Sound RAM's 16-bit form (NOFL 0) as above | Figure 5.1's "CONVERTER" only |
+| Ring buffer addresses in words from RBP × 4K words; TABLE leaves out MDEC_CT and the ring | RBP's 4K-word boundary; figure 5.1's TABLE gate after MDEC_CT |
+| MIXS: IMXL in 6 dB steps like DISDL, 4 bits below the slot's 16, wrapping | Table 4.19's levels; MIXS's 20 bits; "no overflow protection" |
+| EFREG reaches the output a sample after its slots; EXTS is the CD's last sample when the slots are done | Not stated |
+| DSP register writes wait while the DSP runs; MIXS writes are lost | Not stated |
+| The DSP off unless built with DSP = 1 | Decision 1: our layout until a document gives Sega's |
 
 ## Blocks still idle
 
-In `ss_scsp`, the DSP (Gate 7 step 5) and the slots' DSP input and effect send (ISEL,
-IMXL, EFSDL, EFPAN): those registers keep what is written. The slots sound (step 3), in simulation; the codec comes in step 6. The other blocks are covered gate by gate in
+In `ss_scsp`, the DSP is built but off (step 5: its layout is ours, VERIFY), so EFREG doesn't
+reach the mix; the slots, MIXS and EXTS work. All of it so far in simulation; the codec comes in
+step 6. The other blocks are covered gate by gate in
 [`SS_GATES.md`](SS_GATES.md).
 
 ## Checks

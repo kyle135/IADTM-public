@@ -37,7 +37,8 @@ module ss
     parameter int          SMPC_LONG_CLOCKS = 400_000,   // SYSRES and CKCHG (100 ms)
     parameter logic [3:0]  SMPC_AREA        = 4'h4,      // INTBACK's area code
     parameter int          CD_PERIOD        = 66_667,    // CD status report (16.7 ms)
-    parameter int          CD_CMD_CLOCKS    = 200        // CD command time (50 us)
+    parameter int          CD_CMD_CLOCKS    = 200,       // CD command time (50 us)
+    parameter bit          SCSP_DSP         = 1'b0       // the SCSP's DSP runs (VERIFY layout)
 )
 (   //------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
@@ -513,7 +514,7 @@ module ss
         else           begin w_b_ready = w_b_req;    w_b_rdat = '0;        end
     end
 
-    ss_scsp u_scsp
+    ss_scsp #(.DSP(SCSP_DSP)) u_scsp
     (   .i_clk       ( i_clk       ),
         .i_ce_scsp   ( i_ce_scsp   ),
         .i_ce_68k    ( i_ce_68k    ),

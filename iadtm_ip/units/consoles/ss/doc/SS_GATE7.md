@@ -4,8 +4,8 @@
 Author: Kyle D. Gilsdorf.
 **Status: step 1 passes in simulation and its board image meets timing (2026-12-23): 83% of the
 LUTs, 95% of the slices. The user (2026-12-24): the ZedBoard stays for this gate, and
-the CD block waits for the XC7K325T board ([D4](SS_SCOPE.md#3-decisions)). Steps 2, 3 and 4 pass in
-simulation (2026-12-24).**
+the CD block waits for the XC7K325T board ([D4](SS_SCOPE.md#3-decisions)). Steps 2 to 5 pass in
+simulation (2026-12-24); the DSP is built but off by default (decision 1).**
 
 Today `ss_scsp` is a register file: what is written reads back, and the B-bus reaches sound
 RAM, but nothing sounds and the 68000 waits at its first bus cycle. This gate makes the sound
@@ -280,6 +280,48 @@ updated.
   RBP), EFREG to the mixer (EFSDL, EFPAN). The output is off by default.
 - **Check:** `scsp_ref.py`'s DSP on programs of our own, in our encoding, sample for sample;
   each field alone.
+
+**Result (2026-12-24): passes in simulation.**
+
+- **Where:** `ss_scsp_dsp` (new), the slot engine's MIXS and effect mix in `ss_scsp_slot`,
+  and `Dsp` in `sw/tools/scsp_ref.py`. What they compute, our instruction layout and the
+  choices marked VERIFY: [`SS_HARDWARE.md`](SS_HARDWARE.md#ss_scsp-the-sound-block). The
+  DSP is sound RAM's fifth master; three clocks a step and its memory cycles, run while the
+  slots work on the next sample. `ss`'s `SCSP_DSP` parameter is 0 (the DSP never runs, EFREG
+  stays out of the mix) everywhere but `make scsp_samples`'s bench.
+- **`make scsp_samples`:** `sw/snd/snd_pcm.s` adds scene 10: every slot released; slots 0-2
+  into MIXS 0 and 1 at IMXL 7, 5 and 3 (two into one stack); EFSDL / EFPAN for EFREG 0-5 and
+  EXTS 0-1; then the programs of `sw/tools/scsp_dsp_prog.py` in our layout: a stereo echo
+  (the assembler manual's example on the slots, with both memory forms, LDY's two views,
+  FRC_REG, NEGB, the four SHFT modes, ADREG from INPUTS and from the shifter, TABLE, EXTS
+  and TEMP's ring) at RBL 3 and then 0, three programs of random words (every field and the
+  unused bits at random, a memory cycle one step in eight) at RBL 1-3, and the zero program,
+  with TEMP, MEMS and EFREG written by the 68000 and read back. The bench drives the CD's
+  audio input with random samples about every 1,000 clocks and logs EXTS as taken and every
+  DSP read of sound RAM. Sound RAM at once: 17,140 samples, 0 differ (15,350 not silent);
+  the DSP's 15,739 reads at the model's addresses, its 5,667 words written equal to sound
+  RAM at the end, TEMP / MEMS / EFREG's 176 words equal as the last run began. Slowed:
+  17,339 samples, 0 differ, 16,112 reads, 5,782 words. No tick found the engine busy; its
+  longest sample 530 clocks at once, 1,011 slowed (of the bench's 1,024: scene 5's 32
+  slots).
+- **Each field alone:** with each of the 25 fields forced to 0 in a copy of the model, and
+  with MDEC_CT, either 16-bit conversion, IMXL, EXTS (in the DSP and in the mix), EFREG's
+  mix, RBL, the overflow protection or the 68000's buffer writes taken out, the comparison
+  fails, so the test reaches every one of them (ADREB and ADRL by their reads, 5 samples).
+- **Planted bugs** (scratch copies), each caught: NEGB ignored (first difference at sample
+  15306); TEMP written without MDEC_CT (the DSP's reads of sound RAM differ); the 16-bit
+  form's shift at most 10 (the data read differs); ADRS_REG's store mode B a bit off (the
+  read addresses differ); EXTS 0 taken from the right channel (sample 15252).
+- **Still passing:** `make top_lint` (no errors, 14 warnings, none in `ss_scsp*`),
+  `snd_irq`, `snd_cpu`, `ss_smpc`, `verilator_all`, the board's `make sim_check`; `make
+  bios_check` and `make bios_pad` with the same CRCs (C2970D31, 495BAA7A).
+- **Found on the way:** the slot engine's start pulse came a clock after it cleared MIXS,
+  so the first run had the DSP working on zeros (the model's reads showed it at the 26th
+  read); and the effect mix cost 4 clocks a source, enough for one late tick in the slowed
+  run, now 2 for a source that isn't sent.
+- **Open:** the layout and the 16-bit form are ours, so the DSP stays off until a document
+  gives Sega's; the board's DDR (step 6) now has the DSP's cycles too, and the slowed bench
+  already reaches 1,011 of 1,024 clocks with 32 slots.
 
 ### Step 6: the board
 

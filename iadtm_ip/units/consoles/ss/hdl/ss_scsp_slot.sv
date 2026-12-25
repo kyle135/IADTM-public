@@ -6,7 +6,7 @@
 //  File:        ss_scsp_slot.sv
 //  Module:      ss_scsp_slot
 //  Description:
-//      The SCSP's 32 slots and their direct mix (Gate 7 steps 3 and 4, doc/SS_GATE7.md;
+//      The SCSP's 32 slots and their mix (Gate 7 steps 3 to 5, doc/SS_GATE7.md;
 //      Sega's SCSP User's Manual 4.2.1-4.2.8 and "FM sound source method"). It computes what sw/tools/scsp_ref.py computes,
 //      sample for sample; the rules are written out there and in doc/SS_HARDWARE.md.
 //
@@ -24,19 +24,44 @@
 //
 //      The sound stack (H'600-H'67F) is written here and read through o_sous; CA (H'408)
 //      is the read position of the slot MSLC names, in 4096-sample units.
+//
+//      Step 5: each slot also adds its output at IMXL's level into MIXS[ISEL], the DSP's
+//      input. The queue holds the DSP's writes (H'400, H'700-H'EDF) too and gives them
+//      to ss_scsp_dsp only while it is idle. After slot 31 the engine waits for the
+//      DSP's last run to end, takes the CD's last sample as EXTS, adds EFREG 0-15 (with
+//      DSP) and EXTS 0-1 with slots 0-17's EFSDL / EFPAN to the sum, applies MVOL and
+//      starts the DSP's run on this sample's MIXS. So EFREG reaches the output a sample
+//      after the slots that fed it.
 //  Date:        2026-12-24
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ss_scsp_slot
+#(  parameter bit DSP = 1'b0                    // EFREG reaches the mix (ss_scsp_dsp runs)
+)
 (   input  wire           i_clk,
     input  wire           i_rst_n,
     input  wire           i_smp,                // a sample tick (44.1 kHz)
-    // register writes (the caller gives only those to H'000-H'403)
+    // register writes (the caller gives only those to H'000-H'403 and H'700-H'EDF)
     input  wire           i_wr,
-    input  wire  [8:0]    i_idx,                // longword index, H'000-H'100
+    input  wire  [9:0]    i_idx,                // longword index
     input  wire  [3:0]    i_be,
     input  wire  [31:0]   i_wdat,
     output logic          o_full,               // hold the write
+    // the DSP: its writes (H'400, H'700-H'EDF), its run, its output
+    output logic          o_dw,
+    output logic [9:0]    o_dw_idx,
+    output logic [3:0]    o_dw_be,
+    output logic [31:0]   o_dw_wdat,
+    input  wire           i_dsp_busy,
+    output logic          o_dsp_start,
+    output logic [319:0]  o_mixs,               // MIXS 15-0 for the run
+    output logic [31:0]   o_exts,               // EXTS 1, EXTS 0
+    output logic [3:0]    o_ef_idx,
+    input  wire  [15:0]   i_ef,
+    // the CD's audio (EXTS)
+    input  wire           i_cdda_ce,
+    input  wire  [15:0]   i_cdda_l,
+    input  wire  [15:0]   i_cdda_r,
     // sound RAM, reads only
     output logic          o_m_req,
     output logic [18:0]   o_m_adr,
@@ -128,7 +153,7 @@ module ss_scsp_slot
     //-----------------------------------------------------------------------------------
     // The write queue
     //-----------------------------------------------------------------------------------
-    logic [44:0] r_q [64];                      // {idx[8:0], be, wdat}
+    logic [45:0] r_q [64];                      // {idx[9:0], be, wdat}
     logic [6:0]  r_qw, r_qr, r_qn;              // write and read pointers; to apply
 
     assign o_full = (r_qw - r_qr) == 7'd64;
@@ -176,8 +201,9 @@ module ss_scsp_slot
     //-----------------------------------------------------------------------------------
     // The engine
     //-----------------------------------------------------------------------------------
-    typedef enum logic [3:0] {E_IDLE, E_DRAIN, E_KEY, E_REGS, E_MX, E_MY, E_FETCH, E_MEM,
-                              E_C0, E_C1, E_C2, E_C3, E_MIX} est_t;
+    typedef enum logic [4:0] {E_IDLE, E_DRAIN, E_KEY, E_REGS, E_MX, E_MY, E_FETCH, E_MEM,
+                              E_C0, E_C1, E_C2, E_C3, E_FW, E_FA, E_FB, E_FC, E_FD,
+                              E_MIX} est_t;
     est_t        r_e;
     logic        r_pend, r_gen;
     logic [5:0]  r_kn;                          // key: slot being read
@@ -207,6 +233,13 @@ module ss_scsp_slot
     logic signed [28:0] r_disp;                 // FM's displacement, 11.18 samples
     logic [9:0]  r_rf;                          // the read position's fraction
     logic [15:0] r_old;                         // the slot's own stack word, before
+    // the DSP's input (MIXS, summed through the sample) and the effect mix
+    logic [19:0] r_mxa [16];
+    logic [16:0] r_gm;                          // the slot's gain into MIXS (IMXL)
+    logic signed [32:0] r_pm;
+    logic [15:0] r_xl, r_xr;                    // the CD's last sample
+    logic [15:0] r_exts [2];                    // EXTS for this sample's mix and run
+    logic [4:0]  r_j;                           // the effect source: EFREG 0-15, EXTS 0-1
 
     // its register fields
     wire  [15:0] w_w0  = r_lw[0][31:16], w_w2  = r_lw[0][15:0];
@@ -214,7 +247,7 @@ module ss_scsp_slot
     wire  [15:0] w_w8  = r_lw[2][31:16], w_wa  = r_lw[2][15:0];
     wire  [15:0] w_wc  = r_lw[3][31:16], w_we  = r_lw[3][15:0];
     wire  [15:0] w_w10 = r_lw[4][31:16], w_w12 = r_lw[4][15:0];
-    wire  [15:0] w_w16 = r_lw[5][15:0];
+    wire  [15:0] w_w14 = r_lw[5][31:16], w_w16 = r_lw[5][15:0];
     wire  [1:0]  w_sbctl = w_w0[10:9], w_ssctl = w_w0[8:7], w_lpctl = w_w0[6:5];
     wire         w_pcm8  = w_w0[4];
     wire  [19:0] w_sa    = {w_w0[3:0], w_w2};
@@ -228,6 +261,8 @@ module ss_scsp_slot
     wire  [7:0]  w_tl  = w_wc[7:0];
     wire  [3:0]  w_oct = w_w10[14:11];
     wire  [9:0]  w_fns = w_w10[9:0];
+    wire  [3:0]  w_isel  = w_w14[6:3];
+    wire  [2:0]  w_imxl  = w_w14[2:0];
     wire  [2:0]  w_disdl = w_w16[15:13];
     wire  [4:0]  w_dipan = w_w16[12:8];
     wire  [3:0]  w_mdl   = w_we[15:12];
@@ -277,19 +312,30 @@ module ss_scsp_slot
     wire  [15:0] w_mval = w_pcm8 ? {(w_ma[0] ? i_m_rdat[7:0] : i_m_rdat[15:8]), 8'h00}
                                  : i_m_rdat;
 
-    // the applied write
-    wire  [44:0] w_qe    = r_q[r_qr[5:0]];
-    wire         w_apply = r_e == E_DRAIN && r_qn != 7'd0;
-    wire  [8:0]  w_ap_idx = w_qe[44:36];
+    // the applied write; H'400 (MVOL with RBL / RBP) and the DSP's wait while it runs
+    wire  [45:0] w_qe    = r_q[r_qr[5:0]];
+    wire  [9:0]  w_ap_idx = w_qe[45:36];
     wire  [3:0]  w_ap_be  = w_qe[35:32];
     wire  [31:0] w_ap_wdat = w_qe[31:0];
-    wire         w_kx = w_ap_idx[8] == 1'b0 && w_ap_idx[2:0] == 3'd0 && w_ap_be[3] &&
+    wire         w_hold  = w_ap_idx >= 10'h100 && i_dsp_busy;
+    wire         w_apply = r_e == E_DRAIN && r_qn != 7'd0 && !w_hold;
+    wire         w_kx = w_ap_idx < 10'h100 && w_ap_idx[2:0] == 3'd0 && w_ap_be[3] &&
                         w_ap_wdat[28];
+    assign o_dw      = w_apply && w_ap_idx >= 10'h100;
+    assign o_dw_idx  = w_ap_idx;
+    assign o_dw_be   = w_ap_be;
+    assign o_dw_wdat = w_ap_wdat;
 
     always_comb begin
         w_rca = {r_n, r_sub};
         if (r_e == E_KEY) w_rca = {r_kn[4:0], 3'd0};
+        if (r_e == E_FA)  w_rca = {r_j, 3'd5};          // +14 / +16: EFSDL, EFPAN
     end
+    assign o_ef_idx = r_j[3:0];
+    assign o_dsp_start = r_e == E_MIX;          // with this sample's MIXS (cleared after)
+    wire w_xtake = r_e == E_FW && !i_dsp_busy;     // EXTS taken (the bench logs it)
+    assign o_exts   = {r_exts[1], r_exts[0]};
+    always_comb for (int i = 0; i < 16; i++) o_mixs[20*i +: 20] = r_mxa[i];
 
     // key: r_rcd is word +00 of slot r_kn - 1
     wire  [4:0] w_kk   = 5'(r_kn - 6'd1);
@@ -327,7 +373,7 @@ module ss_scsp_slot
 
     always_ff @(posedge i_clk) begin
         r_rcd <= r_rc[w_rca];
-        if (w_apply && !w_ap_idx[8])
+        if (w_apply && w_ap_idx < 10'h100)
             for (int b = 0; b < 4; b++)
                 if (w_ap_be[b]) r_rc[w_ap_idx[7:0]][8*b +: 8] <= w_ap_wdat[8*b +: 8];
     end
@@ -432,11 +478,14 @@ module ss_scsp_slot
 
     always_ff @(posedge i_clk) begin
         o_smp_ce <= 1'b0;
+        if (i_cdda_ce) begin r_xl <= i_cdda_l; r_xr <= i_cdda_r; end
         if (!i_rst_n) begin
             r_e <= E_IDLE; r_pend <= 1'b0; r_gen <= 1'b0; r_qw <= '0; r_qr <= '0; r_qn <= '0;
             r_mixl <= '0; r_mixr <= '0; r_mvol <= '0; o_ovr <= '0; o_ca <= '0;
             r_nz <= 17'd1;
             o_l <= '0; o_r <= '0;
+            r_xl <= '0; r_xr <= '0; r_exts[0] <= '0; r_exts[1] <= '0;
+            for (int i = 0; i < 16; i++) r_mxa[i] <= '0;
             for (int n = 0; n < 32; n++) r_s_st[n] <= OFF;
         end else begin
             if (i_wr && !o_full) r_qw <= r_qw + 7'd1;
@@ -456,10 +505,10 @@ module ss_scsp_slot
                 E_DRAIN: if (r_qn == 7'd0) begin
                     r_n <= '0; r_sub <= '0; r_suml <= '0; r_sumr <= '0;
                     r_e <= E_REGS;
-                end else begin
+                end else if (!w_hold) begin
                     r_qr <= r_qr + 7'd1;
                     r_qn <= r_qn - 7'd1;
-                    if (w_ap_idx[8] && w_ap_be[2]) r_mvol <= w_ap_wdat[19:16];
+                    if (w_ap_idx == 10'h100 && w_ap_be[2]) r_mvol <= w_ap_wdat[19:16];
                     if (w_kx) begin r_kn <= '0; r_e <= E_KEY; end
                 end
                 E_KEY: begin                        // r_rcd is slot r_kn - 1's word +00
@@ -543,6 +592,7 @@ module ss_scsp_slot
                     r_gs <= gain(r_att);
                     r_gl <= gain(al);
                     r_gr <= gain(ar);
+                    r_gm <= gain(r_att + 12'({3'd7 - w_imxl, 6'd0}));
                     // the position moves (a register: it is the next state's)
                     r_ph <= w_p[34:0]; r_bk <= w_bk; r_lpf <= w_lpf; r_stop <= w_stop;
                     r_e  <= E_C2;
@@ -551,6 +601,7 @@ module ss_scsp_slot
                     r_ps <= r_v * $signed({1'b0, r_gs});
                     r_pl <= r_v * $signed({1'b0, r_gl});
                     r_pr <= r_v * $signed({1'b0, r_gr});
+                    r_pm <= r_v * $signed({1'b0, r_gm});
                     if (r_stop) begin r_st <= OFF; r_eg <= 10'd1023; end
                     else begin r_st <= w_st; r_eg <= w_eg; r_acc <= w_acc; end
                     r_e  <= E_C3;
@@ -561,11 +612,52 @@ module ss_scsp_slot
                         r_suml <= r_suml + 22'(r_pl >>> 16);
                         r_sumr <= r_sumr + 22'(r_pr >>> 16);
                     end
+                    // the DSP's input: IMXL's level into MIXS[ISEL], no overflow
+                    // protection (4.2.7)
+                    if (r_s_st[r_n] != OFF && w_imxl != 3'd0)
+                        r_mxa[w_isel] <= r_mxa[w_isel] + 20'(r_pm >>> 12);
                     r_s_st[r_n] <= r_st;
                     r_stop <= 1'b0;
                     r_sub  <= '0;
                     r_n    <= r_n + 5'd1;
-                    r_e    <= (r_n == 5'd31) ? E_MIX : E_REGS;
+                    r_e    <= (r_n == 5'd31) ? E_FW : E_REGS;
+                end
+                // the effect mix (table 4.24): the DSP's last run done, EXTS taken; then
+                // EFREG 0-15 with slot 0-15's EFSDL / EFPAN, EXTS 0-1 with slot 16-17's
+                E_FW: if (w_xtake) begin
+                    r_exts[0] <= r_xl;
+                    r_exts[1] <= r_xr;
+                    r_j <= '0;
+                    r_e <= E_FA;
+                end
+                E_FA: r_e <= E_FB;                  // slot r_j's +14 / +16 is read
+                E_FB: begin
+                    logic [11:0] base, pan;
+                    logic [2:0]  sdl;
+                    logic [4:0]  pn;
+                    sdl  = r_rcd[7:5];
+                    pn   = r_rcd[4:0];
+                    base = 12'({3'd7 - sdl, 6'd0});
+                    pan  = (pn[3:0] == 4'hF) ? 12'd1024 : 12'({pn[3:0], 5'd0});
+                    r_gl <= gain(base + (pn[4] ? 12'd0 : pan));
+                    r_gr <= gain(base + (pn[4] ? pan : 12'd0));
+                    r_v  <= $signed(r_j[4] ? r_exts[r_j[0]] : i_ef);
+                    if (sdl != 3'd0 && (r_j[4] || DSP)) r_e <= E_FC;
+                    else begin                      // not sent: the next source
+                        r_j <= r_j + 5'd1;
+                        r_e <= (r_j == 5'd17) ? E_MIX : E_FA;
+                    end
+                end
+                E_FC: begin
+                    r_pl <= r_v * $signed({1'b0, r_gl});
+                    r_pr <= r_v * $signed({1'b0, r_gr});
+                    r_e  <= E_FD;
+                end
+                E_FD: begin
+                    r_suml <= r_suml + 22'(r_pl >>> 16);
+                    r_sumr <= r_sumr + 22'(r_pr >>> 16);
+                    r_j <= r_j + 5'd1;
+                    r_e <= (r_j == 5'd17) ? E_MIX : E_FA;
                 end
                 E_MIX: begin
                     logic [16:0] g;
@@ -579,6 +671,9 @@ module ss_scsp_slot
                         r_mixr <= (pr > 40'sd32767) ? 16'h7FFF : (pr < -40'sd32768) ? 16'h8000 : pr[15:0];
                     end
                     r_gen <= !r_gen;
+                    // the DSP's run on this sample's MIXS (o_dsp_start); the next
+                    // sample's from 0
+                    for (int i = 0; i < 16; i++) r_mxa[i] <= '0;
                     r_e   <= E_IDLE;
                 end
                 default: r_e <= E_IDLE;
@@ -586,10 +681,11 @@ module ss_scsp_slot
         end
     end
 
-    // KYONEX and KYONB (word +00) act from the queue; the DSP's input (+14) and EFSDL /
-    // EFPAN (+16) are step 5
+    // KYONEX and KYONB (word +00) act from the queue; EFSDL / EFPAN (+16 bits 7-0) are
+    // read again for the effect mix
     wire unused = &{1'b0, w_w0[15:11], w_wa[15], w_wc[15:10], w_w10[15], w_w10[10],
-                    w_w16[7:0], w_ma[19], r_ps[32], r_ps[15:0], r_lw[5][31:16],
-                    w_zd[33:29], w_rp[7:0], w_ip[16], w_ip[11:0]};
+                    w_w16[7:0], w_w14[15:7], w_ma[19], r_ps[32], r_ps[15:0],
+                    r_pm[32], r_pm[11:0], w_zd[33:29], w_rp[7:0], w_ip[16],
+                    w_ip[11:0]};
 endmodule
 `default_nettype wire

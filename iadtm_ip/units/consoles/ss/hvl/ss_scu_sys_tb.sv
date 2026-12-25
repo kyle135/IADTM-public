@@ -22,6 +22,10 @@
 //      the slot engine's every output sample and applied register write to +PCMLOG, the
 //      sound stack as it was at the last sample to +PCMSTK and sound RAM to +PCMRAM, for
 //      sw/tools/scsp_ref.py; snd_pcm checks that no sample tick found the engine busy.
+//      Step 5: built with SCSP_DSP = 1 the DSP runs; the log adds EXTS as the slot engine
+//      took it (E) and the DSP's sound RAM reads (R), +PCMDSP gets TEMP, MEMS and EFREG
+//      as the last run began, and the CD's audio input is random samples about every
+//      1,000 clocks.
 //      +SND=2 is Gate 7 step 2 (sw/cpu/snd_irq.S, make snd_irq): snd_cpu is left out and
 //      snd_timer is made instead.
 //
@@ -45,12 +49,14 @@
 //                    timer A requested with each TACTL 0-7; the 68000 took interrupts
 //                    at levels 2, 3, 4 and 6 (its acknowledge cycles) and no other
 //      Failures accumulate; a nonzero count ends with $fatal.
-//  Date:        2026-12-17
+//  Date:        2026-12-24
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 `default_nettype none
 
-module ss_scu_sys_tb;
+module ss_scu_sys_tb
+#(  parameter bit SCSP_DSP = 1'b0                // the SCSP's DSP runs (make scsp_samples)
+);
 `include "ss_defs.svh"
 
     localparam int SHARED = 32'h100 / 4;        // WRAM-H longword index of the words
@@ -118,7 +124,7 @@ module ss_scu_sys_tb;
         end
     end
 
-    ss dut (
+    ss #(.SCSP_DSP(SCSP_DSP)) dut (
         .i_clk(clk), .i_rst_n(rst_n), .i_ce_sys(ce_sys), .i_ce_dot(ce_dot),
         .i_ce_scsp(ce_scsp), .i_ce_68k(ce_68k), .i_ce_smpc(ce_smpc), .o_clk352(clk352),
         .o_cmem_req(cmem_req), .o_cmem_rgn(cmem_rgn), .o_cmem_ofs(cmem_ofs),
@@ -208,8 +214,10 @@ module ss_scu_sys_tb;
     end
 
     // +SND=3: the slot engine's samples and writes, for sw/tools/scsp_ref.py
-    int          pcm_fd = 0, pcm_ticks = 0, pcm_writes = 0;
+    int          pcm_fd = 0, pcm_ticks = 0, pcm_writes = 0, pcm_dreads = 0, pcm_runs = 0;
+    int          pcm_busy = 0, pcm_most = 0, pcm_most_step = 0;
     logic [15:0] pcm_stk [64];
+    logic [23:0] pcm_dsp [176];
     always @(posedge clk) if (rst_n && snd == 3 && pcm_fd != 0) begin
         if (dut.u_scsp.o_smp_ce) begin
             $fdisplay(pcm_fd, "O %04x %04x", dut.u_scsp.o_l, dut.u_scsp.o_r);
@@ -224,6 +232,53 @@ module ss_scu_sys_tb;
                       dut.u_scsp.u_slot.w_ap_be, dut.u_scsp.u_slot.w_ap_wdat);
             pcm_writes++;
         end
+        // the slot engine's longest sample: clocks from a tick until it is idle again
+        if (dut.u_scsp.u_slot.o_smp_ce) pcm_busy = 1;
+        else if (pcm_busy != 0 && dut.u_scsp.u_slot.r_e != 0) pcm_busy++;
+        else if (pcm_busy != 0) begin
+            if (pcm_busy > pcm_most) begin pcm_most = pcm_busy; pcm_most_step = {sm[19'h7FF08], sm[19'h7FF09]}; end
+            pcm_busy = 0;
+        end
+        if (dut.u_scsp.u_slot.w_xtake)
+            $fdisplay(pcm_fd, "E %04x %04x", dut.u_scsp.u_slot.r_xl, dut.u_scsp.u_slot.r_xr);
+        if (dut.u_scsp.u_dsp.w_rdone) begin
+            $fdisplay(pcm_fd, "R %05x %04x", dut.u_scsp.u_dsp.o_m_adr,
+                      dut.u_scsp.u_dsp.i_m_rdat);
+            pcm_dreads++;
+        end
+        if (dut.u_scsp.u_dsp.w_go) begin          // TEMP, MEMS, EFREG as a run begins
+            pcm_runs++;
+            for (int i = 0; i < 128; i++)
+                pcm_dsp[i] = {dut.u_scsp.u_dsp.r_t2[i], dut.u_scsp.u_dsp.r_t1[i],
+                              dut.u_scsp.u_dsp.r_t0[i]};
+            for (int i = 0; i < 32; i++)
+                pcm_dsp[128 + i] = {dut.u_scsp.u_dsp.r_m2[i], dut.u_scsp.u_dsp.r_m1[i],
+                                    dut.u_scsp.u_dsp.r_m0[i]};
+            for (int i = 0; i < 16; i++)
+                pcm_dsp[160 + i] = {8'd0, dut.u_scsp.u_dsp.r_eh[i], dut.u_scsp.u_dsp.r_el[i]};
+        end
+    end
+
+    // +SND=3: the CD's audio for EXTS, a stereo sample about every 1,000 clocks, not in
+    // step with the SCSP's samples
+    logic        cd_ce = 1'b0;
+    logic [15:0] cd_l = '0, cd_r = '0;
+    int unsigned cd_wait = 0;
+    always @(posedge clk) begin
+        cd_ce <= 1'b0;
+        if (snd == 3) begin
+            if (cd_wait == 0) begin
+                cd_ce   <= 1'b1;
+                cd_l    <= 16'($urandom);
+                cd_r    <= 16'($urandom);
+                cd_wait <= $urandom_range(900, 1100);
+            end else cd_wait <= cd_wait - 1;
+        end
+    end
+    initial begin
+        force dut.w_cdda_ce = cd_ce;
+        force dut.w_cdda_l  = cd_l;
+        force dut.w_cdda_r  = cd_r;
     end
 
     task automatic pcm_dump();
@@ -233,6 +288,12 @@ module ss_scu_sys_tb;
         if ($value$plusargs("PCMSTK=%s", f)) begin
             fd = $fopen(f, "w");
             for (int w = 0; w < 64; w++) $fdisplay(fd, "%04x", pcm_stk[w]);
+            $fclose(fd);
+        end
+        if ($value$plusargs("PCMDSP=%s", f)) begin
+            fd = $fopen(f, "w");
+            $fdisplay(fd, "%0d", pcm_runs);
+            for (int w = 0; w < 176; w++) $fdisplay(fd, "%06x", pcm_dsp[w]);
             $fclose(fd);
         end
         if ($value$plusargs("PCMRAM=%s", f)) begin
@@ -357,9 +418,10 @@ module ss_scu_sys_tb;
                 iacks[3] == 0 || iacks[4] == 0 || iacks[6] == 0 || iacks[1] != 0 ||
                 iacks[5] != 0 || iacks[7] != 0) fail("snd_timer");
         end else if (snd == 3) begin
-            $display("check snd_pcm: 68000 RESULT %04x STEP %0d; %0d samples and %0d slot register writes logged; %0d ticks found the slot engine busy",
+            $display("check snd_pcm: 68000 RESULT %04x STEP %0d; %0d samples and %0d register writes logged; %0d DSP runs, %0d DSP reads; %0d ticks found the slot engine busy; its longest sample %0d clocks (scene %0d)",
                      {sm[19'h7FF02], sm[19'h7FF03]}, {sm[19'h7FF08], sm[19'h7FF09]},
-                     pcm_ticks, pcm_writes, dut.u_scsp.u_slot.o_ovr);
+                     pcm_ticks, pcm_writes, pcm_runs, pcm_dreads, dut.u_scsp.u_slot.o_ovr,
+                     pcm_most, pcm_most_step);
             if (pcm_fd != 0) pcm_dump();
             if (pcm_ticks == 0 || pcm_writes == 0 || dut.u_scsp.u_slot.o_ovr != 0)
                 fail("snd_pcm");

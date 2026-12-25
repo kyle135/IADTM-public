@@ -25,6 +25,11 @@
 ;      carrier of slot 20 (a later slot); 16 an 8-bit carrier of a noise modulator,
 ;      reading before SA.
 ;   9. The sound stack: slots 4-7 left playing with 10-16, slot 5 with STWINH.
+;  10. The DSP (step 5; the bench's DSP on): every slot released, then slots 0-2 into
+;      MIXS 0 and 1 (ISEL, IMXL 7, 5, 3), EFSDL / EFPAN for EFREG 0-5 and EXTS 0-1;
+;      the programs of sw/tools/scsp_dsp_prog.py in our layout: the echo (RBL 3,
+;      then 0), three random ones (RBL 1, 2, 3), then the zero program and TEMP, MEMS
+;      and EFREG written by the 68000 and read back (RESULT = H'BAD5 if they differ).
 ; Then RESULT = H'600D. Shared words as in snd_irq.s.
 ;---------------------------------------------------------------------------------------
 
@@ -470,8 +475,124 @@ start:
         KEYON
         WAITS   150
 
+        ;--- 10. the DSP ----------------------------------------------------------------
+        move.w  #10,STEP
+        lea     REGS,a0                 ; every slot: KB 0, RR 1F, then KYONEX
+        moveq   #31,d1
+.rel:   clr.w   (a0)
+        move.w  #$001F,$0A(a0)
+        lea     $20(a0),a0
+        dbra    d1,.rel
+        move.w  #$1000,REGS
+        WAITS   60
+        lea     REGS,a0                 ; then all registers 0
+        move.w  #512-1,d1
+.clr2:  clr.w   (a0)+
+        dbra    d1,.clr2
+        move.w  #$01A0,REGS+$402        ; RBL 3 (64K words), RBP H'20 (H'40000)
+        move.w  #$0098,REGS+3*$20+$16   ; EFREG 3: EFSDL 4, EFPAN 18
+        move.w  #$0064,REGS+4*$20+$16   ; EFREG 4: EFSDL 3, EFPAN 04
+        move.w  #$0050,REGS+5*$20+$16   ; EFREG 5: EFSDL 2, EFPAN 10
+        move.w  #$0065,REGS+16*$20+$16  ; EXTS 0: EFSDL 3, EFPAN 05
+        move.w  #$0058,REGS+17*$20+$16  ; EXTS 1: EFSDL 2, EFPAN 18
+        SLOT    0                       ; the tone into MIXS 0 at 0 dB, quiet direct
+        lea     tone,a1
+        bsr     setslot
+        move.w  #$0007,$14(a0)
+        move.w  #$20E0,$16(a0)          ; DISDL 1; EFREG 0: EFSDL 7, EFPAN 00
+        KEYON
+        SLOT    1                       ; the triangle into MIXS 1 at -12 dB
+        lea     loops,a1
+        bsr     setslot
+        move.w  #$000D,$14(a0)
+        move.w  #$00D1,$16(a0)          ; EFREG 1: EFSDL 6, EFPAN 11
+        KEYON
+        SLOT    2                       ; the tone an octave down into MIXS 0, -24 dB
+        lea     tone,a1
+        bsr     setslot
+        move.w  #$0100,$10(a0)          ; OCT 0, FNS H'100
+        move.w  #$0003,$14(a0)
+        move.w  #$00BF,$16(a0)          ; EFREG 2: EFSDL 5, EFPAN 1F
+        KEYON
+        lea     dsp_echo_mpro,a1        ; the echo
+        bsr     dspload
+        WAITS   700
+        move.w  #$000F,REGS+1*$20+$14   ; slot 1 at 0 dB
+        move.w  #$0020,REGS+$402        ; RBL 0 (8K words)
+        WAITS   200
+        lea     dsp_rnd1_mpro,a1        ; random programs
+        bsr     dspload
+        move.w  #$00A0,REGS+$402        ; RBL 1
+        WAITS   200
+        lea     dsp_rnd2_mpro,a1
+        bsr     dspload
+        move.w  #$0120,REGS+$402        ; RBL 2
+        WAITS   200
+        lea     dsp_rnd3_mpro,a1
+        bsr     dspload
+        move.w  #$01A0,REGS+$402        ; RBL 3
+        WAITS   200
+        lea     dsp_zero_mpro,a1        ; nothing runs; the 68000 writes the buffers
+        bsr     dspload
+        WAITS   2
+        lea     REGS+$C00,a2            ; TEMP 0-127, MEMS 0-31: bits 7-0 = i, 23-8 =
+        moveq   #0,d1                   ; i ^ H'5AA5
+.tw:    move.w  d1,(a2)+
+        move.w  d1,d0
+        eor.w   #$5AA5,d0
+        move.w  d0,(a2)+
+        addq.w  #1,d1
+        cmp.w   #128+32,d1
+        bne.s   .tw
+        lea     REGS+$EC0,a2            ; EFREG 0-15: H'1357 x (i + 1)
+        moveq   #15,d1
+        move.w  #$1357,d0
+.ew:    move.w  d0,(a2)+
+        add.w   #$1357,d0
+        dbra    d1,.ew
+        WAITS   2                       ; (they take effect at the next sample)
+        lea     REGS+$C00,a2            ; read back
+        moveq   #0,d1
+.tr:    move.w  (a2)+,d0
+        move.w  d1,d2
+        and.w   #$00FF,d2
+        cmp.w   d2,d0
+        bne     dspbad
+        move.w  (a2)+,d0
+        move.w  d1,d2
+        eor.w   #$5AA5,d2
+        cmp.w   d2,d0
+        bne     dspbad
+        addq.w  #1,d1
+        cmp.w   #128+32,d1
+        bne.s   .tr
+        lea     REGS+$EC0,a2
+        moveq   #15,d1
+        move.w  #$1357,d2
+.er:    move.w  (a2)+,d0
+        cmp.w   d2,d0
+        bne     dspbad
+        add.w   #$1357,d2
+        dbra    d1,.er
+        WAITS   10
+
         move.w  #PASS,RESULT
 idle:   bra     idle
+dspbad: move.w  #$BAD5,RESULT
+        bra     *
+
+; dspload: a1 = a program: 512 MPRO words (H'800-H'BFF), then 64 COEF and 32 MADRS
+; words (H'700-H'7BF)
+dspload:
+        lea     REGS+$800,a2
+        move.w  #512-1,d1
+.p:     move.w  (a1)+,(a2)+
+        dbra    d1,.p
+        lea     REGS+$700,a2
+        move.w  #64+32-1,d1
+.c:     move.w  (a1)+,(a2)+
+        dbra    d1,.c
+        rts
 
 ; setslot: a0 = the slot, a1 = 12 words for +00 to +16 (KB, KYONEX 0)
 setslot:
@@ -499,3 +620,6 @@ hold:   dc.w    $0021,$0000,$0064,$00FF,$04B8,$7C96,$0000,$0000,$0000,$0000,$000
 krs:    dc.w    $0021,$0000,$0000,$00FF,$0410,$0A12,$0000,$0000,$1000,$0000,$0000,$E000
 ; word +0C for step 4: TL bits 0-7, then H'FF, then SDIR with TL H'80; -1 ends
 levels: dc.w    $0001,$0002,$0004,$0008,$0010,$0020,$0040,$0080,$00FF,$0180,$FFFF
+
+;--- the DSP's programs (generated) ---------------------------------------------------
+        include "snd_dsp.inc"
