@@ -49,19 +49,19 @@ graph LR
 
 ## Functional Description
 
-Six internal wires compute all possible shift/rotate results in parallel:
+When `D` is `2**S` (the default), one rotator serves every operation:
 
-| Signal | Formula                                                              |
-|--------|----------------------------------------------------------------------|
-| `lsl`  | `a << shift_amount`                                                  |
-| `lsr`  | `a >> shift_amount`                                                  |
-| `asl`  | `a << shift_amount` (same as logical left)                           |
-| `asr`  | `(sign_mask << (D - shift_amount)) \| (a >> shift_amount)`          |
-| `rol`  | `(a << shift_amount) \| (a >> (D - shift_amount))`                  |
-| `ror`  | `(a >> shift_amount) \| (a << (D - shift_amount))`                  |
+1. **Rotate:** `a` is rotated right by `shift_amount`, or to go left by
+   `D - shift_amount`, computed as the inverted amount plus one fixed step.
+2. **Mask:** the bits that wrapped round are the lowest `shift_amount` bits
+   going left and the highest going right. The mask is worked out in parallel
+   with the rotate.
+3. **Result:** a circular shift takes the rotated word as it is. The other
+   shifts replace the wrapped bits with 0, or with the sign for an arithmetic
+   right shift.
 
-A final `always_comb` mux selects the active result based on `shift_type`
-and `shift_direction`.
+For any other `D` and `S` a separate shifter per operation feeds a final mux.
+Both forms give the results in the table above for every input.
 
 ## Verification Environment
 

@@ -18,6 +18,10 @@
 //
 //              shift_direction: 0 = left, 1 = right
 //
+//              When D is 2**S, one rotator does all six: a left rotate by n is a right
+//              rotate by D - n, and the shifts then replace the bits that wrapped round.
+//              Six shifters and a mux at the end missed 10 ns at sky130's slow corner.
+//
 // Parameters:
 //   D   — Input width in bits (default 32).
 //   S   — Shift amount width (clog2(D)).
@@ -73,34 +77,73 @@ module shift_rotate
         LEFT_SHIFT = 1'b0
     } ShiftDirection_t;
 
-    //------------------------------------------------------------------------------------
-    // Local Variables
-    //------------------------------------------------------------------------------------
-    wire [D-1:0] lsr;                       // Logical shift right
-    wire [D-1:0] lsl;                       // Logical shift left
-    wire [D-1:0] asr;                       // Arithmetic shift right
-    wire [D-1:0] asl;                       // Arithmetic shift left
-    wire [D-1:0] ror;                       // Rotate right
-    wire [D-1:0] rol;                       // Rotate left
+    generate
+    if (D > 1 && D == (1 << S)) begin : g_rotator
+        //-------------------------------------------------------------------------------
+        // Right rotate by shift_amount, or by D - shift_amount = ~shift_amount + 1 to go left
+        //-------------------------------------------------------------------------------
+        wire [S-1:0] w_amount = shift_amount ^ {S{~shift_direction}};
+        reg  [D-1:0] w_rotated;             // a, rotated
+        reg  [D-1:0] w_wrapped;             // Bits that wrapped round: the lowest shift_amount
+                                            // bits going left, the highest going right
+        wire [D-1:0] w_fill;                // What replaces them in a shift
 
-    //-----------------------------------------------------------------------------------
-    // Combinational Logic and Continuous Assignments
-    //-----------------------------------------------------------------------------------
-    assign lsr = a >> shift_amount;          // Logical right shift
-    assign lsl = a << shift_amount;          // Logical left shift        
-    assign asr = ((a[D-1] == 1'b1 ?  {D{1'b1}} : {D{1'b0}}) << D-shift_amount) | (a >> shift_amount); // Arithmetic right shift
-    assign asl = a << shift_amount;          // Arithmetic left shift (same as logical left shift)
-    assign ror = {a >> shift_amount |  a << D-shift_amount };
-    assign rol = {a << shift_amount |  a >> D-shift_amount };
+        always_comb begin : ROTATE
+            w_rotated = shift_direction ? a : {a[0], a[D-1:1]};     // the + 1
+            for (int k = 0; k < S; k++) begin
+                if (w_amount[k]) w_rotated = (w_rotated >> (1 << k)) | (w_rotated << (D - (1 << k)));
+            end
+        end : ROTATE
 
-    always_comb begin
-        case (shift_type)
-            LOGICAL_SHIFT: c = shift_direction ? lsr : lsl;          // Logical right shift
-            ARITHMETIC_SHIFT: c = shift_direction ? asr : asl;       // Arithmetic right shift
-            CIRCULAR_SHIFT: c = shift_direction ? ror : rol;         // Rotate left shift
-            default: c = {D{1'b0}};          // Default case
-        endcase
-    end
+        always_comb begin : WRAPPED
+            for (int i = 0; i < D; i++) begin
+                w_wrapped[i] = shift_direction ? (shift_amount > S'(D - 1 - i)) : (shift_amount > S'(i));
+            end
+        end : WRAPPED
+
+        // An arithmetic right shift fills with the sign, the other shifts with 0
+        assign w_fill = {D{(shift_type == ARITHMETIC_SHIFT) & shift_direction & a[D-1]}};
+
+        always_comb begin : RESULT
+            case (shift_type)
+                LOGICAL_SHIFT,
+                ARITHMETIC_SHIFT: c = (w_rotated & ~w_wrapped) | (w_fill & w_wrapped);
+                CIRCULAR_SHIFT:   c = w_rotated;
+                default:          c = {D{1'b0}};
+            endcase
+        end : RESULT
+    end : g_rotator
+    else begin : g_shifters
+        //-------------------------------------------------------------------------------
+        // Any other D and S: a shifter for each operation
+        //-------------------------------------------------------------------------------
+        wire [D-1:0] lsr;                       // Logical shift right
+        wire [D-1:0] lsl;                       // Logical shift left
+        wire [D-1:0] asr;                       // Arithmetic shift right
+        wire [D-1:0] asl;                       // Arithmetic shift left
+        wire [D-1:0] ror;                       // Rotate right
+        wire [D-1:0] rol;                       // Rotate left
+
+        //-----------------------------------------------------------------------------------
+        // Combinational Logic and Continuous Assignments
+        //-----------------------------------------------------------------------------------
+        assign lsr = a >> shift_amount;          // Logical right shift
+        assign lsl = a << shift_amount;          // Logical left shift        
+        assign asr = ((a[D-1] == 1'b1 ?  {D{1'b1}} : {D{1'b0}}) << D-shift_amount) | (a >> shift_amount); // Arithmetic right shift
+        assign asl = a << shift_amount;          // Arithmetic left shift (same as logical left shift)
+        assign ror = {a >> shift_amount |  a << D-shift_amount };
+        assign rol = {a << shift_amount |  a >> D-shift_amount };
+
+        always_comb begin
+            case (shift_type)
+                LOGICAL_SHIFT: c = shift_direction ? lsr : lsl;          // Logical right shift
+                ARITHMETIC_SHIFT: c = shift_direction ? asr : asl;       // Arithmetic right shift
+                CIRCULAR_SHIFT: c = shift_direction ? ror : rol;         // Rotate left shift
+                default: c = {D{1'b0}};          // Default case
+            endcase
+        end
+    end : g_shifters
+    endgenerate
 
 endmodule : shift_rotate
 `default_nettype wire

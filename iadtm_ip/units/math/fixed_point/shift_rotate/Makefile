@@ -8,8 +8,6 @@ UNIT_NAME  := fixed_point
 SUB_NAME   := shift_rotate
 TOP_NAME   := shift_rotate
 FPGA_SYNTH_TOP := $(TOP_NAME)
-# Delay cells stay available to design repair: slow-corner setup slack -0.37 against -1.12 ns without
-LIBRELANE_CONFIG_OVERRIDES := 'EXTRA_EXCLUDED_CELLS=[]'
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/$(SUB_NAME)/inc/$(SUB_NAME)_filelist.mk)
 TOPS              := $(TOP_NAME)
