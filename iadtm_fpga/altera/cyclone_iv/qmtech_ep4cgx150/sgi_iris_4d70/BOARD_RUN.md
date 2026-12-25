@@ -13,7 +13,7 @@ and B need only the bare core board.
 - A 5 V supply for the **DC5V POWER** barrel jack. The USB cable alone leaves the FPGA in reset.
 - A USB-Blaster on the JTAG header.
 - A USB-C cable to the connector marked **USB POWER & USART** (the console).
-- A computer with Quartus 18.0 **and a licence valid for that computer**, `make` and Python 3, and a serial
+- A computer with Quartus Prime Lite 18.0, `make` and Python 3, and a serial
   terminal.
 - SGI's 4D1-3.0 PROM, `ip4prom.070-009x-009.bin`, 262,144 bytes, MD5
   `95ffd9674ec1047bbb6f6e625b3dc39f`. Use this version first: 2.1 also works, and 3.1 shows a menu instead of
@@ -26,32 +26,18 @@ end the LEDs are D3 (power), D2 (disk) and D1 (driven by the PROM).
 
 ### 1. Build the image
 
-Take the latest `main`. It must include CHANGELOG 7.99: without 7.64 Quartus stops with errors, and 7.99
-corrects the FPU.
+Take the latest `main`. It must include CHANGELOG 8.01: without 7.64 Quartus stops with errors, 7.99
+corrects the FPU, and 8.01 makes Quartus Lite the default.
 
-Quartus Standard needs a licence that Altera issued for the computer it runs on. Tell it where the file is;
-this Makefile does not:
-
-```sh
-export LM_LICENSE_FILE=/path/to/license.dat
-```
-
-Quartus checks the licence first, so a problem shows within seconds of starting the build:
-
-- `Error (292025): License file is not specified.` `LM_LICENSE_FILE` is not set in this shell.
-- `Error (292028): Specified license is not valid for this machine.` The licence is not for this
-  computer. Get one from Altera's licensing centre for it.
-
-Quartus Lite is free and needs no licence file. It has not been tried with this image: check first that its device
-list has EP4CGX150DF27I7.
-
-Then build, in the same shell:
+The Makefile uses Quartus Prime Lite 18.0 from `/NAS/tools/altera/18.0lite`. Lite is free, needs no licence file, and has
+built this image. If yours is elsewhere, add `QUARTUS=/path/to/quartus/bin` to the `make` commands below. When installing
+Lite, include the Cyclone IV device file.
 
 ```sh
 git pull --ff-only
 cd iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sgi_iris_4d70
 make build PROM=/path/to/ip4prom.070-009x-009.bin \
-     NVRAM_SET="--set console=d --set bootmode=m" QUARTUS=/path/to/quartus/bin
+     NVRAM_SET="--set console=d --set bootmode=m"
 ```
 
 It must end without `TIMING NOT MET`, and leave `/tmp/sgi_iris_4d70_top/sgi_iris_4d70_top.sof`. That file holds a
@@ -80,7 +66,7 @@ If Linux refuses the port, add yourself to the `dialout` group and log in again.
 ### 4. Load the image
 
 ```sh
-make program QUARTUS=/path/to/quartus/bin
+make program
 ```
 
 The machine starts by itself as soon as the image is loaded. Over about 5 seconds the console should show:
@@ -142,7 +128,7 @@ Take the first line that fits. Copy the whole console text before pressing anyth
 
 | What you see | Likely cause | Try |
 | --- | --- | --- |
-| `Error (292025)` or `Error (292028)` from the build | The Quartus licence | Part A, step 1 |
+| `Error (292025)` or `Error (292028)` from the build | It is using Quartus Standard, which needs a licence | Use Lite: Part A, step 1 |
 | `quartus_pgm` finds no device, or a broken chain | No 5 V on the barrel jack, or the cable | Check D3 and the jack, then `jtagconfig` |
 | Nothing on the console, D1 never changes | The image is not running | Load it again; check that `quartus_pgm` says it succeeded; press KEY0 |
 | Nothing on the console, D1 changes | The serial link | Check the port and 9600 8N1; close other programs using it |

@@ -9,7 +9,7 @@
 | --- | --- |
 | Status | **Build-proven and simulated; never run on a board** |
 | FPGA | Cyclone IV GX `EP4CGX150DF27I7` |
-| Toolchain | Quartus Prime 18.0 Standard Edition |
+| Toolchain | Quartus Prime Lite 18.0 |
 | Top level | [`hdl/sgi_iris_4d70_top.sv`](hdl/sgi_iris_4d70_top.sv) |
 | Clock | 25 MHz, from the [platform's PLL](../hdl/sys_pll.v) |
 
@@ -78,18 +78,21 @@ Results on 2026-12-22: `make check` passes, and `monitor_check` passes with 4D1-
 
 On 2026-12-25, on `main` at `420b9210`: `lint` and the four checks above pass again (4D1-3.0 shows `>>` after 131 million
 clocks, 5.2 seconds). `disk_check` had hung: its bench set a signal twice in one time step, which Verilator 5.052 put in
-the wrong order; the bench is mended and now fails if it gets stuck. Quartus has not built this version yet.
+the wrong order; the bench is mended and now fails if it gets stuck.
 
-Quartus 18.0 at `5e3f726`, seed 1, with 256 KB of random data in place of the PROM:
+Quartus Prime Lite 18.0 at `b1015bb8` (2026-12-25), seed 1, with SGI's 4D1-3.0 PROM; `make check` passes on the same
+source. "Before" is the commit before it, without that commit's FPU changes. The slowest path is a different one in each, so the
+difference may be placement:
 
-| Item | Result |
-| --- | --- |
-| Logic elements | 50,416 of 149,760 (34%) |
-| M9K blocks | 423 of 720 (59%) |
-| 25 MHz clock, worst setup / hold slack | +6.093 ns / +0.137 ns (29.49 MHz at the slow 100C corner) |
-| SDRAM outputs, worst setup / hold slack | +11.393 ns / +19.871 ns |
-| SDRAM reads, worst setup slack | +8.939 ns |
-| Constraints | None ignored but unused FP name filters; no unconstrained port or path |
+| Item | Result | Before |
+| --- | --- | --- |
+| Logic elements | 50,346 of 149,760 (34%) | 50,457 |
+| M9K blocks | 423 of 720 (59%) | |
+| 25 MHz clock, worst setup slack | +7.201 ns (30.49 MHz at the slow 100C corner) | +5.888 ns (29.32 MHz) |
+| 25 MHz clock, worst hold slack | +0.137 ns | +0.091 ns |
+| SDRAM outputs, worst setup / hold slack | +10.831 ns / +19.871 ns | +10.877 ns / +19.871 ns |
+| SDRAM reads, worst setup slack | +8.649 ns | +8.157 ns |
+| Constraints | None ignored but unused FP name filters; no unconstrained port or path | The same |
 
 Still open: the prompt on the board, and the microSD card on the board. SDRAM bank pins BA0 and BA1 carry the
 platform's "verify" note, which a build cannot settle; the two being swapped would do no harm.
@@ -99,6 +102,7 @@ platform's "verify" note, which a build cannot settle; the two being swapped wou
 | Rev | Date | Commit | Summary |
 | --- | --- | --- | --- |
 | 0.1 | 2026-12-22 | `c6299e3` | Created (`FEAT-088` Gate 9): the board top level, the SDRAM and microSD bridges, pins and timing constraints; simulated, not built. |
+| 0.5 | 2026-12-25 | _pending_ | Built with Quartus Prime Lite and the corrected FPU: meets 25 MHz. `make check` passes on the same source. |
 | 0.4 | 2026-12-25 | `b1015bb8` | The core's FPU changed (`BUG-104`, NaNs and MOV); not built in Quartus since. [BOARD_RUN.md](BOARD_RUN.md) has the licence step. |
 | 0.3 | 2026-12-25 | `1d3ca519` | [BOARD_RUN.md](BOARD_RUN.md), the first board run step by step. Every check run again on the current core; `disk_check`'s bench mended. |
 | 0.2 | 2026-12-22 | `cef4784` | SGI's PROM reaches its prompt on the simulated image and boots from the card; the Quartus build meets timing. |
