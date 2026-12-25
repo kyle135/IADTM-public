@@ -2511,6 +2511,26 @@ steps, the last with a 0.1 ns margin in the repair on routed wires:
 - **The slow corner still takes twice the target.** A one-bit core register that synthesis left
   unnamed, into the data memory stage, leads; `ex_mem_write` into the next fetch comes next (19.9 ns).
 
+**With a clock tree, and rev 7.99** (2026-12-25): the same die, one clock to 36,945 registers and 64 memory
+clock pins, with 0.25 ns of clock uncertainty on top of the real arrival times:
+
+| Build | Clock tree | Repaired on its own route, typical | Fresh global route, typical / slow |
+|-------|------------|------------------------------------|------------------------------------|
+| `b42872f0` | none | 9.95 ns | 9.97 / 20.06 ns |
+| `b42872f0` | 6,591 buffers | 10.32 ns | 10.63 / 20.30 ns |
+| `b42872f0` | 2,808 buffers | 9.89 ns | 10.15 / 19.76 ns |
+| `847e8b45` (7.99) | 2,808 buffers | 9.90 ns | 9.98 / 20.93 ns |
+| `847e8b45`, repaired twice | 2,808 buffers | 9.70 ns | 10.01 / 20.02 ns |
+
+- **The typical corner is right on 10 ns.** Two routes of one layout differ by up to 0.3 ns, as much as the
+  margin on the better one. Hold is met at the typical, slow and fast corners (the memories have only a
+  typical model). No overflows; cache reads 7.8 and 14.5 ns.
+- **Every path over 10 ns began at Status.FR** until 7.99. One is left, 0.01 ns over: `r_rd_stale`, which has an
+  FPR read again, through the held stores into another core.
+- **`alu_fast_add` is slower than it need be:** mapping for area leaves a chain of about 36 gates, 2.3 ns, in it.
+- The last three rows route critical nets on the upper metal layers (`-resistance_aware`). Not done: power
+  grid, detailed routing, reset tree, on-chip variation.
+
 ### 9.3 Place and Route (FPGA)
 
 The core alone, placed and routed on the ZedBoard's XC7Z020-1 with Vivado 2024.2 on 2026-12-24
