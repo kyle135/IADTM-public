@@ -33,8 +33,8 @@ J4/J5 through the passive power carrier documented below.
 | Resource | Capacity and current fit |
 | --- | --- |
 | **Device** | Cyclone IV GX EP4CGX150DF27I7 (672-FBGA) |
-| **Logic Elements** | 149,760 (70% utilized: 104,300 LEs) |
-| **Registers** | 151,755 (21% utilized: 31,609 registers) |
+| **Logic Elements** | 149,760 (82% utilized: 123,513 LEs) |
+| **Registers** | 151,755 (25% utilized: 37,772 registers) |
 | **18 x 18 multipliers** | 360, equivalent to 720 9-bit elements (13% utilized: 96 9-bit elements) |
 | **PLLs** | 8 (13% utilized: 1 used) |
 | **M9K memory** | 720 blocks; 6,635,520 bits total (73 M9K blocks, 569,344 memory bits in the fitted design, including both 16 KB boot ROM copies, the I-caches and the D-caches) |
@@ -78,12 +78,12 @@ projects in their `syn/` directories still target the RZRD EP4CE6.
 
 ## Project Status
 
-- **Build:** Quartus 18.0 synthesis, fit and TimeQuest (`make synth fit sta`)
-  completed on 2026-12-01 with the correctly rounded FPU (`BUG-066`), its
-  28-step significand divider, the D-caches on and the JTAG debug block
-  (`HW-017`). Every corner meets timing: worst setup slack +5.743 ns on the
-  25 MHz CPU clock (Slow 1200mV 100C), worst hold slack +0.104 ns; see
-  **Timing Closure Results**.
+- **Build:** `make bit` (Quartus 18.0) completes at `main` of 2026-12-25, with the
+  D-caches on, the JTAG debug block (`HW-017`) and `mips32_1x4`'s instruction arbiter
+  as `ahb_n_to_1_arbiter`. Every corner meets timing: worst setup slack +4.540 ns on
+  the 25 MHz CPU clock (Slow 1200mV 100C, Fmax 28.2 MHz), worst hold slack +0.075 ns;
+  see **Timing Closure Results**. `sdram_refresh_check`, `stage0_boot_check` and
+  `stage0_boot_check_cpu` pass. Not run on the board.
 - **JTAG debug (`HW-017`, not yet run on the board):** virtual JTAG node 0 drives
   `mips32_1x4_debug`: memory and register reads and writes on the data bus, a
   per-core hold (core 0 included) and each core's last fetch address, from
@@ -481,15 +481,21 @@ read is `ADDR`, `CTRL = LEN_LOG2 << 2 | 1`, poll, then `L` × `RDATA`. Do not wr
 - FPU multi-cycle paths: 25 setup / 24 hold
 - CP0 read path is registered at the RD/EX boundary; no false path is applied
 
-**Timing Analysis (post-fit; `make bit`, 2026-12-01 with the correctly rounded FPU of `BUG-066`, its 28-step significand divider and the JTAG debug block of `HW-017`, Quartus Prime 18.0.0 Build 614, `DCACHE_ENABLE = 1`, `DEBUG_ENABLE = 1`):**
+**Timing Analysis (post-fit; `make bit`, 2026-12-25 at `main` with `mips32_1x4`'s instruction arbiter as `ahb_n_to_1_arbiter` (CHANGELOG 7.47), Quartus Prime 18.0.0 Build 614, `DCACHE_ENABLE = 1`, `DEBUG_ENABLE = 1`):**
 
 | Corner | CPU setup / hold | SDRAM #2 setup / hold | JTAG TCK setup / hold | CPU TNS | Status |
 | --- | --- | --- | --- | --- | --- |
-| **Slow 1200mV 100C** (worst setup) | +5.743 / +0.282 ns | +13.966 / +0.395 ns | +46.167 / +0.398 ns | 0.000 | PASS |
-| Slow 1200mV -40C | +9.500 / +0.294 ns | +14.611 / +0.325 ns | +46.663 / +0.327 ns | 0.000 | PASS |
-| Fast 1200mV -40C (worst hold) | +23.892 / +0.104 ns | +17.130 / +0.167 ns | +48.700 / +0.169 ns | 0.000 | PASS |
+| **Slow 1200mV 100C** (worst setup) | +4.540 / +0.245 ns | +14.529 / +0.395 ns | +46.197 / +0.398 ns | 0.000 | PASS |
+| Slow 1200mV -40C | +8.311 / +0.255 ns | +15.067 / +0.325 ns | +46.646 / +0.327 ns | 0.000 | PASS |
+| Fast 1200mV -40C (worst hold) | +23.113 / +0.075 ns | +17.437 / +0.167 ns | +48.683 / +0.170 ns | 0.000 | PASS |
 
-The CPU clock (`clk[2]`) has a fitted Fmax of 29.19 MHz (Slow 1200mV 100C)
+The CPU clock has an Fmax of 28.2 MHz (Slow 1200mV 100C), SDRAM #2's clock 182.78 MHz and
+`altera_reserved_tck` 105.83 MHz. The fit uses 123,513 LEs (82 %), 37,772 registers, 96 9-bit
+multipliers, 73 M9Ks and 110 of 426 pins. The worst CPU path runs from core 2's CP0 EntryHi to its
+ALU result `ex_c_dat` (+4.540 ns), as on 2026-12-01. The one critical warning is the PLL's input from `Pin_B14`, a
+pin that is not a dedicated clock input, so the PLL cannot fully compensate it.
+
+Earlier, on 2026-12-01 (`c58c5482`, before the FPU constraint of 2026-12-22 and the 7.47 arbiter): the CPU clock (`clk[2]`) has a fitted Fmax of 29.19 MHz (Slow 1200mV 100C)
 against its 25 MHz target; SDRAM #2's 50 MHz controller clock (`clk[1]`) has
 an Fmax of 165.73 MHz, and the USB-Blaster's `altera_reserved_tck` (constrained
 at 10 MHz, asynchronous to the PLL clocks) 121.91 MHz. The fit uses 104,300 LEs
@@ -1177,3 +1183,4 @@ committed (the tracked prepare-commit-msg hook auto-applies only the area tag, n
 | 2026-10-31 | (pending) | **Stage-0 image built for the boot ROM, ROM decoded on both CPU ports (`BUG-025`).** `sw/` now links at `0xBFC0_0000` with the build-id note discarded, builds `-EL -mno-abicalls -fno-pic -G0` (the core is little-endian and nothing sets `$gp`) and writes little-endian hex words; `crt0.S` parks cores 1-3, sets up core 0's stack, `.data` and `.bss` in the top 64 KB of SDRAM #1 and reserves the BEV vectors; `main.c` uses the UART at slot 2 through kseg1. See **Stage-0 image** under the memory map and [`sw/README.md`](sw/README.md). `fpga_top` adds `u_boot_rom_data`, a second copy of the 16 KB ROM on the data port, and both ports' ROM read data selects are registered at the accepted address phase, because `mips32_1` samples `HRDATA` after the arbiter has dropped `HSEL`: the live select had fed SDRAM data to every instruction fetch from the ROM. New `BOOT_ROM_HEX` parameter for both copies. `make bootrom_sync` now always rebuilds the image. New `make stage0_boot_check` (see **Stage-0 Boot Check**): PASS, six of six decode mutants caught. Scratch Analysis & Synthesis against the same project with the previous `fpga_top`: both copies infer `altsyncram`; 131,072 to 262,144 memory bits, 108,146 to 108,112 LEs, 29,386 to 29,388 registers; not fitted. Booting the cores found `BUG-026`, `BUG-027`, `BUG-028` and `BUG-029` (see **Known Issues**). | Kyle D. Gilsdorf |
 | 2026-10-31 | (pending) | **PLL runs with KEY0 released (`BUG-027`).** `fpga_top` drove `sys_pll`'s active-high `areset` straight from `I_RST_N`; KEY0 has a 4.7 kΩ pull-up (R17) and SW1 grounds it, so the PLL, and through `locked` every clock domain, stayed in reset unless KEY0 was held down. `areset` is now `~I_RST_N`: KEY0 resets the design while pressed (see **Reset Structure**). `hvl/stage0_boot_tb.sv` now holds KEY0 for 2 µs from power-up, then releases it, and checks that the PLL stays unlocked while KEY0 is held and is locked at the end; `make stage0_boot_check` passes, and the old polarity fails both checks. | Kyle D. Gilsdorf |
 | 2026-12-22 | `312461a6c` | **CP1 multi-cycle constraint limited to the FP arithmetic.** `syn/fpga_top.sdc` gave 25 clocks to every path from `ex_mem_address`, `ex_cp1_*`, `ex_fp_*` and the FPRs, so loads, stores, FP register moves and compares were not checked at one clock. It now names the arithmetic's output nets (552 pins on the four cores), with a critical warning if one is missing. Quartus 18.0 build (not programmed): 123,347 logic elements (82%), worst setup slack +3.952 ns at 25 MHz (27.74 MHz, slow 100C), hold +0.095 ns (fast -40C). On that netlist the worst path from `ex_mem_address` has +3.978 ns; the old constraint reported +963.978 ns. |
+| 2026-12-25 | _pending_ | **Built with `mips32_1x4`'s `ahb_n_to_1_arbiter`; `VER-064` closed.** `make bit` at `main` (Quartus 18.0) completes after two `mips32_1` fixes for Quartus 18.0 (CHANGELOG 7.64): 123,513 LEs (82 %), 37,772 registers, worst setup +4.540 ns at Slow 1200mV 100C (CPU Fmax 28.2 MHz), worst hold +0.075 ns at Fast 1200mV -40C. `sdram_refresh_check` (no 64 ms span over) and `stage0_boot_check` (bfm) pass, as does `stage0_boot_check_cpu` (stage0 on core 0 and on core 1, `dport_test`). `VER-064`'s other items had passed before (CHANGELOG 4.29, 4.69, 5.52, 6.50). Not run on the board. Updated **FPGA Resources**, **Project Status** and **Timing Closure Results**. |
