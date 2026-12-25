@@ -2532,6 +2532,23 @@ clock pins, with 0.25 ns of clock uncertainty on top of the real arrival times:
 - The last three rows route critical nets on the upper metal layers (`-resistance_aware`). Not done: power
   grid, detailed routing, reset tree, on-chip variation.
 
+**With the adders in sky130 cells, and without 3- and 4-input OR cells** (2026-12-25): `asic_top` at `b04fb6e6`,
+the same steps and clock tree settings, typical / slow:
+
+| Step | `847e8b45` | `b04fb6e6` |
+|------|------------|------------|
+| Mapped, before placement | 11.12 / 21.71 ns | 10.05 / 19.54 ns |
+| Placed, estimated routes, no timing repair | 11.37 / 23.30 ns | 9.31 / 17.91 ns |
+| Global route, on its own route | 9.70 ns typical, repaired | 9.41 ns typical, no setup repair needed |
+| Fresh global route | 10.01 / 20.02 ns | 9.60 / 18.34 ns |
+
+- **It meets 10 ns typical with 0.4 ns to spare,** more than two routes of one layout have differed by. It is one
+  run of synthesis and placement. Hold is met at three corners; no overflows; cache reads 8.5 and 15.5 ns.
+- **Most of the gain is the OR cells.** `or4_2` takes about 0.65 ns, and mapping for area had five wide ORs on the
+  slowest path. The adders alone give 10.99 ns mapped.
+- **The slowest path now** runs from a store-conditional's result, through the held stores, into another core's
+  load data. Not done: power grid, detailed routing, reset tree, on-chip variation.
+
 ### 9.3 Place and Route (FPGA)
 
 The core alone, placed and routed on the ZedBoard's XC7Z020-1 with Vivado 2024.2 on 2026-12-24
