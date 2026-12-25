@@ -17,12 +17,19 @@
 //      3. Enumeration, all on endpoint 0:
 //           GET_DESCRIPTOR(device, 8 bytes)   -> bMaxPacketSize0
 //           SET_ADDRESS(1), then two idle frames
+//           GET_DESCRIPTOR(device, 18), as a PC does: only iProduct is kept
 //           GET_DESCRIPTOR(configuration, up to 64 bytes) -> bConfigurationValue, the
 //              first HID interface (class 3) or XInput interface (vendor class FF,
 //              subclass 5D, protocol 01: an Xbox 360 style pad) and its first interrupt
 //              IN endpoint
+//           GET_DESCRIPTOR(string 0, then string iProduct), only if iProduct is not 0,
+//              as a PC does: some pads (the izdtech AD-T408) start as a plain HID pad
+//              and switch to XInput only once they have seen this. STALLs accepted.
 //           SET_CONFIGURATION
 //           SET_PROTOCOL(boot), only for a boot-subclass interface; a STALL is accepted
+//           HID only: SET_IDLE(0) and GET_DESCRIPTOR(HID report, up to 255 bytes), as a
+//              PC does: some pads send only their at-rest report until the host has
+//              read the report descriptor. STALLs are accepted; the bytes are not used.
 //           XInput only: the vendor request C1 01 0100 0000 0014 (read 20 bytes) that
 //              Windows and Linux send and some third-party pads wait for before they
 //              report; a STALL is accepted
@@ -106,6 +113,11 @@ module usbh_hid_host
     localparam logic [3:0] S_POLL     = 4'd6;
     localparam logic [3:0] S_NOHID    = 4'd7;   // Configured, but nothing to poll
     localparam logic [3:0] S_XINIT    = 4'd8;   // XInput start request
+    localparam logic [3:0] S_GETDEV2  = 4'd9;   // The whole device descriptor
+    localparam logic [3:0] S_SETIDLE  = 4'd10;  // SET_IDLE(0)
+    localparam logic [3:0] S_GETRPT   = 4'd11;  // The HID report descriptor
+    localparam logic [3:0] S_GETSTR0  = 4'd12;  // String 0 (languages)
+    localparam logic [3:0] S_GETSTRP  = 4'd13;  // The product string
     // Control-transfer stages
     localparam logic [1:0] C_SETUP    = 2'd0;
     localparam logic [1:0] C_DATAIN   = 2'd1;
@@ -244,11 +256,12 @@ module usbh_hid_host
     logic [1:0]           r_conn_line;          // Line level being timed for connect
     logic [9:0]           r_se0_cnt;            // SE0 clocks (unplug detection)
     logic                 r_ctog;               // Control data toggle expected
-    logic [6:0]           r_rcv;                // Control IN bytes received so far
+    logic [7:0]           r_rcv;                // Control IN bytes received so far (0-255)
     logic [6:0]           r_pbase;              // Offset of the payload being parsed
     logic [6:0]           r_pn;                 // Payload bytes to parse
     logic                 r_pkind_report;       // Parsing a report (not a descriptor)
     logic [6:0]           r_mps0;               // Endpoint 0 max packet size
+    logic [7:0]           r_iprod;              // iProduct (0 = no product string)
     // Configuration descriptor walk
     logic [7:0]           r_dlen;               // Current descriptor's bLength
     logic [7:0]           r_doff;               // Offset within it
@@ -278,13 +291,23 @@ module usbh_hid_host
     wire  [63:0]          w_setup_setcfg  = {40'h00_0000_0000, r_cfg_value, 8'h09, 8'h00};
     wire  [63:0]          w_setup_setpro  = {24'h00_0000, r_ifn, 16'h0000, 8'h0B, 8'h21};
     wire  [63:0]          w_setup_xinit   = 64'h0014_0000_0100_01C1;
+    wire  [63:0]          w_setup_getdev2 = 64'h0012_0000_0100_0680;
+    wire  [63:0]          w_setup_setidle = {24'h00_0000, r_ifn, 16'h0000, 8'h0A, 8'h21};
+    wire  [63:0]          w_setup_getrpt  = {24'h00_FF00, r_ifn, 16'h2200, 8'h06, 8'h81};
+    wire  [63:0]          w_setup_getstr0 = 64'h00FF_0000_0300_0680;
+    wire  [63:0]          w_setup_getstrp = {16'h00FF, 16'h0409, 8'h03, r_iprod, 8'h06, 8'h80};
     logic [63:0]          c_setup;              // Setup packet for the current step
     logic [6:0]           c_ctl_addr;           // Address for the current step
     wire  [15:0]          w_wlength = c_setup[63:48];
     wire                  w_is_ctl  = (r_step == S_GETDEV) || (r_step == S_SETADDR) ||
                                       (r_step == S_GETCFG) || (r_step == S_SETCFG) ||
-                                      (r_step == S_SETPROTO) || (r_step == S_XINIT);
-    wire                  w_optional = (r_step == S_SETPROTO) || (r_step == S_XINIT);
+                                      (r_step == S_SETPROTO) || (r_step == S_XINIT) ||
+                                      (r_step == S_GETDEV2) || (r_step == S_SETIDLE) ||
+                                      (r_step == S_GETRPT) || (r_step == S_GETSTR0) ||
+                                      (r_step == S_GETSTRP);
+    wire                  w_optional = (r_step == S_SETPROTO) || (r_step == S_XINIT) ||
+                                       (r_step == S_SETIDLE) || (r_step == S_GETRPT) ||
+                                       (r_step == S_GETSTR0) || (r_step == S_GETSTRP);
     wire                  w_res_data = (w_x_res == RES_DATA0) || (w_x_res == RES_DATA1);
     wire                  w_res_tog  = (w_x_res == RES_DATA1);
 
@@ -296,6 +319,11 @@ module usbh_hid_host
             S_GETCFG:  begin c_setup = w_setup_getcfg; c_ctl_addr = DEV_ADDR; end
             S_SETCFG:  begin c_setup = w_setup_setcfg; c_ctl_addr = DEV_ADDR; end
             S_XINIT:   begin c_setup = w_setup_xinit;  c_ctl_addr = DEV_ADDR; end
+            S_GETDEV2: begin c_setup = w_setup_getdev2; c_ctl_addr = DEV_ADDR; end
+            S_SETIDLE: begin c_setup = w_setup_setidle; c_ctl_addr = DEV_ADDR; end
+            S_GETRPT:  begin c_setup = w_setup_getrpt;  c_ctl_addr = DEV_ADDR; end
+            S_GETSTR0: begin c_setup = w_setup_getstr0; c_ctl_addr = DEV_ADDR; end
+            S_GETSTRP: begin c_setup = w_setup_getstrp; c_ctl_addr = DEV_ADDR; end
             default:   begin c_setup = w_setup_setpro; c_ctl_addr = DEV_ADDR; end
         endcase
     end : SETUP_SELECT
@@ -349,12 +377,13 @@ module usbh_hid_host
             r_x_start      <= 1'b0;
             r_frame        <= 11'd0;
             r_ctog         <= 1'b1;
-            r_rcv          <= 7'd0;
+            r_rcv          <= 8'd0;
             r_pbase        <= 7'd0;
             r_pn           <= 7'd0;
             r_pidx         <= 7'd0;
             r_pkind_report <= 1'b0;
             r_mps0         <= 7'd8;
+            r_iprod        <= 8'd0;
             r_dlen         <= 8'd0;
             r_doff         <= 8'd0;
             r_dtype        <= 8'd0;
@@ -410,6 +439,7 @@ module usbh_hid_host
                     r_cstage    <= C_SETUP;
                     r_errs      <= 4'd0;
                     r_mps0      <= 7'd8;
+                    r_iprod     <= 8'd0;
                     r_hid_found <= 1'b0;
                     r_t_xin     <= 1'b0;
                     r_ep_found  <= 1'b0;
@@ -455,7 +485,7 @@ module usbh_hid_host
                                 else if (r_step == S_ADDRWAIT) begin
                                     r_fstate <= F_WAIT;
                                     if (r_msn >= 8'd2) begin
-                                        r_step   <= S_GETCFG;
+                                        r_step   <= S_GETDEV2;
                                         r_cstage <= C_SETUP;
                                     end
                                 end
@@ -530,7 +560,7 @@ module usbh_hid_host
                                                 else begin
                                                     r_cstage <= C_DATAIN;
                                                     r_ctog   <= 1'b1;
-                                                    r_rcv    <= 7'd0;
+                                                    r_rcv    <= 8'd0;
                                                     r_dlen   <= 8'd0;
                                                     r_doff   <= 8'd0;
                                                     r_dtype  <= 8'd0;
@@ -547,10 +577,10 @@ module usbh_hid_host
                                                 r_errs <= 4'd0;
                                                 if (w_res_tog == r_ctog) begin
                                                     r_ctog         <= ~r_ctog;
-                                                    r_rcv          <= r_rcv + w_in_len;
+                                                    r_rcv          <= r_rcv + 8'(w_in_len);
                                                     r_pn           <= w_in_len;
                                                     r_pidx         <= 7'd0;
-                                                    r_pbase        <= r_rcv;
+                                                    r_pbase        <= r_rcv[6:0];
                                                     r_pkind_report <= 1'b0;
                                                     r_fstate       <= F_PARSE;
                                                     if (w_in_len < r_mps0 ||
@@ -606,7 +636,10 @@ module usbh_hid_host
                                                 r_step <= S_ADDRWAIT;
                                                 r_msn  <= 8'd0;
                                             end
-                                            S_GETCFG:  r_step <= S_SETCFG;
+                                            S_GETDEV2: r_step <= S_GETCFG;
+                                            S_GETCFG:  r_step <= (r_iprod != 8'd0) ? S_GETSTR0 : S_SETCFG;
+                                            S_GETSTR0: r_step <= S_GETSTRP;
+                                            S_GETSTRP: r_step <= S_SETCFG;
                                             S_SETCFG: begin
                                                 r_ptog     <= 1'b0;
                                                 r_poll_cnt <= 8'd0;
@@ -617,9 +650,11 @@ module usbh_hid_host
                                                 else if (r_sub == 8'd1)
                                                     r_step <= S_SETPROTO;
                                                 else
-                                                    r_step <= S_POLL;
+                                                    r_step <= S_SETIDLE;
                                             end
-                                            default:   r_step <= S_POLL;   // S_SETPROTO, S_XINIT
+                                            S_SETPROTO: r_step <= S_SETIDLE;
+                                            S_SETIDLE:  r_step <= S_GETRPT;
+                                            default:   r_step <= S_POLL;   // S_GETRPT, S_XINIT
                                         endcase
                                     end
                                 end : CTL_RESULT
@@ -648,6 +683,9 @@ module usbh_hid_host
                                         if (l_b == 8'd0 || l_b > 8'd64) r_mps0 <= 7'd8;
                                         else                            r_mps0 <= l_b[6:0];
                                     end
+                                end
+                                else if (r_step == S_GETDEV2) begin
+                                    if (l_off == 7'd15) r_iprod <= l_b;
                                 end
                                 else if (r_step == S_GETCFG && !r_dstop) begin
                                     l_len = (r_doff == 8'd0) ? l_b : r_dlen;

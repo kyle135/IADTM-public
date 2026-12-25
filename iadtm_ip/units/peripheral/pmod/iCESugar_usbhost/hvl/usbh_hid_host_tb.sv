@@ -175,21 +175,16 @@ module usbh_hid_host_tb;
     // Expected SETUP packets (byte 0 in [7:0])
     localparam logic [63:0] REQ_GETDEV  = 64'h0008_0000_0100_0680;
     localparam logic [63:0] REQ_SETADDR = 64'h0000_0000_0001_0500;
+    localparam logic [63:0] REQ_GETDEV2 = 64'h0012_0000_0100_0680;
     localparam logic [63:0] REQ_GETCFG  = 64'h0040_0000_0200_0680;
     localparam logic [63:0] REQ_SETCFG  = 64'h0000_0000_0001_0900;
 
-    task automatic check_requests(input string name, input int n, input logic [63:0] r0,
-                                  input logic [63:0] r1, input logic [63:0] r2,
-                                  input logic [63:0] r3, input logic [63:0] r4,
-                                  input logic [63:0] g0, input logic [63:0] g1,
-                                  input logic [63:0] g2, input logic [63:0] g3,
-                                  input logic [63:0] g4);
-        if (n != 5) fail($sformatf("%s: %0d SETUPs, expected 5", name, n));
-        if (r0 != g0) fail($sformatf("%s: SETUP 0 %h, expected %h", name, r0, g0));
-        if (r1 != g1) fail($sformatf("%s: SETUP 1 %h, expected %h", name, r1, g1));
-        if (r2 != g2) fail($sformatf("%s: SETUP 2 %h, expected %h", name, r2, g2));
-        if (r3 != g3) fail($sformatf("%s: SETUP 3 %h, expected %h", name, r3, g3));
-        if (r4 != g4) fail($sformatf("%s: SETUP 4 %h, expected %h", name, r4, g4));
+    // The SETUP packets a device saw, against the expected list
+    task automatic check_requests(input string name, input int n, input logic [63:0] got [0:15],
+                                  input logic [63:0] exp [0:7], input int n_exp);
+        if (n != n_exp) fail($sformatf("%s: %0d SETUPs, expected %0d", name, n, n_exp));
+        for (int i = 0; i < n_exp && i < 16; i++)
+            if (got[i] !== exp[i]) fail($sformatf("%s: SETUP %0d %h, expected %h", name, i, got[i], exp[i]));
     endtask
 
     localparam logic [63:0] KBD0 = 64'h0000_0000_0004_0002;   // Shift + 'a'
@@ -218,10 +213,10 @@ module usbh_hid_host_tb;
         if (!c_cfg) fail($sformatf("port C did not enumerate (state %h)", c_state));
         if (!c_conn ||  c_ls)  fail("port C: not seen as a full-speed device");
         if (!c_hid || c_sub != 8'h5D || c_proto != 8'd1) fail("port C: XInput interface not found");
-        check_requests("port C", u_dev_c.req_n, u_dev_c.req_log[0], u_dev_c.req_log[1],
-                       u_dev_c.req_log[2], u_dev_c.req_log[3], u_dev_c.req_log[4],
-                       REQ_GETDEV, REQ_SETADDR, REQ_GETCFG, REQ_SETCFG,
-                       64'h0014_0000_0100_01C1);         // XInput start request
+        check_requests("port C", u_dev_c.req_n, u_dev_c.req_log, '{REQ_GETDEV, REQ_SETADDR,
+                       REQ_GETDEV2, REQ_GETCFG, 64'h00FF_0000_0300_0680, 64'h00FF_0409_0302_0680,
+                       REQ_SETCFG, 64'h0014_0000_0100_01C1}, 8);  // strings 0 and 2; XInput start
+        if (u_dev_c.strings != 2) fail("port C device: two string requests expected");
         if (u_dev_c.xinit != 1) fail("port C device: XInput start request not seen once");
         if (u_dev_c.address != 7'd1 || u_dev_c.config_val != 8'd1)
             fail("port C device: not at address 1, configuration 1");
@@ -231,14 +226,12 @@ module usbh_hid_host_tb;
         if (!a_hid || a_proto != 8'd1 || a_sub != 8'd1) fail("port A: boot keyboard not found");
         if (!b_hid || b_proto != 8'd2 || b_sub != 8'd1) fail("port B: boot mouse not found");
 
-        check_requests("port A", u_dev_a.req_n, u_dev_a.req_log[0], u_dev_a.req_log[1],
-                       u_dev_a.req_log[2], u_dev_a.req_log[3], u_dev_a.req_log[4],
-                       REQ_GETDEV, REQ_SETADDR, REQ_GETCFG, REQ_SETCFG,
-                       64'h0000_0000_0000_0B21);
-        check_requests("port B", u_dev_b.req_n, u_dev_b.req_log[0], u_dev_b.req_log[1],
-                       u_dev_b.req_log[2], u_dev_b.req_log[3], u_dev_b.req_log[4],
-                       REQ_GETDEV, REQ_SETADDR, REQ_GETCFG, REQ_SETCFG,
-                       64'h0000_0001_0000_0B21);         // wIndex = interface 1
+        check_requests("port A", u_dev_a.req_n, u_dev_a.req_log, '{REQ_GETDEV, REQ_SETADDR,
+                       REQ_GETDEV2, REQ_GETCFG, REQ_SETCFG, 64'h0000_0000_0000_0B21,
+                       64'h0000_0000_0000_0A21, 64'h00FF_0000_2200_0681}, 8);
+        check_requests("port B", u_dev_b.req_n, u_dev_b.req_log, '{REQ_GETDEV, REQ_SETADDR,
+                       REQ_GETDEV2, REQ_GETCFG, REQ_SETCFG, 64'h0000_0001_0000_0B21,
+                       64'h0000_0001_0000_0A21, 64'h00FF_0001_2200_0681}, 8);  // wIndex = interface 1
         if (u_dev_a.address != 7'd1 || u_dev_a.config_val != 8'd1)
             fail("port A device: not at address 1, configuration 1");
         if (u_dev_b.address != 7'd1 || u_dev_b.config_val != 8'd1)

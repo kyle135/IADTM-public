@@ -12,8 +12,9 @@
 //      enumeration on endpoint 0 and interrupt-IN polls on its HID endpoint, and
 //      counts anything unexpected in errors.
 //
-//      Requests it understands: GET_DESCRIPTOR (device, configuration), SET_ADDRESS,
-//      SET_CONFIGURATION, SET_PROTOCOL (or STALLs it when STALL_SETPROTO). Every SETUP
+//      Requests it understands: GET_DESCRIPTOR (device, configuration, string, HID
+//      report: 70 made-up bytes), SET_ADDRESS, SET_CONFIGURATION, SET_IDLE, SET_PROTOCOL (or STALLs
+//      it when STALL_SETPROTO). Every SETUP
 //      is logged in req_log for the bench to check.
 //
 //      Fault injection: NAK_FIRST_DATA NAKs the first IN of every control data stage;
@@ -160,6 +161,7 @@ module usb_hid_dev_model
     integer      polls       = 0;               // Interrupt-IN tokens seen
     integer      rpt_sent    = 0;               // Reports ACKed by the host
     integer      xinit       = 0;               // XInput start requests seen
+    integer      strings     = 0;               // String requests seen
 
     reg  [255:0] rpt_q [0:15];
     integer      rpt_head = 0, rpt_tail = 0;
@@ -337,7 +339,7 @@ module usb_hid_dev_model
                     wvalue  = {rxb[4], rxb[3]};
                     wlength = {rxb[8], rxb[7]};
                     in_tog  = 1'b1; nak_done = 1'b0; stall_req = 1'b0; set_cfg = 1'b0;
-                    if (rq_type == 8'h80 && rq_req == 8'h06) begin
+                    if (rq_type == 8'h80 && rq_req == 8'h06 && wvalue[15:8] != 8'h03) begin
                         resp_ptr = 0;
                         if (wvalue[15:8] == 8'h01) begin
                             resp_len = (wlength < 18) ? wlength : 18;
@@ -354,6 +356,30 @@ module usb_hid_dev_model
                     end
                     else if (rq_type == 8'h00 && rq_req == 8'h09) begin
                         set_cfg = 1'b1; phase = PH_STATIN;
+                    end
+                    else if (rq_type == 8'h80 && rq_req == 8'h06 && wvalue[15:8] == 8'h03) begin
+                        // Strings: 0 = English (US); any other = "Pad"
+                        resp_ptr = 0;
+                        if (wvalue[7:0] == 8'd0) begin
+                            resp[0] = 8'd4; resp[1] = 8'h03; resp[2] = 8'h09; resp[3] = 8'h04;
+                        end
+                        else begin
+                            resp[0] = 8'd8; resp[1] = 8'h03; resp[2] = "P"; resp[3] = 8'h00;
+                            resp[4] = "a";  resp[5] = 8'h00; resp[6] = "d"; resp[7] = 8'h00;
+                        end
+                        resp_len = (wlength < resp[0]) ? wlength : resp[0];
+                        strings = strings + 1;
+                        phase = PH_DATAIN;
+                    end
+                    else if (!XINPUT && rq_type == 8'h81 && rq_req == 8'h06 &&
+                             wvalue[15:8] == 8'h22) begin
+                        resp_ptr = 0;
+                        resp_len = (wlength < 70) ? wlength : 70;
+                        for (i = 0; i < 70; i = i + 1) resp[i] = 8'(8'hA0 + i);
+                        phase = PH_DATAIN;
+                    end
+                    else if (!XINPUT && rq_type == 8'h21 && rq_req == 8'h0A) begin
+                        phase = PH_STATIN;
                     end
                     else if (rq_type == 8'h21 && rq_req == 8'h0B) begin
                         stall_req = STALL_SETPROTO;
