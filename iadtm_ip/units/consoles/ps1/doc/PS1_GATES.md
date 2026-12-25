@@ -25,12 +25,12 @@ each gate are from when the gate closed, on aoR3000.
 | [2](#gate-2) | System bus + memory-mapped boot | Done (2026-12-16: the SCPH-5501 BIOS boots on the ZedBoard) |
 | [3](#gate-3) | COP0 exceptions & interrupts | Done |
 | [4](#gate-4) | GTE (COP2) bit-exact | Open: needs a GTE conformance ROM |
-| [5](#gate-5) | First pixel out | Open: GPUSTAT busy timing; the BIOS logo draws, but the ZedBoard's 256 VRAM rows wrap it |
+| [5](#gate-5) | First pixel out | Open: GPUSTAT busy timing; the BIOS logo not yet checked whole on the board since VRAM's 512 rows (rev 1.23) |
 | [6](#gate-6) | First sound out | Open: external audio and voices running while off (`FEAT-040`); the BIOS startup chime heard on the ZedBoard (2026-12-16) |
 | [7](#gate-7) | Controller I/O | Digital pads done; memory cards and SIO1 not started |
 | [8](#gate-8) | CD-ROM via SD card | On the board, with the BIOS's disc check; XA-ADPCM in simulation, not yet on the board |
 | [9](#gate-9) | DMA controller | Done |
-| [10](#gate-10) | Boots to the BIOS shell / a real disc's title screen | In progress: the BIOS shell, and `Silent Hill` through its opening film (MDEC done, full speed) to its 3D scenes; needs 512 VRAM rows (`FEAT-091`) and XA-ADPCM on the board |
+| [10](#gate-10) | Boots to the BIOS shell / a real disc's title screen | In progress: the BIOS shell, and `Silent Hill` through its opening film (MDEC done, full speed) to a clean title screen and 3D scenes on the board (rev 1.23, all 512 VRAM rows, `FEAT-091`); needs XA-ADPCM on the board, and the BIOS's own screens checked again whole |
 | [11](#gate-11) | Conformance test suites, bit-exact | Not started |
 | [12](#gate-12) | Commercial compatibility & cycle accuracy ("perfection") | Not started |
 
@@ -546,8 +546,9 @@ signal.
       [VGA scan-out](PS1_HARDWARE.md#vga-scan-out)).
 - [ ] The BIOS boot logo renders correctly — the traditional first visual
       milestone for any PS1 reimplementation. On the ZedBoard (2026-12-16) the Sony
-      and PlayStation logos draw, but they are 480-line pictures and the build's 256
-      VRAM rows wrap them.
+      and PlayStation logos draw, but they are 480-line pictures and that build's 256
+      VRAM rows wrapped them. Since rev 1.23 (2026-12-19) the ZedBoard build has all 512 rows
+      in the PS DDR (`FEAT-091`); the logo has not been checked whole on the board since.
 
 Modules: `ps1_gpu`.
 
@@ -907,15 +908,16 @@ waits, `dma.S` caught it.
 Goal: everything above composes into a machine that boots like a real PS1.
 
 - [x] From cold reset, the BIOS reaches the memory-card/shell screen with
-      no disc inserted (ZedBoard, 2026-12-16; the picture is wrapped by 256 VRAM rows).
-- [ ] With a disc image on the SD card, boot reaches the publisher logo →
+      no disc inserted (ZedBoard, 2026-12-16; the picture was wrapped by that build's 256 VRAM
+      rows, and has not been looked at again since rev 1.23 has all 512).
+- [x] With a disc image on the SD card, boot reaches the publisher logo →
       title screen sequence. `Silent Hill` (2026-12-16, with the MDEC) plays its opening
       film in colour and silent; since 2026-12-17 at its full 15 frames a second
       (`FEAT-087`, [PS1_FILM_SPEED_PLAN.md](PS1_FILM_SPEED_PLAN.md)). It then goes on to its
-      3D scenes, damaged by the 256 VRAM rows (`FEAT-091`,
-      [PS1_VRAM_512_PLAN.md](PS1_VRAM_512_PLAN.md); the ZedBoard build with VRAM in DDR,
-      rev 1.17, is simulated and waits for its Vivado build and board run). The title screen has not been seen
-      clean yet ([PS1_MDEC_PLAN.md](PS1_MDEC_PLAN.md) step 4).
+      3D scenes. With all 512 VRAM rows in the PS DDR (`FEAT-091`,
+      [PS1_VRAM_512_PLAN.md](PS1_VRAM_512_PLAN.md)) the title screen is clean on the board and
+      runs at a frame every vblank, and the 3D scenes are clean (rev 1.23, 2026-12-19; the game
+      from the SD card since rev 1.25). How fast the 3D scenes run is `FEAT-091`'s open part.
 - [ ] No manual intervention (register pokes, testbench forcing) is
       required after reset.
 

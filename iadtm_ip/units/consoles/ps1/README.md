@@ -130,12 +130,12 @@ Full definitions and checks: [doc/PS1_GATES.md](doc/PS1_GATES.md).
 | 2 | System bus and memory-mapped boot | Done (2026-12-16: the SCPH-5501 BIOS boots on the ZedBoard) |
 | 3 | COP0 exceptions and interrupts | Done |
 | 4 | GTE bit-exact | Open: needs a GTE conformance ROM |
-| 5 | First pixel out | Open: GPUSTAT busy timing; the BIOS logo draws, but the ZedBoard's 256 VRAM rows wrap it |
+| 5 | First pixel out | Open: GPUSTAT busy timing; the BIOS logo not yet checked whole on the board since VRAM's 512 rows (rev 1.23) |
 | 6 | First sound out | Open: external audio and voices running while off (`FEAT-040`); the BIOS startup chime heard on the ZedBoard (2026-12-16) |
 | 7 | Controller I/O | Digital pads done; memory cards and SIO1 not started |
 | 8 | CD-ROM via SD card | On the board, with the BIOS's disc check; XA-ADPCM in simulation, not yet on the board |
 | 9 | DMA controller | Done |
-| 10 | Boots to the BIOS shell or a disc's title screen | In progress: the BIOS shell, and `Silent Hill` through its opening film (MDEC, full speed) to its 3D scenes; needs 512 VRAM rows (`FEAT-091`) and XA-ADPCM on the board |
+| 10 | Boots to the BIOS shell or a disc's title screen | In progress: the BIOS shell, and `Silent Hill` through its opening film (MDEC, full speed) to a clean title screen and 3D scenes on the board (rev 1.23, all 512 VRAM rows, `FEAT-091`); needs XA-ADPCM on the board, and the BIOS's own screens checked again whole |
 | 11 | Conformance test suites | Not started |
 | 12 | Commercial compatibility and cycle accuracy | Not started |
 

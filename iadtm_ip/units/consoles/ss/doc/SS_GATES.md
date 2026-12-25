@@ -21,9 +21,9 @@ inventory, decisions, memory plan, fit budget and risks, and
 | [4](#gate-4-scu) | SCU: interrupts, DMA, timers, DSP | Steps 1-6 of 7 done ([SS_GATE4.md](SS_GATE4.md)); step 7's ZedBoard checks pass, its console probe is deferred (the user's Saturn does not power on) |
 | [5](#gate-5-vdp2-scroll-planes) | VDP2 scroll planes | The checks of all 7 steps pass, on the board too ([SS_GATE5.md](SS_GATE5.md)); its VERIFY choices need a working Saturn: the reference model; VRAM and colour RAM; the scroll planes' picture in every format, with zoom, line scroll, colour calculation and colour offset |
 | [6](#gate-6-vdp1) | VDP1 and the sprite layer | Steps 1 to 7 of 7: the reference model; registers, frames and the command walk; lines and polygons; sprites; colour calculation; VDP2's sprite layer, in simulation; step 7: the whole console, in simulation and on the ZedBoard (2026-12-22): VDP1's four test pictures and the US BIOS's language screen with VDP1's highlight have the models' CRC-32s ([SS_GATE6.md](SS_GATE6.md)) |
-| [7](#gate-7-scsp-and-the-sound-cpu) | SCSP and the sound CPU | Not started |
+| [7](#gate-7-scsp-and-the-sound-cpu) | SCSP and the sound CPU | Steps 1-4 of 6 pass in simulation: the sound CPU, the timers, interrupts and DMA, the PCM slots and mixer, and the LFO, FM and noise ([SS_GATE7.md](SS_GATE7.md)); step 1's board image meets timing (2026-12-23). Left: step 5, the DSP, and step 6, the board |
 | [8](#gate-8-vdp2-complete) | VDP2 complete | Not started |
-| [9](#gate-9-smpc-peripherals-and-backup-ram) | SMPC peripherals and backup RAM | The pad part, ahead of Gates 7 and 8: steps 1 and 2 of 3 pass in simulation: INTBACK's peripheral data, and the BIOS's language screen moved by a pad ([SS_GATE9.md](SS_GATE9.md)); backup RAM and the port pins later (the RTC and SMEM came with Gate 3) |
+| [9](#gate-9-smpc-peripherals-and-backup-ram) | SMPC peripherals and backup RAM | The pad part, ahead of Gates 7 and 8: all 3 steps pass: INTBACK's peripheral data and the BIOS's language screen moved by a pad, in simulation; on the board (2026-12-23) every Saturn button from a USB controller in JC, and the US BIOS past its language screen at a press ([SS_GATE9.md](SS_GATE9.md)). Left: a second controller on the board, backup RAM and the port pins (the RTC and SMEM came with Gate 3) |
 | [10](#gate-10-cd-block-and-discs-from-the-sd-card) | CD block and discs from the SD card | Not started |
 | [11](#gate-11-board-image) | Board image | Not started (the board runs Gate 3's dual test and the BIOS) |
 | [12](#gate-12-compatibility) | Compatibility | Not started |
@@ -248,13 +248,15 @@ The rotated framebuffer, high-resolution display, shadows and the sprite window 
 DSP's 128-step program and its ring buffer; timers A/B/C, interrupts to the 68000 and the
 SCU, the SCSP's DMA.
 
-**Check.** `make scsp_samples` (to come): sound programs of our own, the RTL's output
+**Check.** `make scsp_samples`: sound programs of our own, the RTL's output
 compared sample for sample with `sw/tools/scsp_ref.py` over a fixed window; the DSP's
 programs likewise. With the user's BIOS: its startup sound, the RTL's samples against
 `scsp_ref.py` run on the dumped sound RAM and registers.
 
 **Closes when** every slot, DSP and timer test matches sample for sample, and the BIOS
 sound matches.
+
+**Plan.** [`SS_GATE7.md`](SS_GATE7.md), in six steps; its two decisions are confirmed (2026-12-23).
 
 <a id="gate-8"></a>
 
@@ -286,6 +288,9 @@ the RTC, and a value written to backup RAM is read back after a power cycle.
 
 **Closes when** each command's data matches the manual's format, and the board checks
 pass.
+
+**Plan.** [`SS_GATE9.md`](SS_GATE9.md), the pad part in three steps; its two decisions are confirmed (2026-12-23).
+Backup RAM and the port pins are planned when they start.
 
 <a id="gate-10"></a>
 
