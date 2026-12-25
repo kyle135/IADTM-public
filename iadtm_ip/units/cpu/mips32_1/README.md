@@ -2444,6 +2444,21 @@ the same steps, against the `FAST_ADD = 1` row:
   in one clock; then the FPU condition of a branch into the fetch address (11.8 ns). At the slow corner the fetch
   address into the I-cache lookup leads (23.4 ns). Many paths lie within 1 ns, so they have to move together.
 
+**With `FP_CMP_STAGE` and the shorter exception and fetch paths of rev 7.94** (2026-12-25): `asic_top` at
+`95283ae1`, the same steps, against the last row above:
+
+| Build | Mapped, typical | Mapped, slow | Placed, typical | Placed, slow | Cache reads, placed, typical / slow |
+|-------|-----------------|--------------|-----------------|--------------|-------------------------------------|
+| `0398e999` | 12.89 ns | 26.95 ns | 12.2 ns | 23.4 ns | 8.6 / 15.9 ns |
+| `95283ae1` | 11.99 ns | 25.20 ns | 11.3 ns | 22.6 ns | 8.0 / 15.6 ns |
+
+- **It still misses 10 ns.** The slowest path is now from CP0's current ASID through the instruction TLB and
+  the fetch into the next fetch address, at both corners. Next, typical, is the data Watch's address compare,
+  through the bus request and the shared data bus into the other cores' D-caches (10.8 ns).
+- **The timing setup changed too:** FCSR's rounding mode, which feeds only the 25-clock FP operations, is left
+  out like the FPRs, and an FP compare's condition has its two clocks. Neither set a figure of the first row.
+- **The global route** leaves 611 overflows, against 26. One placement run each, so small differences mean little.
+
 ### 9.3 Place and Route (FPGA)
 
 The core alone, placed and routed on the ZedBoard's XC7Z020-1 with Vivado 2024.2 on 2026-12-24
