@@ -4,6 +4,7 @@
 VERILATOR=Verilator 5.052 2026-09-05 rev v5.052
 YOSYS_SLANG=Yosys 0.64 (git sha1 8449dd470, g++ 13.3.1 -fPIC -O3) [the-openroad-project/yosys]
 LIBRELANE=3.0.5
+PYSLANG=12.3.0
 OPENROAD=26Q2-1164-g08f67ee5ec
 PDK_FAMILY=sky130A
 PDK_STD_CELL_LIBRARY=sky130_fd_sc_hd

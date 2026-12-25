@@ -13,6 +13,8 @@ declare -A actual
 actual[VERILATOR]=$("$VERILATOR" --version 2>/dev/null | head -1)
 actual[YOSYS_SLANG]=$("$LIBRELANE_PREPROCESS_YOSYS" -V 2>/dev/null | head -1)
 actual[LIBRELANE]=$("$LIBRELANE_PYTHON" -c 'import librelane; print(librelane.__version__)' 2>/dev/null | tail -1)
+# Ties the register bits that YOSYS_SLANG leaves undriven (BUG-091): iadtm_ip/tools/slang_reset_ties.py
+actual[PYSLANG]=$("$LIBRELANE_PYTHON" -c 'import pyslang; print(pyslang.__version__)' 2>/dev/null | tail -1)
 actual[OPENROAD]=$(LD_LIBRARY_PATH="${LIBRELANE_RUNTIME_LIB_DIR:-}:${LD_LIBRARY_PATH:-}" \
     "$LIBRELANE_OPENROAD" -version 2>/dev/null | tail -1 | awk '{print $1}')
 pdk_versions=$(ls "$LIBRELANE_PDK_ROOT/ciel/sky130/versions" 2>/dev/null)
@@ -20,7 +22,7 @@ actual[PDK_VERSION]=$(echo "$pdk_versions" | head -1)
 actual[PDK_FAMILY]=$(ls "$LIBRELANE_PDK_ROOT/ciel/sky130/versions/${actual[PDK_VERSION]}" 2>/dev/null | grep -x 'sky130A')
 actual[PDK_STD_CELL_LIBRARY]=$(ls "$LIBRELANE_PDK_ROOT/ciel/sky130/versions/${actual[PDK_VERSION]}/sky130A/libs.ref" 2>/dev/null | grep -x 'sky130_fd_sc_hd')
 
-keys="VERILATOR YOSYS_SLANG LIBRELANE OPENROAD PDK_FAMILY PDK_STD_CELL_LIBRARY PDK_VERSION"
+keys="VERILATOR YOSYS_SLANG LIBRELANE PYSLANG OPENROAD PDK_FAMILY PDK_STD_CELL_LIBRARY PDK_VERSION"
 
 if [ "$mode" = "check" ]; then
     status=0
