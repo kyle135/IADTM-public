@@ -120,7 +120,7 @@ part's clocks (decision D7).
 | `make vdp2_frames` | Gate 5: four pictures that `sw/cpu/vdp2.S` sets up on the whole top, against `vdp2_ref.py` |
 | `make vdp1_frames` | Gate 6: four pictures that VDP1 draws for `sw/cpu/vdp1.S` on the whole top, against `vdp1_ref.py` and `vdp2_ref.py` |
 | `make snd_cpu` | Gate 7: the 68000 runs its own test from sound RAM (`sw/snd/snd_test.s`), loaded and started by the master (`sw/cpu/snd.S`), SNDOFF and SNDON again, sound RAM at once and with latency |
-| `make scsp_samples` | Gate 7 step 3: the 32 slots and the direct mix played by `sw/snd/snd_pcm.s`, every output sample against our model `sw/tools/scsp_ref.py`, sound RAM at once and with latency |
+| `make scsp_samples` | Gate 7 steps 3-4: the 32 slots, the LFO, FM, noise and the direct mix played by `sw/snd/snd_pcm.s`, every output sample against our model `sw/tools/scsp_ref.py`, sound RAM at once and with latency |
 | `make snd_irq` | Gate 7 step 2: the SCSP's timers (each request timed by the bench), interrupts to the 68000 and the SCU, and DMA both ways and with GA, from `sw/snd/snd_irq.s` and `sw/cpu/snd_irq.S`, sound RAM at once and with latency |
 | `make bios_check BIOS=<path>` | The user's BIOS on the whole top, to its menu loop; then its picture after V-blank 200 (`SS_BIOS_VB`) against `vdp2_ref.py`, and VDP1's framebuffer for it as drawn by `vdp1_ref.py` from the BIOS's writes |
 | `make sh2_fit`, `make sh2_pair_fit` | One and two `hit_sh2` in Vivado, out of context, on the XC7Z020 |

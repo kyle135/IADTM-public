@@ -4,7 +4,7 @@
 Author: Kyle D. Gilsdorf.
 **Status: step 1 passes in simulation and its board image meets timing (2026-12-23): 83% of the
 LUTs, 95% of the slices. The user (2026-12-24): the ZedBoard stays for this gate, and
-the CD block waits for the XC7K325T board ([D4](SS_SCOPE.md#3-decisions)). Steps 2 and 3 pass in
+the CD block waits for the XC7K325T board ([D4](SS_SCOPE.md#3-decisions)). Steps 2, 3 and 4 pass in
 simulation (2026-12-24).**
 
 Today `ss_scsp` is a register file: what is written reads back, and the B-bus reaches sound
@@ -240,6 +240,38 @@ updated.
   FM through the sound stack (MDL, MDXSL, MDYSL, self-feedback: figures 4.24-4.37), SBCTL /
   SSCTL's noise and zero sources.
 - **Check:** `make scsp_samples` with test programs for each.
+
+**Result (2026-12-24): passes in simulation.**
+
+- **Where:** `ss_scsp_slot` and `sw/tools/scsp_ref.py` again. What both compute, and our
+  choices marked VERIFY: [`SS_HARDWARE.md`](SS_HARDWARE.md#ss_scsp-the-sound-block). A slot
+  with FM takes two more clocks (its two stack words).
+- **`make scsp_samples`:** `sw/snd/snd_pcm.s` now plays nine scenes; the new ones are
+  6. the LFO (ALFO's four waveforms at ALFOS 7, ALFOS 1-6, PLFO's four at PLFOS 7, PLFOS
+  1-6, LFORE, both at once); 7. noise (SSCTL 1 alone and with SBCTL, LFORE, SSCTL 2 with
+  SBCTL 1, ALFO and PLFO noise); 8. FM (a modulator with no direct output; its carrier at
+  MDL 5-F, the latest generation, the past one and one of each; self-feedback 20 / 00;
+  carriers at 1D / 3D and 3C / 3C, the stack words the pipeline has not written yet; a
+  carrier in a reverse loop, one in an alternating loop; a carrier of a later slot; an
+  8-bit carrier of a noise modulator at MDL C, reading before SA). The sound stack scene is
+  now 9, with those FM slots still playing. Sound RAM at once: 15,075 samples, 0 differ
+  (13,424 not silent), the stack's 64 words equal; slowed: 15,158 samples, 0 differ. No
+  tick found the engine busy.
+- **Each part used:** with each one taken out of a copy of the model (ALFO, PLFO, FM, the
+  noise, LFORE, the rule for MDXSL 3C-3F, FM's 11-bit clip, FM taken away while moving
+  backward) the comparison fails, so the test reaches every one of them.
+- **Looked at:** PLFO square at PLFOS 7 shortens the tone's period from 128 to 103 samples
+  (128 / 1.25 = 102.4).
+- **Planted bugs** (scratch copies of `ss_scsp_slot`), each caught: the 3C-3F words in the
+  wrong order (first difference at sample 13711); PLFO without its MSB turned over (10284);
+  FM added while moving backward (14114); the noise moving on only for slots that sound
+  (9599); LFOF 1C a step of 5 samples instead of 4 (8704).
+- **Still passing:** `make top_lint` (no errors, 14 warnings, none in `ss_scsp*`),
+  `snd_irq`, `snd_cpu`, `ss_smpc`, `verilator_all`, the board's `make sim_check`; `make
+  bios_check` and `make bios_pad` with the same CRCs (C2970D31, 495BAA7A).
+- **Open:** FM makes a slot's reads jump, so the read cache helps less; the DDR budget on
+  the board (step 6) now counts FM slots too. The LFO's and PLFO's sizes, the noise and
+  FM's clip are ours, to be judged by ear on the board.
 
 ### Step 5: the DSP
 

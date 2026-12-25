@@ -148,7 +148,7 @@ Step 3: `ss_scsp_slot` plays the 32 slots and mixes them, computing what our mod
   16-bit (big-endian, as the 68000 sees them). Linear interpolation between the data at the
   position and the one after it, with 10 bits of the fraction. Each slot keeps the two
   values it read, so it reads sound RAM only when its position moves on. SBCTL inverts the
-  sign bit and the others; SSCTL 2 gives zeros (1, noise, is step 4).
+  sign bit and the others; SSCTL 1 gives the noise generator's value, 2 zeros.
 - **Loops** (4.2.1, figure 4.4): LSA and LEA count samples from SA. Off: the slot stops when
   the position reaches LEA. Normal: back by LEA − LSA. Reverse: forward to LSA, then from
   LEA backward to LSA, again and again. Alternating: forward to LEA, backward to LSA, forward
@@ -168,6 +168,34 @@ Step 3: `ss_scsp_slot` plays the 32 slots and mixes them, computing what our mod
   (before the mix) at word 32 × g + n, g changing each sample; a slot that is off writes 0;
   STWINH stops the writes. CA (H'408 bits 10-7) is the read position of slot MSLC divided by
   4096.
+
+Step 4 adds the LFO, FM and noise to `ss_scsp_slot` (and to the model):
+
+- **The LFO** (4.2.6, figure 4.46): each slot's LFO has a position 0-255 that moves on once
+  every 44100 / (256 f) samples, f from table 4.14 (1013 samples at LFOF 00, 1 at 1F);
+  LFORE 1 holds it at 0. Its waveforms from the position a: saw a, square (0 below 128,
+  else FF), triangle (2a, then 511 − 2a), noise. ALFO is that value; PLFO is the same
+  waveform with its MSB turned over (figure 4.46's note), read signed (−128 to 127).
+- **ALFO** adds ALFO >> (7 − ALFOS) to the slot's attenuation (none at ALFOS 0): ALFOS 7
+  is 24 dB at FF, each step less half (table 4.17). SDIR leaves it out with EG and TL.
+- **PLFO** moves 1024 + FNS by (1024 + FNS) × PLFO × 2^(PLFOS − 1) / 32768 before OCT's
+  shift: ±25% (about +390 / −500 cents) at PLFOS 7, half each step less (table 4.17).
+- **Noise:** one 17-bit LFSR (x^17 + x^14 + 1) that moves on once a slot, 32 times a
+  sample; a slot takes its low 16 bits. SSCTL 1 plays that value as the slot's data; the LFO's
+  noise waveform is its top 8 bits, and LFORE and LFOF don't touch it.
+- **FM** ("FM sound source method" 2-3): MDL 5-F. The slot reads two stack words, at its
+  own word 32 × g + n plus MDXSL and plus MDYSL (6 bits, wrapping in 64), averages them
+  ((X + Y) / 2, rounding down) and shifts the average left MDL + 3 places in 1/2^18-sample
+  units: ±32 samples at MDL 5 to ±32768 at F, as table 4.10 gives. The displacement keeps
+  11 bits of whole samples (±1024: "the effective address bit for displacement is 10 bits"),
+  and is added to the read position, taken away while the slot moves backward. Only the
+  read changes: the position, its loops and CA go on as without FM. The read may land
+  outside SA to LEA, before SA too.
+- **Which generation:** the SCSP's slots are a pipeline; a slot reads its modulation
+  before the four slots before it have written theirs. So MDXSL / MDYSL 3C-3F (those four
+  words) read what the words held before. With that, table 4.16's values give what the
+  manual says: 20 a slot's own latest output, 00 the one before; 1F slot n − 1's latest,
+  3F the one before.
 
 Our choices, marked VERIFY until a document or a console says otherwise:
 
@@ -193,11 +221,20 @@ Our choices, marked VERIFY until a document or a console says otherwise:
 | The stack's two generations alternate each sample | "Two generations" only (table 4.4) |
 | MVOL: 3 dB a step below F, 0 silent | MVOL's levels are not given |
 | The loop's ends: off stops at LEA; normal loops when the position reaches LEA; a step longer than the loop lands on LSA (normal), LEA (reverse) or the far end (alternating) | Figure 4.4 shows the order of the parts, not the end samples |
+| The LFO's frequency: one step of 256 every round(44100 / (256 f)) samples | Table 4.14 gives the frequencies only |
+| The LFO's waveforms as given above; PLFO is ALFO's waveform with the MSB turned over | Figures in table 4.15-4.16 and figure 4.46's note; the start of each waveform is not stated |
+| ALFO: ALFO >> (7 − ALFOS) steps of 6/64 dB (ALFOS 1 is 0.28 dB at FF, table 4.17 says 0.4) | Table 4.17's levels, made a shift |
+| PLFO: ±25% at PLFOS 7, linear in frequency, halved each step | Table 4.17's cents (494 at 7), made linear |
+| The noise: a 17-bit LFSR (x^17 + x^14 + 1) moving once a slot | "White noise" only |
+| FM: (X + Y) / 2 rounded down, shifted by MDL + 3; 11 bits of whole samples kept | Tables 4.8 and 4.10, and the clipping text |
+| FM's displacement moves the read only, not the position or the loop | "The waveform address pointer adds the phase" |
+| MDXSL / MDYSL 3C-3F read the word's old data | Table 4.16 and the slot connection formula, with the pipeline of figure 4.25 |
+| SDIR leaves out ALFO with EG and TL | Not stated |
 
 ## Blocks still idle
 
-In `ss_scsp`, the LFO, FM, noise and the DSP (Gate 7 steps 4-5): those registers keep what
-is written. The slots sound (step 3), in simulation; the codec comes in step 6. The other blocks are covered gate by gate in
+In `ss_scsp`, the DSP (Gate 7 step 5) and the slots' DSP input and effect send (ISEL,
+IMXL, EFSDL, EFPAN): those registers keep what is written. The slots sound (step 3), in simulation; the codec comes in step 6. The other blocks are covered gate by gate in
 [`SS_GATES.md`](SS_GATES.md).
 
 ## Checks

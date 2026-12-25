@@ -6,17 +6,19 @@
 //  File:        ss_scsp_slot.sv
 //  Module:      ss_scsp_slot
 //  Description:
-//      The SCSP's 32 slots and their direct mix (Gate 7 step 3, doc/SS_GATE7.md; Sega's
-//      SCSP User's Manual 4.2.1-4.2.8). It computes what sw/tools/scsp_ref.py computes,
+//      The SCSP's 32 slots and their direct mix (Gate 7 steps 3 and 4, doc/SS_GATE7.md;
+//      Sega's SCSP User's Manual 4.2.1-4.2.8 and "FM sound source method"). It computes what sw/tools/scsp_ref.py computes,
 //      sample for sample; the rules are written out there and in doc/SS_HARDWARE.md.
 //
 //      Once a sample (i_smp) it outputs the sample it computed last time, applies the
 //      slot register writes made since (H'000-H'3FF and MVOL, in order, KYONEX among
 //      them), then works through the 32 slots one after another: each slot's six
-//      register longwords from its own copy of the registers, the data at the read
-//      position and the one after it from sound RAM (kept per slot, so a slot reads
-//      sound RAM only when its position moves on), linear interpolation, the envelope,
-//      TL and the direct mix (DISDL, DIPAN), then MVOL. The writes wait in a 64-entry
+//      register longwords from its own copy of the registers, FM's two sound stack words
+//      (MDL, MDXSL, MDYSL), the data at the read position and the one after it from sound
+//      RAM (kept per slot, so a slot reads sound RAM only when its read position moves
+//      on) or the noise generator, linear interpolation, the envelope, TL, the LFO
+//      (ALFO on the level, PLFO on the pitch) and the direct mix (DISDL, DIPAN), then
+//      MVOL. The writes wait in a 64-entry
 //      queue until the sample tick, so a write takes effect at the next sample whatever
 //      the slot engine was doing: o_full holds the writer off when it is full.
 //
@@ -95,6 +97,34 @@ module ss_scsp_slot
         return (e == 6'd0) ? 18'd0 : (18'({1'b1, e[1:0]}) << e[5:2]);
     endfunction
 
+    // the LFO's samples per step, 44100 / (256 f) for table 4.14's frequencies f
+    function automatic logic [9:0] lfo_n(input logic [4:0] f);
+        case (f)
+            5'h00: return 10'd1013; 5'h01: return 10'd907; 5'h02: return 10'd749;
+            5'h03: return 10'd638;  5'h04: return 10'd507; 5'h05: return 10'd442;
+            5'h06: return 10'd383;  5'h07: return 10'd313; 5'h08: return 10'd253;
+            5'h09: return 10'd221;  5'h0A: return 10'd187; 5'h0B: return 10'd157;
+            5'h0C: return 10'd124;  5'h0D: return 10'd108; 5'h0E: return 10'd92;
+            5'h0F: return 10'd76;   5'h10: return 10'd60;  5'h11: return 10'd52;
+            5'h12: return 10'd44;   5'h13: return 10'd36;  5'h14: return 10'd28;
+            5'h15: return 10'd24;   5'h16: return 10'd20;  5'h17: return 10'd16;
+            5'h18: return 10'd12;   5'h19: return 10'd10;  5'h1A: return 10'd8;
+            5'h1B: return 10'd6;    5'h1C: return 10'd4;   5'h1D: return 10'd3;
+            5'h1E: return 10'd2;    default: return 10'd1;
+        endcase
+    endfunction
+
+    // an LFO waveform at position a: saw, square, triangle, noise
+    function automatic logic [7:0] lfo_w(input logic [1:0] ws, input logic [7:0] a,
+                                         input logic [7:0] nz);
+        case (ws)
+            2'd0: return a;
+            2'd1: return {8{a[7]}};
+            2'd2: return a[7] ? ~{a[6:0], 1'b0} : {a[6:0], 1'b0};
+            default: return nz;
+        endcase
+    endfunction
+
     //-----------------------------------------------------------------------------------
     // The write queue
     //-----------------------------------------------------------------------------------
@@ -113,17 +143,20 @@ module ss_scsp_slot
     logic [31:0] r_rcd;                         // read data, the clock after
 
     logic [2:0]  r_s_st  [32];                  // OFF, ATK, DC1, DC2, REL (flip-flops)
-    // the rest, one LUT RAM: {read position 17.18 samples, moving backward, the loop
-    // start reached, attenuation (3FF silent), the envelope's fraction, the data at
-    // cip held (cv), cip, the data at cip and cip + 1}
+    // the rest, one LUT RAM: {position 17.18 samples, moving backward, the loop start
+    // reached, attenuation (3FF silent), the envelope's fraction, the data at cip held
+    // (cv), cip (the read index, FM's displacement included), the data at cip and
+    // cip + 1, the LFO}
     typedef struct packed {
         logic [34:0] ph;
         logic        bk, lpf;
         logic [9:0]  eg;
         logic [12:0] acc;
         logic        cv;
-        logic [16:0] cip;
+        logic [18:0] cip;
         logic [15:0] ca, cb;
+        logic [7:0]  lpos;                      // the LFO's position
+        logic [9:0]  lcnt;                      // and samples since it moved
     } sst_t;
     sst_t        r_s [32];
     logic [4:0]  w_sra, w_swa;                  // read and write slot
@@ -135,12 +168,16 @@ module ss_scsp_slot
     logic [15:0] r_stk_e [32];                  // the sound stack, even and odd words
     logic [15:0] r_stk_o [32];
     assign o_sous = {r_stk_e[i_sidx], r_stk_o[i_sidx]};
+    // what the last four stack words visited held before ([0] the latest): FM's reads
+    // at MDXSL / MDYSL 3C-3F (the four words before a slot's own, which the SCSP's slot
+    // pipeline has not written yet when it reads)
+    logic [15:0] r_hist [4];
 
     //-----------------------------------------------------------------------------------
     // The engine
     //-----------------------------------------------------------------------------------
-    typedef enum logic [3:0] {E_IDLE, E_DRAIN, E_KEY, E_REGS, E_FETCH, E_MEM, E_C0, E_C1,
-                              E_C2, E_C3, E_MIX} est_t;
+    typedef enum logic [3:0] {E_IDLE, E_DRAIN, E_KEY, E_REGS, E_MX, E_MY, E_FETCH, E_MEM,
+                              E_C0, E_C1, E_C2, E_C3, E_MIX} est_t;
     est_t        r_e;
     logic        r_pend, r_gen;
     logic [5:0]  r_kn;                          // key: slot being read
@@ -157,18 +194,26 @@ module ss_scsp_slot
     logic [2:0]  r_st;
     logic [9:0]  r_eg;
     logic [12:0] r_acc;
-    logic [16:0] r_cip;
+    logic [18:0] r_cip;
     logic [15:0] r_ca, r_cb;
     logic        r_mb;                          // the read goes to r_cb
     logic        r_m2;                          // a second read (r_cb) follows
-    logic [17:0] r_mi;                          // the sample index read
+    logic [18:0] r_mi;                          // the sample index read
+    logic [7:0]  r_lpos;
+    logic [9:0]  r_lcnt;
+    logic [16:0] r_nz;                          // the noise generator
+    logic [15:0] r_nzv;                         // its value for this slot
+    logic signed [15:0] r_mdx;                  // FM: the stack word at MDXSL
+    logic signed [28:0] r_disp;                 // FM's displacement, 11.18 samples
+    logic [9:0]  r_rf;                          // the read position's fraction
+    logic [15:0] r_old;                         // the slot's own stack word, before
 
     // its register fields
     wire  [15:0] w_w0  = r_lw[0][31:16], w_w2  = r_lw[0][15:0];
     wire  [15:0] w_w4  = r_lw[1][31:16], w_w6  = r_lw[1][15:0];
     wire  [15:0] w_w8  = r_lw[2][31:16], w_wa  = r_lw[2][15:0];
-    wire  [15:0] w_wc  = r_lw[3][31:16];
-    wire  [15:0] w_w10 = r_lw[4][31:16];
+    wire  [15:0] w_wc  = r_lw[3][31:16], w_we  = r_lw[3][15:0];
+    wire  [15:0] w_w10 = r_lw[4][31:16], w_w12 = r_lw[4][15:0];
     wire  [15:0] w_w16 = r_lw[5][15:0];
     wire  [1:0]  w_sbctl = w_w0[10:9], w_ssctl = w_w0[8:7], w_lpctl = w_w0[6:5];
     wire         w_pcm8  = w_w0[4];
@@ -185,12 +230,48 @@ module ss_scsp_slot
     wire  [9:0]  w_fns = w_w10[9:0];
     wire  [2:0]  w_disdl = w_w16[15:13];
     wire  [4:0]  w_dipan = w_w16[12:8];
+    wire  [3:0]  w_mdl   = w_we[15:12];
+    wire  [5:0]  w_mdxsl = w_we[11:6], w_mdysl = w_we[5:0];
+    wire         w_lfore = w_w12[15];
+    wire  [4:0]  w_lfof  = w_w12[14:10];
+    wire  [1:0]  w_plfows = w_w12[9:8], w_alfows = w_w12[4:3];
+    wire  [2:0]  w_plfos = w_w12[7:5], w_alfos = w_w12[2:0];
 
     wire  [16:0] w_ip = r_ph[34:18];
 
+    // the LFO: this sample's ALFO and PLFO (signed: ALFO's waveform with its MSB turned
+    // over), and where it goes next
+    wire  [7:0]  w_alfo = lfo_w(w_alfows, r_lpos, r_nzv[15:8]);
+    wire  [7:0]  w_plfu = lfo_w(w_plfows, r_lpos, r_nzv[15:8]);
+    wire  signed [7:0] w_plfo = $signed({~w_plfu[7], w_plfu[6:0]});
+    wire  [7:0]  w_am   = (w_alfos == 3'd0) ? 8'd0 : (w_alfo >> (3'd7 - w_alfos));
+    wire         w_lstep = r_lcnt + 10'd1 >= lfo_n(w_lfof);
+    wire  [7:0]  w_lpos_n = w_lfore ? 8'd0 : w_lstep ? r_lpos + 8'd1 : r_lpos;
+    wire  [9:0]  w_lcnt_n = (w_lfore || w_lstep) ? 10'd0 : r_lcnt + 10'd1;
+
+    // the noise generator's next value (17-bit LFSR, x^17 + x^14 + 1)
+    wire  [16:0] w_nz_n = {1'b0, r_nz[16:1]} ^ (r_nz[0] ? 17'h12000 : 17'h0);
+
+    // FM: a stack word for MDXSL / MDYSL (E_MX, E_MY), or the slot's own (its old data)
+    logic [5:0]  w_msel, w_mda;
+    logic [15:0] w_mdv;
+    always_comb begin
+        w_msel = (r_e == E_MX) ? w_mdxsl : (r_e == E_MY) ? w_mdysl : 6'd0;
+        w_mda  = {r_gen, r_n} + w_msel;
+        w_mdv  = w_mda[0] ? r_stk_o[w_mda[5:1]] : r_stk_e[w_mda[5:1]];
+        if (w_msel >= 6'h3C) w_mdv = r_hist[2'(6'h3F - w_msel)];
+    end
+    wire  signed [16:0] w_zs = 17'(r_mdx) + 17'($signed(w_mdv));
+    wire  signed [33:0] w_zd = 34'(w_zs >>> 1) <<< (5'(w_mdl) + 5'd3);
+
+    // the read position: the position with FM's displacement
+    wire  signed [36:0] w_rp = r_bk ? $signed({2'b00, r_ph}) - 37'(r_disp)
+                                    : $signed({2'b00, r_ph}) + 37'(r_disp);
+    wire  [18:0] w_ri = w_rp[36:18];
+
     // sound RAM's address for sample index r_mi
-    wire  [19:0] w_ma = w_pcm8 ? (w_sa + {2'b00, r_mi})
-                               : ({w_sa[19:1], 1'b0} + {1'b0, r_mi, 1'b0});
+    wire  [19:0] w_ma = w_pcm8 ? (w_sa + {1'b0, r_mi})
+                               : ({w_sa[19:1], 1'b0} + {r_mi, 1'b0});
     assign o_m_adr = {w_ma[18:1], 1'b0};
     assign o_m_req = r_e == E_MEM;
     wire  [15:0] w_mval = w_pcm8 ? {(w_ma[0] ? i_m_rdat[7:0] : i_m_rdat[15:8]), 8'h00}
@@ -231,7 +312,7 @@ module ss_scsp_slot
         end else if (r_e == E_C3) begin
             w_swe = 1'b1;
             w_sw = '{ph: r_ph, bk: r_bk, lpf: r_lpf, eg: r_eg, acc: r_acc, cv: r_cv,
-                     cip: r_cip, ca: r_ca, cb: r_cb};
+                     cip: r_cip, ca: r_ca, cb: r_cb, lpos: w_lpos_n, lcnt: w_lcnt_n};
         end
     end
 
@@ -241,6 +322,7 @@ module ss_scsp_slot
     always_ff @(posedge i_clk) begin
         if (w_stk_we &&  r_n[0]) r_stk_o[{r_gen, r_n[4:1]}] <= w_stk_d;
         if (w_stk_we && !r_n[0]) r_stk_e[{r_gen, r_n[4:1]}] <= w_stk_d;
+        if (r_e == E_C3) r_hist <= '{r_old, r_hist[0], r_hist[1], r_hist[2]};
     end
 
     always_ff @(posedge i_clk) begin
@@ -264,7 +346,11 @@ module ss_scsp_slot
     logic        w_bk, w_lpf, w_stop;
     always_comb begin
         logic signed [36:0] inc, l0, l1;
+        logic signed [26:0] pm;
+        // PLFO: PLFOS 7 moves 1024 + FNS by PLFO / 512 of itself; each step less halves it
+        pm  = 27'($signed({1'b0, 1'b1, w_fns}) * w_plfo) <<< (w_plfos - 3'd1);
         inc = 37'({1'b1, w_fns});
+        if (w_plfos != 3'd0) inc = inc + 37'(pm >>> 15);
         inc = inc << 5'({w_oct[3], w_oct} + 5'd8);
         l0  = 37'({w_lsa, 18'd0});
         l1  = 37'({w_lea, 18'd0});
@@ -349,6 +435,7 @@ module ss_scsp_slot
         if (!i_rst_n) begin
             r_e <= E_IDLE; r_pend <= 1'b0; r_gen <= 1'b0; r_qw <= '0; r_qr <= '0; r_qn <= '0;
             r_mixl <= '0; r_mixr <= '0; r_mvol <= '0; o_ovr <= '0; o_ca <= '0;
+            r_nz <= 17'd1;
             o_l <= '0; o_r <= '0;
             for (int n = 0; n < 32; n++) r_s_st[n] <= OFF;
         end else begin
@@ -391,26 +478,41 @@ module ss_scsp_slot
                         r_ph <= w_sr.ph; r_bk <= w_sr.bk; r_lpf <= w_sr.lpf;
                         r_st <= r_s_st[r_n]; r_eg <= w_sr.eg; r_acc <= w_sr.acc;
                         r_cv <= w_sr.cv; r_cip <= w_sr.cip; r_ca <= w_sr.ca; r_cb <= w_sr.cb;
+                        r_lpos <= w_sr.lpos; r_lcnt <= w_sr.lcnt;
+                        r_disp <= '0;
                     end
                     r_sub <= r_sub + 3'd1;
-                    if (r_sub == 3'd6) r_e <= E_FETCH;
+                    if (r_sub == 3'd6)
+                        r_e <= (r_st != OFF && w_mdl >= 4'd5) ? E_MX : E_FETCH;
+                end
+                E_MX: begin
+                    r_mdx <= $signed(w_mdv);
+                    r_e   <= E_MY;
+                end
+                E_MY: begin                         // the average, MDL's shift, 11 bits
+                    r_disp <= w_zd[28:0];
+                    r_e    <= E_FETCH;
                 end
                 E_FETCH: begin
+                    r_nz  <= w_nz_n;                // the noise moves on once a slot
+                    r_nzv <= w_nz_n[15:0];
+                    r_old <= w_mdv;
+                    r_rf  <= w_rp[17:8];
                     if (r_n == i_mslc) o_ca <= w_ip[15:12];
                     if (r_st == OFF) r_e <= E_C3;
-                    else if (w_ssctl != 2'd0 || (r_cv && w_ip == r_cip)) r_e <= E_C0;
-                    else if (r_cv && w_ip == r_cip + 17'd1) begin
-                        r_ca <= r_cb; r_cip <= w_ip; r_mi <= {1'b0, w_ip} + 18'd1;
+                    else if (w_ssctl != 2'd0 || (r_cv && w_ri == r_cip)) r_e <= E_C0;
+                    else if (r_cv && w_ri == r_cip + 19'd1) begin
+                        r_ca <= r_cb; r_cip <= w_ri; r_mi <= w_ri + 19'd1;
                         r_mb <= 1'b1; r_m2 <= 1'b0; r_e <= E_MEM;
                     end else begin
-                        r_cv <= 1'b1; r_cip <= w_ip; r_mi <= {1'b0, w_ip};
+                        r_cv <= 1'b1; r_cip <= w_ri; r_mi <= w_ri;
                         r_mb <= 1'b0; r_m2 <= 1'b1; r_e <= E_MEM;
                     end
                 end
                 E_MEM: if (i_m_ready) begin
                     if (r_mb) r_cb <= w_mval; else r_ca <= w_mval;
                     r_cv <= 1'b1;
-                    if (r_m2) begin r_mb <= 1'b1; r_m2 <= 1'b0; r_mi <= r_mi + 18'd1; end
+                    if (r_m2) begin r_mb <= 1'b1; r_m2 <= 1'b0; r_mi <= r_mi + 19'd1; end
                     else r_e <= E_C0;
                 end
                 E_C0: begin
@@ -418,13 +520,17 @@ module ss_scsp_slot
                     logic signed [15:0] a, b;
                     logic signed [16:0] d;
                     m = {w_sbctl[1], {15{w_sbctl[0]}}};
-                    a = (w_ssctl == 2'd0) ? $signed(r_ca ^ m) : $signed(m);
-                    b = (w_ssctl == 2'd0) ? $signed(r_cb ^ m) : $signed(m);
+                    case (w_ssctl)
+                        2'd0:    begin a = $signed(r_ca ^ m); b = $signed(r_cb ^ m); end
+                        2'd1:    begin a = $signed(r_nzv ^ m); b = a; end    // noise
+                        default: begin a = $signed(m); b = a; end            // zero
+                    endcase
                     d = 17'(b) - 17'(a);
                     r_xa <= a;
-                    r_d  <= 27'(d) * $signed({1'b0, r_ph[17:8]});
+                    r_d  <= 27'(d) * $signed({1'b0, r_rf});
                     r_att <= w_sd ? 12'd0
-                           : {2'b00, (r_st == ATK && w_ho) ? 10'd0 : r_eg} + {2'b00, w_tl, 2'b00};
+                           : {2'b00, (r_st == ATK && w_ho) ? 10'd0 : r_eg} + {2'b00, w_tl, 2'b00}
+                             + {4'd0, w_am};
                     r_e  <= E_C1;
                 end
                 E_C1: begin
@@ -480,10 +586,10 @@ module ss_scsp_slot
         end
     end
 
-    // KYONEX and KYONB (word +00) act from the queue; FM (+0E), the LFO (+12), the DSP's
-    // input (+14) and EFSDL / EFPAN (+16) are steps 4 and 5
+    // KYONEX and KYONB (word +00) act from the queue; the DSP's input (+14) and EFSDL /
+    // EFPAN (+16) are step 5
     wire unused = &{1'b0, w_w0[15:11], w_wa[15], w_wc[15:10], w_w10[15], w_w10[10],
-                    w_w16[7:0], w_ma[19], r_ps[32], r_ps[15:0], r_lw[3][15:0],
-                    r_lw[4][15:0], r_lw[5][31:16]};
+                    w_w16[7:0], w_ma[19], r_ps[32], r_ps[15:0], r_lw[5][31:16],
+                    w_zd[33:29], w_rp[7:0], w_ip[16], w_ip[11:0]};
 endmodule
 `default_nettype wire

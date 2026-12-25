@@ -294,10 +294,10 @@ snd_cpu:
 	cd $(SS_SND_DIR) && sim/Vss_scu_sys_tb +ROM=snd.hex +SND=1 && \
 	    sim/Vss_scu_sys_tb +ROM=snd.hex +SND=1 +CE_GAP=3 +LAT=7 +SLAT=9 +verilator+seed+17
 
-# Gate 7 step 3 (doc/SS_GATE7.md): the slots and the direct mix. sw/snd/snd_pcm.s plays
-# (started by sw/cpu/snd_pcm.S); the bench logs the SCSP's samples and the slot register
-# writes, and sw/tools/scsp_ref.py computes the same samples: they must be equal, every
-# one. Sound RAM at once, then with latency.
+# Gate 7 steps 3 and 4 (doc/SS_GATE7.md): the slots, the LFO, FM, noise and the direct
+# mix. sw/snd/snd_pcm.s plays (started by sw/cpu/snd_pcm.S); the bench logs the SCSP's
+# samples and the slot register writes, and sw/tools/scsp_ref.py computes the same
+# samples: they must be equal, every one. Sound RAM at once, then with latency.
 SS_PCM_DIR := obj_ss_pcm
 scsp_samples:
 	mkdir -p $(SS_PCM_DIR)

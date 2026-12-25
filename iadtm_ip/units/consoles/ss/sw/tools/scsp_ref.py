@@ -5,9 +5,10 @@
 #  Author: Kyle D. Gilsdorf
 #  File:   scsp_ref.py
 #
-#  Saturn Gate 7 step 3 (doc/SS_GATE7.md): our own model of the SCSP's slots and direct
-#  mixer, from Sega's SCSP User's Manual (4.2.1 loop control, 4.2.2 EG, 4.2.4 volume,
-#  4.2.5 pitch, 4.2.7 mixer, 4.2.8 slot status). Where the manual gives no number the
+#  Saturn Gate 7 steps 3 and 4 (doc/SS_GATE7.md): our own model of the SCSP's slots and
+#  direct mixer, from Sega's SCSP User's Manual (4.2.1 loop control, 4.2.2 EG, 4.2.3 FM,
+#  4.2.4 volume, 4.2.5 pitch, 4.2.6 LFO, 4.2.7 mixer, 4.2.8 slot status, and "FM sound
+#  source method" 1-3). Where the manual gives no number the
 #  values are ours (decision 2, marked VERIFY in doc/SS_HARDWARE.md); hdl/ss_scsp_slot.sv
 #  computes the same thing, and `make scsp_samples` compares the two sample for sample.
 #
@@ -25,6 +26,12 @@ import sys, argparse
 PF = 18                                         # phase: 17.18 fixed point, in samples
 OFF, ATK, D1, D2, REL = 0, 1, 2, 3, 4
 EXP = [round(65536 * 2 ** (-i / 64)) for i in range(64)]   # EXP[0] = 65536
+# the LFO: its position (0-255) moves on once every LFO_N[LFOF] samples, 44100 / (256 f)
+# for table 4.14's frequencies f
+LFO_N = [1013, 907, 749, 638, 507, 442, 383, 313, 253, 221, 187, 157, 124, 108, 92, 76,
+         60, 52, 44, 36, 28, 24, 20, 16, 12, 10, 8, 6, 4, 3, 2, 1]
+NZ_TAPS = 0x12000                               # noise: 17-bit LFSR, x^17 + x^14 + 1
+RI = 0x7FFFF                                    # a read index wraps at 2^19
 
 
 def gain(att):
@@ -44,6 +51,7 @@ class Slot:
         self.st, self.eg, self.acc = OFF, 1023, 0
         self.phase, self.back, self.lpf = 0, False, False
         self.cv, self.cip, self.ca, self.cb = False, 0, 0, 0
+        self.lpos, self.lcnt = 0, 0             # the LFO
 
 
 class Scsp:
@@ -53,6 +61,8 @@ class Scsp:
         self.mvol = 0
         self.slots = [Slot() for _ in range(32)]
         self.stack = [0] * 64
+        self.hist = [0] * 4     # what the last four stack words visited held before
+        self.nz = 1             # the noise generator
         self.k = 0                              # samples computed
 
     # the slot's registers, 16-bit words +00 to +16
@@ -105,10 +115,53 @@ class Scsp:
         s.acc = t & 0x1FFF
         return t >> 13
 
+    def lfo(self, ws, a, nz8):
+        """ALFO (0-255) of waveform ws at position a: saw, square, triangle, noise."""
+        if ws == 0:
+            return a
+        if ws == 1:
+            return 0 if a < 128 else 255
+        if ws == 2:
+            return 2 * a if a < 128 else 511 - 2 * a
+        return nz8
+
+    def stk_put(self, k, v):
+        """Slot pass at stack word k: v is written (None: STWINH, nothing written)."""
+        self.hist = [self.stack[k]] + self.hist[:3]
+        if v is not None:
+            self.stack[k] = v & 0xFFFF
+
+    def stk_get(self, k, sel):
+        """Stack word for MDXSL / MDYSL sel. The four words before this slot's own are
+        not written yet when it reads (the slot pipeline), so 3C-3F see their old data."""
+        if sel >= 0x3C:
+            return sx(self.hist[63 - sel], 16)
+        return sx(self.stack[(k + sel) & 63], 16)
+
     def sample(self):
         suml = sumr = 0
         gen = self.k & 1
         for n, s in enumerate(self.slots):
+            k = gen * 32 + n
+            # the noise generator moves on once a slot
+            b = self.nz & 1
+            self.nz >>= 1
+            if b:
+                self.nz ^= NZ_TAPS
+            nz = self.nz & 0xFFFF
+            # the LFO: this sample's position, then it moves on
+            w12 = self.w(n, 0x12)
+            re, lfof = w12 >> 15, (w12 >> 10) & 31
+            plfows, plfos = (w12 >> 8) & 3, (w12 >> 5) & 7
+            alfows, alfos = (w12 >> 3) & 3, w12 & 7
+            alfo = self.lfo(alfows, s.lpos, nz >> 8)
+            plfo = sx(self.lfo(plfows, s.lpos, nz >> 8) ^ 0x80, 8)
+            if re:
+                s.lpos, s.lcnt = 0, 0
+            else:
+                s.lcnt += 1
+                if s.lcnt >= LFO_N[lfof]:
+                    s.lpos, s.lcnt = (s.lpos + 1) & 255, 0
             w0 = self.w(n, 0)
             sbctl, ssctl, lpctl = (w0 >> 9) & 3, (w0 >> 7) & 3, (w0 >> 5) & 3
             lsa, lea = self.w(n, 4), self.w(n, 6)
@@ -121,30 +174,42 @@ class Scsp:
             w16 = self.w(n, 0x16)
             disdl, dipan = w16 >> 13, (w16 >> 8) & 31
             if s.st == OFF:
-                if not si:
-                    self.stack[gen * 32 + n] = 0
+                self.stk_put(k, None if si else 0)
                 continue
+            # FM: the average of the two stack words, MDL's shift, the displacement taken
+            # to +-1024 samples (11 bits), added to the read position (taken away while
+            # it moves backward)
+            w0e = self.w(n, 0xE)
+            mdl, mdx, mdy = w0e >> 12, (w0e >> 6) & 63, w0e & 63
+            rp = s.phase
+            if mdl >= 5:
+                zd = (self.stk_get(k, mdx) + self.stk_get(k, mdy)) >> 1
+                d = sx(zd << (mdl + 3), 29)
+                rp = rp - d if s.back else rp + d
             # the data at the read position and the one after it
-            ip = s.phase >> PF
+            ip = (rp >> PF) & RI
             if ssctl == 0:
                 if not (s.cv and ip == s.cip):
-                    if s.cv and ip == s.cip + 1:
-                        s.ca, s.cb = s.cb, self.fetch(n, ip + 1)
+                    if s.cv and ip == (s.cip + 1) & RI:
+                        s.ca, s.cb = s.cb, self.fetch(n, (ip + 1) & RI)
                     else:
-                        s.ca, s.cb = self.fetch(n, ip), self.fetch(n, ip + 1)
+                        s.ca, s.cb = self.fetch(n, ip), self.fetch(n, (ip + 1) & RI)
                     s.cv, s.cip = True, ip
                 xa, xb = s.ca, s.cb
+            elif ssctl == 1:
+                xa = xb = sx(nz, 16)            # noise
             else:
-                xa = xb = 0                     # noise (step 4) and zero
+                xa = xb = 0                     # zero
             m = (0x7FFF if sbctl & 1 else 0) | (0x8000 if sbctl & 2 else 0)
             xa, xb = sx((xa & 0xFFFF) ^ m, 16), sx((xb & 0xFFFF) ^ m, 16)
-            frac = (s.phase >> 8) & 0x3FF
+            frac = (rp >> 8) & 0x3FF
             v = xa + (((xb - xa) * frac) >> 10)
-            # level
+            # level: EG, TL and ALFO (ALFOS 7: ALFO itself, 24 dB at FF; each step less
+            # halves it)
             egv = 0 if (s.st == ATK and ho) else s.eg
-            att = 0 if sd else egv + 4 * tl
-            if not si:
-                self.stack[gen * 32 + n] = ((v * gain(att)) >> 16) & 0xFFFF
+            am = (alfo >> (7 - alfos)) if alfos else 0
+            att = 0 if sd else egv + 4 * tl + am
+            self.stk_put(k, None if si else (v * gain(att)) >> 16)
             if disdl:
                 k = dipan & 15
                 base = att + (7 - disdl) * 64
@@ -154,7 +219,11 @@ class Scsp:
                 suml += (v * gain(attl)) >> 16
                 sumr += (v * gain(attr)) >> 16
             # the read position moves
-            inc = (1024 + fns) << (oct_ + 8)
+            # PLFO: PLFOS 7 moves 1024 + FNS by PLFO / 512 of itself; each step less halves it
+            base = 1024 + fns
+            if plfos:
+                base += ((base * plfo) << (plfos - 1)) >> 15
+            inc = base << (oct_ + 8)
             l0, l1 = lsa << PF, lea << PF
             p = s.phase
             if not s.back:

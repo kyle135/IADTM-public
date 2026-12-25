@@ -4,7 +4,7 @@
 ;  Author: Kyle D. Gilsdorf
 ;  File:   snd_pcm.s
 ;
-; Saturn Gate 7 step 3 (doc/SS_GATE7.md): the slots and the direct mix, played by the
+; Saturn Gate 7 steps 3 and 4 (doc/SS_GATE7.md): the slots and the direct mix, played by the
 ; 68000 from sound RAM. Nothing is checked here: the bench logs every sample the SCSP
 ; outputs and every slot register write, and sw/tools/scsp_ref.py computes the same
 ; samples from the log (`make scsp_samples`). This program only makes them interesting:
@@ -16,7 +16,15 @@
 ;      LPSLNK (the attack held at its top until the loop start); then key rate scaling.
 ;   4. Levels: slot 3, DIPAN 00-1F, DISDL 6-0, TL bits, SDIR, SBCTL 1-3, SSCTL 2.
 ;   5. 32 slots at once (8- and 16-bit, OCT -2 to 2, pans 00-1F), MVOL F, 8, 1, 0, F.
-;   6. The sound stack: slots 4-7 left playing, slot 5 with STWINH.
+;   6. The LFO: slot 8, ALFO's four waveforms at ALFOS 7, ALFOS 1-6, PLFO's four at
+;      PLFOS 7, PLFOS 1-6, LFORE, both at once.
+;   7. Noise: slot 9, SSCTL 1 alone and with SBCTL, SSCTL 2 with SBCTL 1, LFORE.
+;   8. FM: slot 10 a modulator (no direct output); 11 its carrier at MDL 5-F, the latest
+;      generation, the past one and both; 12 self-feedback; 13 and 14 carriers of 10 at
+;      MDXSL 3D / 3C (the stack words not yet written); 13 in a reverse loop; 15 a
+;      carrier of slot 20 (a later slot); 16 an 8-bit carrier of a noise modulator,
+;      reading before SA.
+;   9. The sound stack: slots 4-7 left playing with 10-16, slot 5 with STWINH.
 ; Then RESULT = H'600D. Shared words as in snd_irq.s.
 ;---------------------------------------------------------------------------------------
 
@@ -28,6 +36,7 @@ STACK_TOP       equ     $07F000
 
 W16             equ     $010000         ; 256 samples, 16-bit sawtooth
 W8              equ     $020000         ; 128 samples, 8-bit triangle
+W3              equ     $030000         ; 768 samples, three of W16 (FM carriers)
 
 REGS            equ     $100000
 COMMON          equ     REGS+$400       ; M4, DB, MVOL
@@ -99,6 +108,14 @@ start:
 .dn:    move.b  d0,(a1)+
         subq.b  #4,d0
         dbra    d1,.dn
+
+        lea     W3,a1                   ; W16 three times
+        moveq   #2,d2
+.w3o:   lea     W16,a2
+        move.w  #255,d1
+.w3:    move.w  (a2)+,(a1)+
+        dbra    d1,.w3
+        dbra    d2,.w3o
 
         ; all 32 slots quiet: H'000-H'3FF all 0 (DISDL 0, no KYONEX)
         lea     REGS,a0
@@ -266,8 +283,166 @@ start:
         KEYOFF
         WAITS   100
 
-        ;--- 6. the sound stack ---------------------------------------------------------
+        ;--- 6. the LFO -----------------------------------------------------------------
         move.w  #6,STEP
+        SLOT    8
+        lea     tone,a1
+        bsr     setslot
+        KEYON
+        moveq   #0,d2                   ; ALFOWS 0-3, ALFOS 7, LFOF 1C
+.alw:   move.w  d2,d0
+        lsl.w   #3,d0
+        or.w    #$7007,d0
+        move.w  d0,$12(a0)
+        WAITS   300
+        addq.w  #1,d2
+        cmp.w   #4,d2
+        bne     .alw
+        moveq   #1,d2                   ; ALFOS 1-6, triangle, LFOF 1F
+.als:   move.w  d2,d0
+        or.w    #$7C10,d0
+        move.w  d0,$12(a0)
+        WAITS   64
+        addq.w  #1,d2
+        cmp.w   #7,d2
+        bne     .als
+        moveq   #0,d2                   ; PLFOWS 0-3, PLFOS 7, LFOF 1E
+.plw:   move.w  d2,d0
+        lsl.w   #8,d0
+        or.w    #$78E0,d0
+        move.w  d0,$12(a0)
+        WAITS   300
+        addq.w  #1,d2
+        cmp.w   #4,d2
+        bne     .plw
+        moveq   #1,d2                   ; PLFOS 1-6, saw, LFOF 1D
+.pls:   move.w  d2,d0
+        lsl.w   #5,d0
+        or.w    #$7400,d0
+        move.w  d0,$12(a0)
+        WAITS   64
+        addq.w  #1,d2
+        cmp.w   #7,d2
+        bne     .pls
+        move.w  #$F8EF,$12(a0)          ; LFORE with PLFOS 7, ALFOS 7
+        WAITS   40
+        move.w  #$6AF2,$12(a0)          ; LFOF 1A: PLFO triangle 7, ALFO triangle 2
+        WAITS   300
+        move.w  #$0000,$12(a0)
+        KEYOFF
+        WAITS   50
+
+        ;--- 7. noise -------------------------------------------------------------------
+        move.w  #7,STEP
+        SLOT    9
+        lea     tone,a1
+        bsr     setslot
+        move.w  #$00A1,(a0)             ; SSCTL 1
+        KEYON
+        WAITS   200
+        move.w  #$04A1,(a0)             ; SBCTL 2
+        WAITS   50
+        move.w  #$02A1,(a0)             ; SBCTL 1
+        WAITS   50
+        move.w  #$8000,$12(a0)          ; LFORE: no effect on the noise
+        WAITS   50
+        move.w  #$0321,(a0)             ; SSCTL 2, SBCTL 1: a constant
+        WAITS   50
+        move.w  #$0021,(a0)             ; the tone again, ALFO and PLFO noise
+        move.w  #$73FF,$12(a0)
+        WAITS   100
+        move.w  #$0000,$12(a0)
+        KEYOFF
+        WAITS   50
+
+        ;--- 8. FM ----------------------------------------------------------------------
+        move.w  #8,STEP
+        SLOT    10                      ; the modulator: triangle, no direct output
+        lea     loops,a1
+        bsr     setslot
+        move.w  #$0032,(a0)             ; normal loop
+        move.w  #$0000,$16(a0)
+        move.w  #$0400,$10(a0)          ; FNS H'400 (2x)
+        SLOT    11                      ; its carrier: X and Y the latest (1F)
+        lea     carr,a1
+        bsr     setslot
+        move.w  #$57DF,$0E(a0)          ; MDL 5
+        SLOT    10
+        KEYON
+        WAITS   20
+        SLOT    11
+        KEYON
+        moveq   #5,d2                   ; MDL 5-F
+.mdl:   move.w  d2,d0
+        moveq   #12,d1
+        lsl.w   d1,d0
+        or.w    #$07DF,d0
+        move.w  d0,$0E(a0)
+        WAITS   80
+        addq.w  #1,d2
+        cmp.w   #16,d2
+        bne     .mdl
+        move.w  #$9FFF,$0E(a0)          ; MDL 9, the past generation (3F) twice
+        WAITS   80
+        move.w  #$97FF,$0E(a0)          ; X latest, Y past
+        WAITS   80
+        move.w  #$47DF,$0E(a0)          ; MDL 4: none
+        WAITS   40
+        move.w  #$A7DF,$0E(a0)
+        SLOT    12                      ; self-feedback: X latest (20), Y past (00)
+        lea     carr,a1
+        bsr     setslot
+        move.w  #$8800,$0E(a0)
+        move.w  #$EF00,$16(a0)          ; pan right
+        KEYON
+        WAITS   200
+        SLOT    13                      ; carrier of 10, latest and past (1D, 3D)
+        lea     carr,a1
+        bsr     setslot
+        move.w  #$A77D,$0E(a0)
+        move.w  #$0043,(a0)             ; reverse loop
+        move.w  #$E400,$16(a0)
+        KEYON
+        WAITS   200
+        SLOT    14                      ; carrier of 10, the past only (3C, 3C)
+        lea     carr,a1
+        bsr     setslot
+        move.w  #$BF3C,$0E(a0)
+        move.w  #$0063,(a0)             ; alternating loop
+        move.w  #$E800,$16(a0)
+        KEYON
+        WAITS   200
+        SLOT    20                      ; a later modulator: the tone, no direct output
+        lea     tone,a1
+        bsr     setslot
+        move.w  #$0000,$16(a0)
+        move.w  #$1100,$10(a0)          ; OCT 2
+        KEYON
+        SLOT    15                      ; its carrier (J = 5: 25 latest, 05 past)
+        lea     carr,a1
+        bsr     setslot
+        move.w  #$A945,$0E(a0)
+        move.w  #$F400,$16(a0)
+        KEYON
+        WAITS   200
+        SLOT    17                      ; a noise modulator, no direct output
+        lea     tone,a1
+        bsr     setslot
+        move.w  #$00A1,(a0)
+        move.w  #$0000,$16(a0)
+        KEYON
+        SLOT    16                      ; 8-bit carrier of 17 (J = 1: 21, 01), before SA
+        lea     loops,a1
+        bsr     setslot
+        move.w  #$C861,$0E(a0)          ; MDL C: +-4096 samples
+        move.w  #$0032,(a0)             ; normal loop
+        move.w  #$0000,4(a0)            ; LSA 0
+        move.w  #$E000,$16(a0)
+        KEYON
+        WAITS   200
+
+        ;--- 9. the sound stack ---------------------------------------------------------
+        move.w  #9,STEP
         SLOT    4
         lea     tone,a1
         bsr     setslot
@@ -312,6 +487,8 @@ exc:    move.w  #EXC,RESULT
 ;--- slot settings: +00 +02 +04 +06 +08 +0A +0C +0E +10 +12 +14 +16 --------------------
 ; tone: 16-bit sawtooth at W16, normal loop 0-255, OCT 1, AR 1F, RR 1F, DISDL 7
 tone:   dc.w    $0021,$0000,$0000,$00FF,$001F,$3C1F,$0000,$0000,$0800,$0000,$0000,$E000
+; carr: FM carrier, the middle W16 of W3 (data either side), normal loop 0-255, OCT 1
+carr:   dc.w    $0023,$0200,$0000,$00FF,$001F,$3C1F,$0000,$0000,$0800,$0000,$0000,$E000
 ; loops: 8-bit triangle at W8, LSA 32, LEA 96, 1.5x (FNS H'200), AR 1F, RR 1C, pan 04
 loops:  dc.w    $0012,$0000,$0020,$0060,$001F,$3C1C,$0000,$0000,$0200,$0000,$0000,$E400
 ; env: W16 loop, AR 16, D1R 14, DL 08, D2R 10, RR 14, KRS off
