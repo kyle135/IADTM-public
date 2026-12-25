@@ -463,4 +463,4 @@ Gate 10's disk controller is in that image, simulated with a card model. Gates 1
 | 0.15 | 2026-12-21 | `94be114` | Gate 6: the NVRAM and its DS1215 clock in RTL (`hdl/ip4_nvram.sv`), checked against `ip4sim.py` with `make nvram_check`. |
 | 0.14 | 2026-12-21 | `6ca6e0c` | Gate 6: the local I/O registers and the CPU interrupt lines in RTL (`hdl/ip4_lio.sv`), checked against `ip4sim.py` with `make lio_check`. |
 | 0.13 | 2026-12-22 | `776c90e` | Gate 6 started: RTL for the SCN2681 serial chip and the 8254 timer, each with its own bench; the rest of the board listed. |
-| 0.14 | 2026-12-25 | _pending_ | Gate 5: the operands on which the core's FPU and the model differ, listed and checked against MIPS and IDT documents ([table](doc/prom_analysis.md#where-core-and-model-differ)). No code changed. |
+| 0.14 | 2026-12-25 | `09591f7d` | Gate 5: the operands on which the core's FPU and the model differ, listed and checked against MIPS and IDT documents ([table](doc/prom_analysis.md#where-core-and-model-differ)). No code changed. |
