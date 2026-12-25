@@ -22,15 +22,22 @@ shows its HID reports on the LEDs.
 controller enumerates and is polled every 8 ms with no failed polls. Right after plug-in it
 ignores the first attempt while it wakes up and answers the next one, 0.3 s after plug-in.
 The bench passes in Vivado's xsim. Not yet tried on the board: a full-speed device, a
-keyboard or mouse, two devices at once, or an XInput pad (added 2026-12-20, in simulation
-with the descriptors of an izdtech AD-T408).
+keyboard or mouse, or two devices at once. An XInput pad (the izdtech AD-T408) works on the
+board since 2026-12-25 (below).
 
-Since 2026-12-25 enumeration asks what a PC asks (the whole device descriptor; string 0 and
-the product string when the device has one; for HID, SET_IDLE(0) and the report
-descriptor), for pads that change mode or start reporting only after seeing those. On the
-board 2026-12-25 (an SMS image with the change): the SNES-style controller still enumerates
-and plays (LD6 on, as reported by the user). The AD-T408 still gives no input: it stays in its plain HID
-mode, which sends only its at-rest report. Its mode-switch method, if any, is not known.
+Since 2026-12-25 enumeration starts as Windows and Linux do and asks what they ask: the
+first device-descriptor read asks for 64 bytes and stops after one packet, a second bus reset
+follows a frame later, and after the whole device descriptor come the device qualifier (a
+STALL from a full-speed device), the configuration's first 9 bytes and then all of it
+(wTotalLength, up to 255), string 0 and the product string, and for HID SET_IDLE(0) and the
+report descriptor. **The izdtech AD-T408 works on the board with this** (2026-12-25, an SMS
+image: "gamepad looks good", as reported by the user), and the SNES-style controller still
+does. The AD-T408 picks its mode from that start: to the old one (an 8-byte first read, no
+second reset) it answered as HID `0079:18AE` and sent only its at-rest report; to Linux's it
+answers as `0079:18AF` ("ZD-T android"), reads a little, leaves the bus about 0.1 s after
+its report descriptor, and comes back about 1.5 s later as an Xbox 360 pad (`045e:028e`),
+which the host then enumerates as XInput. Recorded on the PC with `tcpdump -i usbmon0`
+(2026-12-25).
 
 **New to this, or debugging another interface?** [`doc/USB_BRINGUP.md`](doc/USB_BRINGUP.md)
 tells the whole bring-up as an illustrated lesson, with recordings from the board.

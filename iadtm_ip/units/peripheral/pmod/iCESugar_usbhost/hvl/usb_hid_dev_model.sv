@@ -317,7 +317,7 @@ module usb_hid_dev_model
             if (n < 0) begin fail("malformed packet from host"); continue; end
             pid = rxb[0];
             if (pid[7:4] != ~pid[3:0]) begin fail("bad PID check"); continue; end
-            if (n != 3) begin fail("expected a token"); continue; end
+            if (n != 3) begin $display("  (%0d bytes, PID %h)", n, rxb[0]); fail("expected a token"); continue; end
             if (crc5({rxb[2][2:0], rxb[1]}) != rxb[2][7:3]) begin fail("bad CRC5"); continue; end
             if (pid[3:0] == 4'b0101) continue;          // SOF
             tok_addr = rxb[1][6:0];
@@ -339,7 +339,10 @@ module usb_hid_dev_model
                     wvalue  = {rxb[4], rxb[3]};
                     wlength = {rxb[8], rxb[7]};
                     in_tog  = 1'b1; nak_done = 1'b0; stall_req = 1'b0; set_cfg = 1'b0;
-                    if (rq_type == 8'h80 && rq_req == 8'h06 && wvalue[15:8] != 8'h03) begin
+                    if (rq_type == 8'h80 && rq_req == 8'h06 && wvalue[15:8] == 8'h06) begin
+                        stall_req = 1'b1; phase = PH_STATIN;    // Device qualifier: full speed only
+                    end
+                    else if (rq_type == 8'h80 && rq_req == 8'h06 && wvalue[15:8] != 8'h03) begin
                         resp_ptr = 0;
                         if (wvalue[15:8] == 8'h01) begin
                             resp_len = (wlength < 18) ? wlength : 18;

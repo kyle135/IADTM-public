@@ -15,10 +15,14 @@
 //      2. Bus reset: SE0 for RESET_MS, then RECOVER_MS of SOFs (keep-alives at low
 //         speed) before the first request.
 //      3. Enumeration, all on endpoint 0:
-//           GET_DESCRIPTOR(device, 8 bytes)   -> bMaxPacketSize0
+//           GET_DESCRIPTOR(device, 64 bytes) at address 0, ending after the first data
+//              packet -> bMaxPacketSize0; then a second bus reset, as Windows and Linux
+//              do (the izdtech AD-T408 gave another product ID to the old 8-byte start)
 //           SET_ADDRESS(1), then two idle frames
 //           GET_DESCRIPTOR(device, 18), as a PC does: only iProduct is kept
-//           GET_DESCRIPTOR(configuration, up to 64 bytes) -> bConfigurationValue, the
+//           GET_DESCRIPTOR(device qualifier, 10), as a PC does (a STALL is expected)
+//           GET_DESCRIPTOR(configuration, 9) -> wTotalLength, as a PC does
+//           GET_DESCRIPTOR(configuration, wTotalLength up to 255) -> bConfigurationValue, the
 //              first HID interface (class 3) or XInput interface (vendor class FF,
 //              subclass 5D, protocol 01: an Xbox 360 style pad) and its first interrupt
 //              IN endpoint
@@ -118,6 +122,8 @@ module usbh_hid_host
     localparam logic [3:0] S_GETRPT   = 4'd11;  // The HID report descriptor
     localparam logic [3:0] S_GETSTR0  = 4'd12;  // String 0 (languages)
     localparam logic [3:0] S_GETSTRP  = 4'd13;  // The product string
+    localparam logic [3:0] S_GETQUAL  = 4'd14;  // The device qualifier (a STALL expected)
+    localparam logic [3:0] S_GETCFG9  = 4'd15;  // The configuration's first 9 bytes
     // Control-transfer stages
     localparam logic [1:0] C_SETUP    = 2'd0;
     localparam logic [1:0] C_DATAIN   = 2'd1;
@@ -262,6 +268,9 @@ module usbh_hid_host
     logic                 r_pkind_report;       // Parsing a report (not a descriptor)
     logic [6:0]           r_mps0;               // Endpoint 0 max packet size
     logic [7:0]           r_iprod;              // iProduct (0 = no product string)
+    logic [7:0]           r_cfglen;             // wTotalLength, up to 255
+    logic                 r_reset2;             // The second bus reset has been done
+    logic                 r_rst2_pend;          // ... and starts at the next 1 ms tick
     // Configuration descriptor walk
     logic [7:0]           r_dlen;               // Current descriptor's bLength
     logic [7:0]           r_doff;               // Offset within it
@@ -286,8 +295,10 @@ module usbh_hid_host
     logic                 r_ptog;               // Report data toggle expected
     logic [7:0]           r_poll_cnt;           // Frames since the last poll
 
-    wire  [63:0]          w_setup_getdev  = 64'h0008_0000_0100_0680;
-    wire  [63:0]          w_setup_getcfg  = 64'h0040_0000_0200_0680;
+    wire  [63:0]          w_setup_getdev  = 64'h0040_0000_0100_0680;
+    wire  [63:0]          w_setup_getcfg  = {8'h00, r_cfglen, 48'h0000_0200_0680};
+    wire  [63:0]          w_setup_getqual = 64'h000A_0000_0600_0680;
+    wire  [63:0]          w_setup_getcfg9 = 64'h0009_0000_0200_0680;
     wire  [63:0]          w_setup_setcfg  = {40'h00_0000_0000, r_cfg_value, 8'h09, 8'h00};
     wire  [63:0]          w_setup_setpro  = {24'h00_0000, r_ifn, 16'h0000, 8'h0B, 8'h21};
     wire  [63:0]          w_setup_xinit   = 64'h0014_0000_0100_01C1;
@@ -304,10 +315,12 @@ module usbh_hid_host
                                       (r_step == S_SETPROTO) || (r_step == S_XINIT) ||
                                       (r_step == S_GETDEV2) || (r_step == S_SETIDLE) ||
                                       (r_step == S_GETRPT) || (r_step == S_GETSTR0) ||
-                                      (r_step == S_GETSTRP);
+                                      (r_step == S_GETSTRP) || (r_step == S_GETQUAL) ||
+                                      (r_step == S_GETCFG9);
     wire                  w_optional = (r_step == S_SETPROTO) || (r_step == S_XINIT) ||
                                        (r_step == S_SETIDLE) || (r_step == S_GETRPT) ||
-                                       (r_step == S_GETSTR0) || (r_step == S_GETSTRP);
+                                       (r_step == S_GETSTR0) || (r_step == S_GETSTRP) ||
+                                       (r_step == S_GETQUAL);
     wire                  w_res_data = (w_x_res == RES_DATA0) || (w_x_res == RES_DATA1);
     wire                  w_res_tog  = (w_x_res == RES_DATA1);
 
@@ -324,6 +337,8 @@ module usbh_hid_host
             S_GETRPT:  begin c_setup = w_setup_getrpt;  c_ctl_addr = DEV_ADDR; end
             S_GETSTR0: begin c_setup = w_setup_getstr0; c_ctl_addr = DEV_ADDR; end
             S_GETSTRP: begin c_setup = w_setup_getstrp; c_ctl_addr = DEV_ADDR; end
+            S_GETQUAL: begin c_setup = w_setup_getqual; c_ctl_addr = DEV_ADDR; end
+            S_GETCFG9: begin c_setup = w_setup_getcfg9; c_ctl_addr = DEV_ADDR; end
             default:   begin c_setup = w_setup_setpro; c_ctl_addr = DEV_ADDR; end
         endcase
     end : SETUP_SELECT
@@ -384,6 +399,9 @@ module usbh_hid_host
             r_pkind_report <= 1'b0;
             r_mps0         <= 7'd8;
             r_iprod        <= 8'd0;
+            r_cfglen       <= 8'd64;
+            r_reset2       <= 1'b0;
+            r_rst2_pend    <= 1'b0;
             r_dlen         <= 8'd0;
             r_doff         <= 8'd0;
             r_dtype        <= 8'd0;
@@ -440,6 +458,9 @@ module usbh_hid_host
                     r_errs      <= 4'd0;
                     r_mps0      <= 7'd8;
                     r_iprod     <= 8'd0;
+                    r_cfglen    <= 8'd64;
+                    r_reset2    <= 1'b0;
+                    r_rst2_pend <= 1'b0;
                     r_hid_found <= 1'b0;
                     r_t_xin     <= 1'b0;
                     r_ep_found  <= 1'b0;
@@ -465,7 +486,14 @@ module usbh_hid_host
                 default: begin                                  // H_RECOVER, H_RUN
                     case (r_fstate)
                         F_WAIT: begin
-                            if (r_ms_tick && !w_x_busy) begin
+                            if (r_rst2_pend) begin      // The second reset, a frame later
+                                if (r_ms_tick) begin
+                                    r_rst2_pend <= 1'b0;
+                                    r_hstate    <= H_RESET;
+                                    r_msn       <= 8'd0;
+                                end
+                            end
+                            else if (r_ms_tick && !w_x_busy) begin
                                 r_x_start <= 1'b1;              // c_x_kind is SOF here
                                 r_fstate  <= F_SOF;
                             end
@@ -478,7 +506,7 @@ module usbh_hid_host
                                     r_fstate <= F_WAIT;
                                     if (r_msn >= 8'(RECOVER_MS)) begin
                                         r_hstate <= H_RUN;
-                                        r_step   <= S_GETDEV;
+                                        r_step   <= r_reset2 ? S_SETADDR : S_GETDEV;
                                         r_cstage <= C_SETUP;
                                     end
                                 end
@@ -583,7 +611,7 @@ module usbh_hid_host
                                                     r_pbase        <= r_rcv[6:0];
                                                     r_pkind_report <= 1'b0;
                                                     r_fstate       <= F_PARSE;
-                                                    if (w_in_len < r_mps0 ||
+                                                    if (w_in_len < r_mps0 || r_step == S_GETDEV ||
                                                         16'(r_rcv) + 16'(w_in_len) >= w_wlength)
                                                         r_cstage <= C_STATOUT;
                                                 end
@@ -631,12 +659,21 @@ module usbh_hid_host
                                         r_errs   <= 4'd0;
                                         r_cstage <= C_SETUP;
                                         case (r_step)
-                                            S_GETDEV:  r_step <= S_SETADDR;
+                                            S_GETDEV: begin     // Then reset again, as a PC does
+                                                r_rst2_pend <= 1'b1;
+                                                r_reset2    <= 1'b1;
+                                                r_step      <= S_SETADDR;
+                                            end
                                             S_SETADDR: begin
                                                 r_step <= S_ADDRWAIT;
                                                 r_msn  <= 8'd0;
                                             end
-                                            S_GETDEV2: r_step <= S_GETCFG;
+                                            S_GETDEV2: r_step <= S_GETQUAL;
+                                            S_GETQUAL: r_step <= S_GETCFG9;
+                                            S_GETCFG9: begin
+                                                r_step <= S_GETCFG;
+                                                if (r_cfglen < 8'd9) r_cfglen <= 8'd64;
+                                            end
                                             S_GETCFG:  r_step <= (r_iprod != 8'd0) ? S_GETSTR0 : S_SETCFG;
                                             S_GETSTR0: r_step <= S_GETSTRP;
                                             S_GETSTRP: r_step <= S_SETCFG;
@@ -686,6 +723,10 @@ module usbh_hid_host
                                 end
                                 else if (r_step == S_GETDEV2) begin
                                     if (l_off == 7'd15) r_iprod <= l_b;
+                                end
+                                else if (r_step == S_GETCFG9) begin     // wTotalLength
+                                    if (l_off == 7'd2) r_cfglen <= l_b;
+                                    if (l_off == 7'd3 && l_b != 8'd0) r_cfglen <= 8'hFF;
                                 end
                                 else if (r_step == S_GETCFG && !r_dstop) begin
                                     l_len = (r_doff == 8'd0) ? l_b : r_dlen;
