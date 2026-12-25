@@ -4099,6 +4099,7 @@ module mips32_1
         .cp1_rd_addr         ( FPU_ENABLE ? cp1_rd_adr_n : {O{1'b0}} ), // [I][O] ...with this FPR address
         .cp1_rd_hi_read      ( FPU_ENABLE && rd_is_mfhc1 ), // [I][1] ...and MFHC1 select
         .cp1_ex_read         ( FPU_ENABLE && (ex_cp1_mfc || ex_cp1_swc1) ), // [I][1] EX reads an FPR
+        .cp1_ex_wr_status    ( FPU_ENABLE && ex_cp0_we && (ex_cp0_adr == {5'd12, 3'd0}) ), // [I][1] EX writes Status, FR with it
         .cp1_rd_wait         ( cp1_rd_wait_fpu     ), // [O][1] cp1_rdata is read again in this clock
         .cp1_ready           ( cp1_ready_fpu       ), // [O][1] CP1 result ready
         .cp1_hold            ( cp1_hold_fpu        ), // [O][1] Hold the FP arithmetic op in EX

@@ -181,6 +181,7 @@ module coprocessor_1
     input  wire [O-1:0]  cp1_rd_addr,        // ...this FPR address goes with it...
     input  wire          cp1_rd_hi_read,     // ...and this MFHC1 select
     input  wire          cp1_ex_read,        // READ_STAGE: EX holds an MFC1, MFHC1 or SWC1
+    input  wire          cp1_ex_wr_status,   // READ_STAGE: EX holds a write of CP0 Status, so FR may change
     output wire          cp1_rd_wait,        // READ_STAGE: cp1_rdata is read again in this clock
     output logic         cp1_ready,          // CP1 result ready (low for FPU_LATENCY-1 cycles during FP arithmetic)
     output logic         cp1_hold,           // Hold EX: an FP arithmetic op is in EX and not in its last cycle
@@ -960,15 +961,15 @@ module coprocessor_1
     //
     // READ_STAGE = 1: the read is made as the instruction leaves RD, into r_rdata, so that the
     // 32:1 mux is not in series with the forwarding and the ALU behind it. An FPR write in EX
-    // on that same edge would be missed: when it is to the pair being read (or Status.FR has
-    // changed), cp1_rd_wait is high in the first EX clock, and the FPR is read again.
+    // on that same edge would be missed, and so would a new Status.FR: when it is to the pair
+    // being read (or an MFHC1 follows a write of Status), cp1_rd_wait is high in the first EX
+    // clock, and the FPR is read again. That is decided in RD: the wait holds back stores.
     wire [O-1:0]  c_rf_addr = !READ_STAGE || cp1_rd_wait ? cp1_addr    : cp1_rd_addr;
     wire          c_rf_hi   = !READ_STAGE || cp1_rd_wait ? cp1_hi_read : cp1_rd_hi_read;
     wire [O-1:0]  c_rf_lo   = (c_rf_hi && hi_to_pair) ? {c_rf_addr[O-1:1], 1'b1} : c_rf_addr;
     wire [D-1:0]  c_rf_dat  = (c_rf_hi && !hi_to_pair) ? fpr_hi[c_rf_addr] : fpr[c_rf_lo];
     logic [D-1:0] r_rdata;
-    logic         r_rd_stale;                              // EX wrote the pair r_rdata came from
-    logic         r_rd_fr;                                 // Status.FR as it was read with
+    logic         r_rd_stale;                              // EX wrote the pair r_rdata came from, or FR
     //   What EX may write, whether or not it traps: a trap flushes the reader
     wire          c_wr_mt   = cp1_en && (cp1_we || cp1_hi_we) && (cp1_addr[O-1:1] == cp1_rd_addr[O-1:1]);
     wire          c_wr_fp   = cp1_fp_en && (cp1_fp_op != FP_CMP) && (cp1_fp_fd[O-1:1] == cp1_rd_addr[O-1:1]);
@@ -976,13 +977,11 @@ module coprocessor_1
         if (!i_rst_n) begin
             r_rdata    <= '0;
             r_rd_stale <= 1'b0;
-            r_rd_fr    <= 1'b0;
         end else if (READ_STAGE && (cp1_rd_move || cp1_rd_wait)) begin
             r_rdata    <= c_rf_dat;
-            r_rd_stale <= !cp1_rd_wait && (c_wr_mt || c_wr_fp);
-            r_rd_fr    <= cp1_fr;
+            r_rd_stale <= !cp1_rd_wait && (c_wr_mt || c_wr_fp || (cp1_ex_wr_status && cp1_rd_hi_read));
         end
-    assign cp1_rd_wait = READ_STAGE && cp1_ex_read && (r_rd_stale || (cp1_hi_read && (r_rd_fr != cp1_fr)));
+    assign cp1_rd_wait = READ_STAGE && cp1_ex_read && r_rd_stale;
     assign cp1_rdata   = READ_STAGE ? r_rdata : c_rf_dat;
 
     //-----------------------------------------------------------------------------------
