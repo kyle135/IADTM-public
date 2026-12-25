@@ -130,20 +130,15 @@ module periph_top
     //=========================================================================
     // Address Decode
     //=========================================================================
-    // All selects and read data use the REGISTERED address (ahb_addr_r) so
-    // that HRDATA is a pure data-phase response with no combinatorial path
+    // All selects and read data come from registers loaded in the address phase
+    // so that HRDATA is a pure data-phase response with no combinatorial path
     // from the live (DMMU-driven) HADDR back to rd_b_dat.
     //-------------------------------------------------------------------------
 
-    // Registered selects (data phase) — both reads and writes
+    // Registered selects (data phase), for the write strobes
     wire sel_gpio_r   = ahb_sel_r & (ahb_addr_r[15:6] == 10'h000);
     wire sel_uart0_r  = ahb_sel_r & (ahb_addr_r[15:6] == 10'h001);
     wire sel_timer0_r = ahb_sel_r & (ahb_addr_r[15:6] == 10'h002);
-
-    // Compatibility aliases (used in HRDATA mux below)
-    wire sel_gpio   = sel_gpio_r;
-    wire sel_uart0  = sel_uart0_r;
-    wire sel_timer0 = sel_timer0_r;
 
     // Fine-grained write strobes (data phase) — unchanged
     wire wr_gpio_data_out = sel_gpio_r   & ahb_write_r & (ahb_addr_r[5:2] == 4'h0);  // 0x00
@@ -158,20 +153,49 @@ module periph_top
     wire wr_timer_ctrl    = sel_timer0_r & ahb_write_r & (ahb_addr_r[5:2] == 4'h2);  // 0x88
     wire wr_timer_stat    = sel_timer0_r & ahb_write_r & (ahb_addr_r[5:2] == 4'h3);  // 0x8C
 
-    // Fine-grained read selects (data phase, from registered address)
-    wire rd_gpio_data_out = sel_gpio_r   & !ahb_write_r & (ahb_addr_r[5:2] == 4'h0);
-    wire rd_gpio_dir      = sel_gpio_r   & !ahb_write_r & (ahb_addr_r[5:2] == 4'h1);
-    wire rd_gpio_data_in  = sel_gpio_r   & !ahb_write_r & (ahb_addr_r[5:2] == 4'h2);
+    // Fine-grained read selects, one-hot. They are decoded from HADDR in the address phase and
+    // registered with ahb_addr_r, so the data phase is only the AND-OR mux below: decoding the
+    // registered address there as well missed 10 ns at sky130's slow corner (HW-041).
+    wire rd_addr_phase = HSEL & HTRANS[1] & !HWRITE;
+    reg  rd_gpio_data_out_r;
+    reg  rd_gpio_dir_r;
+    reg  rd_gpio_data_in_r;
+    reg  rd_uart_data_r;
+    reg  rd_uart_stat_r;
+    reg  rd_uart_ctrl_r;
+    reg  rd_uart_div_r;
+    reg  rd_timer_cnt_r;
+    reg  rd_timer_cmp_r;
+    reg  rd_timer_ctrl_r;
+    reg  rd_timer_stat_r;
 
-    wire rd_uart_data     = sel_uart0_r  & !ahb_write_r & (ahb_addr_r[5:2] == 4'h0);
-    wire rd_uart_stat     = sel_uart0_r  & !ahb_write_r & (ahb_addr_r[5:2] == 4'h1);
-    wire rd_uart_ctrl     = sel_uart0_r  & !ahb_write_r & (ahb_addr_r[5:2] == 4'h2);
-    wire rd_uart_div      = sel_uart0_r  & !ahb_write_r & (ahb_addr_r[5:2] == 4'h3);
-
-    wire rd_timer_cnt     = sel_timer0_r & !ahb_write_r & (ahb_addr_r[5:2] == 4'h0);
-    wire rd_timer_cmp     = sel_timer0_r & !ahb_write_r & (ahb_addr_r[5:2] == 4'h1);
-    wire rd_timer_ctrl    = sel_timer0_r & !ahb_write_r & (ahb_addr_r[5:2] == 4'h2);
-    wire rd_timer_stat    = sel_timer0_r & !ahb_write_r & (ahb_addr_r[5:2] == 4'h3);
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            rd_gpio_data_out_r <= 1'b0;
+            rd_gpio_dir_r      <= 1'b0;
+            rd_gpio_data_in_r  <= 1'b0;
+            rd_uart_data_r     <= 1'b0;
+            rd_uart_stat_r     <= 1'b0;
+            rd_uart_ctrl_r     <= 1'b0;
+            rd_uart_div_r      <= 1'b0;
+            rd_timer_cnt_r     <= 1'b0;
+            rd_timer_cmp_r     <= 1'b0;
+            rd_timer_ctrl_r    <= 1'b0;
+            rd_timer_stat_r    <= 1'b0;
+        end else if (hready_r) begin
+            rd_gpio_data_out_r <= rd_addr_phase & (HADDR[15:2] == {10'h000, 4'h0});
+            rd_gpio_dir_r      <= rd_addr_phase & (HADDR[15:2] == {10'h000, 4'h1});
+            rd_gpio_data_in_r  <= rd_addr_phase & (HADDR[15:2] == {10'h000, 4'h2});
+            rd_uart_data_r     <= rd_addr_phase & (HADDR[15:2] == {10'h001, 4'h0});
+            rd_uart_stat_r     <= rd_addr_phase & (HADDR[15:2] == {10'h001, 4'h1});
+            rd_uart_ctrl_r     <= rd_addr_phase & (HADDR[15:2] == {10'h001, 4'h2});
+            rd_uart_div_r      <= rd_addr_phase & (HADDR[15:2] == {10'h001, 4'h3});
+            rd_timer_cnt_r     <= rd_addr_phase & (HADDR[15:2] == {10'h002, 4'h0});
+            rd_timer_cmp_r     <= rd_addr_phase & (HADDR[15:2] == {10'h002, 4'h1});
+            rd_timer_ctrl_r    <= rd_addr_phase & (HADDR[15:2] == {10'h002, 4'h2});
+            rd_timer_stat_r    <= rd_addr_phase & (HADDR[15:2] == {10'h002, 4'h3});
+        end
+    end
 
     //=========================================================================
     // GPIO
@@ -322,7 +346,7 @@ module periph_top
             rxd_prev <= rxd_s1;
 
             // Clear rx_valid when UART_DATA is read (address phase)
-            if (rd_uart_data)
+            if (rd_uart_data_r)
                 rx_valid_r <= 1'b0;
 
             case (rx_state_r)
@@ -423,33 +447,21 @@ module periph_top
     // AHB Read-Data Mux
     //=========================================================================
     // Driven from registered (data-phase) decode: HRDATA is valid when HREADY=1.
-    // All paths are combinational from registered ahb_addr_r — no live HADDR
+    // All paths are combinational from the registered one-hot selects — no live HADDR
     // dependency, breaking the DMMU→AHB→HRDATA→rd_b_dat timing chain.
     //-------------------------------------------------------------------------
-    wire [D-1:0] gpio_rdata =
-        rd_gpio_data_out ? {{(D-32){1'b0}}, gpio_data_out_r} :
-        rd_gpio_dir      ? {{(D-32){1'b0}}, gpio_dir_r}      :
-        rd_gpio_data_in  ? {{(D-32){1'b0}}, gpio_in}         :
-                           {D{1'b0}};
-
-    wire [D-1:0] uart0_rdata =
-        rd_uart_data ? {{(D- 8){1'b0}}, rx_data_r}                       :
-        rd_uart_stat ? {{(D- 2){1'b0}}, rx_valid_r, tx_idle}             :
-        rd_uart_ctrl ? {{(D- 8){1'b0}}, uart0_ctrl_r}                    :
-        rd_uart_div  ? {{(D-16){1'b0}}, uart0_div_r}                     :
-                       {D{1'b0}};
-
-    wire [D-1:0] timer0_rdata =
-        rd_timer_cnt  ? {{(D-32){1'b0}}, timer_cnt_r}  :
-        rd_timer_cmp  ? {{(D-32){1'b0}}, timer_cmp_r}  :
-        rd_timer_ctrl ? {{(D- 3){1'b0}}, timer_ctrl_r} :
-        rd_timer_stat ? {{(D- 1){1'b0}}, timer_pend_r} :
-                        {D{1'b0}};
-
-    assign HRDATA = sel_gpio   ? gpio_rdata   :
-                    sel_uart0  ? uart0_rdata  :
-                    sel_timer0 ? timer0_rdata :
-                    {D{1'b0}};
+    assign HRDATA =
+        ({D{rd_gpio_data_out_r}} & {{(D-32){1'b0}}, gpio_data_out_r}) |
+        ({D{rd_gpio_dir_r     }} & {{(D-32){1'b0}}, gpio_dir_r}) |
+        ({D{rd_gpio_data_in_r }} & {{(D-32){1'b0}}, gpio_in}) |
+        ({D{rd_uart_data_r    }} & {{(D- 8){1'b0}}, rx_data_r}) |
+        ({D{rd_uart_stat_r    }} & {{(D- 2){1'b0}}, rx_valid_r, tx_idle}) |
+        ({D{rd_uart_ctrl_r    }} & {{(D- 8){1'b0}}, uart0_ctrl_r}) |
+        ({D{rd_uart_div_r     }} & {{(D-16){1'b0}}, uart0_div_r}) |
+        ({D{rd_timer_cnt_r    }} & {{(D-32){1'b0}}, timer_cnt_r}) |
+        ({D{rd_timer_cmp_r    }} & {{(D-32){1'b0}}, timer_cmp_r}) |
+        ({D{rd_timer_ctrl_r   }} & {{(D- 3){1'b0}}, timer_ctrl_r}) |
+        ({D{rd_timer_stat_r   }} & {{(D- 1){1'b0}}, timer_pend_r});
 
     // hw_irq bus: HW0=timer0 (IP[2]), HW1=uart0 (IP[3]), HW5:HW2 unassigned
     assign cpu_irq = {4'h0, uart0_irq, timer0_irq};
