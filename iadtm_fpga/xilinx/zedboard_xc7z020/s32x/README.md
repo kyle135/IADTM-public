@@ -26,10 +26,10 @@ SD card. This page says what is different; the rest is there. It also runs plain
 make bit                    # Synthesis, place and route, bitstream (only if timing is met)
 make program                # ps7_init, the demo cartridge into the DDR, the bitstream: xsdb over J17 ("PROG")
 make program ROM=<game.32x> # The same with a cartridge image of up to 4 MB
-make read                   # The running console: frame rate, SH-2 program counters, error bits, the SD loader's failed step, DREQ FIFO counts
+make read                   # The running console: frame rate, SH-2 program counters, error bits, the SD loader's failed step, the save, DREQ FIFO counts
 make sim [SIM_FRAMES=20]    # Verilator: s32x_zed_core with modelled DDR ports; build/sim/frame.ppm is the last frame
-make -j5 sim_check          # sim, then from an SD card image, with BTNC, with the reset button, with no descriptor
-make sd_image [ROM=...]     # build/sd/s32x_sd.img, the card for the PmodSD in JA
+make -j5 sim_check          # sim, then from an SD card image, with a save on the card, with BTNC, with the reset button, with no descriptor
+make sd_image [ROM=...]     # build/sd/s32x_sd.img, the card for the PmodSD in JA (with a blank save file if the game has one)
 ```
 
 `ROM` is a raw image (`.32x`, `.bin` or `.md`). Without it the cartridge is the 32X unit's
@@ -43,11 +43,26 @@ so the Mega Drive's image leaves it alone, and the other way round.
 | --- | --- | --- |
 | `0x1000_0000` | The cartridge ROM, padded to a power of two, 4 MB at most | `S_AXI_HP0`, through a 64 KB cache |
 | `0x1040_0000` | The descriptor, as the Mega Drive's ([`md_cart_image.py`](../md/sw/md_cart_image.py)) | `S_AXI_HP0` |
+| `0x1070_0000` | Not in the DDR: the card image's save file, which goes into `md_cart`'s RAM ([below](#saves)) | - |
 | `0x1080_0000` | The 32X's SDRAM, 256 KB, in the SH-2's byte order | `S_AXI_HP1` |
 
 The SDRAM has a port of its own, so the SH-2s do not wait for the cartridge's line fills. BTNC and the reset button do
 not reach that port: a burst in progress runs to its end. An error on it lights LD4 until the next `make program`. The
 frame buffers, the palette and our boot ROMs are in block RAM.
+
+## Saves
+
+A game with battery RAM or a serial EEPROM in its header (`Knuckles' Chaotix` 1 KB, `NBA Jam Tournament Edition`
+2 KB) keeps its save on the SD card. `make sd_image` adds a blank save file ([`md_save_file.py`](../md/sw/md_save_file.py),
+every byte `$FF`) as the image's third file, at `0x1070_0000`. The loader's bytes for it go into `md_cart`'s RAM
+instead of the DDR ([`zedboard_sd_save.sv`](../hdl/zedboard_sd_save.sv)), and its card blocks are remembered. About
+0.6 s after the game last writes the RAM, those blocks, and only those, are written back to the card with CMD24
+([`zedboard_sd_saver.sv`](../hdl/zedboard_sd_saver.sv)). BTNC writes a pending save first, then reads the card again.
+LD0 blinks fast while the card is written, and a refused write lights LD4. `make read` gives the save's blocks, the
+saves written and the last one's error. A cartridge loaded over JTAG (`make program`) has no save region, so nothing is
+written to a card; its save lasts until the board is programmed again or switched off.
+
+Write a new card image only for a new game: writing the image again erases the save on the card.
 
 ## Picture
 

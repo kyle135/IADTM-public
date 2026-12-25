@@ -39,7 +39,7 @@ TB_SOURCES  := $(SOURCES) $(BOARD_ROOT)/hvl/$(TB_TOP).sv
 TB_OBJ_DIR  := $(BUILD_DIR)/obj_$(TB_TOP)
 TB_LOG      := $(BUILD_DIR)/$(TB_TOP)_verilator_sim.log
 
-.PHONY: tool-check display verilog synth bit timing program sd_check \
+.PHONY: tool-check display verilog synth bit timing program sd_check save_check \
 	verilator_lint verilator_smoke clean
 
 tool-check:
@@ -127,6 +127,26 @@ sd_check:
 	cd $(SD_SIM) && ./obj_dir/sim +SD=wrong.img +EXPECT=wrong
 	cd $(SD_SIM) && ./obj_dir/sim +SD=blank.img +EXPECT=none
 	cd $(SD_SIM) && ./obj_dir/sim +EXPECT=nocard
+
+# The save on the card (hdl/zedboard_sd_save.sv, zedboard_sd_saver.sv) with the loader: a
+# file and a 3000-byte save (6 blocks) on an SDHC card, on a v1 card, and on a card that
+# refuses every write; a raw part after the image must stay as it was
+SAVE_SIM := $(BUILD_DIR)/save_sim
+save_check:
+	mkdir -p $(SAVE_SIM)
+	$(VERILATOR) --binary --timing -sv -Wno-fatal -Wno-TIMESCALEMOD -j 2 --top-module zedboard_sd_save_tb \
+		--Mdir $(SAVE_SIM)/obj_dir -o sim $(BOARD_ROOT)/hdl/zedboard_sd_loader.sv \
+		$(BOARD_ROOT)/hdl/zedboard_sd_save.sv $(BOARD_ROOT)/hdl/zedboard_sd_saver.sv \
+		$(BOARD_ROOT)/hvl/zedboard_sd_card_model.sv \
+		$(BOARD_ROOT)/hvl/zedboard_sd_save_tb.sv > $(SAVE_SIM)/build.log 2>&1 || { grep -m10 %Error $(SAVE_SIM)/build.log; exit 1; }
+	head -c 20000 /dev/urandom > $(SAVE_SIM)/a.bin
+	head -c 3000 /dev/urandom > $(SAVE_SIM)/save.bin
+	head -c 5000 /dev/urandom > $(SAVE_SIM)/d.bin
+	python3 $(BOARD_ROOT)/sw/zedboard_sd_image.py $(SAVE_SIM)/ok.img TESTTAG \
+		$(SAVE_SIM)/a.bin@0x10000000 $(SAVE_SIM)/save.bin@0x10700000 --after $(SAVE_SIM)/d.bin
+	cd $(SAVE_SIM) && ./obj_dir/sim +SD=ok.img +FILE=a.bin +SAVE=save.bin +NBLK=6
+	cd $(SAVE_SIM) && ./obj_dir/sim +SD=ok.img +FILE=a.bin +SAVE=save.bin +NBLK=6 +sd_v1
+	cd $(SAVE_SIM) && ./obj_dir/sim +SD=ok.img +FILE=a.bin +SAVE=save.bin +NBLK=6 +SD_WRERR
 
 clean:
 	rm -rf $(BUILD_DIR)

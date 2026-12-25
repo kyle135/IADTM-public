@@ -45,6 +45,7 @@ SIM_FRAMES ?= 20
 
 CART_BASE  := 0x10000000
 DESC_BASE  := 0x10400000
+SAVE_BASE  := 0x10700000
 CART_DIR   := $(BUILD_DIR)/cart
 DEMO_ROM   := $(S32X_DIRECTORY)/sw/out/s32x_demo.bin
 ROM        ?= $(DEMO_ROM)
@@ -55,7 +56,7 @@ INCLUDES     := $(ALL_VERILOG_INCLUDE) $(S32X_DIRECTORY)/hdl
 CORE_SOURCES := $(ALL_VERILOG_HDL_FILES) $(S32X_HDL) $(BOARD_HDL) $(S32X_ZED)/hdl/s32x_zed_core.sv
 SOURCES      := $(CORE_SOURCES) $(ZED_ROOT)/ps1/hdl/ps1_zedboard_ps7.sv $(S32X_ZED)/hdl/s32x_zedboard_top.sv
 
-.PHONY: cart sd_image bit program read sim sim_sd sim_btnc sim_button sim_nodesc sim_check clean FORCE
+.PHONY: cart sd_image bit program read sim sim_sd sim_save sim_btnc sim_button sim_nodesc sim_check clean FORCE
 
 $(DEMO_ROM): $(addprefix $(S32X_DIRECTORY)/sw/, s32x_demo.s s32x_demo_sh2.c s32x_demo_crt0.S s32x_demo_sh2.ld)
 	$(MAKE) -C $(S32X_DIRECTORY) demo
@@ -66,12 +67,19 @@ cart: $(filter $(DEMO_ROM),$(ROM)) FORCE
 	mkdir -p $(CART_DIR)
 	python3 $(MD_ZED)/sw/md_cart_image.py "$(ROM)" $(CART_DIR)/rom.bin $(CART_DIR)/desc.bin
 
-# The SD card image (tag 32X): write it raw to a card for the PmodSD in JA
-SD_IMG := $(BUILD_DIR)/sd/s32x_sd.img
+# The SD card image (tag 32X): write it raw to a card for the PmodSD in JA. With a save in
+# the ROM's header (battery RAM, NBA Jam TE's EEPROM) a blank save file goes third, at
+# SAVE_BASE: the board loads it into md_cart and writes it back to the card when the game
+# changes it (zedboard_sd_save.sv). SAVE=<file> gives the save file instead.
+SD_IMG    := $(BUILD_DIR)/sd/s32x_sd.img
+SAVE      ?=
+SAVE_FILE  = $(dir $(SD_IMG))save.bin
 sd_image: cart
-	mkdir -p $(BUILD_DIR)/sd
+	mkdir -p $(dir $(SD_IMG))
+	$(if $(SAVE),cp "$(SAVE)" $(SAVE_FILE),python3 $(MD_ZED)/sw/md_save_file.py "$(ROM)" $(SAVE_FILE))
 	python3 $(ZED_ROOT)/sw/zedboard_sd_image.py $(SD_IMG) 32X \
-		$(CART_DIR)/rom.bin@$(CART_BASE) $(CART_DIR)/desc.bin@$(DESC_BASE)
+		$(CART_DIR)/rom.bin@$(CART_BASE) $(CART_DIR)/desc.bin@$(DESC_BASE) \
+		$$([ -s $(SAVE_FILE) ] && echo $(SAVE_FILE)@$(SAVE_BASE))
 
 bit:
 	mkdir -p $(RUN_DIR)
@@ -109,13 +117,20 @@ sim: cart $(SIM_BIN)
 	$(SIM) $(CART) +frames=$(SIM_FRAMES) +ppm=frame.ppm
 sim_sd: sd_image $(SIM_BIN)
 	$(SIM) +SD=$(SD_IMG) +ROM=$(CART_DIR)/rom.bin +frames=$(SIM_FRAMES)
+# The save on the card: the demo with a 1,500-byte save file of random bytes
+SAVE_DIR := $(BUILD_DIR)/save
+sim_save: cart $(SIM_BIN)
+	mkdir -p $(SAVE_DIR)
+	head -c 1500 /dev/urandom > $(SAVE_DIR)/random.bin
+	$(MAKE) sd_image SAVE=$(SAVE_DIR)/random.bin SD_IMG=$(SAVE_DIR)/s32x_save.img
+	$(SIM) +SD=$(SAVE_DIR)/s32x_save.img +SAVE=$(SAVE_DIR)/random.bin +frames=$(SIM_FRAMES)
 sim_btnc: cart $(SIM_BIN)
 	$(SIM) $(CART) +frames=$(SIM_FRAMES) +btnc=10
 sim_button: cart $(SIM_BIN)
 	$(SIM) $(CART) +frames=$(SIM_FRAMES) +button=12
 sim_nodesc: cart $(SIM_BIN)
 	$(SIM) +ROM=$(CART_DIR)/rom.bin +nodesc
-sim_check: sim sim_sd sim_btnc sim_button sim_nodesc
+sim_check: sim sim_sd sim_save sim_btnc sim_button sim_nodesc
 
 clean:
 	rm -rf $(BUILD_DIR)

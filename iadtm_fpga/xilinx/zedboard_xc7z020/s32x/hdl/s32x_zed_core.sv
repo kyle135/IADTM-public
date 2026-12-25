@@ -48,7 +48,8 @@ module s32x_zed_core
     //------------------------------------------//---------------------------------------
     parameter logic [31:0] BASE    = 32'h1000_0000, // ROM byte 0 in the DDR
     parameter int          TIMEOUT = 1 << 20,       // AXI clocks without a handshake: an error
-    parameter int          CLK_HZ  = 53_693_175     // Master clock
+    parameter int          CLK_HZ  = 53_693_175,    // Master clock
+    parameter int          SAVE_QUIET = 25          // log2 clocks without a save write before the card is written (0.6 s)
 )
 (   //------------------------------------------//---------------------------------------
     // Clocks and reset                         // Descriptions
@@ -134,8 +135,9 @@ module s32x_zed_core
     // Monitor over JTAG (the PS's GPIO)        // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire  [ 1:0]   i_mon_sel,            // Not synchronised
-    output logic [63:0]   o_mon,                // 0: the PCs, {slave, master}; 1: {0, SD, frames, status};
+    output logic [63:0]   o_mon,                // 0: the PCs, {slave, master}; 1: {save, SD, frames, status};
                                                 // SD: {busy, wrong, none, err, 0, code}
+                                                // save: {0, pend, code, err, busy, blocks, saves}
                                                 // 2, 3: the FIFO's debug counts and data (s32x_dreq)
     //------------------------------------------//---------------------------------------
     // Monitor (benches)                        // Descriptions
@@ -153,6 +155,7 @@ module s32x_zed_core
     localparam int RESET_HOLD   = 19;           // The reset button's filter, log 2 clocks: 10 ms
     localparam logic [22:0] DESC = 23'h40_0000;  // Descriptor byte in the window
     localparam logic [31:0] SDRAM_BASE = BASE + 32'h0080_0000;
+    localparam logic [31:0] SAVE_ADR   = BASE + 32'h0070_0000;  // The card image's save file
 
     //-----------------------------------------------------------------------------------
     // Input synchronisers
@@ -178,6 +181,8 @@ module s32x_zed_core
     wire  [7:0]           w_sd_wdat;
     wire  [2:0]           w_sd_code;
     wire                  w_sd_none, w_sd_wrong;        // For the monitor only
+    wire                  w_ld_we, w_ld_rst_n, w_ld_cs, w_ld_sclk, w_ld_mosi, w_sd_hc;
+    wire  [31:0]          w_sd_blk;
     wire                  w_sd_fault = w_sd_err && (w_sd_code != 3'd1);   // Not "no card"
 
     zedboard_sd_loader #(
@@ -185,11 +190,35 @@ module s32x_zed_core
         .HALF_SLOW      ( 90                ),  // 298 kHz
         .HALF_FAST      ( 3                 )   // 8.95 MHz
     ) u_sd (
-        .i_clk ( i_clk ), .i_rst_n ( w_rst_n ),
-        .o_cs ( o_sd_cs ), .o_sclk ( o_sd_sclk ), .o_mosi ( o_sd_mosi ), .i_miso ( i_sd_miso ),
-        .o_we ( w_sd_we ), .o_wadr ( w_sd_wadr ), .o_wdat ( w_sd_wdat ), .o_busy ( w_sd_busy ),
+        .i_clk ( i_clk ), .i_rst_n ( w_ld_rst_n ),
+        .o_cs ( w_ld_cs ), .o_sclk ( w_ld_sclk ), .o_mosi ( w_ld_mosi ), .i_miso ( i_sd_miso ),
+        .o_we ( w_ld_we ), .o_wadr ( w_sd_wadr ), .o_wdat ( w_sd_wdat ), .o_busy ( w_sd_busy ),
         .o_loaded ( o_sd_loaded ), .o_none ( w_sd_none ), .o_wrong ( w_sd_wrong ), .o_err ( w_sd_err ),
-        .o_err_code ( w_sd_code ), .o_len0 ( ), .o_next_blk ( ));
+        .o_err_code ( w_sd_code ), .o_len0 ( ), .o_next_blk ( ), .o_blk ( w_sd_blk ), .o_hc ( w_sd_hc ));
+
+    // The cartridge's battery RAM or EEPROM: the image's save file, written back to the card
+    // once the game stops writing it, and before BTNC reads the card again
+    wire  [14:0]          w_bat_adr;
+    wire                  w_bat_wr, w_bat_dirty, w_bat_clean, w_save_pend, w_save_busy, w_save_err;
+    wire  [15:0]          w_bat_wdat, w_bat_rdat;
+    wire  [7:0]           w_save_nblk, w_save_count;
+    wire  [2:0]           w_save_code;
+    zedboard_sd_save #(
+        .SAVE_ADR       ( SAVE_ADR          ),
+        .AW             ( 15                ),  // md_cart's 64 KiB
+        .HALF           ( 3                 ),  // 8.95 MHz, as the loader's fast clock
+        .QUIET          ( SAVE_QUIET        )
+    ) u_save (
+        .i_clk ( i_clk ), .i_rst_n ( r_ps_s[1] ),
+        .i_ld_req_n ( w_rst_n ), .o_ld_rst_n ( w_ld_rst_n ),
+        .i_ld_we ( w_ld_we ), .i_ld_wadr ( w_sd_wadr ), .i_ld_wdat ( w_sd_wdat ), .i_ld_blk ( w_sd_blk ),
+        .i_ld_hc ( w_sd_hc ), .i_ld_busy ( w_sd_busy ), .i_ld_loaded ( o_sd_loaded ),
+        .i_ld_cs ( w_ld_cs ), .i_ld_sclk ( w_ld_sclk ), .i_ld_mosi ( w_ld_mosi ), .o_we ( w_sd_we ),
+        .o_cs ( o_sd_cs ), .o_sclk ( o_sd_sclk ), .o_mosi ( o_sd_mosi ), .i_miso ( i_sd_miso ),
+        .o_madr ( w_bat_adr ), .o_mwr ( w_bat_wr ), .o_mdat ( w_bat_wdat ), .i_mrdat ( w_bat_rdat ),
+        .i_dirty ( w_bat_dirty ), .o_clean ( w_bat_clean ),
+        .o_nblk ( w_save_nblk ), .o_pend ( w_save_pend ), .o_busy ( w_save_busy ), .o_err ( w_save_err ),
+        .o_err_code ( w_save_code ), .o_count ( w_save_count ));
 
     zedboard_ddr_writer #( .TIMEOUT ( TIMEOUT ) ) u_ddr_wr (
         .i_clk ( i_clk ), .i_rst_n ( w_rst_n ),
@@ -384,10 +413,10 @@ module s32x_zed_core
         .i_rom_mask    ( r_mask        ), .o_rom_rd      ( w_rom_rd      ),
         .o_rom_adr     ( w_rom_adr     ), .i_rom_dat     ( w_cache_dat   ),
         .i_rom_ready   ( w_cache_rdy && (r_boot == B_RUN) ),
-        .o_bat_present (               ), .i_bat_adr     ( 15'd0         ),
-        .i_bat_wr      ( 1'b0          ), .i_bat_dat     ( 16'd0         ),
-        .o_bat_dat     (               ), .o_bat_dirty   (               ),
-        .i_bat_clean   ( 1'b0          ));
+        .o_bat_present (               ), .i_bat_adr     ( w_bat_adr     ),
+        .i_bat_wr      ( w_bat_wr      ), .i_bat_dat     ( w_bat_wdat    ),
+        .o_bat_dat     ( w_bat_rdat    ), .o_bat_dirty   ( w_bat_dirty   ),
+        .i_bat_clean   ( w_bat_clean   ));
 
     wire          w_pix_ce, w_hsync_n, w_vsync_n, w_de, w_h40;
     wire  [4:0]   w_r, w_g, w_b;
@@ -536,7 +565,7 @@ module s32x_zed_core
     logic [1:0]           r_ac_ready_s, r_ac_error_s;
     logic [5:0]           r_blink_cnt;
     logic                 r_blink;
-    wire                  w_error = w_cache_err || w_ram_err || w_sd_fault || w_wr_err;
+    wire                  w_error = w_cache_err || w_ram_err || w_sd_fault || w_wr_err || w_save_err;
     logic [22:0]          r_fast;               // About 6 Hz while the card is read
     always_ff @(posedge i_clk) begin : LEDS
         r_ac_ready_s <= {r_ac_ready_s[0], w_ac_ready_c};
@@ -554,7 +583,7 @@ module s32x_zed_core
         else if (w_sw[6]) o_led <= w_scan_bar;
         else o_led <= {i_locked, |w_usb_present, o_no_rom, w_error,
                        r_ac_error_s[1], r_ac_ready_s[1], r_run,
-                       w_sd_busy ? r_fast[22] : r_blink};
+                       (w_sd_busy || w_save_busy) ? r_fast[22] : r_blink};
     end : LEDS
 
     //-----------------------------------------------------------------------------------
@@ -569,7 +598,7 @@ module s32x_zed_core
         else if (o_frame) r_frames <= r_frames + 16'd1;
         case (r_sel_s[1])
             2'd0: o_mon <= {w_pc[1], w_pc[0]};
-            2'd1: o_mon <= {24'd0, w_sd_busy, w_sd_wrong, w_sd_none, w_sd_err, 1'b0, w_sd_code, r_frames, 6'd0, o_sd_loaded, w_aden, o_halted,
+            2'd1: o_mon <= {2'd0, w_save_pend, w_save_code, w_save_err, w_save_busy, w_save_nblk, w_save_count, w_sd_busy, w_sd_wrong, w_sd_none, w_sd_err, 1'b0, w_sd_code, r_frames, 6'd0, o_sd_loaded, w_aden, o_halted,
                             w_wr_err, w_sd_fault, w_cache_err, w_ram_err, o_no_rom,
                             r_ac_ready_s[1], r_run};
             2'd2: o_mon <= w_dbg[127:64];

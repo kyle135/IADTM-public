@@ -17,6 +17,10 @@
 // +MISO_RISE=n: the card changes MISO n ns after SCLK *rises* (each bit then comes half a
 // period early), as the board's 1 GB card seems to (BUG-101, CHANGELOG 7.31); +MISO_DLY is
 // then not used.
+// CMD24 (zedboard_sd_saver): R1, then the host's token $FE, 512 bytes and two CRC bytes
+// are taken into the image, answered by the data response $05 and +SD_BUSY=n (8) busy
+// bytes. o_writes counts the blocks written. +SD_WRERR: every block is refused ($0D,
+// write error) and nothing is written.
 //---------------------------------------------------------------------------------------
 module zedboard_sd_card_model #(
     parameter string PLUSARG = "SD"
@@ -26,7 +30,8 @@ module zedboard_sd_card_model #(
     input  wire   i_mosi,
     output logic  o_miso,
     output int    o_reads,
-    output int    o_bad_adr
+    output int    o_bad_adr,
+    output int    o_writes
 );
     bit [7:0]   img [longint];
     longint     img_len = 0;
@@ -36,10 +41,14 @@ module zedboard_sd_card_model #(
     int         miso_dly = 2;
     int         miso_rise = -1;               // +MISO_RISE=n: after the rise instead
     bit         crc16 = 0;
+    bit         wrerr = 0;
+    int         wr_busy = 8;
     initial begin
         string path;
         int fd; logic [7:0] b;
-        o_miso = 1'b1; o_reads = 0; o_bad_adr = 0;
+        o_miso = 1'b1; o_reads = 0; o_bad_adr = 0; o_writes = 0;
+        wrerr = $test$plusargs("SD_WRERR");
+        void'($value$plusargs("SD_BUSY=%d", wr_busy));
         v1 = $test$plusargs("sd_v1");
         void'($value$plusargs("MISO_DLY=%d", miso_dly));
         void'($value$plusargs("MISO_RISE=%d", miso_rise));
@@ -70,6 +79,10 @@ module zedboard_sd_card_model #(
     longint     next_blk;
     int         acmd41_left = 3;
     int         left = 0;                     // Bytes of the stopped block still to give
+    int         wr_state = 0;                 // CMD24: 1 waiting for $FE, 2 data and CRC
+    int         wr_n = 0;
+    longint     wr_blk;
+    logic [7:0] wr_buf [0:511];
 
     task automatic push_block(input longint blk);
         logic [15:0] crc = '0;
@@ -127,6 +140,12 @@ module zedboard_sd_card_model #(
             q.push_back(8'h80); q.push_back(8'h00);
         end
         else if (idx == 16) q.push_back(arg == 512 ? 8'h00 : 8'h40);
+        else if (idx == 24) begin
+            if (v1 && arg[8:0] != 0) o_bad_adr++;
+            wr_blk = v1 ? longint'(arg >> 9) : longint'(arg);
+            q.push_back(8'h00);
+            wr_state = 1;
+        end
         else if (idx == 17 || idx == 18) begin
             if (v1 && arg[8:0] != 0) o_bad_adr++;
             blk = v1 ? longint'(arg >> 9) : longint'(arg);
@@ -143,6 +162,24 @@ module zedboard_sd_card_model #(
         if (nbits == 8) begin
             nbits = 0;
             if (left > 0) ;                         // Inside the stopped block: deaf
+            else if (wr_state == 1) begin
+                if (rx_sh == 8'hFE) begin wr_state = 2; wr_n = 0; end
+            end
+            else if (wr_state == 2) begin
+                if (wr_n < 512) wr_buf[wr_n] = rx_sh;
+                wr_n++;
+                if (wr_n == 514) begin
+                    wr_state = 0;
+                    if (wrerr) q.push_back(8'h0D);
+                    else begin
+                        for (int i = 0; i < 512; i++) img[wr_blk * 512 + i] = wr_buf[i];
+                        if ((wr_blk + 1) * 512 > img_len) img_len = (wr_blk + 1) * 512;
+                        o_writes++;
+                        q.push_back(8'h05);
+                    end
+                    repeat (wr_busy) q.push_back(8'h00);
+                end
+            end
             else if (ncmd > 0 || rx_sh[7:6] == 2'b01) begin
                 cmd[ncmd] = rx_sh; ncmd++;
                 if (ncmd == 6) begin ncmd = 0; respond(cmd); end
@@ -153,7 +190,7 @@ module zedboard_sd_card_model #(
     always @(negedge i_sclk) if (!i_cs && present && miso_rise < 0) begin
         tx_next(); o_miso <= #(miso_dly) tx_sh[7];
     end
-    always @(posedge i_cs) begin nbits = 0; ncmd = 0; if (left == 0) q.delete(); o_miso <= #2 1'b1; end
+    always @(posedge i_cs) begin nbits = 0; ncmd = 0; wr_state = 0; if (left == 0) q.delete(); o_miso <= #2 1'b1; end
     always @(negedge i_cs) begin tx_sh = 8'hFF; end
 endmodule
 `default_nettype wire

@@ -42,6 +42,9 @@
 //      o_next_blk: once loaded, the first card block after the image (the last file's
 //      last block + 1), where a board may keep more on the same card (the PS1's disc).
 //
+//      o_blk and o_hc, for zedboard_sd_saver: the card block each byte came from, and the
+//      card's addressing, so a board can write a file (a save) back where it was read.
+//
 //      o_err_code: 1 CMD0, 2 CMD8, 3 ACMD41, 4 CMD58/CMD16, 5 CMD17/CMD18, 6 data token.
 //  Date:        2026-12-14
 //---------------------------------------------------------------------------------------
@@ -75,7 +78,9 @@ module zedboard_sd_loader
     output logic          o_err,                // The card did not answer as expected
     output logic [2:0]    o_err_code,           // Which step failed
     output logic [31:0]   o_len0,               // File 0's length in bytes (once loaded)
-    output wire  [31:0]   o_next_blk            // The first block after the image (once loaded)
+    output wire  [31:0]   o_next_blk,           // The first block after the image (once loaded)
+    output wire  [31:0]   o_blk,                // The card block of o_we's byte
+    output wire           o_hc                  // Block addresses (SDHC), else bytes (once set up)
 );
 
     localparam int HW = $clog2(HALF_SLOW + 1);
@@ -160,6 +165,8 @@ module zedboard_sd_loader
 
     assign o_len0     = r_flen[0];
     assign o_next_blk = r_last + 32'd1;
+    assign o_blk      = r_blk;
+    assign o_hc       = r_hc;
 
     always_ff @(posedge i_clk) begin : SEQ
         r_start <= 1'b0;

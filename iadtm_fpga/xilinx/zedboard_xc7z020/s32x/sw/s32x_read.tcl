@@ -5,7 +5,8 @@
 #   xsdb s32x_read.tcl [<hw_server url>]
 # Prints each SH-2's program counter eight times (00xx_xxxx the boot ROM, 06xx_xxxx the SDRAM,
 # 02xx_xxxx the cartridge, C0xx_xxxx the cache; bit 29 set: uncached), the VGA frame rate,
-# the status bits, the SD loader's error step and the DREQ FIFO's counts (twice, 0.5 s apart).
+# the status bits, the SD loader's error step, the save on the card and the DREQ FIFO's
+# counts (twice, 0.5 s apart).
 set url [expr {[llength $argv] > 0 ? [lindex $argv 0] : "localhost:3121"}]
 if {[catch {connect -url tcp:$url}]} { connect }
 targets -set -nocase -filter {name =~ "*Cortex-A9*#0"}
@@ -51,6 +52,12 @@ set steps {"none" "CMD0: no answer (no card)" "CMD8" "ACMD41" "CMD58/CMD16" "CMD
 puts [format "SD card: error %d (%s), loader error %d, no 32X image %d, another console's image %d, busy %d" \
     $code [lindex [concat $steps {"?"}] $code] [expr {($sd >> 4) & 1}] [expr {($sd >> 5) & 1}] \
     [expr {($sd >> 6) & 1}] [expr {($sd >> 7) & 1}]]
+# The save on the card (zedboard_sd_save): its blocks, the saves written, and the last one's error
+set wsteps {"none" "CMD24 refused" "data not accepted" "no data response" "busy too long"}
+set wcode [expr {($sd >> 26) & 7}]
+puts [format "Save: %d blocks on the card, %d saves written, pending %d, writing %d, error %d (%s)" \
+    [expr {($sd >> 16) & 0xFF}] [expr {($sd >> 8) & 0xFF}] [expr {($sd >> 29) & 1}] \
+    [expr {($sd >> 24) & 1}] [expr {($sd >> 25) & 1}] [lindex [concat $wsteps {"?" "?" "?"}] $wcode]]
 # Pages 2 and 3: the DREQ FIFO since reset (s32x_dreq's debug counters, 16 bits, wrapping)
 foreach t {0 1} {
     lassign [result 2] c1 c0

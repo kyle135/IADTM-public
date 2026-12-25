@@ -21,6 +21,11 @@
 //                    is the scanlines, which the dot check below then reports as faults
 //   +nodesc          expect no descriptor: LD5 on and the console held in reset
 //   +comm            log the first 400 writes to the communication words (68000 or SH-2)
+//   +SAVE=<save.bin> with +SD: the card's save file (at 0x1070_0000). It must be in
+//                    md_cart's RAM after the load; then the RAM is changed and marked
+//                    written, and the card must get it in the save's blocks; then changed
+//                    again and BTNC pressed at once: saved before the card is read again,
+//                    which brings it back into the RAM
 //
 // Checks: the console starts and its 68000 does not halt; both SH-2s run the demo from the
 // SDRAM and the 32X is on (ADEN); VGA horizontal sync every 1,710 clocks and vertical every
@@ -61,12 +66,12 @@ module s32x_zed_core_tb;
     wire  [63:0] m_rdata, m_wdata;
     wire  [7:0]  m_wstrb;
     wire  [1:0]  m_rresp, m_bresp;
-    int          ddr_errors, ddr_reads, ddr_writes, sd_reads, sd_bad, wr_faults, wr_bursts;
+    int          ddr_errors, ddr_reads, ddr_writes, sd_reads, sd_bad, sd_writes, wr_faults, wr_bursts;
 
     tri1 usb1_dp, usb1_dn, usb2_dp, usb2_dn, scl, sda;
     wire sd_cs, sd_sclk, sd_mosi, sd_miso, sd_loaded, scl_oen, sda_oen, bclk, lrclk, sdata;
 
-    s32x_zed_core #( .TIMEOUT ( 4096 ) ) u_core (
+    s32x_zed_core #( .TIMEOUT ( 4096 ), .SAVE_QUIET ( 16 ) ) u_core (
         .i_clk ( clk ), .i_clk_codec ( clk_codec ), .i_clk_100 ( clk_100 ),
         .i_locked ( 1'b1 ), .i_rst_n ( rst_n ), .i_ps_rst_n ( ps_rst_n ),
         .i_btn ( btn ), .i_sw ( sw ), .o_led ( led ),
@@ -118,7 +123,7 @@ module s32x_zed_core_tb;
 
     zedboard_sd_card_model card (
         .i_cs ( sd_cs ), .i_sclk ( sd_sclk ), .i_mosi ( sd_mosi ), .o_miso ( sd_miso ),
-        .o_reads ( sd_reads ), .o_bad_adr ( sd_bad ));
+        .o_reads ( sd_reads ), .o_bad_adr ( sd_bad ), .o_writes ( sd_writes ));
 
     zedboard_axi_write_model wr (
         .i_clk ( clk ), .i_awaddr ( awaddr ), .i_awlen ( awlen ), .i_awvalid ( awvalid ),
@@ -276,8 +281,69 @@ module s32x_zed_core_tb;
         vframe = 0; snd_min = 0; snd_max = 0; ran = '{0, 0};
     endtask
 
+    // The save: md_cart's RAM against the card's save blocks
+    logic [15:0] save_want [int];
+    int          save_words;
+    task automatic save_card_check(string what, int n_saves);
+        int bad = 0;
+        longint b0 = longint'(u_core.u_save.r_blk0);
+        for (int w = 0; w < save_words; w++) begin
+            longint a = b0 * 512 + 2 * w;
+            if (card.img[a] != save_want[w][15:8] || card.img[a + 1] != save_want[w][7:0]) bad++;
+        end
+        $display("save, %s: %0d of %0d words wrong on the card (blocks from %0d), %0d saves, %0d blocks written, error %0b",
+                 what, bad, save_words, b0, u_core.w_save_count, sd_writes, u_core.w_save_err);
+        if (bad != 0 || u_core.w_save_err || u_core.w_save_count != 8'(n_saves) ||
+            sd_writes != n_saves * int'(u_core.w_save_nblk))
+            $fatal(1, "FAIL: the save on the card, %s", what);
+    endtask
+    task automatic save_ram_check(string what);
+        int bad = 0;
+        for (int w = 0; w < save_words; w++) if (u_core.u_md_cart.u_ram.mem[w] != save_want[w]) bad++;
+        $display("save, %s: %0d of %0d words wrong in md_cart's RAM", what, bad, save_words);
+        if (bad != 0) $fatal(1, "FAIL: the save in the RAM, %s", what);
+    endtask
+    task automatic save_change();
+        for (int w = 0; w < save_words; w++) begin
+            save_want[w] = 16'($urandom);
+            u_core.u_md_cart.u_ram.mem[w] = save_want[w];
+        end
+        force u_core.w_bat_dirty = 1'b1;          // As md_cart's after a write from md
+        repeat (4) @(posedge clk);
+        release u_core.w_bat_dirty;
+    endtask
+    task automatic save_test(string path);
+        int fd, n; logic [7:0] b; logic [7:0] bytes [$];
+        fd = $fopen(path, "rb");
+        if (fd == 0) $fatal(1, "cannot open %s", path);
+        while ($fread(b, fd) == 1) bytes.push_back(b);
+        $fclose(fd);
+        n = bytes.size();
+        save_words = (n + 1) / 2;
+        for (int w = 0; w < save_words; w++) save_want[w] = {bytes[2 * w], (2 * w + 1 < n) ? bytes[2 * w + 1] : 8'h00};
+        $display("save: %0d bytes, region of %0d blocks", n, u_core.w_save_nblk);
+        if (u_core.w_save_nblk != 8'((n + 511) / 512)) $fatal(1, "FAIL: the save region");
+        save_ram_check("after the load");
+        if (sd_writes != 0) $fatal(1, "FAIL: the card written at load");
+        save_change();
+        for (int i = 0; i < 20000000 && u_core.w_save_count == 0; i++) @(posedge clk);
+        save_card_check("once quiet", 1);
+        save_change();
+        repeat (100) @(posedge clk);
+        rst_n = 0;                                // BTNC at once: saved before the card is read
+        repeat (1000) @(posedge clk);
+        rst_n = 1;
+        if (u_core.w_ld_rst_n) $fatal(1, "FAIL: the loader did not wait for the save");
+        wait (u_core.w_save_count == 8'd2);
+        for (int w = 0; w < save_words; w++) u_core.u_md_cart.u_ram.mem[w] = 16'h0000;
+        wait_run("after BTNC with a save");
+        save_card_check("BTNC", 2);
+        save_ram_check("read back after BTNC");
+        restart_counts();
+    endtask
+
     initial begin
-        string rom_path, desc_path, ppm;
+        string rom_path, desc_path, ppm, save_path;
         int frames, fd, colours, btnc_at, button_at;
         bit use_sd;
         logic [63:0] m0, m1, m2, m3;
@@ -321,6 +387,7 @@ module s32x_zed_core_tb;
             if (bad != 0) $fatal(1, "FAIL: %0d of %0d ROM bytes wrong in the DDR", bad, k);
             $display("SD: the ROM's %0d bytes are in the DDR", k);
         end
+        if (use_sd && $value$plusargs("SAVE=%s", save_path)) save_test(save_path);
 
         if (btnc_at >= 0) begin
             wait (vframe == btnc_at);
