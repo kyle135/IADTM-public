@@ -833,6 +833,24 @@ default is 1. Shortest system clock period in ns, on the same logic outside the 
 | 4 | 37.444 | 39.189 | 39.924 |
 | Mean | 38.18 | 39.39 | 39.15 |
 
+The slack lost between 2026-12-19 and 2026-12-24 could not be traced to a commit: 36 runs of map
+and par on seven CPU netlists from those days (same logic outside the CPU) all met 40 ns, at 37.0
+to 39.97 ns, and nothing in them separates a change in the core from placement:
+
+| CPU at | Runs | Mean, ns | Standard deviation | Best to worst |
+| --- | --- | --- | --- | --- |
+| `f5126984`, 2026-12-19 | 8 | 38.56 | 0.90 | 37.29 to 39.96 |
+| `12992561`, 2026-12-19 | 4 | 39.69 | 0.23 | 39.40 to 39.95 |
+| `efe77d88`, 2026-12-19 | 4 | 38.14 | 0.74 | 37.60 to 39.19 |
+| `28006fb7`, 2026-12-19 | 8 | 38.81 | 1.16 | 37.00 to 39.97 |
+| `e1eb3c2e`, 2026-12-22 | 4 | 38.92 | 1.04 | 37.59 to 39.96 |
+| `404e8b89`, 2026-12-24 | 4 | 39.39 | 0.61 | 38.61 to 39.91 |
+| `0398e999`, 2026-12-24 | 4 | 39.15 | 0.86 | 38.28 to 39.92 |
+
+A permutation test finds no difference among the seven (p = 0.23), nor between the first and
+`404e8b89` (p = 0.13). A loss of some tenths of a ns would not show in so few runs. One run in four
+came within 0.2 ns of 40 ns, so judge a change to the core by several seeds, not by one build.
+
 `make netlist_check` passes on the CPU of `0398e999` as well.
 
 A seed that suits one netlist need not suit the next: after a change that misses 40 ns,
