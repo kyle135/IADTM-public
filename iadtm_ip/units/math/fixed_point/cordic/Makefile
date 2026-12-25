@@ -8,9 +8,6 @@ UNIT_NAME               := fixed_point
 SUB_NAME                := cordic
 TOP_NAME                := cordic
 LIBRELANE_TOP           := $(TOP_NAME)
-
-# Delay cells stay available to design repair: slow-corner setup slack -0.31 against -0.51 ns without
-LIBRELANE_CONFIG_OVERRIDES := 'EXTRA_EXCLUDED_CELLS=[]'
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/add/inc/add_filelist.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/shift_rotate/inc/shift_rotate_filelist.mk)

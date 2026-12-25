@@ -242,6 +242,9 @@ module cordic
     reg                         r_busy;         // Iterating
     reg  [COUNT_WIDTH-1:0]      r_count;        // Iterations done, 0..ITERATIONS-1
     reg  [4:0]                  r_shift;        // Shift k of this iteration
+    reg  [3:0]                  r_fine;         // r_shift[1:0], one-hot
+    reg  [7:0]                  r_coarse;       // r_shift[4:2], one-hot
+    reg  signed [31:0]          r_elementary;   // e(r_shift)
     reg                         r_repeated;     // Hyperbolic: k = 4 or 13 already repeated
     reg  signed [D-1:0]         r_x;            // Working x
     reg  signed [D-1:0]         r_y;            // Working y
@@ -254,11 +257,11 @@ module cordic
     wire                        w_d_positive;   // d = +1
     wire signed [D-1:0]         w_x_shifted;    // x >>> k
     wire signed [D-1:0]         w_y_shifted;    // y >>> k
-    wire signed [31:0]          w_elementary;   // e(k)
     wire signed [D-1:0]         w_next_x;       // x after this iteration
     wire signed [D-1:0]         w_next_y;       // y after this iteration
     wire signed [31:0]          w_next_z;       // z after this iteration
     wire [4:0]                  w_first_shift;  // k of the first iteration
+    wire [4:0]                  w_next_shift;   // k of the next iteration, or of the first when idle
     wire                        w_repeat;       // Hyperbolic: run this k once more
 
     //-----------------------------------------------------------------------------------
@@ -285,34 +288,61 @@ module cordic
     assign w_initial_y = w_turn ? -$signed(i_y) : $signed(i_y);
     assign w_initial_z = w_turn ? (i_z ^ 32'h8000_0000) : i_z;
 
+    // Arithmetic right shift by {coarse, fine}, both one-hot: two AND-OR levels
+    function automatic signed [D-1:0] shift_right;
+        input signed [D-1:0] v;
+        input [3:0] fine;
+        input [7:0] coarse;
+        reg signed [D-1:0] part;
+        begin
+            part        = '0;
+            shift_right = '0;
+            for (int i = 0; i < 4; i++) part        |= {D{fine[i]}}   & D'(v    >>> i);
+            for (int i = 0; i < 8; i++) shift_right |= {D{coarse[i]}} & D'(part >>> (4 * i));
+        end
+    endfunction
+
+    // a - b or a + b from one adder: the extra low bit carries in the + 1 of the subtraction
+    function automatic signed [D-1:0] add_sub;
+        input signed [D-1:0] a;
+        input signed [D-1:0] b;
+        input                subtract;
+        reg                  unused;
+        {add_sub, unused} = {a, 1'b1} + {b ^ {D{subtract}}, subtract};
+    endfunction
+
+    function automatic [31:0] elementary;       // e(k)
+        input [4:0] k;
+        elementary = IS_CIRCULAR ? atan_bam(k) : IS_HYPERBOLIC ? atanh_q29(k) : linear_q29(k);
+    endfunction
+
     // Direction: rotation follows the sign of z, vectoring the sign of y.
     assign w_d_positive = IS_VECTORING ? r_y[D-1] : ~r_z[31];
 
-    assign w_x_shifted  = r_x >>> r_shift;
-    assign w_y_shifted  = r_y >>> r_shift;
-    assign w_elementary = IS_CIRCULAR   ? atan_bam(r_shift)
-                        : IS_HYPERBOLIC ? atanh_q29(r_shift)
-                        :                 linear_q29(r_shift);
+    assign w_x_shifted  = shift_right(r_x, r_fine, r_coarse);
+    assign w_y_shifted  = shift_right(r_y, r_fine, r_coarse);
 
     generate
         if (IS_CIRCULAR) begin : g_x_circular
-            assign w_next_x = w_d_positive ? (r_x - w_y_shifted) : (r_x + w_y_shifted);
+            assign w_next_x = add_sub(r_x, w_y_shifted, w_d_positive);
         end
         else if (IS_HYPERBOLIC) begin : g_x_hyperbolic
-            assign w_next_x = w_d_positive ? (r_x + w_y_shifted) : (r_x - w_y_shifted);
+            assign w_next_x = add_sub(r_x, w_y_shifted, !w_d_positive);
         end
         else begin : g_x_linear
             assign w_next_x = r_x;
         end
     endgenerate
 
-    assign w_next_y = w_d_positive ? (r_y + w_x_shifted)  : (r_y - w_x_shifted);
-    assign w_next_z = w_d_positive ? (r_z - w_elementary) : (r_z + w_elementary);
+    logic w_unused_z;
+    assign w_next_y = add_sub(r_y, w_x_shifted, !w_d_positive);
+    assign {w_next_z, w_unused_z} = {r_z, 1'b1} + {r_elementary ^ {32{w_d_positive}}, w_d_positive};
 
     // Shift sequence. Hyperbolic starts at k = 1 and runs k = 4 and k = 13 twice.
     assign w_first_shift = IS_HYPERBOLIC ? 5'd1 : 5'd0;
     assign w_repeat      = IS_HYPERBOLIC && !r_repeated
                         && ((r_shift == 5'd4) || (r_shift == 5'd13));
+    assign w_next_shift  = !r_busy ? w_first_shift : w_repeat ? r_shift : r_shift + 5'd1;
 
     //-----------------------------------------------------------------------------------
     // Sequential logic
@@ -322,6 +352,9 @@ module cordic
             r_busy     <= 1'b0;
             r_count    <= '0;
             r_shift    <= '0;
+            r_fine     <= 4'd1;
+            r_coarse   <= 8'd1;
+            r_elementary <= elementary(5'd0);
             r_repeated <= 1'b0;
             r_x        <= '0;
             r_y        <= '0;
@@ -333,11 +366,18 @@ module cordic
         end
         else begin
             o_valid <= 1'b0;
+            // The shift and what the next iteration needs decoded from it, one clock ahead: decoding
+            // r_shift in front of the shifters and adders missed 10 ns at sky130's slow corner.
+            if (r_busy || i_start) begin
+                r_shift      <= w_next_shift;
+                r_fine       <= 4'd1 << w_next_shift[1:0];
+                r_coarse     <= 8'd1 << w_next_shift[4:2];
+                r_elementary <= elementary(w_next_shift);
+            end
             if (!r_busy) begin
                 if (i_start) begin
                     r_busy     <= 1'b1;
                     r_count    <= '0;
-                    r_shift    <= w_first_shift;
                     r_repeated <= 1'b0;
                     r_x        <= w_initial_x;
                     r_y        <= w_initial_y;
@@ -348,13 +388,7 @@ module cordic
                 r_x <= w_next_x;
                 r_y <= w_next_y;
                 r_z <= w_next_z;
-                if (w_repeat) begin
-                    r_repeated <= 1'b1;
-                end
-                else begin
-                    r_repeated <= 1'b0;
-                    r_shift    <= r_shift + 5'd1;
-                end
+                r_repeated <= w_repeat;
                 if (r_count == COUNT_WIDTH'(ITERATIONS-1)) begin
                     r_busy  <= 1'b0;
                     o_valid <= 1'b1;
