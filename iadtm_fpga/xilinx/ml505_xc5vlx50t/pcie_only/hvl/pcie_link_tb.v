@@ -8,8 +8,8 @@
 //  Description:
 //      The PCIe-only image as built (Xilinx's core, with the encrypted models of the hard
 //      block and the GTP) connected over the serial lane to a root port, which is the same
-//      hard block facing the other way (scripts/pcie_root_port.py). ISim only, in plain
-//      Verilog (`make link_check`). It trains the link, then does what a PC does: the
+//      hard block facing the other way (scripts/pcie_root_port.py). Plain Verilog, run in
+//      Questa by `make link_check` (`make link_check_isim` for a licensed ISim). It trains the link, then does what a PC does: the
 //      Set_Slot_Power_Limit message, a configuration read of the IDs, the BARs and the
 //      command register, one memory write and the read back.
 //
@@ -80,21 +80,24 @@ module pcie_link_tb;
     reg  [31:0] cpl_data [0:255];
     reg  [2:0]  cpl_status [0:255];
     reg         cpl_seen [0:255];
-    reg         r_cpl, r_second;
+    reg         cpl_has_data [0:255];       // CplD rather than Cpl
+    reg         r_cpl, r_second, r_has_data;
     reg  [2:0]  r_status;
     integer     n;
     initial begin r_cpl = 0; r_second = 0; for (n = 0; n < 256; n = n + 1) cpl_seen[n] = 1'b0; end
     always @(posedge trn_clk) if (!rsrc_rdy_n) begin
         if (!rsof_n) begin
-            r_cpl    <= (rd[60:56] == 5'h0A);
-            r_status <= rd[15:13];
+            r_cpl      <= (rd[60:56] == 5'h0A);
+            r_has_data <= rd[62];
+            r_status   <= rd[15:13];
             r_second <= 1'b1;
         end
         else if (r_second) begin
             r_second <= 1'b0;
             if (r_cpl) begin
-                cpl_seen[rd[47:40]]   <= 1'b1;
-                cpl_status[rd[47:40]] <= r_status;
+                cpl_seen[rd[47:40]]     <= 1'b1;
+                cpl_has_data[rd[47:40]] <= r_has_data;
+                cpl_status[rd[47:40]]   <= r_status;
                 cpl_data[rd[47:40]]   <= {rd[7:0], rd[15:8], rd[23:16], rd[31:24]};
             end
         end
@@ -122,7 +125,10 @@ module pcie_link_tb;
             k = 0;
             while (!cpl_seen[tag] && k < 1250) begin @(posedge trn_clk); k = k + 1; end     // 20 us
             ok = cpl_seen[tag];
-            if (ok) $display("%9d ns  %0s: status %0d data %h", $time / 1000, what, cpl_status[tag], cpl_data[tag]);
+            if (ok && cpl_has_data[tag])
+                $display("%9d ns  %0s: status %0d data %h", $time / 1000, what, cpl_status[tag], cpl_data[tag]);
+            else if (ok)
+                $display("%9d ns  %0s: status %0d, no data", $time / 1000, what, cpl_status[tag]);
             else begin $display("[FAIL] %9d ns  %0s: no completion", $time / 1000, what); errors = errors + 1; end
         end
     endtask

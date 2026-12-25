@@ -88,11 +88,24 @@ ISE 14.7 (2026-12-19): timing met. The 250 MHz domain has no margin (+0.000 ns s
 
 `make link_check` connects the real core to a root port made from the same hard block, with
 Xilinx's encrypted models, and does what a PC does: slot power message, configuration
-reads and writes, a memory write and read. **It has not produced a result.** It compiles and
-starts in ISim, but the design is over the size limit of ISim's Lite licence, which slows it
-to a standstill (5 s of processor time in 8 minutes, link training not begun). The System
-Edition licence here includes the full ISim only for versions up to 2013.01, and ISE 14.7
-needs 2013.10. It needs Questa (ISE has the models for it, in `secureip/mti`) or a
-licensed ISim. The bench beyond its first microsecond is therefore untested.
+reads and writes, a memory write and read. It runs in Questa (about 35 s): ISE ships the
+models of the hard block (`pcie_internal_1_1`) and the GTP (`gtp_dual_fast`) for it in
+`secureip/mti`, and they compile into a `secureip` library in `build/link`. In ISim
+(`make link_check_isim`) it compiles and starts, but the design is over the size limit of
+ISim's Lite licence, which slows it to a standstill; the System Edition licence here covers
+the full ISim only up to 2013.01, and ISE 14.7 needs 2013.10.
+
+**Result (2026-12-25, Questa 2021.1): it passes.** Both sides reach L0 at about 180 us
+(after one return to Detect each, through Polling and Configuration), the data link layer
+comes up (DL 01, VC 01) and so does the transaction layer; the IDs read `10EE:0007`, BAR0
+sizes to 64 KB, the configuration writes complete, and a memory write to BAR0 reads back.
+So in simulation, against a root port made from the same hard block, flow-control
+initialisation completes: the board's InitFC2 stall does not show here. `host/pcie_probe.py
+--load build/link/link_ep.txt` (and `link_rp.txt`) decodes the recording of that link, a
+reference for the board's: InitFC1 and InitFC2 both ways, then UpdateFC, Acks and the TLPs,
+no Naks, no broken packets, no receiver errors. The bench's limits stand: one design on both
+sides hides a fault they share, and a PC's root port may order or time things differently. A
+link-up limit shorter than training (`LINK_ARGS=+LIMIT_US=100`) fails the bench as it
+should.
 
 **Not run on the board yet.**

@@ -1,7 +1,7 @@
 # Author: Kyle D. Gilsdorf
 # The PCIe-only image for the ML505 (HW-031), in its own build/ directory: nothing here
 # touches the main design's ../build. Targets: check (the benches), link_check (the real
-# core in ISim), bit, program-hs2, clean.
+# core in Questa; link_check_isim in ISim), bit, program-hs2, clean.
 PCIE_ONLY  := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
 BOARD_ROOT := $(abspath $(PCIE_ONLY)/..)
 BUILD_DIR  := $(PCIE_ONLY)/build
@@ -24,7 +24,7 @@ PCIE_BLK_DIR    := $(BUILD_DIR)/pcie_blk
 PCIE_BLK_FILES  := $(shell sed -n '/^PCIE_BLK_FILES := /,/[^\\]$$/p' $(BOARD_ROOT)/Makefile | sed 's/^PCIE_BLK_FILES := //; s/\\$$//')
 B := $(BUILD_DIR)/pcie_only
 
-.PHONY: all bit timing program-hs2 check link_check clean
+.PHONY: all bit timing program-hs2 check link_check link_check_isim clean
 all: bit
 bit: $(B).bit
 
@@ -85,20 +85,44 @@ check: | $(BUILD_DIR)
 	python3 hvl/check_probe_dump.py $(BUILD_DIR)/probe_dump.txt
 	cd $(BUILD_DIR) && set -o pipefail && ./obj_top/sim | tee top_tb.log && grep -q 'SIMULATION PASS' top_tb.log
 
-# The real core against a root port made from it, in ISim with ISE's encrypted models of the
-# hard block and the GTP. Slow: several minutes to elaborate, then a few more to run.
-UNISIMS  := $(XILINX_ISE_HOME)/verilog/src/unisims
-LINK_DIR := $(BUILD_DIR)/link
+# The real core against a root port made from it (scripts/pcie_root_port.py), with ISE's
+# encrypted models of the hard block (pcie_internal_1_1) and the GTP (gtp_dual_fast), in
+# Questa: ISE ships them for it in secureip/mti, and they compile into a secureip library
+# here. UNISIM cells come from ISE's source as they are needed (-y). LINK_ARGS passes
+# plusargs to the bench (+LIMIT_US=n).
+UNISIMS   := $(XILINX_ISE_HOME)/verilog/src/unisims
+LINK_DIR  := $(BUILD_DIR)/link
+LINK_ARGS ?=
+LINK_SECUREIP := $(foreach d,pcie_internal_1_1_mti gtp_dual_fast_mti,$(shell sed 's#$$XILINX#$(XILINX_ISE_HOME)#' $(XILINX_ISE_HOME)/secureip/mti/$(d)/$(d:_mti=)_cell.list.f 2>/dev/null))
+LINK_SOURCES   = $(sort $(addprefix $(PCIE_BLK_DIR)/,$(addsuffix .v,$(PCIE_BLK_FILES))) $(B).v \
+                 $(addprefix $(LINK_DIR)/root_port/,root_port_x1.v pcie_ep_rp.v pcie_top_rp.v PCIE_RP.v) \
+                 $(PCIE_ONLY)/hvl/pcie_link_tb.v $(UNISIMS)/../glbl.v)
 link_check: $(B).v $(PCIE_BLK_DIR)/.probed
+	test -n "$(LINK_SECUREIP)"
 	mkdir -p $(LINK_DIR)
 	python3 scripts/pcie_root_port.py $(PCIE_BLK_DIR) $(UNISIMS)/PCIE_EP.v $(LINK_DIR)/root_port
+	cd $(LINK_DIR) && $(VLIB) secureip > vlib.log && $(VLIB) work >> vlib.log
+	cd $(LINK_DIR) && $(VLOG) -work secureip $(call to_win_list,$(LINK_SECUREIP)) > vlog_secureip.log
+	cd $(LINK_DIR) && $(VLOG) -work work -y $(call to_win,$(UNISIMS)) -y $(call to_win,$(UNISIMS)/../unimacro) +libext+.v \
+		$(call to_win_list,$(LINK_SOURCES)) > vlog.log
+	cd $(LINK_DIR) && $(VSIM) -c -t ps -L secureip work.pcie_link_tb work.glbl $(LINK_ARGS) \
+		-do "onerror {quit -f}; run -all; quit -f" < /dev/null > link_tb.log; true
+	grep -E '^# +[0-9]+ ns|FAIL|PASS' $(LINK_DIR)/link_tb.log | tail -40
+	grep -q 'SIMULATION PASS' $(LINK_DIR)/link_tb.log && ! grep -qE '\*\* (Error|Fatal)' $(LINK_DIR)/link_tb.log
+
+# The same bench in ISim. It compiles and starts, but the design is over the size limit of
+# ISim's Lite licence, which slows it to a standstill; kept for a licensed ISim.
+LINK_ISIM_DIR := $(BUILD_DIR)/link_isim
+link_check_isim: $(B).v $(PCIE_BLK_DIR)/.probed
+	mkdir -p $(LINK_ISIM_DIR)
+	python3 scripts/pcie_root_port.py $(PCIE_BLK_DIR) $(UNISIMS)/PCIE_EP.v $(LINK_ISIM_DIR)/root_port
 	printf 'verilog work "%s"\n' $(addprefix $(PCIE_BLK_DIR)/,$(addsuffix .v,$(PCIE_BLK_FILES))) $(B).v \
-		$(addprefix $(LINK_DIR)/root_port/,root_port_x1.v pcie_ep_rp.v pcie_top_rp.v PCIE_RP.v) \
-		$(PCIE_ONLY)/hvl/pcie_link_tb.v $(UNISIMS)/../glbl.v | sort -u > $(LINK_DIR)/link.prj
-	cd $(LINK_DIR) && export XILINX=$(XILINX_ISE_HOME) COMPILER_PATH=$(PCIE_ONLY)/scripts/isim_cc PATH=$(ISE_BIN):$$PATH && unset LD_LIBRARY_PATH && \
+		$(addprefix $(LINK_ISIM_DIR)/root_port/,root_port_x1.v pcie_ep_rp.v pcie_top_rp.v PCIE_RP.v) \
+		$(PCIE_ONLY)/hvl/pcie_link_tb.v $(UNISIMS)/../glbl.v | sort -u > $(LINK_ISIM_DIR)/link.prj
+	cd $(LINK_ISIM_DIR) && export XILINX=$(XILINX_ISE_HOME) COMPILER_PATH=$(PCIE_ONLY)/scripts/isim_cc PATH=$(ISE_BIN):$$PATH && unset LD_LIBRARY_PATH && \
 		fuse -incremental -prj link.prj -L unisims_ver -L secureip -L unimacro_ver work.pcie_link_tb work.glbl -o link.exe > fuse.log 2>&1 && \
 		echo 'run all' > run.tcl && ./link.exe -tclbatch run.tcl > link_tb.log 2>&1
-	grep -q 'SIMULATION PASS' $(LINK_DIR)/link_tb.log
+	grep -q 'SIMULATION PASS' $(LINK_ISIM_DIR)/link_tb.log
 
 clean:
 	rm -rf $(BUILD_DIR)

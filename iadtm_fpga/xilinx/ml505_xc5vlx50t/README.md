@@ -725,6 +725,12 @@ complete.
 yet run on the board. The `l0_dll_vc_status` = 0 above may mean nothing: in v1.13 that pin of
 the hard block is not connected. The new image connects it.
 
+**2026-12-25:** its `make link_check` now runs in Questa and passes: the core as built,
+against a root port made from the same hard block with Xilinx's encrypted models, trains to
+L0, completes flow-control initialisation and answers configuration and memory requests. The
+stall is therefore not reproduced in simulation; the recording of that simulated link is a
+reference for the board's ([`pcie_only/`](pcie_only/README.md)).
+
 ## Board bench
 
 `make board_check` (also `make verilator_all`) runs `hvl/ml505_board_tb.sv` in Verilator
