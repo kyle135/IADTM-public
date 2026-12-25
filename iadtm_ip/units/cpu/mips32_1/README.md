@@ -2471,6 +2471,22 @@ the same steps, against the `FAST_ADD = 1` row:
   out like the FPRs, and an FP compare's condition has its two clocks. Neither set a figure of the first row.
 - **The global route** leaves 611 overflows, against 26. One placement run each, so small differences mean little.
 
+**With the ASID match and the Watch compare registered, rev 7.96** (2026-12-25): `asic_top` at `61e89a5d`,
+which also has the FP branch fix of rev 7.95, the same steps:
+
+| Build | Mapped, typical / slow | Placed, estimated wires, typical / slow | Global route, typical / slow | Cache reads, global route, typical / slow |
+|-------|------------------------|------------------------------------------|------------------------------|-------------------------------------------|
+| `95283ae1` | 11.99 / 25.20 ns | 10.86 / 20.15 ns | 11.28 / 22.59 ns | 8.0 / 15.6 ns |
+| `61e89a5d` | 12.29 / 23.85 ns | 10.24 / 19.56 ns | 11.46 / 21.54 ns | 8.6 / 15.6 ns |
+
+- **It still misses 10 ns, and the routed typical figure is no better.** Both paths are gone: placed, nothing
+  from CP0's registers takes over 8.3 ns, nor from the data address over 6.9 ns.
+- **The slowest path is now in the wires.** The fetch address through the instruction TLB to core 3's I-cache
+  SRAM takes 8.6 ns placed and 11.5 ns routed, on small cells with long wires. The global route leaves 2,214
+  overflows, against 611, and nothing repairs timing after it. The placed figure comes from an MFC1's FPU
+  register number, through the register file, into the ALU result.
+- One placement run each, so small differences mean little.
+
 ### 9.3 Place and Route (FPGA)
 
 The core alone, placed and routed on the ZedBoard's XC7Z020-1 with Vivado 2024.2 on 2026-12-24
