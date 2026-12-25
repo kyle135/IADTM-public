@@ -73,8 +73,11 @@ LIBRELANE_EXTRA_VERILOG_MODELS := $(abspath syn/blackbox_stubs.sv)
 # \u0020 is a JSON space, as Make splits this list at spaces.
 # alu_fast_add stays a module of its own: flattened, its prefix tree would be rebuilt as a ripple
 # chain. The runner's normalized Verilog drops the attribute that says so in the RTL.
+# The library's 3- and 4-input ORs take 0.4 to 0.7 ns, against 0.15 to 0.2 for a NAND of two NORs, and
+# mapping for area puts them on the slowest paths, so they are left out.
 LIBRELANE_CONFIG_OVERRIDES ?= 'SYNTH_STRATEGY="AREA\u00203"' \
-    'SYNTH_KEEP_HIERARCHY_MODULES=["alu_fast_add*"]'
+    'SYNTH_KEEP_HIERARCHY_MODULES=["alu_fast_add*"]' \
+    'EXTRA_EXCLUDED_CELLS=["sky130_fd_sc_hd__or3*","sky130_fd_sc_hd__or4*"]'
 
 #---------------------------------------------------------------------------------------
 # SRAM_MACROS = 1 (default): the L1 caches' tags and data are OpenRAM macros
