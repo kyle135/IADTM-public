@@ -258,11 +258,13 @@ hardware that is only roughly right fails again at a later gate.
 - [x] The last-result latch that sends some `cvt.s` and `cvt.d` to software
       ([FPU test](doc/prom_analysis.md#fpu-test)): `FPA_R2010 = 1` in `mips32_1`, checked
       against the model on random programs (`make verilator_r2010_check`).
-- [ ] Three cases where the core follows the R3010 manual and the model does not: a quiet NaN
-      operand (the core passes it on; the model traps), an invalid operation on infinities
-      with its trap off (the core traps; the model writes a NaN), and MOV (the core keeps
-      Cause; the model clears it). The PROM's FPU test passes on both, so it does not tell
-      which is right; IRIX or R2010 documentation would have to.
+- [ ] Operands on which the core and the model still differ, checked against documents on
+      2026-12-25 ([what they say](doc/prom_analysis.md#where-core-and-model-differ)). Nothing
+      is changed yet. The PROM's FPU test passes on both, so it settles none of them.
+      - Invalid operation: the documents support the core. The model needs the fix.
+      - Quiet NaN operand: they lean towards the model (Unimplemented), but not conclusively.
+      - MOV: they lean towards the model on Cause (cleared) and towards the core on NaNs
+        (copied, no trap).
 - [x] The PROM's FPU test passes on the core (Gate 6, `make prom_check`).
 
 ### Gate 6 - System top level
@@ -461,3 +463,4 @@ Gate 10's disk controller is in that image, simulated with a card model. Gates 1
 | 0.15 | 2026-12-21 | `94be114` | Gate 6: the NVRAM and its DS1215 clock in RTL (`hdl/ip4_nvram.sv`), checked against `ip4sim.py` with `make nvram_check`. |
 | 0.14 | 2026-12-21 | `6ca6e0c` | Gate 6: the local I/O registers and the CPU interrupt lines in RTL (`hdl/ip4_lio.sv`), checked against `ip4sim.py` with `make lio_check`. |
 | 0.13 | 2026-12-22 | `776c90e` | Gate 6 started: RTL for the SCN2681 serial chip and the 8254 timer, each with its own bench; the rest of the board listed. |
+| 0.14 | 2026-12-25 | _pending_ | Gate 5: the operands on which the core's FPU and the model differ, listed and checked against MIPS and IDT documents ([table](doc/prom_analysis.md#where-core-and-model-differ)). No code changed. |

@@ -150,6 +150,32 @@ first version of this model failed this one at entry 172. What the table establi
 The last-result latch is inferred from these entries, not from a data sheet; an R2010
 manual or a real IP4 would confirm it.
 
+### Where Core and Model Differ
+
+`mips32_1` with `FPA_R2010 = 1` follows `r3010_ref.py`; `ip4sim.py` differs from it on the
+operands below. They were found by running both on every pair of zero, 1.5, the infinities,
+a denormal and both kinds of NaN, in S and D, with the V trap off and on, for ADD, SUB, MUL,
+DIV, ABS, MOV, NEG, C.EQ, C.LT and the CVTs from S and D. The PROM's test passes on both.
+
+| Case | Core | Model | Documents |
+|---|---|---|---|
+| Invalid operation on infinities (inf - inf, 0 * inf, inf / inf), V trap off | E, no result | V, writes a NaN | **Core.** [A] table 6.9 gives E, and page 6-39 says the FPA "always signals an Unimplemented exception because it does not create the NaN" |
+| 0 / 0, V trap on | V | E | **Core.** [A] table 6.9: V when the trap is enabled |
+| Signalling NaN operand, V trap on | V | E | **Leans to the core.** [A] table 6.9 gives V, but page 6-40 lists any NaN operand under E |
+| Quiet NaN operand in arithmetic, ABS, NEG or a compare | Passed on, or compared as unordered; V if a signalling compare or CVT.W with the V trap on | E | **Leans to the model.** [A] page 6-40 lists "Not-a-Number (NaN) Operand" under E, and [B] counts "source quiet NaN" among the causes of floating-point interrupts. Against: the note in [A] table 6.9, "quiet NaN source produces quiet NaN result" |
+| MOV: Cause | Kept | Cleared | **Leans to the model.** [C] page 6-14: the exception field is loaded by each floating-point operation "excluding loads, stores, and unformatted moves"; MOV.S and MOV.D are formatted |
+| MOV of a NaN or denormal | Copied | E | **Leans to the core for NaNs.** [A] page 6-39: MOV "is not considered to be an arithmetic operation", so a signalling NaN is not invalid there. Nothing found on denormals |
+
+- [A] IDT 79R3081 Hardware User's Manual, Rev 1.2, 1992: an R3010-class FPA, not an R2010.
+- [B] MIPS RISC/os Programmer's Reference Manual, Volume II, `fpi(3)`, February 1989. It
+  cites the R2010 architecture document, but covers the R2360 board too and does not say
+  which unit raises which interrupt.
+- [C] MIPS Assembly Language Programmer's Guide, May 1989: the architecture, not one chip.
+  Page 6-17 also allows E for NaN operands, as an option.
+
+All three are on bitsavers. None is the "R2010 Floating Point Coprocessor Architecture"
+that [B] cites; that document, or a test on a real R2010, would settle the rest.
+
 ## SCSI
 
 `tools/scsi.py` models the WD33C93 a whole SCSI exchange at a time: a Select-and-Transfer
