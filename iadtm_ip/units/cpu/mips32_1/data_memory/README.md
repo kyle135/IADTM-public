@@ -43,6 +43,7 @@ The `data_memory` module is the data-side memory controller for the mips32_1 CPU
 | `rst_n` | Input | 1 | Asynchronous reset, active-low |
 | `ll_invalidate` | Input | 1 | Another master's store completed: clear the LL link |
 | `memory_op_code` | Input | 6 | Instruction opcode (from `mips32_1_hdl_pkg`) |
+| `memory_op_class` | Input | 3 | The opcode decoded beforehand: {SC, a word that must be aligned, a halfword}. Used with `ADDRESS_PIPE = 1` only |
 | `memory_address` | Input | A | Physical address (after the DMMU) |
 | `memory_cacheable` | Input | 1 | That address is cacheable (HPROT[3]) |
 | `memory_write_data` | Input | D | Store data from register file (GPR[rt]) |

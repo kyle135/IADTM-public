@@ -32,7 +32,7 @@ module data_memory_phase_tb;
         .i_clk(clk),
         .i_rst_n(rst_n),
         .ll_invalidate(1'b0),
-        .memory_op_code(memory_op_code),
+        .memory_op_code(memory_op_code), .memory_op_class(3'b000),
         .memory_address(memory_address),
         .memory_cacheable(1'b0),
         .memory_write_data(memory_write_data),

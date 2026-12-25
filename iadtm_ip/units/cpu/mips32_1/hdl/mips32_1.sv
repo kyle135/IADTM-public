@@ -456,6 +456,7 @@ module mips32_1
     wire         ex_z_val;              // GPR zero flag
     // Memory Stage                     //------------------------------------------------
     wire [  5:0] memory_op_code;        // instruction opcode for memory unit
+    wire [  2:0] memory_op_class;       // ...decoded: {SC, aligned word, halfword}
     wire [A-1:0] memory_address;        // Memory virtual address
     wire [A-1:0] memory_phys_address;   // Memory physical address (after MMU)
     wire [D-1:0] memory_write_data;     // Memory Write Data (GPR[rt])
@@ -519,6 +520,7 @@ module mips32_1
     reg  [  4:0]  ex_cop2_adr;          // EX: CP2 register number
     reg  [D-1:0]  ex_cop2_wdata;        // EX: MTC2/CTC2 data (GPR[rt], forwarded)
     reg  [ 24:0]  ex_cop2_cmdf;         // EX: command field
+    wire          fpr_hold;             // An MFC1 or SWC1 waits in EX to read its FPR again (READ_STAGE)
     wire          cop2_hold;            // A CP2 instruction waits in EX while CP2 is busy
     //                                  //-----------------------------------------------
     reg           ex_fp_en;              // FP arithmetic instruction enable
@@ -536,6 +538,7 @@ module mips32_1
     wire         cp0_usable;            // CP0 available
     wire         cp0_interrupt_pending; // CP0 has a pending, enabled HW/SW interrupt
     wire [D-1:0] cp1_rdata;             // CP1 FPR read data → WB mux
+    wire         cp1_rd_wait;           // It is being read again (READ_STAGE)
     wire         cp1_ready;             // CP1 result ready
     wire         cp1_hold;              // CP1: hold the FP arithmetic op in EX
     reg          ex_first;              // EX holds an instruction in its first EX cycle
@@ -653,6 +656,7 @@ module mips32_1
     wire         wb_l_val;              // Special Purpose Register Lo Valid
     // EX-Stage Memory Pipeline Regs    //-----------------------------------------------
     reg  [  5:0] ex_mem_op_code;        // EX: memory opcode
+    reg  [  2:0] ex_mem_op_class;       // EX: the same decoded: {SC, aligned word, halfword}
     reg  [A-1:0] ex_mem_address;        // EX: effective address (GPR[rs] + sign_ext(offset))
     reg  [D-1:0] ex_mem_write_data;     // EX: store data (GPR[rt])
     reg  [D-1:0] ex_mem_reg_data;       // EX: current register value for LWL/LWR merge
@@ -1468,6 +1472,9 @@ module mips32_1
     // R3000A: reserved instructions make no access and change no coprocessor state
     wire rd_r3k_ri = R3000A && rd_ri_r3k;
 
+    // The FPR an LWC1, SWC1 or a move to or from CP1 names
+    wire [O-1:0] cp1_rd_adr_n = (rd_is_lwc1 || rd_is_swc1) ? rd_instruction[20:16] : rd_cp1_adr;
+
     // ── EX-stage memory pipeline register ──────────────────────────────────────────────
     // Captures the RD-stage memory decode one clock later so it aligns with the
     // ALU's registered EX outputs.  Held (not advanced) while data_memory is stalling.
@@ -1480,6 +1487,7 @@ module mips32_1
     always @(posedge i_clk) begin
         if (!i_rst_n || ex_flush) begin
             ex_mem_op_code    <= 6'b0;
+            ex_mem_op_class   <= 3'b0;
             ex_mem_address    <= {A{1'b0}};
             ex_mem_write_data <= {D{1'b0}};
             ex_mem_reg_data   <= {D{1'b0}};
@@ -1579,6 +1587,10 @@ module mips32_1
         end
         else if (!ex_hold) begin
             ex_mem_op_code    <= rd_op;             //
+            ex_mem_op_class   <= {rd_op == SC_OP,
+                                  (rd_op == LW_OP) || (rd_op == SW_OP) || (rd_op == LL_OP) || (rd_op == SC_OP)
+                                  || (rd_op == LWC1) || (rd_op == SWC1) || (rd_op == LWC2) || (rd_op == SWC2),
+                                  (rd_op == LH_OP) || (rd_op == LHU_OP) || (rd_op == SH_OP)};
             ex_mem_address    <= rd_mem_address;    //
             ex_mem_write_data <= fwd_b_dat;         // GPR[rt] — store data (forwarded)
             ex_mem_reg_data   <= rd_merge_dat;      // GPR[rt] — LWL/LWR merge base (forwarded)
@@ -1600,7 +1612,7 @@ module mips32_1
             ex_cp1_we         <= rd_is_mtc1  && !rd_cpu_unusable;
             ex_cp1_hi_we      <= rd_is_mthc1 && !rd_cpu_unusable;
             ex_cp1_hi_read    <= rd_is_mfhc1;
-            ex_cp1_adr        <= (rd_is_lwc1 || rd_is_swc1) ? rd_instruction[20:16] : rd_cp1_adr;
+            ex_cp1_adr        <= cp1_rd_adr_n;
             ex_cp1_wdata      <= fwd_b_dat;
             ex_cp1_mfc        <= rd_is_mfc1 || rd_is_mfhc1;
             ex_cp1_lwc1       <= rd_is_lwc1 && !rd_cpu_unusable;
@@ -2288,6 +2300,7 @@ module mips32_1
 
     // ── Memory interface connections ────────────────────────────────────────────────────
     assign memory_op_code    = ex_mem_op_code;
+    assign memory_op_class   = ex_mem_op_class;
     assign memory_address    = ex_mem_address;    // virtual — fed to u_dmmu
     assign memory_write_data = (ex_cp1_swc1 && ex_mem_write) ? cp1_rdata
                              : (ex_cop2_swc2 && ex_mem_write) ? i_cop2_rdat : ex_mem_write_data;
@@ -2344,7 +2357,9 @@ module mips32_1
     // access does not go out (a TLB miss, a data breakpoint). The data trap and the TLB
     // exceptions wait on it: an address error outranks both (MIPS32 PRA table 6.1; the
     // R3081 manual's table 6.7). The op codes are data_memory's alignment list.
-    wire ex_misalign = (((ex_mem_op_code == LH_OP) || (ex_mem_op_code == LHU_OP)
+    wire ex_misalign = APIPE ? ((ex_mem_op_class[0] && memory_address[0])
+                                || (ex_mem_op_class[1] && (memory_address[1:0] != 2'b00)))
+                     : (((ex_mem_op_code == LH_OP) || (ex_mem_op_code == LHU_OP)
                          || (ex_mem_op_code == SH_OP)) && memory_address[0])
                      || (((ex_mem_op_code == LW_OP) || (ex_mem_op_code == SW_OP)
                           || (ex_mem_op_code == LL_OP) || (ex_mem_op_code == SC_OP)
@@ -2376,9 +2391,11 @@ module mips32_1
     // Named here they would only lengthen the path to the bus.
     wire ex_access_stop;            // assigned with the exceptions below
     assign memory_read       = ex_mem_read  && d_paddr_valid && !cop2_hold && !ex_access_stop && !ex_drseg;
-    assign memory_write      = ex_mem_write && d_paddr_valid && !cop2_hold && !(ex_isc_store && !R3K_CACHES)
+    assign memory_write      = ex_mem_write && d_paddr_valid && !cop2_hold && !fpr_hold && !(ex_isc_store && !R3K_CACHES)
                                && !ex_access_stop && !ex_drseg;
-    wire ex_mem_sc = ex_mem_write && (ex_mem_op_code == SC_OP);
+    // With ADDRESS_PIPE the opcode is decoded in RD (ex_mem_op_class): whether EX holds an SC
+    // picks the value forwarded to RD, with the ALU or the branch behind it.
+    wire ex_mem_sc = ex_mem_write && (APIPE ? ex_mem_op_class[2] : (ex_mem_op_code == SC_OP));
     // ── Registered data translation (ADDRESS_PIPE) ───────────────────────────────────────
     // Without it one clock holds the data TLB, the bus address, SC's link compare, the stall
     // and the result forwarded to RD's operands. With it a load or store is held in EX
@@ -2466,7 +2483,7 @@ module mips32_1
     // until then its operands do not matter, and the hold is known late (the Watch and
     // breakpoint compares gate the access, and the access makes the stall).
     wire   wb_c_fwd  = APIPE ? (wb_c_rest | wb_c_load | ex_mem_sc) : wb_c_any;
-    assign wb_c_val = wb_c_any && !exception_taken;
+    assign wb_c_val = wb_c_any && !exception_taken && !fpr_hold;   // (an MFC1 waiting has the old value)
     // data_memory always returns sign/zero-extended, LSB-justified data:
     //   LB/LBU  → {{24{sign/0}}, byte}  in [7:0]  regardless of byte address
     //   LH/LHU  → {{16{sign/0}}, half}  in [15:0] regardless of halfword address
@@ -3122,7 +3139,7 @@ module mips32_1
                 .i_rst_n             ( i_rst_n             ), // [I][1] Active-low reset
                 .i_srst              ( exc_srst            ), // [I][1] Soft reset taken
                 .i_dr_rd             ( ex_drseg && ex_mem_read ), // [I][1] drseg load in EX
-                .i_dr_wr             ( ex_drseg && ex_mem_write && ex_valid && !exception_req ), // [I][1] drseg store commits
+                .i_dr_wr             ( ex_drseg && ex_mem_write && ex_valid && !exception_req && !fpr_hold ), // [I][1] drseg store commits
                 .i_dr_addr           ( memory_address[19:0] ), // [I][20] Offset in drseg
                 .i_dr_wdata          ( memory_write_data   ), // [I][32] Store data
                 .o_dr_rdata          ( ej_dr_rdata         ), // [O][32] Load data
@@ -3136,7 +3153,7 @@ module mips32_1
                 .i_ib_commit         ( ej_ib_commit        ), // [I][1] It is taken or leaves EX
                 .o_ib_brk            ( ej_ib_brk           ), // [O][1] Take DIB
                 .i_db_load           ( ej_db_eval && ex_mem_read  ), // [I][1] A load to compare
-                .i_db_store          ( ej_db_eval && ex_mem_write ), // [I][1] A store to compare
+                .i_db_store          ( ej_db_eval && ex_mem_write && !fpr_hold ), // [I][1] A store to compare
                 .i_db_op             ( memory_op_code      ), // [I][6] Its opcode (byte lanes)
                 .i_db_va             ( memory_address      ), // [I][32] Its virtual address
                 .i_db_wdata          ( memory_write_data   ), // [I][32] Store data (rt)
@@ -3267,7 +3284,14 @@ module mips32_1
     assign exc_bd           = ex_in_delay_slot;
     // MIPS16e: a delay slot's EPC is its jump (ex_prev_pc; JAL is 4 bytes, JR 2), and bit 0
     // of EPC is the ISA mode
-    assign exc_epc          = (ex_in_delay_slot ? (ex_is16 ? ex_prev_pc : (ex_pc - 32'd4)) : ex_pc)
+    // FAST_ADD: the 4 is taken off in three groups of ten bits, each borrowing when the ones
+    // below it are all zero; one long borrow chain here was the slow corner's slowest path.
+    wire         pc_z0 = (ex_pc[11:2] == 10'd0), pc_z1 = (ex_pc[21:12] == 10'd0);
+    wire [A-1:0] pc_m4 = !FAST_ADD ? (ex_pc - 32'd4)
+                       : {(pc_z0 && pc_z1) ? (ex_pc[31:22] - 10'd1) : ex_pc[31:22],
+                          pc_z0 ? (ex_pc[21:12] - 10'd1) : ex_pc[21:12],
+                          ex_pc[11:2] - 10'd1, ex_pc[1:0]};
+    assign exc_epc          = (ex_in_delay_slot ? (ex_is16 ? ex_prev_pc : pc_m4) : ex_pc)
                               | {{(A-1){1'b0}}, ex_is16};
     always @(posedge i_clk or negedge i_rst_n)
         if (!i_rst_n)                 ex_prev_pc <= {A{1'b0}};
@@ -3333,7 +3357,11 @@ module mips32_1
                            && !r_dint_pend                                  // and DINT (EJTAG)
                            && !(EJ && ej_brk && !cp0_debug_dm);             // and EjtagBrk
     assign o_sleep       = wait_hold;
-    assign ex_hold       = memory_stall | w_div_hold | w_mul_hold | cp1_hold | cop2_hold | wait_hold | sb_hold | tw_hold;
+    // FP_CMP_STAGE with ADDRESS_PIPE: an MFC1 or MFHC1 whose FPR the instruction ahead of it wrote
+    // waits one clock to read it again. An SWC1 is in its translation clock then anyway,
+    // but EJTAG's data breakpoints and registers want its data in that clock.
+    assign fpr_hold      = cp1_rd_wait && (ex_cp1_mfc || EJ);
+    assign ex_hold       = memory_stall | w_div_hold | w_mul_hold | cp1_hold | fpr_hold | cop2_hold | wait_hold | sb_hold | tw_hold;
 
     // ── Coprocessor 2 port ──────────────────────────────────────────────────────────────
     // A move to CP2 or a command acts in the cycle its instruction leaves EX without an
@@ -3746,6 +3774,7 @@ module mips32_1
         // CPU Pipeline Interface                     // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
         .memory_op_code      ( memory_op_code      ), // [I][6] instruction opcode
+        .memory_op_class     ( memory_op_class     ), // [I][3] ...decoded (ADDRESS_PIPE)
         .memory_address      ( memory_phys_address ), // [I][A] Physical Memory Address (after DMMU)
         .memory_cacheable    ( memory_phys_cacheable ), // [I][1] Address is cacheable (HPROT[3])
         .memory_write_data   ( memory_write_data   ), // [I][D] Store data (GPR[rt])
@@ -4028,9 +4057,10 @@ module mips32_1
     // inputs and nothing ever written, it folds to constants under the same names.
     wire [D-1:0] cp1_rdata_fpu, cp1_ctrl_rdata_fpu;
     wire [7:0]   cp1_fcc_fpu;
-    wire         cp1_ready_fpu, cp1_hold_fpu, cp1_usable_fpu, cp1_fp_except_fpu;
+    wire         cp1_ready_fpu, cp1_hold_fpu, cp1_usable_fpu, cp1_fp_except_fpu, cp1_rd_wait_fpu;
     wire         cp1_fpa_int_fpu;
     assign cp1_rdata      = FPU_ENABLE ? cp1_rdata_fpu      : {D{1'b0}};
+    assign cp1_rd_wait    = FPU_ENABLE ? cp1_rd_wait_fpu    : 1'b0;
     assign cp1_ctrl_rdata = FPU_ENABLE ? cp1_ctrl_rdata_fpu : {D{1'b0}};
     assign cp1_fcc        = FPU_ENABLE ? cp1_fcc_fpu        : 8'd0;
     assign cp1_ready      = FPU_ENABLE ? cp1_ready_fpu      : 1'b1;
@@ -4047,7 +4077,8 @@ module mips32_1
         .O                   ( O                   ), // FPR address width: 5 bits (no sel field)
         .R3000A              ( R3000A              ), // R3010 FPA behaviour
         .R2010               ( FPA_R2010           ), // ...or the R2010's
-        .CMP_STAGE           ( FP_CMP_STAGE        )) // C.cond, ABS and NEG in two clocks
+        .CMP_STAGE           ( FP_CMP_STAGE        ), // C.cond, ABS and NEG in two clocks
+        .READ_STAGE          ( FP_CMP_STAGE && APIPE )) // MFC1's and SWC1's FPR read in RD
     u_coprocessor_1                                   //---------------------------------
     (   //--------------------------------------------//---------------------------------
         // Global Signals                             // Direction, Size & Description(s)
@@ -4064,6 +4095,11 @@ module mips32_1
         .cp1_addr            ( FPU_ENABLE ? ex_cp1_adr : {O{1'b0}} ), // [I][O] FPR address: instr[15:11] (fs)
         .cp1_wdata           ( FPU_ENABLE ? cp1_core_wdata : {D{1'b0}} ), // [I][D] FPR write data (GPR[rt] or memory)
         .cp1_rdata           ( cp1_rdata_fpu       ), // [O][D] FPR read data → write-back mux (MFC1)
+        .cp1_rd_move         ( FPU_ENABLE && !ex_hold ), // [I][1] RD's instruction goes to EX
+        .cp1_rd_addr         ( FPU_ENABLE ? cp1_rd_adr_n : {O{1'b0}} ), // [I][O] ...with this FPR address
+        .cp1_rd_hi_read      ( FPU_ENABLE && rd_is_mfhc1 ), // [I][1] ...and MFHC1 select
+        .cp1_ex_read         ( FPU_ENABLE && (ex_cp1_mfc || ex_cp1_swc1) ), // [I][1] EX reads an FPR
+        .cp1_rd_wait         ( cp1_rd_wait_fpu     ), // [O][1] cp1_rdata is read again in this clock
         .cp1_ready           ( cp1_ready_fpu       ), // [O][1] CP1 result ready
         .cp1_hold            ( cp1_hold_fpu        ), // [O][1] Hold the FP arithmetic op in EX
         .cp1_usable          ( cp1_usable_fpu      ), // [O][1] CP1 available (Status.CU1)

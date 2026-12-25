@@ -39,7 +39,9 @@ module uart_timing_generator
 #(  //--------------------------------------//---------------------------------
     // Parameters                           // Descriptions
     //--------------------------------------//---------------------------------
-    parameter int CLK_FREQ = 100_000_000    // Clock frequency in Hz
+    parameter int CLK_FREQ = 100_000_000,   // Clock frequency in Hz
+    parameter bit RATE_PIPE = 1'b0          // 1: the rate's multiply has a clock of its own; a
+                                            // new configuration takes effect one clock later
 )  (//--------------------------------------//---------------------------------
     // Global Signals                       //
     //--------------------------------------//---------------------------------
@@ -75,7 +77,9 @@ module uart_timing_generator
     //-------------------------------------------------------------------------
     // Local Nets
     //-------------------------------------------------------------------------
-    wire [36:0]    w_step_req;               // 2 x baud_rate x oversample factor
+    wire [36:0]    w_step_mul;               // 2 x baud_rate x oversample factor
+    reg  [36:0]    r_step_mul;               // The same, registered (RATE_PIPE)
+    wire [36:0]    w_step_req;               // The one in use
     wire [AW-1:0]  w_step;                   // w_step_req, at most one toggle per clock
     wire           w_wrap;                   // Accumulator reaches CLK_FREQ: toggle
 
@@ -86,7 +90,8 @@ module uart_timing_generator
     //-------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
     //-------------------------------------------------------------------------
-    assign w_step_req = {5'd0, baud_rate} * (oversampling_mode ? 37'd26 : 37'd32);
+    assign w_step_mul = {5'd0, baud_rate} * (oversampling_mode ? 37'd26 : 37'd32);
+    assign w_step_req = RATE_PIPE ? r_step_mul : w_step_mul;
     assign w_step     = (w_step_req > {5'd0, FREQ}) ? FREQ[AW-1:0] : w_step_req[AW-1:0];
     // r_acc + r_step >= CLK_FREQ, compared without the add.
     assign w_wrap     = (r_acc >= r_gap);
@@ -94,6 +99,10 @@ module uart_timing_generator
     //-------------------------------------------------------------------------
     // Sequential Logic
     //-------------------------------------------------------------------------
+    always @(posedge clk or negedge rst_n)
+        if (!rst_n) r_step_mul <= '0;
+        else        r_step_mul <= w_step_mul;
+
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             r_step <= '0;

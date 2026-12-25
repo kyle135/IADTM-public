@@ -12,7 +12,8 @@ Current content:
   `oversampling_mode` into the `tx_clk`/`rx_clk` oversample clocks (16 or 13 ticks per
   bit). A phase accumulator sets the rate, so the average baud rate is exact and every
   tick period is `CLK_FREQ / (oversample × baud)` rounded down or up: a frame is never
-  more than one clock off. A new rate applies on the next clock. The tick rate tops out
+  more than one clock off. A new rate applies on the next clock, or one later with
+  `RATE_PIPE = 1` (default 0), which gives the rate's multiply a clock of its own. The tick rate tops out
   at one tick every two clocks, and `baud_rate` 0 stops the clocks.
 - `hdl/uart_transmitter.sv` (5–8 data bits, 1 or 2 stop bits, optional even/odd parity via
   `parity_en` / `parity_odd`). After `transmit` the line stays high until the next `tx_clk`

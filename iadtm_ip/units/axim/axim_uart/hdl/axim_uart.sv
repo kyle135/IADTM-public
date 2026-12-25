@@ -28,7 +28,8 @@ module axim_uart
     parameter int         AXC =  3,          // Read/Write Cache flags bus width in bits
     parameter int         AXD = 64,          // Read/Write Data bus width in bits
     parameter int         AXB = AXD/8,       // Write Byte strobe bus width in bits
-    parameter int         AXR =  2           // Read/Write Response
+    parameter int         AXR =  2,          // Read/Write Response
+    parameter bit         RATE_PIPE = 1'b0   // 1: the timing generator's multiply has its own clock
 )  (//---------------------------------------//------------------------------------------
     // AXI Memory Mapped Interface           // Descriptions
     //---------------------------------------//------------------------------------------
@@ -343,7 +344,8 @@ module axim_uart
     #(  //-----------------------------------------//------------------------------------
         // Parameters                              // Descriptions
         //-----------------------------------------//------------------------------------
-        .CLK_FREQ           ( CLK_FREQ          )) // Clock frequency in Hz
+        .CLK_FREQ           ( CLK_FREQ          ), // Clock frequency in Hz
+        .RATE_PIPE          ( RATE_PIPE         )) // The rate's multiply in a clock of its own
     u_AXIM_UART_TimingGenerator                    //------------------------------------
     (   //-----------------------------------------//------------------------------------
         // Global Signals                          // Direction, Size & Descriptions

@@ -60,6 +60,8 @@ outside the map below decode as `SLVERR` with no register side effect.
 - `uart_timing_generator` keeps the average baud rate exact, with each bit within one
   clock of `CLK_FREQ / BAUD`. The fastest rate is a tick every two clocks,
   `CLK_FREQ / 32` at 16× or `CLK_FREQ / 26` at 13×; a higher `BAUD` runs at that rate.
+  `RATE_PIPE = 1` (default 0; `asic_top` sets it) registers the rate's multiply, so a new
+  `BAUD` or oversampling mode takes effect one clock later.
 - Back-to-back RX bytes without an intervening `RXDATA` read set `STATUS.rx_overrun`
   (cleared via `CTRL[9]`); the newer byte overwrites the stale one in `RXDATA`.
 

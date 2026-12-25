@@ -90,6 +90,11 @@ Implemented in [`hdl/coprocessor_1.sv`](hdl/coprocessor_1.sv):
 11. `CMP_STAGE = 1` (either mode; the core's `FP_CMP_STAGE`): the operand classes, the
    compare results and the R2010 latch's match are registered, so C.cond, ABS and NEG are
    held in EX for a second clock. Results, FCSR and traps are the same.
+12. `READ_STAGE = 1` (the core's `FP_CMP_STAGE` with `ADDRESS_PIPE`): MFC1, MFHC1 and SWC1
+   read their FPR as they leave RD, into a register. If the instruction ahead of them writes
+   the same pair on that edge, or has changed Status.FR, `cp1_rd_wait` asks for one clock
+   more and the FPR is read again. ROUND, TRUNC, CEIL and FLOOR.W.S take their rounding mode
+   from a register, inside their 25 clocks.
 
 LWC1/SWC1 go through `data_memory`.
 

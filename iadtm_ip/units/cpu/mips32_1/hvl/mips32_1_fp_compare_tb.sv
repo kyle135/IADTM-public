@@ -8,7 +8,12 @@
 // arithmetic use what they leave, some in the next clock, and CP1 is unusable at times.
 // Each program starts with branches 0 to 2 instructions behind the C.cond.S or CTC1 that sets
 // their condition, whose outcome the bench knows: both cores must take the new condition.
-// Interrupts come at random, most of them on one of the three, which finishes first.
+// With FP_CMP_STAGE = 1 the core also reads the FPR of an MFC1, MFHC1 or SWC1 before the
+// instruction ahead of it has written it, and reads it again when that wrote the same pair: one
+// program step in seven is such a couple, with every kind of FPR write and Status.FR both ways.
+// ROUND, TRUNC, CEIL and FLOOR.W.S take their rounding mode from a register then.
+// Interrupts come at random, most of them on one of the three, which finishes first, or on
+// an MFC1.
 //   +SEED=n picks the first program (PROGRAMS of them run)
 // ============================================================================
 `timescale 1ns/1ps
@@ -27,7 +32,7 @@ module mips32_1_fp_compare_env #(parameter bit PIPE = 1'b0) (
     logic [31:0] i_HADDR, i_HWDATA, d_HADDR, d_HWDATA;
     logic        irq = 1'b0;
     logic [63:0] stores [$];                    // {address, data} in program order
-    int          irqs = 0, checks = 0, on_compare = 0, in_a_row = 0;
+    int          irqs = 0, checks = 0, on_compare = 0, in_a_row = 0, again = 0;
     // One of the three in EX
     wire compare = u_dut.ex_valid && u_dut.u_coprocessor_1.fp_cls_op;
     logic compare_left = 1'b0;
@@ -36,12 +41,13 @@ module mips32_1_fp_compare_env #(parameter bit PIPE = 1'b0) (
         compare_left <= rst_n && compare && !u_dut.ex_hold && !u_dut.exception_req;
         if (rst_n && compare_left && compare) in_a_row <= in_a_row + 1;
         if (rst_n && compare && !u_dut.ex_hold && u_dut.cp0_interrupt_pending) on_compare <= on_compare + 1;
+        if (rst_n && u_dut.cp1_rd_wait) again <= again + 1;
         if (!rst_n) irq <= 1'b0;
         else if (u_dut.exception_req) begin
             if (u_dut.exc_int) begin irq <= 1'b0; irqs <= irqs + 1; end
             if ((u_dut.exc_code == 5'd15) && compare) checks <= checks + 1;
         end
-        else if (irq_en && ($urandom_range(compare ? 15 : 199) == 0)) irq <= 1'b1;
+        else if (irq_en && ($urandom_range((compare || u_dut.ex_cp1_mfc) ? 15 : 199) == 0)) irq <= 1'b1;
     end
 
     // Instruction ROM: 64 KB, at every 64 KB of the address space. Seven lines of eight answer
@@ -138,9 +144,36 @@ module mips32_1_fp_compare_tb;
         return $urandom_range(3) ? v[$urandom_range(11)] : $urandom();
     endfunction
 
+    // An FPR write and, right behind it, a read of the same pair (or, now and then, of another)
+    task automatic read_behind(input int g);
+        int s = $urandom_range(7), d = $urandom_range(7);
+        int r = ($urandom_range(3) == 0) ? $urandom_range(7) : (d ^ $urandom_range(1));
+        int m = 4 * $urandom_range(15);
+        logic [31:0] status = 32'h2000_0401 | (32'($urandom_range(1)) << 26);
+        li(g, value()); li(25, status);
+        case ($urandom_range(8))
+            0:       put(cp1(4, g, d));                                                   // MTC1
+            1:       put(cp1(7, g, d));                                                   // MTHC1
+            2:       put(i_type(6'h31, 16, d, 16'(m)));                                   // LWC1
+            3:       put(fp($urandom_range(7), s, d, 6'($urandom_range(2))));             // ADD, SUB, MUL.S
+            4:       put(fp(0, s, d, 6'(12 + $urandom_range(3))));                        // ROUND ... FLOOR.W.S
+            5:       put(fp(0, s, d, 6'(5 + $urandom_range(2))));                         // ABS, MOV, NEG.S
+            6:       put(fp(4 * $urandom_range(7) + $urandom_range(1), s, d, 6'h11));     // MOVF.S, MOVT.S
+            7:       put(fp(g, s, d, 6'(6'h12 + $urandom_range(1))));                     // MOVZ.S, MOVN.S
+            default: put(cp0(1'b1, 25, 12, 0));                                           // MTC0 Status: FR
+        endcase
+        case ($urandom_range(3))
+            0, 1:    begin put(cp1($urandom_range(1) ? 3 : 0, g, r)); note(g); end        // MFHC1, MFC1
+            2:       put(i_type(6'h39, 16, r, 16'(4 * $urandom_range(15))));              // SWC1
+            default: begin                                                                // two reads
+                         put(cp1(0, g, r)); put(cp1(0, 24, d)); note(g); note(24);
+                     end
+        endcase
+    endtask
+
     task automatic one();
         int s = $urandom_range(7), t = $urandom_range(7), d = $urandom_range(7), g = $urandom_range(7) + 8;
-        case ($urandom_range(19))
+        case ($urandom_range(23))
             0, 1, 2, 3, 4, 5: put(fp(t, s, 4 * $urandom_range(7), 6'(48 + $urandom_range(15))));  // C.cond.S
             6:       put(fp(0, s, d, 6'h05));                                             // ABS.S
             7:       put(fp(0, s, d, 6'h07));                                             // NEG.S
@@ -150,6 +183,8 @@ module mips32_1_fp_compare_tb;
                          put($urandom_range(1) ? i_type(6'h09, g, g, 16'd1) : fp(t, s, 0, 6'h32));
                          for (int i = 0; i < n; i++) put(i_type(6'h0E, g, g, 16'(i + 5)));
                      end
+            20, 21, 22: read_behind(g);
+            23:      put(fp(0, s, d, 6'(12 + $urandom_range(3))));                        // ROUND, TRUNC, CEIL, FLOOR.W.S
             10:      put(fp(4 * $urandom_range(7) + $urandom_range(1), s, d, 6'h11));     // MOVF.S, MOVT.S
             11, 12:  begin put(cp1(2, g, 31)); note(g); end                               // CFC1 FCSR
             13:      begin li(g, 32'($urandom_range(31)) << 7); put(cp1(6, g, 31)); end   // CTC1 FCSR: Enables
@@ -249,10 +284,10 @@ module mips32_1_fp_compare_tb;
                 break;                                          // the rest follow from it
             end
         end
-        $display("%0d stores alike; FP exceptions on a compare %0d and %0d; interrupts %0d and %0d, pending on a compare %0d and %0d; compares in a row %0d and %0d", total,
-                 u_one.checks, u_two.checks, u_one.irqs, u_two.irqs, u_one.on_compare, u_two.on_compare, u_one.in_a_row, u_two.in_a_row);
-        if ((errors == 0) && ((u_two.checks < 100) || (u_two.on_compare < 100) || (u_two.in_a_row < 100))) begin
-            errors++; $display("[FAIL] too few exceptions, interrupts pending on a compare or compares in a row");
+        $display("%0d stores alike; FP exceptions on a compare %0d and %0d; interrupts %0d and %0d, pending on a compare %0d and %0d; compares in a row %0d and %0d; FPRs read again %0d and %0d", total,
+                 u_one.checks, u_two.checks, u_one.irqs, u_two.irqs, u_one.on_compare, u_two.on_compare, u_one.in_a_row, u_two.in_a_row, u_one.again, u_two.again);
+        if ((errors == 0) && ((u_two.checks < 100) || (u_two.on_compare < 100) || (u_two.in_a_row < 100) || (u_two.again < 100))) begin
+            errors++; $display("[FAIL] too few exceptions, interrupts pending on a compare, compares in a row or FPRs read again");
         end
         if (errors == 0) $display("SIMULATION PASS");
         else $fatal(1, "SIMULATION FAIL");

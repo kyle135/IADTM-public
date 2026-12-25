@@ -52,6 +52,7 @@ module data_arbiter_repro_tb;
                 .i_rst_n              (rst_n),
                 .ll_invalidate       (s_HSEL && s_HWRITE && s_HTRANS[1]),
                 .memory_op_code      (LW_OP),
+                .memory_op_class     (3'b000),
                 .memory_address      (32'h1000_0000 + core * 4),
                 .memory_write_data   ('0),
                 .memory_reg_data     ('0),

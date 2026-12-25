@@ -31,7 +31,7 @@ module data_memory_posted_tb #(parameter int POSTED_STORES = 0);
 
     data_memory #(.WRITE_STROBES(1'b1), .POSTED_STORES(POSTED_STORES)) dut (
         .i_clk(clk), .i_rst_n(rst_n), .ll_invalidate(1'b0),
-        .memory_op_code(op), .memory_address(adr), .memory_cacheable(1'b1),
+        .memory_op_code(op), .memory_op_class(3'b000), .memory_address(adr), .memory_cacheable(1'b1),
         .memory_write_data(wdat), .memory_reg_data(32'd0),
         .memory_read(rd), .memory_write(wr), .memory_read_data(rdat),
         .memory_stall(stall), .memory_align_fault(align_fault), .memory_sc_fail(sc_fail),

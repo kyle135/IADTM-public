@@ -7,7 +7,7 @@
 // Module:      uart_timing_generator_tb
 // Description: Directed, self-checking testbench for uart_timing_generator.
 //
-//              Five generators run side by side at different CLK_FREQ values
+//              Six generators run side by side at different CLK_FREQ values
 //              on one clock and one baud_rate/oversampling_mode. A monitor per
 //              generator counts rising edges of rx_clk on clk, as
 //              uart_transmitter and uart_receiver do, and times one 10-bit
@@ -33,7 +33,7 @@
 `timescale 1ns/1ps
 module uart_timing_generator_tb;
 
-    localparam int NGEN  = 5;
+    localparam int NGEN  = 6;
     localparam int NBITS = 10;                // Bits timed per case: one 8N1 frame
     localparam int NBAUD = 10;
     // 1 MHz makes the fast rates hit the limit; the GX150 runs its UART from
@@ -41,7 +41,8 @@ module uart_timing_generator_tb;
     // 100 MHz (the module default); 50 MHz is a common board oscillator.
     // Ascending, so the last one needs the most clocks per case. 65535 was the
     // fastest rate while baud_rate was 16 bits.
-    localparam int FREQ  [NGEN]  = '{1_000_000, 20_000_000, 25_000_000, 50_000_000, 100_000_000};
+    localparam int FREQ  [NGEN]  = '{1_000_000, 20_000_000, 25_000_000, 50_000_000, 100_000_000, 100_000_000};
+    localparam bit PIPE  [NGEN]  = '{0, 0, 0, 0, 0, 1};      // RATE_PIPE, as asic_top has it
     localparam int BAUDS [NBAUD] = '{1200, 9600, 19200, 38400, 57600, 65535,
                                      115_200, 921_600, 3_000_000, 134_217_728};
 
@@ -89,7 +90,8 @@ module uart_timing_generator_tb;
         longint t_last  = 0;
 
         uart_timing_generator #(
-            .CLK_FREQ          ( FREQ[g]           ))
+            .CLK_FREQ          ( FREQ[g]           ),
+            .RATE_PIPE         ( PIPE[g]           ))
         dut (
             .clk               ( clk               ),
             .rst_n             ( rst_n             ),
@@ -182,7 +184,7 @@ module uart_timing_generator_tb;
         baud_rate         = 32'(baud);
         oversampling_mode = osr13;
         span              = osr * NBITS;
-        repeat (4) @(negedge clk);                // the new step registers one clock later
+        repeat (4) @(negedge clk);                // the new step registers one or two clocks later
         arm   = 1'b1;
         // A rate at the limit still takes two clocks per tick.
         limit = (2 * (FREQ[NGEN-1] / baud) + 2 * osr) * (NBITS + 1) + 100;

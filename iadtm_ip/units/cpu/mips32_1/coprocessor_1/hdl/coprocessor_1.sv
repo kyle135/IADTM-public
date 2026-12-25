@@ -158,8 +158,10 @@ module coprocessor_1
     parameter integer O = 5,                 // FPR address width (log2 of FPR_COUNT)
     parameter bit     R3000A = 1'b0,         // 1: R3010 FPA behaviour (roadmap item 10)
     parameter bit     R2010  = 1'b0,         // 1: with R3000A = 1, the R2010 instead (item 11)
-    parameter bit     CMP_STAGE = 1'b0       // 1: C.cond, ABS and NEG take two clocks in EX
+    parameter bit     CMP_STAGE = 1'b0,      // 1: C.cond, ABS and NEG take two clocks in EX
                                              // (either mode), for a faster clock
+    parameter bit     READ_STAGE = 1'b0      // 1: MFC1, MFHC1 and SWC1 read their FPR as they
+                                             // leave RD, for a faster clock
 )  (//---------------------------------------//------------------------------------------
     // Global Signals                        // Description(s)
     //---------------------------------------//------------------------------------------
@@ -175,6 +177,11 @@ module coprocessor_1
     input  wire [O-1:0]  cp1_addr,           // FPR address (instr[15:11], 5 bits)
     input  wire [D-1:0]  cp1_wdata,          // FPR write data (GPR[rt] forwarded)
     output logic [D-1:0] cp1_rdata,          // FPR read data → write-back mux (MFC1)
+    input  wire          cp1_rd_move,        // READ_STAGE: the instruction in RD goes to EX...
+    input  wire [O-1:0]  cp1_rd_addr,        // ...this FPR address goes with it...
+    input  wire          cp1_rd_hi_read,     // ...and this MFHC1 select
+    input  wire          cp1_ex_read,        // READ_STAGE: EX holds an MFC1, MFHC1 or SWC1
+    output wire          cp1_rd_wait,        // READ_STAGE: cp1_rdata is read again in this clock
     output logic         cp1_ready,          // CP1 result ready (low for FPU_LATENCY-1 cycles during FP arithmetic)
     output logic         cp1_hold,           // Hold EX: an FP arithmetic op is in EX and not in its last cycle
     output logic         cp1_usable,         // CP1 available (Status.CU1 — always 1 for now)
@@ -305,7 +312,6 @@ module coprocessor_1
     //   UNPREDICTABLE in MIPS32; here it names itself) and fpr_hi is unused.
     wire         hi_to_pair = !cp1_fr;
     wire [O-1:0] cp1_pair_addr = {cp1_addr[O-1:1], 1'b1};
-    wire [O-1:0] cp1_lo_addr   = (cp1_hi_read && hi_to_pair) ? cp1_pair_addr : cp1_addr;
     wire         cp1_lo_we     = cp1_en && (cp1_we || (cp1_hi_we && hi_to_pair));
     wire [O-1:0] cp1_lo_wa     = cp1_hi_we ? cp1_pair_addr : cp1_addr;
     wire         cp1_hi_lane_we = cp1_en && cp1_hi_we && !hi_to_pair;
@@ -480,8 +486,14 @@ module coprocessor_1
     // TRUNC = zero, 0x0E CEIL = +inf, 0x0F FLOOR = -inf. ex_fp_cond holds it stable
     // for the whole multicycle window.
     //-----------------------------------------------------------------------------------
-    wire [1:0] fp_cvt_rm = (cp1_fp_op == FP_RND_WS) ? cp1_fp_cond[1:0]
-                                                     : fcsr[CP1_FCSR_RM_MSB:CP1_FCSR_RM_LSB];
+    // READ_STAGE = 1: the mode comes from a register, so that the way from ex_fp_cond to an FPR
+    // in one clock is only MOVcond's; the conversion has the rest of its window either way.
+    logic [1:0] r_rnd_rm;
+    always_ff @(posedge i_clk or negedge i_rst_n)
+        if (!i_rst_n) r_rnd_rm <= '0;
+        else          r_rnd_rm <= cp1_fp_cond[1:0];
+    wire [1:0] fp_cvt_rm = (cp1_fp_op != FP_RND_WS) ? fcsr[CP1_FCSR_RM_MSB:CP1_FCSR_RM_LSB]
+                         : READ_STAGE ? r_rnd_rm : cp1_fp_cond[1:0];
     `FP_KEEP wire [D-1:0] fp_cvt_ws_result;
     `FP_KEEP wire         fp_cvt_ws_invalid;
     `FP_KEEP wire         fp_cvt_ws_inexact;
@@ -945,7 +957,33 @@ module coprocessor_1
     // ("Unexpected fpr event in always block sensitivity list"), confirmed
     // while bringing up ml505_xc5vlx50t. An assign has no sensitivity list
     // to get wrong and is semantically identical for a pure combinational mux.
-    assign cp1_rdata = (cp1_hi_read && !hi_to_pair) ? fpr_hi[cp1_addr] : fpr[cp1_lo_addr];
+    //
+    // READ_STAGE = 1: the read is made as the instruction leaves RD, into r_rdata, so that the
+    // 32:1 mux is not in series with the forwarding and the ALU behind it. An FPR write in EX
+    // on that same edge would be missed: when it is to the pair being read (or Status.FR has
+    // changed), cp1_rd_wait is high in the first EX clock, and the FPR is read again.
+    wire [O-1:0]  c_rf_addr = !READ_STAGE || cp1_rd_wait ? cp1_addr    : cp1_rd_addr;
+    wire          c_rf_hi   = !READ_STAGE || cp1_rd_wait ? cp1_hi_read : cp1_rd_hi_read;
+    wire [O-1:0]  c_rf_lo   = (c_rf_hi && hi_to_pair) ? {c_rf_addr[O-1:1], 1'b1} : c_rf_addr;
+    wire [D-1:0]  c_rf_dat  = (c_rf_hi && !hi_to_pair) ? fpr_hi[c_rf_addr] : fpr[c_rf_lo];
+    logic [D-1:0] r_rdata;
+    logic         r_rd_stale;                              // EX wrote the pair r_rdata came from
+    logic         r_rd_fr;                                 // Status.FR as it was read with
+    //   What EX may write, whether or not it traps: a trap flushes the reader
+    wire          c_wr_mt   = cp1_en && (cp1_we || cp1_hi_we) && (cp1_addr[O-1:1] == cp1_rd_addr[O-1:1]);
+    wire          c_wr_fp   = cp1_fp_en && (cp1_fp_op != FP_CMP) && (cp1_fp_fd[O-1:1] == cp1_rd_addr[O-1:1]);
+    always_ff @(posedge i_clk or negedge i_rst_n)
+        if (!i_rst_n) begin
+            r_rdata    <= '0;
+            r_rd_stale <= 1'b0;
+            r_rd_fr    <= 1'b0;
+        end else if (READ_STAGE && (cp1_rd_move || cp1_rd_wait)) begin
+            r_rdata    <= c_rf_dat;
+            r_rd_stale <= !cp1_rd_wait && (c_wr_mt || c_wr_fp);
+            r_rd_fr    <= cp1_fr;
+        end
+    assign cp1_rd_wait = READ_STAGE && cp1_ex_read && (r_rd_stale || (cp1_hi_read && (r_rd_fr != cp1_fr)));
+    assign cp1_rdata   = READ_STAGE ? r_rdata : c_rf_dat;
 
     //-----------------------------------------------------------------------------------
     // Combinational Logic — Control-Register Read (CFC1)

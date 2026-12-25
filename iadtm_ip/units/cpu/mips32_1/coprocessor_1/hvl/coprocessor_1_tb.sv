@@ -57,6 +57,11 @@ module coprocessor_1_tb
         .cp1_addr       ( cp1_intf.cp1_addr        ), // [I][O]
         .cp1_wdata      ( cp1_intf.cp1_wdata       ), // [I][D]
         .cp1_rdata      ( cp1_intf.cp1_rdata       ), // [O][D]
+        .cp1_rd_move    ( 1'b0                     ), // [I][1] CMP_STAGE only
+        .cp1_rd_addr    ( {O{1'b0}}                ), // [I][O]
+        .cp1_rd_hi_read ( 1'b0                     ), // [I][1]
+        .cp1_ex_read    ( 1'b0                     ), // [I][1]
+        .cp1_rd_wait    (                          ), // [O][1]
         .cp1_ready      ( cp1_intf.cp1_ready       ), // [O][1]
         .cp1_hold       ( cp1_intf.cp1_hold        ), // [O][1]
         .cp1_usable     ( cp1_intf.cp1_usable      ), // [O][1]

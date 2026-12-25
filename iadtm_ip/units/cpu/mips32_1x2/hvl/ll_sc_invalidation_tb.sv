@@ -30,6 +30,7 @@ module ll_sc_invalidation_tb;
         .i_rst_n(rst_n),
         .ll_invalidate(ll_invalidate),
         .memory_op_code(memory_op_code),
+        .memory_op_class(3'b000),
         .memory_address(memory_address),
         .memory_write_data(32'hCAFE_BABE),
         .memory_reg_data('0),

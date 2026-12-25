@@ -54,6 +54,7 @@ module data_memory_tb;
         .ll_invalidate      ( 1'b0                    ),
         // CPU Pipeline Interface
         .memory_op_code     ( intf.memory_op_code     ),
+        .memory_op_class    ( 3'b000                  ), // (ADDRESS_PIPE only)
         .memory_address    ( intf.memory_address    ),
         .memory_cacheable  ( 1'b0                   ),
         .memory_write_data  ( intf.memory_write_data  ),

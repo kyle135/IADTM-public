@@ -59,6 +59,8 @@ module data_memory
     // CPU Pipeline Interface              // Description(s)
     //-------------------------------------//--------------------------------------------
     input  wire [  5:0] memory_op_code,      // instruction opcode (LB_OP, SB_OP, LW_OP, etc.)
+    input  wire [  2:0] memory_op_class,     // ADDRESS_PIPE: the same decoded, from registers:
+                                             // {SC, a word that must be aligned, a halfword}
     input  wire [A-1:0] memory_address,     // Memory Address (base + offset from alu)
     input  wire         memory_cacheable,   // Address is cacheable (from DMMU) → HPROT[3]
     input  wire [D-1:0] memory_write_data,   // Store data from register file (GPR[rt])
@@ -250,7 +252,7 @@ module data_memory
             SC_OP: begin
                 hsize_c       = 3'b010;
                 align_fault_c = |memory_address[1:0];
-                sc_fail_c     = ~ll_valid_r | ~(ADDRESS_PIPE ? ll_match_r : ll_match_c);
+                sc_fail_c     = ~ll_valid_r | ~ll_match_c;
             end
 
             // ----- Unaligned word access (no alignment fault) -----
@@ -260,6 +262,12 @@ module data_memory
             default:
                 hsize_c = 3'b010;
         endcase
+        // The stall and SC's result wait for these two, so the opcode is decoded beforehand
+        if (ADDRESS_PIPE) begin
+            align_fault_c = (memory_op_class[0] && memory_address[0])
+                         || (memory_op_class[1] && (memory_address[1:0] != 2'b00));
+            sc_fail_c     = memory_op_class[2] && !(ll_valid_r && ll_match_r);
+        end
     end : p_op_decode
 
     //-----------------------------------------------------------------------------------
@@ -821,7 +829,7 @@ module data_memory
     // failed, and LL/SC retry loops spun forever while their stores landed).
     // With ADDRESS_PIPE it does not wait for memory_write, which the core knows late; the core
     // looks at it only for an SC, and does not write the result of one that asks for nothing.
-    assign memory_sc_fail     = (memory_write | ADDRESS_PIPE) & (memory_op_code == SC_OP) & sc_fail_c & ~holdoff_accept_r;
+    assign memory_sc_fail     = (memory_write | ADDRESS_PIPE) & sc_fail_c & ~holdoff_accept_r;   // (0 but for an SC)
 
 endmodule : data_memory
 `default_nettype wire

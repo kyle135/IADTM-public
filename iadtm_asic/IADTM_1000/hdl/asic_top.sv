@@ -812,7 +812,8 @@ module asic_top
     axim_uart
     #(  .CLK_FREQ               ( CLK_FREQ                   ),
         .AXA                    ( AXA                        ),
-        .AXD                    ( AXD                        ))
+        .AXD                    ( AXD                        ),
+        .RATE_PIPE              ( 1'b1                       ))  // the bit rate's multiply has its own clock
     u_axim_uart_1 (
         .s_axim_clk             ( w_soc_clk                  ),
         .s_axim_rst_n           ( w_cpu_rst_n                ),
