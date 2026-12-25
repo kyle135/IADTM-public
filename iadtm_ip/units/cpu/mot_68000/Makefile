@@ -35,7 +35,7 @@ vl_run   = ./obj_dir_$(1)/V$(1)
 
 .PHONY: help clean regression sw_regression verilator_lint verilator_all verilator_ea_all verilator_bus_cycle_all verilator_bus_grant_all verilator_stack_all verilator_gate7_all verilator_exception_all verilator_interrupt_all verilator_operand_all verilator_bus_all verilator_muldiv_all verilator_bcd_all verilator_fetch_all verilator_arbiter_all verilator_condition_all verilator_branch_all verilator_control_length_all verilator_gate7_unit_all verilator_fetch_controller_all verilator_instruction_prefix_all verilator_compile_for_simulation  xilinx_all questa_all \
 	gate11 gate11_lint gate11_sv2v gate11_sim_sv2v gate11_osu018 gate11_sim_osu018 \
-	gate12 gate12_sw gate13 timing_probe ce_check step_check
+	gate12 gate12_sw gate13 timing_probe ce_check step_check golden_check golden_record
 
 help:
 	@echo "Targets:"
@@ -61,6 +61,7 @@ help:
 	@echo "  verilator_instruction_prefix_all  - Compile + run prefix commit test"
 	@echo "  timing_probe                      - Diagnostic: per-instruction clocks for 43 register-direct cases; no pass/fail"
 	@echo "  step_check STEP_TESTS=<dir>       - Gate 17: SingleStepTests/m68000 vectors (v1/) against sw/step_baseline.txt"
+	@echo "  golden_check                      - Gate 17: MAME recordings of divide by zero, empty MOVEM, bus errors, interrupts"
 	@echo "  sw_regression                     - Assemble and run the sw/ test programs (directed + functional)"
 	@echo "  regression                        - The full suite: the Gate 7 unit benches, the EA bench, sw/, gate12, gate13, ce_check and mot_68000_tb"
 	@echo "  ce_check                          - sw/ and gate13 again with i_ce pulsing (CE_PERIOD=7 by default: the Mega Drive's MCLK/7)"
@@ -155,6 +156,27 @@ step_check:
 	@test -d "$(STEP_TESTS)" || { echo "Set STEP_TESTS to the SingleStepTests/m68000 v1/ directory"; exit 1; }
 	$(call vl_build,mot_68000_step_tb,$(MOT_68000_HVL_DIRECTORY)/mot_68000_step_tb.sv) -MAKEFLAGS "OPT_FAST=-O2 OPT_SLOW=-O1"
 	python3 sw/run_step_tests.py "$(STEP_TESTS)" obj_dir_mot_68000_step_tb/Vmot_68000_step_tb sw/step_baseline.txt $(if $(STEP_RECORD),--record) $(if $(STEP_MAX),--max $(STEP_MAX)) $(if $(STEP_ONLY),--only '$(STEP_ONLY)')
+
+# Gate 17: the cases those vectors leave out (divide by zero, empty MOVEM masks, bus errors,
+# interrupts), recorded from MAME's 68000 into sw/golden/golden.trc and replayed against the core.
+# golden_record makes the recording again (needs MAME; 5 seconds).
+GOLDEN_DIR := obj_dir_mot_68000_golden_tb
+golden_check:
+	$(call vl_build,mot_68000_golden_tb,$(MOT_68000_HVL_DIRECTORY)/mot_68000_golden_tb.sv) -MAKEFLAGS "OPT_FAST=-O2 OPT_SLOW=-O1"
+	./$(GOLDEN_DIR)/Vmot_68000_golden_tb $(GOLDEN_ARGS)
+
+GOLDEN_WORK := obj_dir_golden_record
+VASM ?= sw/tools/vasm/vasmm68k_mot
+MAME ?= mame
+golden_record:
+	mkdir -p $(GOLDEN_WORK)/roms/st
+	python3 sw/golden/golden_cases.py asm $(GOLDEN_WORK)/g.s
+	$(VASM) -quiet -Fbin -no-opt -L $(GOLDEN_WORK)/g.lst -Lall -o $(GOLDEN_WORK)/roms/st/tos100.bin $(GOLDEN_WORK)/g.s
+	truncate -s 196608 $(GOLDEN_WORK)/roms/st/tos100.bin
+	head -c 4096 /dev/zero > $(GOLDEN_WORK)/roms/st/keyboard.u1
+	cd $(GOLDEN_WORK) && GOLDEN_LOG=raw.log timeout 60 $(MAME) st -bios tos100 -rompath roms -autoboot_script $(CURDIR)/sw/golden/golden_trace.lua \
+		-autoboot_delay 1 -video none -sound none -nothrottle -seconds_to_run 60 -skip_gameinfo -cfg_directory cfg -nvram_directory nv > mame.log 2>&1
+	python3 sw/golden/golden_cases.py split $(GOLDEN_WORK)/raw.log $(or $(GOLDEN_OUT),sw/golden/golden.trc) $(GOLDEN_WORK)/g.lst
 
 # Gate 10: the regression floor. One target, every check; it gates every later change.
 sw_regression:

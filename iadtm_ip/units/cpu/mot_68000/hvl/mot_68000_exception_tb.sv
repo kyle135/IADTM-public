@@ -351,8 +351,9 @@ module mot_68000_exception_tb;
         // Group 0 long frame, built from the faulting cycle the arbiter latched: the
         // opcode fetch at POISON_ADR (supervisor program read, status 0x4EF6 with the
         // IR's bits 15-5). The IR
-        // still holds the JMP abs.L that got there; the stacked PC is POISON_ADR.
-        check_long_frame("Bus error", 16'h4EF6, POISON_ADR, 16'h4EF9, 16'h2700, POISON_ADR);
+        // still holds the JMP abs.L that got there; the stacked PC is that JMP's address + 2,
+        // as MAME's 68000 has it (sw/golden/golden.trc, be_jmpl).
+        check_long_frame("Bus error", 16'h4EF6, POISON_ADR, 16'h4EF9, 16'h2700, VECTOR3_TARGET + 32'd4);
 
         wait_pc(VECTOR2_TARGET + 32'd2); // NOP retired without a further trap
 

@@ -40,8 +40,8 @@ three-wire bus arbitration, and a built-in M6800 synchronous peripheral bus.
 
 ## Remaining Work
 
-**Where things stand.** Gates 0-13 are complete, and Gate 17 (the SingleStepTests
-vectors) is in progress. Gates 4-6 (data movement,
+**Where things stand.** Gates 0-13 are complete; Gates 14-18 (`FEAT-054`) are listed
+under it with what each has passed and what is open. Gates 4-6 (data movement,
 arithmetic, logic/shift/bit) were first closed for register-direct operands. Their
 memory-operand forms, and the instructions that didn't execute at all, were
 finished in nine slices: MOVE/MOVEA (1), the ALU family and immediates (2), memory
@@ -104,17 +104,22 @@ float followed in rev 1.40.
 - **Gates 14-18** are tracked together as `FEAT-054`.
 - **Gate 14:** done for everything the vectors cover (rev 1.44): see
   [Bus Schedule (Gate 14)](#5-bus-schedule-gate-14). The vectors leave out an expired `DBcc`
-  (its third read added in rev 1.46) and a divide by zero.
-- **Gate 15:** done but for what only a real chip can settle (rev 1.45): see
+  (its third read added in rev 1.46) and a divide by zero (checked in rev 1.47).
+- **Gate 15:** done but for what only a real chip can settle (rev 1.45; its frames checked
+  against MAME, and several corrected, in rev 1.47): see
   [Exception Priority and Frames (Gate 15)](#6-exception-priority-and-frames-gate-15).
-- **Gate 17** (in progress): `make step_check` runs the SingleStepTests/m68000 vectors;
-  all 317,500 pass, state and bus order (rev 1.44). Interrupts, bus errors, divides by zero
-  and an empty MOVEM mask are not in them. See
-  [Golden-Reference Vectors (Gate 17)](#golden-reference-vectors-gate-17).
+- **Gate 17:** `make step_check` runs the SingleStepTests/m68000 vectors; all 317,500 pass,
+  state and bus order (rev 1.44). `make golden_check` replays what they leave out (divide by zero,
+  an empty MOVEM mask, bus errors, interrupts) from MAME: 366 of 373 cases follow the recording
+  cycle by cycle (rev 1.47). The other seven are one known difference: running off the end of
+  mapped memory. See [Golden-Reference Vectors (Gate 17)](#golden-reference-vectors-gate-17).
 - **Gate 16:** done (rev 1.46): see [Silicon Quirks (Gate 16)](#7-silicon-quirks-gate-16).
-- **Gate 18:** two board runs passed 2026-12-24 (rev 1.46): Streets of Rage 3 on the ZedBoard's
+- **Gate 18:** the Mega Drive and Neo Geo runs passed 2026-12-24 (rev 1.46): Streets of Rage 3 on the ZedBoard's
   Mega Drive image and Metal Slug 3 on its Neo Geo image, each with picture, music and a USB
-  controller; judged by eye, no captures. The 32X image is next.
+  controller. The 32X image ran NBA Jam Tournament Edition on 2026-12-25 (rev 1.46) the same way,
+  but its saved record seemed lost after a reset; it had worked with the core before Gate 14
+  (2026-12-24). The game's EEPROM routines give the same result on both cores in simulation, and
+  the cause is not known: to be tried again. All judged by eye, no captures.
 
 ### 4. Tooling notes
 
@@ -190,7 +195,8 @@ What is taken when several causes meet, each with a directed test:
 | Bus error while a bus or address error's frame is stacked | Double bus fault: halt | `mot_68000_bus_tb` DBF |
 
 `BSR`, `JSR`, `RTS` and `RTR` in user mode on an odd USP take an address error at their
-first stack access and leave USP alone (`exc.s` $080D). In supervisor mode, as for `RTE`,
+first stack access and leave USP alone (`exc.s` $080D); `JSR` has read its destination's
+first word by then. In supervisor mode, as for `RTE`,
 the same access halts the CPU.
 
 The long frame's stacked PC:
@@ -200,13 +206,16 @@ The long frame's stacked PC:
 - **Bus error on a data cycle** (rev 1.45): the PC an address error on the same access would
   stack, since the chip stops at the same point. Before, it was the instruction's own address,
   which the manual rules out (2 to 10 bytes past it). `exc.s` $080E.
-- **Bus error on an instruction fetch:** the address of the instruction being fetched.
+- **Bus error on an instruction fetch:** the address of the instruction being fetched, unless it
+  is where a jump, branch, return or exception led (below).
 
-Nothing here confirms these, for the vectors have no bus errors and no odd SP; the manual
-allows any value from 2 to 10 bytes past the instruction: the PC of a data bus error, of a
-read-modify-write's failed write (taken as the next instruction plus 2), and of a call or
-return on an odd USP (taken as the next instruction). On the chip, `JSR` on an odd USP reads
-its destination's first word before it faults; here it does not.
+`make golden_check` compares these with MAME's 68000 (rev 1.47, see
+[Recordings of the Rest](#recordings-of-the-rest-gate-17)). It moved several: `BSR` and `MOVEP`
+stack their own address plus 2, `PEA` and `LINK` the next instruction plus 2, and a byte or word
+MOVE to `-(An)` the next opcode as IR. A destination's first word that fails stacks what an odd
+destination would (after an exception, the vector's address), and the word behind it is no
+longer read. `JSR` on an odd USP reads its destination first, as on the chip. MAME runs the
+chip's microcode, but no real 68000 has been measured.
 
 ### 7. Silicon Quirks (Gate 16)
 
@@ -905,8 +914,8 @@ gap between "passes directed tests" and "indistinguishable from real silicon."
   instruction/addressing-mode combination). Complete, with seven documented exceptions.
 - Gate 14: prefetch-queue fidelity (two-word pipeline, branch/jump flush
   behaviour, self-modifying-code timing).
-- Gate 15: exception priority and stack-frame fidelity; done in rev 1.45 but for the
-  stacked PCs no reference confirms (see
+- Gate 15: exception priority and stack-frame fidelity; done in rev 1.45, its frames
+  checked against MAME in rev 1.47 (see
   [Exception Priority and Frames](#6-exception-priority-and-frames-gate-15)).
 - Gate 16: documented silicon-quirk reproduction (known MC68000 corner-case
   behaviour beyond the idealized datasheet model).
@@ -917,7 +926,7 @@ gap between "passes directed tests" and "indistinguishable from real silicon."
 
 ### In-Progress Gates
 
-Gate 17 (golden-reference vectors) is in progress: see
+Gate 17 (golden-reference vectors) passes `step_check` and `golden_check`, with the open points in
 [Golden-Reference Vectors (Gate 17)](#golden-reference-vectors-gate-17). Gate 13
 (cycle-accurate timing) is done, with the exceptions in
 [Cycle Timing (Gate 13)](#cycle-timing-gate-13), and Gate 12 (system bring-up) and
@@ -1951,6 +1960,47 @@ Fixes the vectors found (rev 1.31):
   262,656 cases against that model; its old reference, Musashi's algorithm, differs
   from the chip on 19,204 of them (invalid digits) and in V.
 
+### Recordings of the Rest (Gate 17)
+
+`make golden_check` (rev 1.47, under a minute) covers what those vectors leave out.
+`sw/golden/golden_cases.py` writes a program of 373 small cases that stands in for the boot ROM of
+MAME's Atari ST (no Atari code is used), whose 68000 runs the chip's microcode, as the one behind
+the vectors does. The ST gives it interrupts at levels 4 (autovectored) and 6 (vectored) and a bus
+error on every unmapped address. `golden_trace.lua` logs each bus cycle, and
+`sw/golden/golden.trc` holds the result, so the check needs no MAME. `hvl/mot_68000_golden_tb.sv`
+runs each case from reset and compares every cycle's kind, address, strobes and write data, which
+includes the stacked frames; reads, vectors and bus errors are answered from the recording.
+
+| Cases | What |
+| --- | --- |
+| 26 | Divide by zero: `DIVU` and `DIVS` in each addressing mode, in user mode, traced, the flags |
+| 28 | MOVEM with an empty mask, both ways, word and long, each addressing mode |
+| 180 | Bus errors on operands (each size in the main addressing modes, a long's second word, MOVEM, stack accesses), at the destination of a jump, call, return, branch or exception; calls and returns with USP odd |
+| 132 | Interrupts: pending when SR is written, from STOP, user mode, masked; and arriving in a run of one instruction, 33 of them |
+| 7 | Running off the end of mapped memory (below) |
+
+What it found (rev 1.47): `DIVS` by zero stacks Z set and every divide by zero N, V and C clear
+(C alone was cleared); the bus error frames under
+[Exception Priority and Frames](#6-exception-priority-and-frames-gate-15); the word after a jump's
+destination was read after the first had failed.
+
+What it doesn't settle:
+
+- **Known to differ:** the chip takes a bus error as soon as a word it reads ahead fails, before
+  the last good instruction has run; this core takes it when the program reaches the bad word, so
+  that instruction still runs. The 68000 cannot resume from either. The bench reports the seven
+  cases (`be_off_*`) without failing.
+- **When IPL is sampled:** the recordings don't say when a request arrived, so the bench tries
+  arrival times until the core follows. The sequence is checked, not the moment.
+- **Clocks** are printed (`GOLDEN_ARGS=+TIMES`), not checked. MAME takes an interrupt in 44 clocks
+  after some instructions and 46 after others; the manual and this core say 44.
+- **Left out:** TAS, which MAME special-cases (the vectors' authors mark it unverified), and an
+  interrupt taken at the same boundary as a trace, where MAME acknowledges level 0 and goes through vector 0, which
+  no 68000 does. `mot_68000_bus_tb` and `mot_68000_interrupt_tb` have those.
+
+To record again: `make golden_record` (needs MAME; about 5 seconds). It assembles the program as the
+`st` machine's boot ROM, with a blank keyboard ROM, and runs MAME without a window.
+
 ## Verification
 
 Everything here runs on Verilator 5.052 (`make regression`) except the gate-level
@@ -2032,6 +2082,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 1.47 | 2026-12-25 | _pending_ | **Gate 17: divide by zero, empty MOVEM masks, bus errors and interrupts against MAME recordings.** New `make golden_check`: 366 of 373 cases follow MAME's 68000 bus cycle by bus cycle; seven, running off the end of mapped memory, are a known difference. Fixed: the flags a divide by zero stacks; the PC of a bus error in `MOVEP`, `PEA`, `LINK`, `BSR` and at a jump's or a vector's destination, and I/N there; the IR of a byte or word MOVE to `-(An)`; the word read after a destination that failed; `JSR` on an odd USP reads its destination first. The core before this follows 319 of the 373. `mot_68000_exception_tb` and `exc.s` $080D each expected one stacked PC that the recordings contradict, and now expect the recorded one. `make regression`'s targets, `make -C sw ce` and `gate11_lint` pass; `make step_check` 317,500 of 317,500 in state and bus order; Gate 13 1,745 cases with the same seven known. Synthesis not rerun; no board image has it. | |
 | 1.46 | 2026-12-24 | `30946d15` | **Gate 16: the chip's quirks, listed, each with a directed test.** [Silicon Quirks](#7-silicon-quirks-gate-16) has 19 entries with where each is known from; the new `sw/tests/quirk.s` covers 17, `prefetch.s` and `mot_68000_bus_tb` the others. The core had all but one right, most of them since the vectors corrected it. The one: a `DBcc` whose count runs out makes three reads (the manual's 14(3/0)) and this core made two. It now reads one word at its destination and drops it (new `X_DB` state); the vectors have no such case, so the address is inferred from the count of reads. Seven faults put into the core on purpose are each caught by `quirk.s`. `make regression`'s targets, `make -C sw ce` and `gate11_lint` pass; `make step_check` 317,500 of 317,500 in state and bus order; Gate 13 1,745 cases with the same seven known. | |
 | 1.45 | 2026-12-24 | `9b4e0724` | **Gate 15: an odd stack pointer, and the PC in a bus error's frame.** The stack unit never looked at bit 0 of SP. Now any exception taken with SSP odd is a double fault, as on the chip (its first push is an address error, whose own frame meets the same SSP): the CPU halts and writes nothing. `BSR`, `JSR`, `RTS` and `RTR` in user mode on an odd USP take an address error at their first stack access. A bus error on a data cycle stacks the PC an address error on the same access would (new `r_ae_pc`), not the instruction's own address, which the User's Manual rules out. New tests: `exc.s` $080D-$0810, among them an address error with a trace owed and with an interrupt pending (both were right already), and eight causes with SSP odd in `mot_68000_bus_tb`; the core before this fails both files. The vectors have no odd SP and no bus errors, so these PCs follow the manual's range, not a measurement. `make regression`'s targets, `make -C sw ce` and `gate11_lint` pass; `make step_check` 317,500 of 317,500 in state and bus order; Gate 13 1,745 cases with the same seven known. | |
 | 1.44 | 2026-12-24 | `4bae9486` | **Gate 14: program words are read where the 68000 reads them; every SingleStepTests vector passes, in state and in bus order.** New `mot_68000_bus_schedule` gives, for each opcode, how many program words the chip has read before each of its data cycles; the prefetch reads up to that limit and the operand and stack units wait for it. A MOVE to memory from memory commits before its destination's words, JSR reads its target's first word before the pushes and the second after them, BSR both after them, an instruction that changes SR reads its two words again, longs go low word first where the chip does, and MOVEM's load reads its extra word. This also closes the last 120 state failures (the next opcode is in IR when a word MOVE to `-(An)` faults). `make step_check`: 317,500 of 317,500 in state (317,380) and in bus order (228,145). New `sw/tests/prefetch.s` (13 self-modifying-code checks; the core before this fails it). `mot_68000_step_tb` ends an instruction's time with its last bus cycle, since the boundary can now come before it, and counts the next address's two words as its own. `mot_68000_program_tb` stops on a branch to itself only when it reads A, A+2, A: a MOVE to SR's second read looked like one. `make regression`'s targets, `make -C sw ce`, `gate11_lint` pass; Gate 13 1,745 cases with the same seven known. Vivado, xc7z020, out of context: 10,684 LUTs (10,221), 26.7 ns longest path (29.2). OSU018 synthesis not rerun. | |

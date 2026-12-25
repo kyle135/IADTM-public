@@ -92,6 +92,8 @@ module mot_68000_stack_unit
     output logic        o_done,                  // One-cycle successful completion
     output logic        o_err,                   // One-cycle bus-error completion
     output logic        o_proc_exc,              // Current/last op is exception processing
+    output logic        o_call_odd,              // CALL with i_call_wait: the word was read, but i_sp is odd
+    output wire  [ 7:0] o_vector,                // The last exception's vector
     output logic [31:0] o_sp,                    // Resulting stack pointer
     output logic [31:0] o_pc,                    // Pulled/vectored/reset PC
     output logic [ 7:0] o_ccr,                   // CCR pulled by RTR (low byte of the pulled word)
@@ -144,6 +146,7 @@ module mot_68000_stack_unit
     assign o_ret_pc   = {r_first_word, i_bus_rdat};
     assign o_ret_s    = r_ccr_word[13];
     assign o_sp       = r_sp;
+    assign o_vector   = r_vector;
     assign o_proc_exc = (r_op == OP_EXCEPTION) || (r_op == OP_EXCEPTION_LONG) ||
                         (r_op == OP_INTERRUPT) || (r_op == OP_RESET_BOOT);
 
@@ -191,7 +194,7 @@ module mot_68000_stack_unit
     end : NEXT_REQUEST
     assign w_chain = (w_nreq != IDLE) && i_bus_done && (!i_bus_err || (r_state == IACK_WAIT));
     // JSR's first push is requested in the state its destination's first word completes.
-    assign w_cs    = w_chain ? w_nreq : ((r_state == CALL_FETCH) && i_call_go && !i_call_abort) ? CALL_HI_REQ
+    assign w_cs    = w_chain ? w_nreq : ((r_state == CALL_FETCH) && i_call_go && !i_call_abort && !r_sp[0]) ? CALL_HI_REQ
                    : w_ret_now ? RET_HI_REQ : r_state;
     // A return's first read is requested as the operation starts.
     assign w_ret_now = (r_state == IDLE) && i_start && ((i_op == OP_RTS) || (i_op == OP_RTR));
@@ -305,12 +308,14 @@ module mot_68000_stack_unit
             r_ir_next    <= 1'b0;
             o_done       <= 1'b0;
             o_err        <= 1'b0;
+            o_call_odd   <= 1'b0;
             o_pc         <= 32'd0;
             o_ccr        <= 8'd0;
             o_sr         <= 16'd0;
         end else if (i_ce) begin
             o_done <= 1'b0;
             o_err  <= 1'b0;
+            o_call_odd <= 1'b0;
             case (r_state)
                 IDLE: if (i_start) begin
                     r_op        <= i_op;
@@ -343,6 +348,9 @@ module mot_68000_stack_unit
                     o_pc    <= r_target_pc;
                     o_done  <= 1'b1;
                     r_state <= IDLE;
+                end else if (i_call_go && r_sp[0]) begin
+                    o_call_odd <= 1'b1;             // An address error: the caller takes it from here
+                    r_state    <= IDLE;
                 end else if (i_call_go) r_state <= CALL_HI_WAIT;
                 CALL_HI_REQ: r_state <= CALL_HI_WAIT;
                 CALL_HI_WAIT: if (i_bus_done) begin

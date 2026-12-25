@@ -327,7 +327,7 @@ ODD_USP macro ; <instruction>, status, access, ir, stacked PC - the instruction'
         TEST    $080d                   ; address error: calls and returns on an odd stack
         ODD_USP <rts>,$4e71,SCRATCH+$101,$4e75,2
         ODD_USP <rtr>,$4e71,SCRATCH+$101,$4e77,2
-        ODD_USP <bsr.w exc_tests>,$6101,SCRATCH+$fd,$6100,4
+        ODD_USP <bsr.w exc_tests>,$6101,SCRATCH+$fd,$6100,2 ; as golden.trc's ae_usp_bsr
         ODD_USP <jsr (exc_tests).l>,$4ea1,SCRATCH+$fd,$4eb9,6
         lea     (USER_SP).l,a0
         move.l  a0,usp

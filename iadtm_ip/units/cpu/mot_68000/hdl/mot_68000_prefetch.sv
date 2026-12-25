@@ -121,6 +121,7 @@ module mot_68000_prefetch
     logic        w_if_live;                     // The read in flight will deliver a word
     logic        r_kill;                        // i_kill, until the next start
     logic        w_kill;
+    logic        w_if_bad;                      // It ends in /BERR now: the one behind it is withdrawn
     logic        w_if_gone;                     // No read in flight will deliver another word
     logic        w_next;                        // The awaited word is next in sequence, not yet requested
     logic        w_noahead;                     // Nothing is read ahead now
@@ -154,8 +155,9 @@ module mot_68000_prefetch
     assign o_data_ok  = w_noahead || r_kill || !r_nx_v || (w_seq_left <= 4'sd0);
     // A demand read is requested in the state the miss is found, so an idle bus takes it
     // at once (a read-ahead is only requested from the next state).
+    assign w_if_bad  = i_bus_done && i_bus_err && w_if_live && !r_rq_dem;
     assign o_rq_held = r_rq_v;
-    assign o_bus_req = r_rq_v || w_miss;
+    assign o_bus_req = (r_rq_v && !w_if_bad) || w_miss;
     assign o_bus_adr = w_miss ? w_req_adr : r_rq_adr;
     assign o_bus_fc  = w_miss ? w_req_fc  : r_rq_fc;
     // The word the client waits for (its request is a state old, so it is in its wait
@@ -216,7 +218,7 @@ module mot_68000_prefetch
                 end else begin
                     n_v2 = 1'b1; n_a2 = r_if_adr; n_f2 = r_if_fc; n_e2 = i_bus_err; n_d2 = i_bus_rdat;
                 end
-                if (i_bus_err) n_nx_v = 1'b0;           // Nothing beyond a bad word
+                if (i_bus_err) begin n_nx_v = 1'b0; n_rq_v = 1'b0; end  // Nothing beyond a bad word
             end
         end
 
