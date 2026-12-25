@@ -113,4 +113,6 @@ end of the ladder is the MSB, so check it on the board:
 
 Yosys 0.72 `synth_xilinx` (2026-12-22, with `XILINX_VIVADO` defined, so with the MMCM) maps the design with no latches and no `check` problems: 88 flip-flops, 116 LUTs, 8 CARRY4, 1 MMCM. That is synthesis only: no placement, routing or timing. The XDC's 46 pin sites match Digilent's `Zedboard-Master.xdc`.
 
+Outside Vivado the divide-by-four stands in for the MMCM, and `make librelane` lays that version out on sky130 (LibreLane 3.0.5, OpenROAD 26Q2-1164, 2026-12-25). The older OpenROAD of 2026-02-17 crashed in clock tree synthesis there. The pixel clock gets its own tree (87 registers) and is timed at 50 MHz, twice its real rate, since the runner gives every divided clock half its source's rate. Worst setup slack: +5.61 ns typical, +3.77 ns slow, both on outputs. Worst hold slack: +0.004 ns, at the slow corner, on an input; +0.11 ns between registers. Routing, antenna, DRC and LVS are clean. The board does not use this layout.
+
 Open: the Vivado build (`make xilinx_bit`: timing, IOB packing, bitstream) and the board, including which end of the module's ladder is the MSB.
