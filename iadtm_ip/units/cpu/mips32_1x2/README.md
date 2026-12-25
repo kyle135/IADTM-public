@@ -722,6 +722,9 @@ override, not a `mips32_1x2` top-level parameter.
 | `MIPS16` | `0` | Every core with the MIPS16e ASE. |
 | `SMALL_PAGES` | `0` | Every core with 1 KB TLB pages (PageGrain). |
 | `TLB_ENTRIES` | `16` | Dual TLB entries per core, 16 or 32. |
+| `SYSTEM_BUS` | `0` | 1: the system decodes the whole address space, as for `mips32_1x4`. No boot ROM or decoder inside; `i_*` carries every fetch and `d_*` every data access, and `p_*` is idle. A transfer the core marks cacheable (`HPROT[3]`: kseg0 with Config.K0 &ne; 2, or a cacheable TLB page) goes through the shared cache, any other around it (`hdl/mips32_1x2_uncached_split.sv`); `d_HPROT` and `i_HPROT` carry the core's own `HPROT` for those, and `4'b1011` / `4'b1010` for the caches' fills and writes. CACHE's I-cache invalidate (op 0x00, Index Invalidate; SYNCI too) clears the shared I-cache. |
+| `DCACHE_WRITE_THROUGH` | `0` | 1: the shared D-cache writes every store to memory as it happens (after a fill on a miss), so memory always holds what the cache does; with `SYSTEM_BUS`, CACHE's D-cache invalidate (op 0x01) then clears it. With 0 (write-back) CACHE leaves the D-cache alone: it would lose dirty lines. |
+| `CACHE_LINES` | `4` | Lines of 16 bytes in each shared cache, a power of two and at least 2. The lines are registers, not block RAM. |
 
 `EIC_ENABLE` is not offered: `hw_irq` reaches every core, so an external controller's level
 could not name one core.
@@ -777,7 +780,8 @@ exits the complex and is expected to reach DDR or boot memory upstream (see
 ### 6.3 Data AHB / Peripheral / DDR Group
 
 The data path is arbitrated round-robin, then split by the AHB decoder into the boot ROM
-window, the peripheral port (`p_*`), and the DDR port (`d_*`).
+window, the peripheral port (`p_*`), and the DDR port (`d_*`). With `SYSTEM_BUS` = 1 there is
+no decoder: `d_*` carries every data access, cached or not, and `p_*` is idle.
 
 | Port | Dir | Width | Description |
 |------|-----|-------|-------------|
@@ -785,6 +789,7 @@ window, the peripheral port (`p_*`), and the DDR port (`d_*`).
 | `d_HWRITE` | out | 1 | DDR data transfer write qualifier. |
 | `d_HTRANS` | out | 2 | DDR AHB transfer type. |
 | `d_HSIZE` | out | 3 | DDR AHB transfer size. |
+| `d_HPROT` | out | 4 | `HPROT`; `[3]` = cacheable. With `SYSTEM_BUS` = 0 always `4'b1011` (only the D-cache uses `d_*`). |
 | `d_HADDR` | out | `A` | DDR data address after decode and shared D-cache handling. |
 | `d_HWDATA` | out | `D` | DDR write data. |
 | `d_HRDATA` | in | `D` | DDR read data from the attached slave. |
@@ -857,6 +862,7 @@ data-phase response ownership while DDR inserts a wait state.
 | `hvl/data_arbiter_repro_tb.sv` | **Complete** | Two real `data_memory` masters contending through the shared registered arbiter. |
 | `hvl/mips32_1x2_irq_tb.sv` | **Complete** | Both cores run `hvl/mips32_1x2_irq_boot.S` from the boot ROM, enable `hw_irq[5:0]` and log each interrupt's Cause on the peripheral port. Each line alone reaches both cores with only its `Cause.IP` bit set and ExcCode 0; nothing more is taken once the lines are masked; with `core_enable` = 01, core 1 takes nothing (`make verilator_irq`, 18 checks; fails with core 1's lines tied low or the lines reversed). |
 | `hvl/ll_sc_invalidation_tb.sv` | **Complete** | A remote store clears the LL reservation; the failed SC reports failure and makes no AHB store. |
+| `hvl/mips32_1x2_sysbus_tb.sv` | **Complete** | `SYSTEM_BUS` = 1 and `DCACHE_WRITE_THROUGH` = 1, as the A-E4GX75 uses it. The bench is the system (RAM, a boot ROM, result registers and a `CORE_RUN` register) with random wait states on `i_*` and `d_*`; both cores run `hvl/mips32_1x2_sysbus_boot.S` (`make sysbus_boot` rebuilds the image). Checks: kseg0 stores in memory at once (write-through), a word and a routine the bench changes behind the caches seen after CACHE D- and I-invalidate, a two-core LL/SC counter, core 1 held until `CORE_RUN`, only RAM ever marked cacheable, the caches' transfers words, nothing on `p_*` (`make verilator_sysbus`: 13 checks, `CACHE_LINES` 4 and 16, three seeds with 0, 3 and 7 wait states; fails with either invalidate unconnected, with no bypass, or with a write-back D-cache). |
 
 ### 8.2 Test Cases / Workloads
 
@@ -869,6 +875,7 @@ data-phase response ownership while DDR inserts a wait state.
 | Boot ROM image simulation | Validates the constants the synthesis build reads. | 16,384 words on each port |
 | Data arbiter simulation | Validates that both simultaneous data masters hold requests through grant and reach the shared slave. | Pass; both addresses serviced |
 | LL/SC invalidation simulation | Validates SC success after LL, SC failure after a remote store, and suppression of the failed SC's bus store. | 5/5 pass |
+| `SYSTEM_BUS` simulation | Validates the system-bus build: uncached accesses around the caches, write-through, CACHE invalidate of both caches, LL/SC across the cores, `core_enable` from a register. | 13/13 pass, 6 runs |
 
 ### 8.3 How to Run
 
@@ -1527,7 +1534,8 @@ hash after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------------|------------|---------|-----------------|
-| 1.6 | 2026-12-22 | `05c90b40c` | **Routed layout on Nangate45 (§9.4); no RTL change.** The complex misses 10 ns by 15.85 ns at the typical corner, with timing repair cut short; the FPU is not the limit. | |
+| 1.7 | 2026-12-25 | _pending_ | **`SYSTEM_BUS`, `DCACHE_WRITE_THROUGH` and `CACHE_LINES` (for the A-E4GX75).** With `SYSTEM_BUS` = 1 the complex has no boot ROM or decoder: `i_*` and `d_*` carry every access to a system that decodes them, uncached ones go around the shared caches (new `hdl/mips32_1x2_uncached_split.sv`), and CACHE's invalidates reach the caches. New `d_HPROT` output. The shared caches take `CACHE_LINES` and the D-cache a write-through mode (`direct_mapped_cache_controller` and `ahb_direct_mapped_cache` gain `NUM_LINES`, `WRITE_THROUGH` and an invalidate input). Defaults keep the build as it was: `make verilator_all` gives the same 72 PASS lines as before. New `hvl/mips32_1x2_sysbus_tb.sv` (`make verilator_sysbus`, 13 checks, 6 runs). | |
+ `05c90b40c` | **Routed layout on Nangate45 (§9.4); no RTL change.** The complex misses 10 ns by 15.85 ns at the typical corner, with timing repair cut short; the FPU is not the limit. | |
 | 1.5 | 2026-12-21 | `c5483a3` | **DDR at physical `0x0000_0000`, boot ROM contents in synthesis builds.** The data decoder's DDR window moves from `0x8000_0000`, which the MMU never makes from `kseg0` or `kseg1`, to `0x0000_0000`. `ahb_decoder` selects a slave only as `HREADY` ends the address phase. With `SYNTHESIS` (not ISE) `boot_rom_ahb` reads `boot_rom_image_pkg`. New `mips32_1x2_ddr_tb` and `boot_rom_image_tb`; the first found three faults in the shared D-cache (sub-word stores cleared the other bytes, a transfer accepted as another completed was lost, an extra read after a fill corrupted the next miss), fixed in `ahb_direct_mapped_cache` and `direct_mapped_cache_controller`. `make verilator_all`'s benches pass (Verilator 5.052). Not synthesized. | `BUG-094`, `BUG-095` |
 | 1.4 | 2026-12-19 | `caac718c` | **Synthesis measured for sky130 (§9).** 185,175 cells, 1.747 mm², 17,088 flip-flops without the boot ROM; about 20 ns a cycle before placement with the FPU's 25-cycle paths left out. The Makefile selects `AREA 3`; no RTL change. | `HW-036`, OI-D2 |
 | 1.3 | 2026-12-19 | `b14ad0df` | **32-entry TLB (FEAT-051 step 13).** Parameter `TLB_ENTRIES` (default 16) passes to every core. | |

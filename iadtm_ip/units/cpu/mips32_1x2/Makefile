@@ -44,7 +44,7 @@ clean:
 	-rm -rf obj_dir obj_dir_*
 
 verilator_compile_for_simulation: .verilator.compile.timestamp
-verilator_all: .verilator.simulate.timestamp verilator_decoder_all verilator_data_arbiter_repro verilator_ll_sc_invalidation verilator_irq verilator_ddr verilator_boot_rom
+verilator_all: .verilator.simulate.timestamp verilator_decoder_all verilator_data_arbiter_repro verilator_ll_sc_invalidation verilator_irq verilator_ddr verilator_boot_rom verilator_sysbus
 # hw_irq delivery to both cores (VER-046): boot program hvl/mips32_1x2_irq_boot.S
 verilator_irq:
 	$(VERILATOR) --binary --sv --timing -j $(or $(VERILATOR_BUILD_JOBS),2) --top-module mips32_1x2_irq_tb -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_irq -o Vmips32_1x2_irq_tb $(VERILOG_HDL_FILES) hvl/mips32_1x2_irq_tb.sv
@@ -61,6 +61,30 @@ verilator_boot_rom:
 	python3 scripts/boot_rom_image.py hdl/boot_rom.hex hdl/boot_rom_image_pkg.sv --check
 	$(VERILATOR) --binary --sv --timing -DSYNTHESIS --top-module boot_rom_image_tb -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Mdir obj_dir_boot_rom $(IADTM_IP_DIRECTORY)/units/math/hdl/math_common_pkg.sv hdl/boot_rom_image_pkg.sv hdl/boot_rom_ahb.sv hvl/boot_rom_image_tb.sv
 	./obj_dir_boot_rom/Vboot_rom_image_tb
+# SYSTEM_BUS = 1 with a write-through D-cache, as the A-E4GX75 uses it: both cores run
+# hvl/mips32_1x2_sysbus_boot.S on a system the bench decodes, with random wait states.
+# SYSBUS_RUNS: seed:most-wait-states pairs.
+SYSBUS_LINES ?= 4 16
+SYSBUS_RUNS  ?= 1:0 2:3 3:7
+verilator_sysbus:
+	@set -e; for n in $(SYSBUS_LINES); do \
+	  $(VERILATOR) --binary --sv --timing -j $(or $(VERILATOR_BUILD_JOBS),2) +define+SYSBUS_LINES=$$n --top-module mips32_1x2_sysbus_tb -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_sysbus_$$n -o Vmips32_1x2_sysbus_tb $(VERILOG_HDL_FILES) hvl/mips32_1x2_sysbus_tb.sv > obj_dir_sysbus_$$n.log 2>&1 || { cat obj_dir_sysbus_$$n.log; exit 1; }; \
+	  for r in $(SYSBUS_RUNS); do \
+	    ./obj_dir_sysbus_$$n/Vmips32_1x2_sysbus_tb +SEED=$${r%%:*} +WAITS=$${r##*:} > sysbus_check.log 2>&1 || { cat sysbus_check.log; exit 1; }; \
+	    grep -E 'FAIL|passed|Error' sysbus_check.log; grep -q '\] PASS$$' sysbus_check.log; \
+	  done; \
+	done
+
+# Rebuild hvl/mips32_1x2_sysbus_boot.hex from its source (GNU as for MIPS, as for the A-E4GX75 firmware)
+MIPS_PREFIX ?= $(shell for p in mips-linux-gnu- mipsel-linux-gnu- mips64-linux-gnu- mips64el-linux-gnu- mips-elf-; do command -v $${p}as >/dev/null 2>&1 && { echo $$p; break; }; done)
+sysbus_boot:
+	mkdir -p obj_dir_sysbus_boot
+	$(MIPS_PREFIX)gcc -EL -march=mips32 -mabi=32 -mno-abicalls -fno-pic -c -x assembler-with-cpp hvl/mips32_1x2_sysbus_boot.S -o obj_dir_sysbus_boot/boot.o
+	$(MIPS_PREFIX)objcopy -O binary -j .text obj_dir_sysbus_boot/boot.o obj_dir_sysbus_boot/boot.bin
+	python3 scripts/sysbus_boot_hex.py obj_dir_sysbus_boot/boot.o obj_dir_sysbus_boot/boot.bin $(MIPS_PREFIX)objdump hvl/mips32_1x2_sysbus_boot.hex
+
+.PHONY: verilator_sysbus sysbus_boot
+
 verilator_decoder_all: ; $(VERILATOR) --binary --timing --top-module ahb_decoder_tb -Wall -Wno-fatal -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM hdl/ahb_decoder.sv hvl/ahb_decoder_tb.sv -Mdir obj_dir_decoder && ./obj_dir_decoder/Vahb_decoder_tb
 verilator_data_arbiter_repro: ; $(VERILATOR) --binary --timing --top-module data_arbiter_repro_tb -Wall -Wno-fatal -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM ../mips32_1/hdl/mips32_1_hdl_pkg.sv ../mips32_1/data_memory/hdl/data_memory.sv ../../ahb/ahb_arbiter/hdl/ahb_arbiter.sv hvl/data_arbiter_repro_tb.sv -Mdir obj_dir_data_arbiter_repro && ./obj_dir_data_arbiter_repro/Vdata_arbiter_repro_tb
 verilator_ll_sc_invalidation: ; $(VERILATOR) --binary --timing --top-module ll_sc_invalidation_tb -Wall -Wno-fatal -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM ../mips32_1/hdl/mips32_1_hdl_pkg.sv ../mips32_1/data_memory/hdl/data_memory.sv hvl/ll_sc_invalidation_tb.sv -Mdir obj_dir_ll_sc_invalidation && ./obj_dir_ll_sc_invalidation/Vll_sc_invalidation_tb

@@ -18,6 +18,7 @@ The design is intentionally focused on correctness of the basic control flow rat
 - A line fill or write-back makes exactly four downstream transfers.
 - AHB-Lite master-side memory bridge that issues downstream word-at-a-time transfers.
 - Integration with the direct-mapped write-back cache controller.
+- Parameters `NUM_LINES` (lines of four words, a power of two, default 4) and `WRITE_THROUGH` (default 0), passed to the controller, and an `i_invalidate` input: a one-clock pulse makes every line invalid. With `WRITE_THROUGH` = 1 every write also goes to memory as one word, after a fill on a miss, and nothing is ever written back.
 - A directed smoke testbench that exercises hit, miss, same-line, distinct-line, and dirty-line behavior.
 - A simple regression for follow-on transaction acceptance after an earlier transfer completes.
 - A protocol-focused busy-cycle regression that exercises follow-on traffic during a sustained transfer window.
@@ -31,7 +32,8 @@ The design is intentionally focused on correctness of the basic control flow rat
 ## Files
 
 - `hdl/ahb_direct_mapped_cache.sv` — top-level AHB wrapper and bridge logic.
-- `hvl/ahb_direct_mapped_cache_tb.sv` — directed verification bench.
+- `hvl/ahb_direct_mapped_cache_tb.sv` — directed verification bench (write-back, `NUM_LINES` 4).
+- `hvl/ahb_direct_mapped_cache_wt_tb.sv` — random bench for `WRITE_THROUGH`, `NUM_LINES` and `i_invalidate`.
 - `inc/` — local support artifacts if present.
 - `NO_HVL.md` — notes about the HVL/testbench status when applicable.
 
@@ -83,6 +85,15 @@ make verilator_all
 
 Expected result: the testbench prints `SIMULATION PASS` (Verilator 5.052, 2026-12-21); any failed
 check prints `SIMULATION FAIL` with the reason.
+
+`make verilator_all` also runs `verilator_wt_check`: `hvl/ahb_direct_mapped_cache_wt_tb.sv` with
+`WRITE_THROUGH` = 1 at `NUM_LINES` 2 and 16 (`WT_LINES`), three seeds each (`WT_SEEDS`). A pipelined
+master makes 20,000 random word, halfword and byte transfers over three times the cache's size; a
+host writes memory behind the cache and then pulses `i_invalidate`; memory has random wait states.
+Every read must return the last value written, memory must hold each write when the master sees
+it end, and there must be one memory write per master write (Verilator 5.052, 2026-12-25: all six
+pass; each fails with the invalidate ignored, with the write-through write left out, or with a
+store's bytes not merged).
 
 ## Current limitations
 

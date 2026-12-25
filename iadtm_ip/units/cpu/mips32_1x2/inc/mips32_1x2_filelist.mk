@@ -31,6 +31,7 @@ ALL_VERILOG_HDL_FILES += \
 	$(MIPS32_1X2_HDL_DIRECTORY)/ahb_decoder.sv \
 	$(MIPS32_1X2_HDL_DIRECTORY)/boot_rom_image_pkg.sv \
 	$(MIPS32_1X2_HDL_DIRECTORY)/boot_rom_ahb.sv \
+	$(MIPS32_1X2_HDL_DIRECTORY)/mips32_1x2_uncached_split.sv \
 	$(MIPS32_1X2_HDL_DIRECTORY)/mips32_1x2.sv
 
 #----------------------------------------------------------------------------------------

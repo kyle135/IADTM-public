@@ -26,12 +26,15 @@ module ahb_direct_mapped_cache
     // Parameters                           // Descriptions
     //--------------------------------------//-------------------------------------------
     parameter int        A = 32,            // Address width (bits)
-    parameter int        D = 32             // Data width (bits)
+    parameter int        D = 32,            // Data width (bits)
+    parameter int        NUM_LINES = 4,     // Lines of four words, a power of two
+    parameter bit        WRITE_THROUGH = 1'b0 // 1: every write also goes to memory
 )  (//--------------------------------------//-------------------------------------------
     // Globals Signals                      // Descriptions
     //--------------------------------------//-------------------------------------------
     input  wire          i_clk,
     input  wire          i_rst_n,
+    input  wire          i_invalidate,      // One-clock pulse: every line invalid
     //----------------------------------------------------------------------
     // AHB-Lite slave port  (upstream master → cache)
     //----------------------------------------------------------------------
@@ -136,9 +139,13 @@ module ahb_direct_mapped_cache
     //======================================================================
     // Cache controller
     //======================================================================
-    direct_mapped_cache_controller u_cache (
+    direct_mapped_cache_controller #(
+        .NUM_LINES     ( NUM_LINES     ),
+        .WRITE_THROUGH ( WRITE_THROUGH )
+    ) u_cache (
         .clk       ( i_clk       ),
         .rst_n      ( i_rst_n      ),
+        .invalidate( i_invalidate ),
         .cpu_req   ( cpu_req     ),
         .cpu_addr  ( cpu_addr    ),
         .cpu_we    ( cpu_we      ),

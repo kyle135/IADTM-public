@@ -1,0 +1,98 @@
+// mips32_1x2_sysbus_tb boot image, one 32-bit word per line, from hvl/mips32_1x2_sysbus_boot.S
+// (make sysbus_boot). Word n is at kseg1 0xBFC0_0000 + 4n.
+3c17b000  // 0x000  lui s7,0xb000
+3c108000  // 0x004  lui s0,0x8000
+40087801  // 0x008  mfc0 t0,$15,1
+310803ff  // 0x00c  andi t0,t0,0x3ff
+1500003b  // 0x010  bnez t0,100 <core1>
+00000000  // 0x014  nop
+3c08c0de  // 0x018  lui t0,0xc0de
+26091000  // 0x01c  addiu t1,s0,4096
+240a0040  // 0x020  li t2,64
+ad280000  // 0x024  sw t0,0(t1)
+25080011  // 0x028  addiu t0,t0,17
+254affff  // 0x02c  addiu t2,t2,-1
+1540fffc  // 0x030  bnez t2,24 <reset+0x24>
+25290004  // 0x034  addiu t1,t1,4
+24040001  // 0x038  li a0,1
+04110045  // 0x03c  bal 154 <handshake>
+00000000  // 0x040  nop
+aee20000  // 0x044  sw v0,0(s7)
+3c08c0de  // 0x048  lui t0,0xc0de
+26091000  // 0x04c  addiu t1,s0,4096
+240a0040  // 0x050  li t2,64
+00001825  // 0x054  move v1,zero
+8d2b0000  // 0x058  lw t3,0(t1)
+11680002  // 0x05c  beq t3,t0,68 <reset+0x68>
+25080011  // 0x060  addiu t0,t0,17
+24630001  // 0x064  addiu v1,v1,1
+254affff  // 0x068  addiu t2,t2,-1
+1540fffa  // 0x06c  bnez t2,58 <reset+0x58>
+25290004  // 0x070  addiu t1,t1,4
+aee30004  // 0x074  sw v1,4(s7)
+8e082000  // 0x078  lw t0,8192(s0)
+24040002  // 0x07c  li a0,2
+04110034  // 0x080  bal 154 <handshake>
+00000000  // 0x084  nop
+bc010000  // 0x088  cache 0x1,0(zero)
+8e082000  // 0x08c  lw t0,8192(s0)
+aee80008  // 0x090  sw t0,8(s7)
+3c198000  // 0x094  lui t9,0x8000
+37393000  // 0x098  ori t9,t9,0x3000
+0320f809  // 0x09c  jalr t9
+00000000  // 0x0a0  nop
+aee2000c  // 0x0a4  sw v0,12(s7)
+24040003  // 0x0a8  li a0,3
+04110029  // 0x0ac  bal 154 <handshake>
+00000000  // 0x0b0  nop
+bc000000  // 0x0b4  cache 0x0,0(zero)
+0320f809  // 0x0b8  jalr t9
+00000000  // 0x0bc  nop
+aee20010  // 0x0c0  sw v0,16(s7)
+3c08bffe  // 0x0c4  lui t0,0xbffe
+24090003  // 0x0c8  li t1,3
+ad0900c0  // 0x0cc  sw t1,192(t0)
+04110014  // 0x0d0  bal 124 <add200>
+00000000  // 0x0d4  nop
+26094004  // 0x0d8  addiu t1,s0,16388
+8d2a0000  // 0x0dc  lw t2,0(t1)
+1140fffe  // 0x0e0  beqz t2,dc <reset+0xdc>
+00000000  // 0x0e4  nop
+8e0a4000  // 0x0e8  lw t2,16384(s0)
+aeea0014  // 0x0ec  sw t2,20(s7)
+8e0a4008  // 0x0f0  lw t2,16392(s0)
+aeea0018  // 0x0f4  sw t2,24(s7)
+1000ffff  // 0x0f8  b f8 <reset+0xf8>
+00000000  // 0x0fc  nop
+04110008  // 0x100  bal 124 <add200>
+00000000  // 0x104  nop
+40087801  // 0x108  mfc0 t0,$15,1
+310803ff  // 0x10c  andi t0,t0,0x3ff
+ae084008  // 0x110  sw t0,16392(s0)
+24080001  // 0x114  li t0,1
+ae084004  // 0x118  sw t0,16388(s0)
+1000ffff  // 0x11c  b 11c <core1+0x1c>
+00000000  // 0x120  nop
+240b00c8  // 0x124  li t3,200
+260c4000  // 0x128  addiu t4,s0,16384
+c18d0000  // 0x12c  ll t5,0(t4)
+25ad0001  // 0x130  addiu t5,t5,1
+e18d0000  // 0x134  sc t5,0(t4)
+11a0fffc  // 0x138  beqz t5,12c <add200+0x8>
+00000000  // 0x13c  nop
+256bffff  // 0x140  addiu t3,t3,-1
+1560fff9  // 0x144  bnez t3,12c <add200+0x8>
+00000000  // 0x148  nop
+03e00008  // 0x14c  jr ra
+00000000  // 0x150  nop
+aee40100  // 0x154  sw a0,256(s7)
+3c188000  // 0x158  lui t8,0x8000
+0304c025  // 0x15c  or t8,t8,a0
+8eef0100  // 0x160  lw t7,256(s7)
+15f8fffe  // 0x164  bne t7,t8,160 <handshake+0xc>
+00000000  // 0x168  nop
+03e00008  // 0x16c  jr ra
+8ee20104  // 0x170  lw v0,260(s7)
+00000000  // 0x174
+00000000  // 0x178
+00000000  // 0x17c

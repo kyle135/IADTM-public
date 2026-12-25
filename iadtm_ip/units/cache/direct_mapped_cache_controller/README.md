@@ -3,6 +3,22 @@
 > **Repository tracker:** Task status, category, and priority are maintained in the
 > [central issue index](../../../../ISSUES.md).
 
+## The RTL controller
+
+`hdl/direct_mapped_cache_controller.sv` (behind `ahb_direct_mapped_cache`, and so `mips32_1x2`'s
+shared caches) has its own parameters; the tables below describe the UVM bench's
+`cache_controller` model.
+
+| Parameter | Default | Meaning |
+|-----------|---------|---------|
+| `NUM_LINES` | 4 | Lines of four 32-bit words, a power of two and at least 2 |
+| `WRITE_THROUGH` | 0 | 0: write-back with write allocate. 1: every write also goes to memory as one word (state `S_WTWRITE`), after a fill on a miss; no line is ever dirty |
+
+`invalidate` (input): a one-clock pulse clears every line's valid and dirty bits. A write-back
+cache loses its dirty lines; with `WRITE_THROUGH` there are none. Tested through
+`ahb_direct_mapped_cache` (`make verilator_all` there runs `verilator_wt_check`) and
+`hvl/direct_mapped_cache_controller_tb.sv`.
+
 ## Why Caches Exist
 
 A modern CPU core executes an instruction in roughly 1–3 ns.  

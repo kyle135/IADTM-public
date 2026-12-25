@@ -40,6 +40,7 @@ module direct_mapped_cache_controller_tb;
     direct_mapped_cache_controller dut (
         .clk      (clk),
         .rst_n     (rst_n),
+        .invalidate(1'b0),
         .cpu_req  (cpu_req),
         .cpu_addr (cpu_addr),
         .cpu_we   (cpu_we),

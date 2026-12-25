@@ -44,9 +44,21 @@ clean:
 	-rm -f *.so
 	-rm -rf obj_dir_*
 
-verilator_all: .verilator.simulate.timestamp
+verilator_all: .verilator.simulate.timestamp verilator_wt_check
+
+# WRITE_THROUGH, NUM_LINES and i_invalidate against random traffic, a host writing memory
+# behind the cache and random memory wait states (hvl/ahb_direct_mapped_cache_wt_tb.sv)
+WT_LINES ?= 2 16
+WT_SEEDS ?= 1 2 3
+verilator_wt_check:
+	@set -e; for n in $(WT_LINES); do \
+	  $(VERILATOR) --binary --timing -Wno-fatal -sv +define+WT_LINES=$$n --top-module ahb_direct_mapped_cache_wt_tb \
+	    -Mdir obj_dir_wt_$$n $(VERILOG_HDL_FILES) hvl/ahb_direct_mapped_cache_wt_tb.sv > obj_dir_wt_$$n.log 2>&1 \
+	    || { cat obj_dir_wt_$$n.log; exit 1; }; \
+	  for s in $(WT_SEEDS); do ./obj_dir_wt_$$n/Vahb_direct_mapped_cache_wt_tb +SEED=$$s | grep '^\[wt_tb\]' | tee wt_check.log; \
+	    grep -q 'SIMULATION PASS' wt_check.log; done; done
 xilinx_all: .xilinx.simulate.timestamp
 questa_all: .questa.simulate.timestamp
 
 
-.PHONY: clean verilator_all xilinx_all synthesize_design
+.PHONY: clean verilator_all verilator_wt_check xilinx_all synthesize_design
