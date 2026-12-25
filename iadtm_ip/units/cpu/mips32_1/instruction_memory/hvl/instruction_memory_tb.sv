@@ -58,6 +58,7 @@ module instruction_memory_tb;
         .Defer            ( 1'b0                  ),
         .program_counter_cacheable ( 1'b0         ), .program_counter_once(1'b0),
         .program_counter   ( intf.program_counter   ),
+        .program_counter_buffer ( intf.program_counter[4] ),
         // AHB-Lite instruction Interface
         .HSEL             ( intf.HSEL             ),
         .HWRITE           ( intf.HWRITE           ),

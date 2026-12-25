@@ -23,7 +23,8 @@
 module instruction_memory_random_tb #(
     parameter bit LINE_PORT     = 1'b1,
     parameter bit NEXT_LINE     = 1'b1,
-    parameter bit UNCACHED_WORD = 1'b0
+    parameter bit UNCACHED_WORD = 1'b0,
+    parameter bit FAST_ADD      = 1'b0
 );
     localparam int LINES = 64;                  // 1 KB of code, looked up one line past its end
 
@@ -47,10 +48,10 @@ module instruction_memory_random_tb #(
 
     wire store_hits = store_ev && ((base[31:4] == 28'(store_line)) || (base2[31:4] == 28'(store_line)));
 
-    instruction_memory #(.LINE_PORT(LINE_PORT), .NEXT_LINE(NEXT_LINE), .UNCACHED_WORD(UNCACHED_WORD)) dut (
+    instruction_memory #(.LINE_PORT(LINE_PORT), .NEXT_LINE(NEXT_LINE), .UNCACHED_WORD(UNCACHED_WORD), .FAST_ADD(FAST_ADD)) dut (
         .i_clk(clk), .i_rst_n(rst_n), .Stall(stall), .Flush(flush),
         .Invalidate(inval_ev || store_hits), .Redirect(redirect), .Defer(defer),
-        .program_counter(pc), .program_counter_cacheable(cacheable), .program_counter_once(kind == 2'd3),
+        .program_counter(pc), .program_counter_buffer(pc[4]), .program_counter_cacheable(cacheable), .program_counter_once(kind == 2'd3),
         .HSEL(hsel), .HWRITE(hwrite), .HTRANS(htrans), .HSIZE(hsize), .HPROT(hprot), .HADDR(haddr),
         .HWDATA(hwdata), .HRDATA(hrdata), .HREADY(hready), .HRESP(1'b0),
         .instructionValid(valid), .instruction(instr), .pc_hold(hold),

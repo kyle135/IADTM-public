@@ -24,7 +24,8 @@ module alu_divide
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
     parameter integer      D = 32,              // Data path width in bits
-    parameter integer      N = clog2(D + 1)     // Iteration counter width (derived)
+    parameter integer      N = clog2(D + 1),    // Iteration counter width (derived)
+    parameter bit          FAST_ADD = 1'b0      // 1: prefix adders, which an ASIC synthesis keeps
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -68,7 +69,9 @@ module alu_divide
     logic          c_dividend_negative; // Dividend is negative and the divide is signed
     logic          c_divisor_negative;  // Divisor is negative and the divide is signed
     logic [D:0]    c_shifted;           // Partial remainder with the next dividend bit
-    logic [D:0]    c_trial;             // c_shifted minus the divisor
+    wire  [D:0]    c_trial;             // c_shifted minus the divisor
+    wire  [D-1:0]  c_minus_quotient, c_minus_remainder;  // Negated results
+    wire  [D-1:0]  c_minus_dividend, c_minus_divisor;    // Negated operands
     logic          c_fits;              // Divisor fits: this quotient bit is 1
 
     //-----------------------------------------------------------------------------------
@@ -78,15 +81,35 @@ module alu_divide
     assign c_divisor_negative  = i_signed & i_divisor[D-1];
 
     assign c_shifted = {r_remainder, r_quotient[D-1]};
-    assign c_trial   = c_shifted - {1'b0, r_divisor};
     // c_shifted[D] set means c_shifted >= 2^D, larger than any divisor. That happens only
     // for a zero divisor, where the partial remainder collects the whole dividend.
     assign c_fits    = c_shifted[D] | ~c_trial[D];
 
     assign o_busy      = r_busy;
     assign o_done      = r_busy && (r_count == '0);
-    assign o_quotient  = r_negate_quotient  ? (~r_quotient  + 1'b1) : r_quotient;
-    assign o_remainder = r_negate_remainder ? (~r_remainder + 1'b1) : r_remainder;
+    assign o_quotient  = r_negate_quotient  ? c_minus_quotient  : r_quotient;
+    assign o_remainder = r_negate_remainder ? c_minus_remainder : r_remainder;
+
+    generate
+        if (FAST_ADD) begin : g_fast_divide
+            alu_fast_add #(.D(D + 1)) u_trial
+                (.i_a(c_shifted), .i_b(~{1'b0, r_divisor}), .i_carry(1'b1), .o_sum(c_trial), .o_carry());
+            alu_fast_add #(.D(D)) u_minus_quotient
+                (.i_a(~r_quotient), .i_b({D{1'b0}}), .i_carry(1'b1), .o_sum(c_minus_quotient), .o_carry());
+            alu_fast_add #(.D(D)) u_minus_remainder
+                (.i_a(~r_remainder), .i_b({D{1'b0}}), .i_carry(1'b1), .o_sum(c_minus_remainder), .o_carry());
+            alu_fast_add #(.D(D)) u_minus_dividend
+                (.i_a(~i_dividend), .i_b({D{1'b0}}), .i_carry(1'b1), .o_sum(c_minus_dividend), .o_carry());
+            alu_fast_add #(.D(D)) u_minus_divisor
+                (.i_a(~i_divisor), .i_b({D{1'b0}}), .i_carry(1'b1), .o_sum(c_minus_divisor), .o_carry());
+        end else begin : g_divide
+            assign c_trial           = c_shifted - {1'b0, r_divisor};
+            assign c_minus_quotient  = ~r_quotient  + 1'b1;
+            assign c_minus_remainder = ~r_remainder + 1'b1;
+            assign c_minus_dividend  = ~i_dividend  + 1'b1;
+            assign c_minus_divisor   = ~i_divisor   + 1'b1;
+        end
+    endgenerate
 
     //-----------------------------------------------------------------------------------
     // Sequential logic
@@ -113,8 +136,8 @@ module alu_divide
             r_busy             <= 1'b1;
             r_count            <= ITERATIONS;
             r_remainder        <= '0;
-            r_quotient         <= c_dividend_negative ? (~i_dividend + 1'b1) : i_dividend;
-            r_divisor          <= c_divisor_negative  ? (~i_divisor  + 1'b1) : i_divisor;
+            r_quotient         <= c_dividend_negative ? c_minus_dividend : i_dividend;
+            r_divisor          <= c_divisor_negative  ? c_minus_divisor : i_divisor;
             r_negate_quotient  <= c_dividend_negative ^ c_divisor_negative;
             r_negate_remainder <= c_dividend_negative;
         end

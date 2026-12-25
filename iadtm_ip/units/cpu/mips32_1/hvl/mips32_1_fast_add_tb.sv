@@ -4,9 +4,10 @@
 // Module:  mips32_1_fast_add_tb
 // Random programs run on the core with FAST_ADD = 0 and 1 side by side: both must drive the
 // same buses in every clock. The programs use what alu_fast_add adds for: ADD, SUB, ADDIU
-// and the SLT family; loads and stores from any base, with TLB and alignment faults; forward
+// and the SLT family; divisions; loads and stores from any base, with TLB and alignment faults; forward
 // and backward branches; every trap; vectors at a random EBase; and both performance
-// counters, read back into stores.
+// counters, read back into stores. The line port answers as an I-cache does, so the fetch unit
+// looks the next line up.
 // A run in which one of those exceptions never came fails.
 //   +SEED=n picks the first program (PROGRAMS of them run)
 // ============================================================================
@@ -19,20 +20,30 @@ module mips32_1_fast_add_env #(parameter bit FAST = 1'b0) (
     input  wire         irq,
     input  wire [3:0]   perf_ext,
     input  wire [31:0]  rom [0:16383],
-    output wire [149:0] buses                   // Both ports, every clock
+    output wire [183:0] buses                   // All three ports, every clock
 );
     logic        i_HSEL, i_HWRITE, d_HSEL, d_HWRITE;
     logic [1:0]  i_HTRANS, d_HTRANS;
     logic [2:0]  i_HSIZE, d_HSIZE;
     logic [3:0]  i_HPROT, d_HPROT;
     logic [31:0] i_HADDR, i_HWDATA, d_HADDR, d_HWDATA;
-    assign buses = {i_HSEL, i_HWRITE, i_HTRANS, i_HSIZE, i_HPROT, i_HADDR, i_HWDATA,
+    assign buses = {line_req, line_cacheable, line_req ? line_addr : 32'h0,
+                    i_HSEL, i_HWRITE, i_HTRANS, i_HSIZE, i_HPROT, i_HADDR, i_HWDATA,
                     d_HSEL, d_HWRITE, d_HTRANS, d_HSIZE, d_HPROT, d_HADDR, d_HWDATA};
 
     // Instruction ROM: 64 KB, at every 64 KB of the address space
     logic        iph = 1'b0;
     logic [31:0] iadr = '0;
     always @(posedge clk) begin iph <= i_HSEL && i_HTRANS[1]; iadr <= i_HADDR; end
+
+    // Seven lines of eight answer the line port in the next clock
+    logic         line_req, line_cacheable, line_hit = 1'b0;
+    logic [31:0]  line_addr;
+    logic [127:0] line_data = '0;
+    always @(posedge clk) begin
+        line_hit <= line_req && line_cacheable && (line_addr[6:4] != 3'd5);
+        for (int k = 0; k < 4; k++) line_data[32*k +: 32] <= rom[{line_addr[15:4], 2'(k)}];
+    end
 
     // Data memory: 64 words, at every 256 bytes, one wait state on every other access
     logic        dph = 1'b0, dwr = 1'b0, dwait = 1'b0;
@@ -54,7 +65,7 @@ module mips32_1_fast_add_env #(parameter bit FAST = 1'b0) (
     // The end mark: 0x600D600D to 0xA000_00FC
     wire ended = dph && dwr && d_HREADY && (dadr == 32'h0000_00FC) && (d_HWDATA == 32'h600D_600D);
 
-    mips32_1 #(.A(32), .D(32), .O(5), .FPU_ENABLE(1'b0), .MULTIPLY_PIPE(1'b1), .ADDRESS_PIPE(1'b1), .FAST_ADD(FAST)) u_dut (
+    mips32_1 #(.A(32), .D(32), .O(5), .FPU_ENABLE(1'b0), .LINE_PORT(1'b1), .MULTIPLY_PIPE(1'b1), .ADDRESS_PIPE(1'b1), .FAST_ADD(FAST)) u_dut (
         .i_clk(clk), .i_rst_n(rst_n), .ll_invalidate(1'b0),
         .i_HSEL(i_HSEL), .i_HWRITE(i_HWRITE), .i_HTRANS(i_HTRANS), .i_HSIZE(i_HSIZE),
         .i_HPROT(i_HPROT), .i_HADDR(i_HADDR), .i_HWDATA(i_HWDATA),
@@ -65,7 +76,7 @@ module mips32_1_fast_add_env #(parameter bit FAST = 1'b0) (
         .nmi(1'b0), .dint(1'b0), .soft_reset(1'b0), .eic_ss(4'd0), .eic_local(), .eic_ack(),
         .perf_ext(perf_ext), .hw_irq({5'b0, irq}), .i_cache_cm_we(1'b0), .i_cache_cm(1'b0), .i_cache_perr(1'b0),
         .o_icache_invalidate(), .o_dcache_invalidate(),
-        .o_iline_req(), .o_iline_addr(), .o_iline_cacheable(), .i_iline_hit(1'b0), .i_iline_data('0),
+        .o_iline_req(line_req), .o_iline_addr(line_addr), .o_iline_cacheable(line_cacheable), .i_iline_hit(line_hit), .i_iline_data(line_data),
         .o_cop2_reg_adr(), .o_cop2_cn(), .o_cop2_wr(), .o_cop2_rd(), .o_cop2_wdat(), .i_cop2_rdat(32'h0),
         .i_cop2_busy(1'b0), .i_cop2_cond(8'h0),
         .o_isc_store(), .o_isc_addr(), .o_sleep(),
@@ -80,7 +91,7 @@ module mips32_1_fast_add_tb;
     logic         clk = 1'b0, rst_n = 1'b0, irq = 1'b0;
     logic [3:0]   perf_ext = '0;
     logic [31:0]  rom [0:16383];
-    wire  [149:0] ripple, fast;
+    wire  [183:0] ripple, fast;
     always #5 clk = ~clk;
 
     mips32_1_fast_add_env #(.FAST(1'b0)) u_ripple (.clk, .rst_n, .irq, .perf_ext, .rom, .buses(ripple));
@@ -133,7 +144,7 @@ module mips32_1_fast_add_tb;
 
     task automatic one();
         int s = $urandom_range(7) + 8, t = $urandom_range(7) + 8, d = $urandom_range(7) + 8;
-        case ($urandom_range(19))
+        case ($urandom_range(20))
             0:       put(r_type(6'h00, s, t, d, 6'h20));                                  // ADD
             1:       put(r_type(6'h00, s, t, d, 6'h21));                                  // ADDU
             2:       put(r_type(6'h00, s, t, d, 6'h22));                                  // SUB
@@ -165,6 +176,11 @@ module mips32_1_fast_add_tb;
                          put(r_type(6'h00, s, t, d, 6'h23));
                          for (int i = 0; i < n; i++) put(i_type(6'h0E, d, d, 16'(i)));
                      end
+            19:      begin                                                                // DIV, DIVU
+                         put(r_type(6'h00, s, t, 0, $urandom_range(1) ? 6'h1A : 6'h1B));
+                         put(r_type(6'h00, 0, 0, d, 6'h12)); put(i_type(6'h2B, 16, d, 16'd80));
+                         put(r_type(6'h00, 0, 0, d, 6'h10)); put(i_type(6'h2B, 16, d, 16'd84));
+                     end
             default: begin                                                                // out and back
                          int n = $urandom_range(20);
                          put(i_type(6'h04, 0, 0, 16'(n + 3))); put(32'h0);
@@ -193,6 +209,8 @@ module mips32_1_fast_add_tb;
         handler(int'(ebase[15:2]) + 'h60);                      // general
         handler(int'(ebase[15:2]) + 'h80);                      // interrupt, Cause.IV = 1
         pc = 0;
+        if ($urandom_range(3)) begin li(8, 32'h9FC0_0010); put(32'h0100_0008); put(32'h0); end  // to kseg0, cacheable
+        else repeat (4) put(32'h0);
         li(16, 32'hA000_0000);                                  // data memory, kseg1
         li(26, ebase);         put(cp0(1'b1, 26, 15, 1));
         li(26, 32'h0080_0000); put(cp0(1'b1, 26, 13, 0));

@@ -65,4 +65,5 @@ address, repeated AW).
 
 | Date       | Commit    | Change |
 |------------|-----------|--------|
+| 2026-12-25 | `_pending_` | The next beat's address is found without shifting it down and up again, for a shorter path; Yosys proves the unit unchanged. The bench passes. |
 | 2026-12-22 | `fee82453` | New unit (`FEAT-046`). |

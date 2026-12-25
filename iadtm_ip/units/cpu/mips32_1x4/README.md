@@ -117,7 +117,7 @@ In the same window, for core 0 to start the others (added 2026-11-19):
   Coprocessor Unusable, CE = 1). CP1 is per core, never shared, so there is no FPU arbitration;
   software saves FP state per thread (see the `coprocessor_1` README §6.1).
 - **Parameters:** `SHADOW_SETS` (1), `BIG_ENDIAN` (0), `EJTAG` (0), `MIPS16` (0),
-  `SMALL_PAGES` (0), `MULTIPLY_PIPE` (0; 1 in `asic_top`), `ADDRESS_PIPE` (0; 1 in `asic_top`), `FAST_ADD` (0; 1 in `asic_top`), `TLB_WRITE_PIPE` (0; 1 in `asic_top`) and `TLB_ENTRIES` (16) pass to every core (FEAT-051; the [`mips32_1` README](../mips32_1/README.md) describes each).
+  `SMALL_PAGES` (0), `MULTIPLY_PIPE` (0; 1 in `asic_top`), `ADDRESS_PIPE` (0; 1 in `asic_top`), `FAST_ADD` (0; 1 in `asic_top`), `TLB_WRITE_PIPE` (0; 1 in `asic_top`), `FP_COMPARE_PIPE` (0; 1 in `asic_top`; the core's `FP_CMP_STAGE`) and `TLB_ENTRIES` (16) pass to every core (FEAT-051; the [`mips32_1` README](../mips32_1/README.md) describes each).
   `EIC_ENABLE` is not offered: `mips32_1x4_irq_ctrl` routes `hw_irq`. Ports `nmi`,
   `soft_reset` and `dint` carry one bit per core; a rising edge requests an NMI, a soft
   reset or (with `EJTAG`) a debug interrupt on that core only. Tie them to 0 if unused, as
@@ -718,6 +718,7 @@ from `ex_pgpr_rd` to a CP0 watch register in core 3.
 
 | Date | Change | Engineer |
 | --- | --- | --- |
+| 2026-12-25 | `FP_COMPARE_PIPE` passes to every core as `FP_CMP_STAGE` (mips32_1 README rev 7.94); `asic_top` sets it and `PIPES=1` includes it. `perf_report` with `PIPES=1` counts the same clocks as before (its programs use no FP). | Kyle D. Gilsdorf |
 | 2026-12-24 | The instruction arbiter is `ahb_n_to_1_arbiter` with `NUM_MASTERS = NUM_CORES` (it was `ahb_4_to_1_arbiter`, which needs four cores), so the complex builds with 2 or 3 cores; at four the arbiter is cycle-for-cycle the same (`arbiter_n_check`). Verilator 5.052 at four cores: `verilator_lint` (no new warnings), `arbiter_n_check`, `coh_check`, `irq_check`, `run_check`, `debug_check`, `icache_core_check`, `dcache_core_check`, `icache_smc_check`, `opts_check` pass. With `NUM_CORES = 2` it runs on the A-E4GX75 (its README, **Two cores**); not run here at two cores. | Kyle D. Gilsdorf |
 | 2026-12-24 | `dcache_4kb` parameter `HIT_PIPE` (here `DCACHE_HIT_PIPE`): the tag compare and the word read are registered; `TLB_WRITE_PIPE` (mips32_1 README rev 7.92) passes to every core. `asic_top` sets both and `PIPES=1` includes them. Yosys proves `dcache_4kb` unchanged with 0. `dcache_check` runs with either setting, and an assertion watches that no request comes in the clock that updates a store's line. `perf_report` with `PIPES=1`, against the same without these two: W1 7.7, 5.6 and 4.2% more clocks at latencies 0, 4 and 8, W2 5.8, 7.2 and 1.6%. | Kyle D. Gilsdorf |
 | 2026-12-24 | `icache_4kb` parameter `HIT_PIPE` (here `ICACHE_HIT_PIPE`), and `ADDRESS_PIPE` (mips32_1 README rev 7.87) passes to every core; `asic_top` sets both. `PIPES=1` runs this unit's checks on RTL with them on, as `sim-caches` now does. `icache_check` adds a snoop and an invalidate in the clocks before a hit is known. `fetch_cpi` with `PIPES=1`: 2.3% more clocks at worst with the line port (straight-line code that misses) and 9% without it. | Kyle D. Gilsdorf |

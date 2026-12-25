@@ -252,16 +252,22 @@ verilator_tlb_write_check:
 	for s in 1 2 3 4; do ./obj_dir_tlb_write/sim +SEED=$$s || exit 1; done | tee tlb_write_check.log
 	@test $$(grep -c 'SIMULATION PASS' tlb_write_check.log) = 4
 
+# Random programs of FP compares on the core with FP_CMP_STAGE 0 and 1, which must store the same
+verilator_fp_compare_check:
+	$(VERILATOR) --binary --sv --timing -j $(VERILATOR_BUILD_JOBS) --top-module mips32_1_fp_compare_tb -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_fp_compare -o sim $(VERILOG_HDL_FILES) $(MIPS32_1_HVL_DIRECTORY)/mips32_1_fp_compare_tb.sv
+	for s in 1 2 3 4; do ./obj_dir_fp_compare/sim +SEED=$$s || exit 1; done | tee fp_compare_check.log
+	@test $$(grep -c 'SIMULATION PASS' fp_compare_check.log) = 4
+
 # The directed benches on the core as asic_top sets it: ADDRESS_PIPE = 1, MULTIPLY_PIPE = 1 in the
-# bench that has it, and FAST_ADD = TLB_WRITE_PIPE = 1 through a copy of mips32_1.sv, since the
+# bench that has it, and FAST_ADD = TLB_WRITE_PIPE = FP_CMP_STAGE = 1 through a copy of mips32_1.sv, since the
 # benches leave them alone
 ASIC_BENCHES := branch r2 refill cop2 tlb ejtag options exception
 verilator_asic_core_check: $(addprefix asic_core_check_,$(ASIC_BENCHES))
 ASIC_CORE_FILE := obj_dir_asic_core/mips32_1.sv
 $(ASIC_CORE_FILE): $(MIPS32_1_HDL_DIRECTORY)/mips32_1.sv
 	@mkdir -p $(@D)
-	sed -E "s/^( *parameter bit +(FAST_ADD|TLB_WRITE_PIPE) *= 1'b)0/\11/" $< > $@
-	@test $$(grep -cE "(FAST_ADD|TLB_WRITE_PIPE) *= 1'b1" $@) = 2
+	sed -E "s/^( *parameter bit +(FAST_ADD|TLB_WRITE_PIPE|FP_CMP_STAGE) *= 1'b)0/\11/" $< > $@
+	@test $$(grep -cE "(FAST_ADD|TLB_WRITE_PIPE|FP_CMP_STAGE) *= 1'b1" $@) = 3
 asic_core_check_%: $(ASIC_CORE_FILE)
 	$(VERILATOR) --binary --sv --timing -j $(VERILATOR_BUILD_JOBS) --top-module mips32_1_$*_tb -GADDRESS_PIPE=1 $(if $(filter exception,$*),-GMULTIPLY_PIPE=1) -Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_asic_$* -o sim $(patsubst %/mips32_1/hdl/mips32_1.sv,$(ASIC_CORE_FILE),$(VERILOG_HDL_FILES)) $(MIPS32_1_HVL_DIRECTORY)/mips32_1_$*_tb.sv
 	./obj_dir_asic_$*/sim > asic_core_check_$*.log
@@ -349,7 +355,7 @@ questa_assert_smoke: .questa.comp_sv.timestamp
 
 # Synthesize
 
-.PHONY: clean compile_c_code program.hex verilator_all xilinx_all questa_all questa_assert_smoke vcs_opcode_sweep vcs_assert_smoke verilator_compile_for_simulation verilator_os_smoke verilator_refill_check verilator_branch_check verilator_exception_check verilator_cop2_check verilator_r2_check verilator_ejtag_check verilator_ocd_check verilator_assert_smoke verilator_multiply_check verilator_address_check verilator_fast_add_check verilator_tlb_write_check verilator_asic_core_check verilator_core_lint synthesize_design
+.PHONY: clean compile_c_code program.hex verilator_all xilinx_all questa_all questa_assert_smoke vcs_opcode_sweep vcs_assert_smoke verilator_compile_for_simulation verilator_os_smoke verilator_refill_check verilator_branch_check verilator_exception_check verilator_cop2_check verilator_r2_check verilator_ejtag_check verilator_ocd_check verilator_assert_smoke verilator_multiply_check verilator_address_check verilator_fast_add_check verilator_tlb_write_check verilator_fp_compare_check verilator_asic_core_check verilator_core_lint synthesize_design
 
 .PHONY: xilinx_pnr
 xilinx_pnr:

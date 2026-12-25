@@ -158,8 +158,8 @@ module coprocessor_1
     parameter integer O = 5,                 // FPR address width (log2 of FPR_COUNT)
     parameter bit     R3000A = 1'b0,         // 1: R3010 FPA behaviour (roadmap item 10)
     parameter bit     R2010  = 1'b0,         // 1: with R3000A = 1, the R2010 instead (item 11)
-    parameter bit     CMP_STAGE = 1'b0       // 1: with R3000A = 1, C.cond, ABS and NEG take two
-                                             // clocks in EX, for a faster clock
+    parameter bit     CMP_STAGE = 1'b0       // 1: C.cond, ABS and NEG take two clocks in EX
+                                             // (either mode), for a faster clock
 )  (//---------------------------------------//------------------------------------------
     // Global Signals                        // Description(s)
     //---------------------------------------//------------------------------------------
@@ -366,8 +366,8 @@ module coprocessor_1
     //   signalling NaN in fs is Invalid: Cause.V, and the default NaN 0x7FBF_FFFF and
     //   Flags.V with Enable.V clear, or a trap with it set (FPR[fd] and Flags kept).
     //   Anything else, quiet NaNs included, changes only the sign, with Cause cleared.
-    wire m32_sign_op   = !R3000A && cp1_fp_en && ((cp1_fp_op == FP_ABS) || (cp1_fp_op == FP_NEG));
-    wire m32_sign_v    = m32_sign_op && fp_snan_a;
+    wire m32_sign_op   = !R3000A && cp1_fp_en && !fp_cls_wait && ((cp1_fp_op == FP_ABS) || (cp1_fp_op == FP_NEG));
+    wire m32_sign_v    = m32_sign_op && fp_snan_a_x;
     wire m32_sign_trap = m32_sign_v && fcsr_en_v;
     wire fp_unary_wr = fp_is_unary && ((cp1_fp_op != FP_MOVC) || fp_movc_true) &&
                        !r3k_sign_trap && !m32_sign_trap;

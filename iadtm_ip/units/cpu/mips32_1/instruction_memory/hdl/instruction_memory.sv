@@ -31,8 +31,9 @@ module instruction_memory
     parameter int       D = 32,             // Data width in bits
     parameter bit       LINE_PORT = 1'b0,   // 1: look a missing cacheable line up on the line port first
     parameter bit       NEXT_LINE = 1'b1,   // 1: with LINE_PORT, look the next line up early (two line buffers)
-    parameter bit       UNCACHED_WORD = 1'b0 // 1: an uncacheable miss reads only the word fetched
+    parameter bit       UNCACHED_WORD = 1'b0, // 1: an uncacheable miss reads only the word fetched
                                             //    (one beat), as the R3000A does
+    parameter bit       FAST_ADD = 1'b0     // 1: prefix adders, which an ASIC synthesis keeps
 )  (//--------------------------------------//---------------------------------------
     // Global Signals                       // Direction, Size & Description(s)
     //--------------------------------------//---------------------------------------
@@ -47,6 +48,7 @@ module instruction_memory
     input  wire         Redirect,           // Taken branch/jump: the PC is on the wrong path this cycle
     input  wire         Defer,              // ID holds a branch/jump: hold a line refill one cycle
     input  wire [A-1:0] program_counter,     // instruction Address (from Program counter)
+    input  wire         program_counter_buffer, // Bit 4 of it, which may come early: the line buffer
     input  wire         program_counter_cacheable, // Fetch address is cacheable (from IMMU)
     input  wire         program_counter_once,  // Fetch this word from the bus every time (EJTAG dmseg):
                                                // one beat, used once, dropped on a flush
@@ -160,7 +162,7 @@ module instruction_memory
     wire [A-1:0] pc_line_c = {program_counter[A-1:4], 4'b0000};
     wire [1:0]   pc_widx_c = program_counter[3:2];
 
-    wire         pb_c      = NL && program_counter[4];    // the buffer the PC's line uses
+    wire         pb_c      = NL && program_counter_buffer;    // the buffer the PC's line uses
 
     // With a line port, a cacheable line is not used for an uncacheable fetch: it may have come
     // from the I-cache, which can be older than memory.
@@ -197,7 +199,21 @@ module instruction_memory
     // other buffer's line. To keep that line for a loop across two lines, the answer is
     // dropped while a branch is resolving (Defer), and after a word that looks like a jump or
     // a backward branch; that is a hint, so it may be wrong (MIPS16e words).
-    wire [A-1:0] nl_addr_c = line_base_r[pb_c] + A'(16);
+    // With FAST_ADD both lines' successors are ready before pb_c, which waits for the MMU. The
+    // adders are modules of their own, or synthesis would put one behind the choice.
+    wire [A-1:0] nl_addr_c;
+    generate
+        if (FAST_ADD) begin : g_fast_next
+            wire [A-1:0] w_next [0:1];
+            for (genvar b = 0; b < 2; b++) begin : g_buffer
+                alu_fast_add #(.D(A)) u_next
+                    (.i_a(line_base_r[b]), .i_b(A'(16)), .i_carry(1'b0), .o_sum(w_next[b]), .o_carry());
+            end
+            assign nl_addr_c = w_next[pb_c];
+        end else begin : g_next
+            assign nl_addr_c = line_base_r[pb_c] + A'(16);
+        end
+    endgenerate
     wire nl_req_c   = NL && (state_r == S_IDLE) && fetch_request_c && line_hit_c && pc_widx_c[1]
                       && line_cacheable_r[pb_c] && !nl_done_r[pb_c] && !nl_busy_r;
     wire [5:0] op_c = instr_r[D-1 -: 6];

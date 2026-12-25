@@ -62,17 +62,18 @@ questa_all: .questa.simulate.timestamp
 verilator_phase_smoke:
 	$(VERILATOR) --binary --timing -Wno-fatal -Wno-lint -Wno-style -sv \
 	    --top-module instruction_memory_phase_tb --Mdir obj_dir_phase_smoke -o sim \
-	    hdl/instruction_memory.sv hvl/instruction_memory_phase_tb.sv
+	    ../../../math/fixed_point/add/hdl/kogge_stone_add.sv ../alu/hdl/alu_fast_add.sv hdl/instruction_memory.sv hvl/instruction_memory_phase_tb.sv
 	./obj_dir_phase_smoke/sim
 
-# Random stalls, flushes, redirects and stores: both buffers, one buffer, no line port
+# Random stalls, flushes, redirects and stores: both buffers, one buffer, no line port,
+# and both buffers with FAST_ADD
 RANDOM_SEEDS ?= 1 2 3 4
 .PHONY: verilator_random_check
 verilator_random_check:
-	@for c in 110 111 100 001; do \
+	@for c in 1100 1110 1000 0010 1101; do \
 	    $(VERILATOR) --binary --timing -Wno-fatal -Wno-lint -Wno-style -sv \
-	        --top-module instruction_memory_random_tb -GLINE_PORT=$${c%??} -GNEXT_LINE=$$(echo $$c | cut -c2) -GUNCACHED_WORD=$${c#??} \
-	        --Mdir obj_dir_random_$$c -o sim hdl/instruction_memory.sv hvl/instruction_memory_random_tb.sv \
+	        --top-module instruction_memory_random_tb -GLINE_PORT=$$(echo $$c | cut -c1) -GNEXT_LINE=$$(echo $$c | cut -c2) -GUNCACHED_WORD=$$(echo $$c | cut -c3) -GFAST_ADD=$$(echo $$c | cut -c4) \
+	        --Mdir obj_dir_random_$$c -o sim ../../../math/fixed_point/add/hdl/kogge_stone_add.sv ../alu/hdl/alu_fast_add.sv hdl/instruction_memory.sv hvl/instruction_memory_random_tb.sv \
 	        > obj_dir_random_$$c.log 2>&1 || { cat obj_dir_random_$$c.log; exit 1; }; \
 	    for s in $(RANDOM_SEEDS); do \
 	        ./obj_dir_random_$$c/sim +SEED=$$s | tee obj_dir_random_$$c.log | grep -E '^FAIL|^LINE'; \

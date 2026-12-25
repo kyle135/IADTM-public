@@ -310,7 +310,8 @@ module mips32_1_exception_env #(parameter int TEST = 0, parameter bit FULL = 1'b
     // Cycles a divide held EX.
     int div_hold_cycles = 0;
     int fp_hold_cycles  = 0;
-    always @(posedge clk) if (rst_n && u_dut.cp1_hold) fp_hold_cycles <= fp_hold_cycles + 1;
+    // Not the clock a C.cond, ABS or NEG waits with FP_CMP_STAGE = 1
+    always @(posedge clk) if (rst_n && u_dut.cp1_hold && !u_dut.u_coprocessor_1.fp_cls_wait) fp_hold_cycles <= fp_hold_cycles + 1;
     always @(posedge clk) if (rst_n && u_dut.w_div_hold) div_hold_cycles <= div_hold_cycles + 1;
 
     // Exceptions taken (ERET is not counted) and data-bus transfers started.

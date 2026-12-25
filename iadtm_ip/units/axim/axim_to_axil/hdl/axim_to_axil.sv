@@ -100,7 +100,9 @@ module axim_to_axil
     function automatic logic [A-1:0] next_address(input logic [A-1:0] a, input logic [7:0] len,
                                                   input logic [2:0] size, input logic [1:0] burst);
         logic [A-1:0] step, block;
-        step  = ((a >> size) + A'(1)) << size;
+        // Filling the bits below the beat size with ones and adding one is the same as adding
+        // one above them, without shifting the address there and back
+        step  = (a | ((A'(1) << size) - A'(1))) + A'(1);
         block = ((A'(len) + A'(1)) << size) - A'(1);
         case (burst)
             BURST_FIXED: next_address = a;

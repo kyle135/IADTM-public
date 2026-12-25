@@ -70,6 +70,7 @@ module mips32_1x4 #(
     parameter bit ICACHE_HIT_PIPE = 1'b0,// I-cache bursts register their tag compare, one clock more
     parameter bit DCACHE_HIT_PIPE = 1'b0,// D-cache loads register their tag compare, one clock more
     parameter bit TLB_WRITE_PIPE = 1'b0, // TLB writes register their duplicate check, one clock more
+    parameter bit FP_COMPARE_PIPE = 1'b0,// C.cond, ABS and NEG register their operand checks, one clock more
     parameter int TLB_ENTRIES = 16       // Dual TLB entries: 16 or 32
 ) (
     // Global signals
@@ -263,6 +264,7 @@ module mips32_1x4 #(
                 .ADDRESS_PIPE(ADDRESS_PIPE),
                 .FAST_ADD(FAST_ADD),
                 .TLB_WRITE_PIPE(TLB_WRITE_PIPE),
+                .FP_CMP_STAGE(FP_COMPARE_PIPE),
                 .N(TLB_ENTRIES)
             ) u_cpu (
                 .i_clk          (clk),

@@ -19,15 +19,15 @@ TOPS              := $(TOP_NAME)
 VERILOG_INCLUDE   := $(call uniq, $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(call uniq, $(ALL_VERILOG_HDL_FILES))
 # PIPES = 1 runs the checks below on cores and caches with MULTIPLY_PIPE, ADDRESS_PIPE,
-# TLB_WRITE_PIPE, FAST_ADD and HIT_PIPE on, as asic_top builds them. Some benches build the wrapper and some a core and its
+# TLB_WRITE_PIPE, FP_COMPARE_PIPE, FAST_ADD and HIT_PIPE on, as asic_top builds them. Some benches build the wrapper and some a core and its
 # caches, and most leave the parameters alone, so it is copies of the RTL whose defaults are 1.
 PIPES ?= 0
 ifeq ($(PIPES),1)
 PIPES_SRC := $(filter %/hdl/mips32_1x4.sv %/hdl/mips32_1.sv %/hdl/icache_4kb.sv %/hdl/dcache_4kb.sv,$(VERILOG_HDL_FILES))
 $(shell mkdir -p obj_dir_pipes; for f in $(PIPES_SRC); do \
     sed -E 's/^( *parameter bit +[A-Z_]*_(PIPE|ADD) *= 1.b)0/\11/' $$f > obj_dir_pipes/$$(basename $$f); done)
-ifneq ($(shell cat obj_dir_pipes/*.sv | grep -cE "^ *parameter bit +[A-Z_]*_(PIPE|ADD) *= 1.b1"),12)
-$(error PIPES = 1 expects twelve *_PIPE and *_ADD parameters: six in mips32_1x4, four in mips32_1, one in each cache)
+ifneq ($(shell cat obj_dir_pipes/*.sv | grep -cE "^ *parameter bit +[A-Z_]*_(PIPE|ADD) *= 1.b1"),13)
+$(error PIPES = 1 expects thirteen *_PIPE and *_ADD parameters: seven in mips32_1x4, four in mips32_1, one in each cache)
 endif
 VERILOG_HDL_FILES := $(foreach f,$(VERILOG_HDL_FILES),$(if $(filter $(f),$(PIPES_SRC)),obj_dir_pipes/$(notdir $(f)),$(f)))
 endif

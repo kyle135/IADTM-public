@@ -125,7 +125,8 @@ module asic_cpu_complex
         .FAST_ADD               ( 1'b1                       ), // Adders that mapping keeps fast
         .ICACHE_HIT_PIPE        ( 1'b1                       ), // I-cache tag compare in a clock of its own
         .DCACHE_HIT_PIPE        ( 1'b1                       ), // D-cache tag compare too
-        .TLB_WRITE_PIPE         ( 1'b1                       )) // and a TLB write's duplicate check
+        .TLB_WRITE_PIPE         ( 1'b1                       ), // and a TLB write's duplicate check
+        .FP_COMPARE_PIPE        ( 1'b1                       )) // and an FP compare's exception
     u_mips32_1x4 (
         .clk                    ( i_clk                      ),
         .rst_n                  ( i_rst_n                    ),

@@ -212,8 +212,8 @@ module mips32_1
                                            //    (CpCond0 as the SGI IP4 wires it); 0 (the PS1): Reserved Instruction
     parameter bit       FPA_R2010 = 1'b0,  // R3000A mode only, with FPU_ENABLE = 1: the FPA is an R2010
                                            //    (FCR0, last-result latch), not an R3010
-    parameter bit       FP_CMP_STAGE = 1'b0, // R3000A mode only, with FPU_ENABLE = 1: C.cond, ABS and NEG
-                                           //    take two clocks in EX, not one, for a faster clock
+    parameter bit       FP_CMP_STAGE = 1'b0, // 1: C.cond, ABS and NEG take two clocks in EX, not one, for a
+                                           //    faster clock. Ignored without an FPU
     parameter bit       R3K_CACHES = 1'b0, // R3000A mode only, with LINE_PORT = 1, WRITE_STROBES = 1
                                            //    and POSTED_STORES = 0: r3000_caches is on the bus
                                            //    ports. Accesses with SR.IsC set go out to it, and
@@ -2360,11 +2360,14 @@ module mips32_1
     // not the TLB or the bus. Word accesses only (others are undefined in EJTAG 2.6).
     wire ex_drseg            = EJ && cp0_debug_dm && !cp0_debug_lsnm && (ex_mem_read || ex_mem_write)
                                && (memory_address[31:20] == 12'hFF3);
-    assign memory_read       = ex_mem_read  && d_paddr_valid && !cop2_hold && !ex_dbg_trap
-                               && !exc_watch && !dbg_pre && !exc_dib && !exc_ddb && !ex_drseg;
+    // What stops an access is listed here on its own, not taken from exc_watch, exc_dib and
+    // exc_ddb: those wait for the exceptions that outrank them, and an interrupt, NMI, soft
+    // reset, deferred Watch or Machine Check never meets a load or store (a_access_no_async).
+    // Named here they would only lengthen the path to the bus.
+    wire ex_access_stop;            // assigned with the exceptions below
+    assign memory_read       = ex_mem_read  && d_paddr_valid && !cop2_hold && !ex_access_stop && !ex_drseg;
     assign memory_write      = ex_mem_write && d_paddr_valid && !cop2_hold && !(ex_isc_store && !R3K_CACHES)
-                               && !ex_dbg_trap && !exc_watch && !dbg_pre && !exc_dib && !exc_ddb
-                               && !ex_drseg;
+                               && !ex_access_stop && !ex_drseg;
     wire ex_mem_sc = ex_mem_write && (ex_mem_op_code == SC_OP);
     // ── Registered data translation (ADDRESS_PIPE) ───────────────────────────────────────
     // Without it one clock holds the data TLB, the bus address, SC's link compare, the stall
@@ -2474,8 +2477,6 @@ module mips32_1
         $fatal(1, "mips32_1: POSTED_STORES needs R3000A = 1 (SYNC, SYNCI, CACHE, LL, SC, ERET and WAIT do not wait for posted stores)");
     initial if (FPA_R2010 && (!R3000A || !FPU_ENABLE))
         $fatal(1, "mips32_1: FPA_R2010 needs R3000A = 1 and FPU_ENABLE = 1");
-    initial if (FP_CMP_STAGE && (!R3000A || !FPU_ENABLE))
-        $fatal(1, "mips32_1: FP_CMP_STAGE needs R3000A = 1 and FPU_ENABLE = 1");
     initial if (R3K_CACHES && (!R3000A || !LINE_PORT || !WRITE_STROBES || (POSTED_STORES != 0)))
         $fatal(1, "mips32_1: R3K_CACHES needs R3000A = 1, LINE_PORT = 1, WRITE_STROBES = 1 and POSTED_STORES = 0");
     initial if (!((SHADOW_SETS == 1) || (SHADOW_SETS == 2) || (SHADOW_SETS == 4)))
@@ -3017,6 +3018,16 @@ module mips32_1
                        && !exc_cpu && !exc_mcheck;
     assign exc_watch   = ((ex_watch_i || ex_watch_d) && !cp0_exl_or_erl) || exc_wdef;
     wire   watch_defer = (ex_watch_i || ex_watch_d) && cp0_exl_or_erl;
+    // A load or store that stops before the bus (see memory_read)
+    assign ex_access_stop = ex_dbg_trap || dbg_pre || (EJ && ej_ib_brk)
+                            || (EJ && ej_db_brk && !ex_ifault && !exc_cpu)
+                            || ((ex_watch_i_m || (ex_watch_d_m && !exc_cpu)) && !cp0_exl_or_erl);
+`ifndef SYNTHESIS
+    a_access_no_async: assert property (@(posedge i_clk) disable iff (!i_rst_n)
+        (ex_mem_read || ex_mem_write) |-> (!exc_async && !exc_wdef && !exc_mcheck
+            && (ex_access_stop == (ex_dbg_trap || exc_watch || dbg_pre || exc_dib || exc_ddb))))
+        else $error("mips32_1: a load or store meets an exception that its bus access ignores");
+`endif
     wire [2:0] watch_hit = {ex_watch_i, ex_watch_d && ex_mem_read, ex_watch_d && ex_mem_write};
 
     // DCIC status: an interrupt is taken before the instruction, which sets nothing then
@@ -3362,7 +3373,8 @@ module mips32_1
         .D                   ( D                   ), // Data width in bits
         .LINE_PORT           ( LINE_PORT           ), // Line port to an I-cache
         .NEXT_LINE           ( NEXT_LINE           ), // Early lookup of the next line
-        .UNCACHED_WORD       ( R3000A              )) // R3000A: uncached fetches read one word
+        .UNCACHED_WORD       ( R3000A              ), // R3000A: uncached fetches read one word
+        .FAST_ADD            ( FAST_ADD            )) // Prefix adders for the next line's address
     u_instruction_memory                              //---------------------------------
     (   //--------------------------------------------//---------------------------------
         // Global Signals                             // Direction, Size & Description(s)
@@ -3378,6 +3390,9 @@ module mips32_1
         .Redirect            ( fetch_redirect_c    ), // [I][1] Taken branch/jump: no wrong-path fetch
         .Defer               ( fetch_defer_c       ), // [I][1] Hold a refill while ID's branch resolves
         .program_counter     ( if_phys_pc          ), // [I][A] Physical instruction Address (after IMMU)
+        // The same bit for any fetch that translates (one that faults goes to physical 0, and
+        // its word is dropped); from the PC it does not wait for the TLB
+        .program_counter_buffer ( FAST_ADD ? if_program_counter[4] : if_phys_pc[4] ), // [I][1] Its line buffer
         .program_counter_cacheable ( if_phys_cacheable ), // [I][1] Fetch address is cacheable (HPROT[3])
         .program_counter_once ( ej_fetch_once      ), // [I][1] EJTAG dmseg/EJTAGBOOT: fetch every time
         //--------------------------------------------//---------------------------------
@@ -3624,7 +3639,8 @@ module mips32_1
     #(  //--------------------------------------------//---------------------------------
         // Parameters                                 // Descriptions
         //--------------------------------------------//---------------------------------
-        .D                   ( D                   )) // Data path width in bits
+        .D                   ( D                   ), // Data path width in bits
+        .FAST_ADD            ( FAST_ADD            )) // Prefix adders
     u_alu_divide                                      //---------------------------------
     (   //--------------------------------------------//---------------------------------
         // Clocks and resets                          // Direction, Size & Description(s)
