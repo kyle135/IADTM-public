@@ -134,6 +134,7 @@ and MMU subsystems in [§3 Architecture](#3-architecture); the top-level dual-AH
 | `mips32_1_fast_add_tb` (`make verilator_fast_add_check`) | 2026-12-25, Verilator 5.054 (rev 7.94) | 4 seeds of 40 programs, 5.6 million clocks, now with divisions and the line port, drive the same buses with `FAST_ADD` 0 and 1; all 4 newly planted faults caught (10 of 10 at rev 7.90) |
 | `mips32_1_tlb_write_tb` (`make verilator_tlb_write_check`) | 2026-12-24, Verilator 5.054 (rev 7.92) | 4 seeds of 40 programs: the same 159,635 stores with `TLB_WRITE_PIPE` 0 and 1 where Random is pinned, about 65,000 Machine Checks in each core, every one as the TLB's contents call for; all 5 planted faults caught |
 | `mips32_1_fp_compare_tb` (`make verilator_fp_compare_check`) | 2026-12-25, Verilator 5.054 (rev 7.94) | 4 seeds of 40 programs: the same 128,536 stores with `FP_CMP_STAGE` 0 and 1, 16,377 FP exceptions on a compare in each core; all 4 planted faults caught |
+| `mips32_1_fp_compare_tb` with FP branches of known outcome | 2026-12-25, Verilator 5.054 (rev 7.95) | failed before the fix, on BC1F right behind C.EQ.S; passes with 4 seeds and `FP_CMP_STAGE` 0 and 1: 24 branches in each program, 0 to 2 instructions behind C.EQ.S or CTC1 |
 | Directed benches as `asic_top` builds the core (`make verilator_asic_core_check`) | 2026-12-25, Verilator 5.054 (rev 7.94) | branch 36, r2 15, refill 18, cop2 16, TLB 111, exception 680, EJTAG 74 and options 14 checks pass |
 | `mips32_1_multiply_tb` (`make verilator_multiply_check`) | 2026-12-23, Verilator 5.054 (rev 7.86) | 4 seeds of 40 programs pass with `MULTIPLY_PIPE` 0 and 1; 10 of 10 planted faults caught |
 | Full UVM test (`make verilator_all`) | 2026-12-11, Verilator 5.052 (rev 7.38) | 1,621 commits, 515 writebacks, `UVM_ERROR` 0 |
@@ -332,6 +333,11 @@ register in the cycle it leaves EX, so the dependent instruction in RD takes the
 through WB forwarding as it moves on: the load-use cost is the access time, with no extra
 interlock cycle. The ALU's registered outputs are marked stale after any stall
 (`ex_alu_stale`) so an instruction held in RD never forwards its own result to itself.
+
+**FP condition to branch:** BC1F and BC1T read the FP condition code in RD, and C.cond.S and
+CTC1 write it as they leave EX. In the MIPS32 mode a BC1F or BC1T right behind one of them
+waits in RD (`fcc_hold`) until the code is written, one clock, and EX takes a bubble. The
+R3000A mode has no such wait: MIPS I asks for an instruction between the two.
 
 ### 3.3 Branch and Jump Delay Slot
 
@@ -2602,6 +2608,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.95 | 2026-12-25 | `_pending_` | **Fixed: BC1F or BC1T right behind C.cond.S or CTC1 branched on the old condition code.** The branch reads the code in RD while the compare still holds it in EX. It now waits there for one clock (`fcc_hold`) in every MIPS32 build with an FPU; an instruction in between costs nothing. The R3000A mode is as it was. `mips32_1_fp_compare_tb` has directed cases with known outcomes for it, which failed before the fix. | |
 | 7.94 | 2026-12-25 | `95283ae1` | **Shorter paths into the data access and the fetch, for `asic_top`.** What stops a load or store before the bus (`ex_access_stop`) no longer waits for the interrupt, NMI, soft reset, deferred Watch and Machine Check logic, none of which a load or store ever meets; a SAT proof on the lines of the source shows the same answer, and an assertion watches it. `FP_CMP_STAGE` works in the MIPS32 mode too, where C.cond.S, ABS.S and NEG.S then take one clock more. `FAST_ADD` also covers the divider and the fetch unit's next line, and the fetch unit takes its line buffer from the PC. Yosys proves `alu_divide`, `instruction_memory` and `coprocessor_1` unchanged at their defaults, and the first two alike with `FAST_ADD` 0 and 1. New bench `mips32_1_fp_compare_tb`; `verilator_asic_core_check` runs with the stage on. Not run: the UVM build, any FPGA build |
 | 7.93 | 2026-12-24 | `78e7b8c7` | **The register file's load-slot inputs have no default values, so Quartus elaborates the core again.** `registers.sv` gave `sl_byp_v`, `sl_byp_adr` and `sl_byp_dat` port defaults (7.85); Quartus 18.0 rejects those (error 10231), so no Quartus build of the core worked since. `mips32_1.sv` already drives the three; the registers UVM bench now ties them to 0. No change in behaviour. Quartus analysis of the A-E4GX75 project passes; Verilator 5.052 `verilator_core_lint`, `verilator_options_check` (16 of 16) and `verilator_branch_check` (36 of 36) pass. Not run: the registers UVM bench. |
 | 7.92 | 2026-12-24 | `0398e999` | **The duplicate check of a TLB write in a clock of its own, off by default.** New parameter `TLB_WRITE_PIPE`: the MMU (`WRITE_PIPE`) registers which entries the CP0 entry overlaps, TLBWI and TLBWR are held in EX for one clock (`tw_hold`), and the next clock leaves out the entry being replaced, by the index as it is then, since Random moves in every clock. This was the slowest path of `asic_top`, which sets it. Yosys proves the MMU unchanged with 0. New bench `mips32_1_tlb_write_tb`; `verilator_asic_core_check` runs with it on. Two `coprocessor_0` assertions (TLBR, TLBP) failed when an interrupt cancelled the instruction; they now leave that out. Not run: the UVM build, any FPGA build |

@@ -383,8 +383,9 @@ module mips32_1
     wire          rd_stall;             // Register Data Phase Stall
     wire          rd_flush;             // Register Data Phase Flush
     wire          ex_stall;             // EX Stage Stall (driven by hazard/memory logic)
-    wire          rd_side_stall;        // RD does not move: EX stalls, or RD waits for the load slot
+    wire          rd_side_stall;        // RD does not move: EX stalls, or RD waits (sl_hold, fcc_hold)
     wire          sl_hold;              // LOAD_SLOT: RD waits for the load slot (EX takes a bubble)
+    wire          fcc_hold;             // BC1F/BC1T in RD waits for the condition (EX takes a bubble)
     // The load slot (LOAD_SLOT, R3000A mode): one GPR load that has left EX     //---------
     wire          sl_launch;            // EX's load goes out as the slot's and leaves EX
     wire          sl_done;              // The slot's data phase ends...
@@ -857,6 +858,13 @@ module mips32_1
     //   rt[0]=1 → BGEZ/BGEZL/BGEZAL/BGEZALL  (branch if rs >= 0)
     // COP1 BC1T/BC1F (op=010001, rs=01000, bit17=0):
     //   bit16 selects T/F, bits[20:18] select FCC[cc].
+    // The condition is FCSR's, written as a C.cond or CTC1 leaves EX. MIPS32 lets the branch
+    // follow at once, so it waits in RD while one is in EX (rev 7.95). The R3000A mode does
+    // not wait: MIPS I asks for an instruction in between. The instruction word stays as it
+    // is, since a BC1 that is not valid does nothing in EX.
+    assign fcc_hold = FPU_ENABLE && !R3000A && rd_instruction_valid_q
+                      && (rd_instruction_q[31:21] == {COP1, 5'b01000})
+                      && ((ex_fp_en && (ex_fp_op == 4'h4)) || ex_cp1_ctrl_we);   // 4: C.cond (rd_fp_op)
     logic rd_branch_zero;
 
     // ── RD-stage memory decode ─────────────────────────────────────────────────────────
@@ -2661,7 +2669,7 @@ module mips32_1
     assign sl_ex_merge = LOAD_SLOT && sl_v && !sl_got && sl_done && sl_dsx && sl_ex_lwlr
                          && (wb_c_adr == sl_adr);
     assign rd_instruction       = sl_hold ? {D{1'b0}} : rd_instruction_q;
-    assign rd_instruction_valid = rd_instruction_valid_q && !sl_hold;
+    assign rd_instruction_valid = rd_instruction_valid_q && !sl_hold && !fcc_hold;
     assign rd_c_adr             = sl_hold ? {O{1'b0}} : rd_c_adr_q;
     always_ff @(posedge i_clk or negedge i_rst_n) begin : p_load_slot
         if (!i_rst_n) begin
@@ -3327,7 +3335,7 @@ module mips32_1
     assign w_perf_event = {perf_ext, !ex_valid, ex_valid && ex_hold,
                            ex_valid && !ex_hold && !exception_req, 1'b1};
     assign ex_stall = ex_hold | ~cp1_ready;             // stall while AHB busy, a divide runs, or an FP op is held in EX
-    assign rd_side_stall = ex_stall | sl_hold;
+    assign rd_side_stall = ex_stall | sl_hold | fcc_hold;
 
     // EX advances on every edge without ex_hold, so the next cycle is the first EX cycle of
     // what it captured (CP1 issues an FP op only then).

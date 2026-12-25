@@ -6,6 +6,8 @@
 // same stores in the same order. C.cond.S, ABS.S and NEG.S meet NaNs of both kinds, zeros and
 // infinities, with the Invalid trap on and off; BC1F/BC1T, MOVF/MOVT, CFC1, moves and
 // arithmetic use what they leave, some in the next clock, and CP1 is unusable at times.
+// Each program starts with branches 0 to 2 instructions behind the C.cond.S or CTC1 that sets
+// their condition, whose outcome the bench knows: both cores must take the new condition.
 // Interrupts come at random, most of them on one of the three, which finishes first.
 //   +SEED=n picks the first program (PROGRAMS of them run)
 // ============================================================================
@@ -104,6 +106,7 @@ module mips32_1_fp_compare_tb;
 
     logic         clk = 1'b0, rst_n = 1'b0, irq_en = 1'b0;
     logic [31:0]  rom [0:16383];
+    logic [63:0]  known [$];                    // the first stores of a program: {address, data}
     always #5 clk = ~clk;
 
     mips32_1_fp_compare_env #(.PIPE(1'b0)) u_one (.clk, .rst_n, .irq_en, .rom);
@@ -162,6 +165,22 @@ module mips32_1_fp_compare_tb;
         endcase
     endtask
 
+    task automatic branches();                  // FCC[cc] becomes v, and a branch tests it
+        for (int gap = 0; gap < 3; gap++) for (int v = 0; v < 2; v++) for (int tf = 0; tf < 2; tf++) for (int c = 0; c < 2; c++) begin
+            int cc = $urandom_range(7);
+            logic [31:0] fcc = (cc == 0) ? 32'h0080_0000 : 32'h0100_0000 << cc;
+            li(8, 32'h3F80_0000); put(cp1(4, 8, 1)); li(8, 32'h4000_0000); put(cp1(4, 8, 2));
+            li(8, v ? 32'h0 : 32'hFE80_0000); put(cp1(6, 8, 31));                         // all FCC = !v
+            li(9, v ? fcc : 32'h0); put(i_type(6'h09, 0, 10, 16'd0)); put(32'h0); put(32'h0);
+            put(c ? cp1(6, 9, 31) : fp(v ? 1 : 2, 1, 4 * cc, 6'h32));                     // CTC1, C.EQ.S
+            for (int i = 0; i < gap; i++) put(i_type(6'h09, 11, 11, 16'd1));
+            put({6'h11, 5'h08, 3'(cc), 1'b0, 1'(tf), 16'd2}); put(32'h0);                 // BC1F, BC1T
+            put(i_type(6'h09, 0, 10, 16'd1));                                             // not taken
+            put(i_type(6'h2B, 16, 10, 16'd80));
+            known.push_back({32'h50, 32'(v != tf)});
+        end
+    endtask
+
     task automatic handler(input int at);       // Notes Cause and EPC and skips the instruction, unless interrupted
         pc = at;
         put(cp0(1'b0, 27, 13, 0)); put(i_type(6'h0C, 27, 27, 16'h007C));   // ExcCode
@@ -188,6 +207,7 @@ module mips32_1_fp_compare_tb;
         for (int i = 8; i < 16; i++) li(i, 32'h0);
         li(26, 32'h2000_0401); put(cp0(1'b1, 26, 12, 0));       // Status: CU1, BEV = 0, IM2, IE
         put(32'h0); put(32'h0); put(32'h0);
+        branches();
         for (int i = 0; i < 8; i++) begin li(8, value()); put(cp1(4, 8, i)); end
         for (int i = 0; i < LENGTH; i++) one();
         li(8, 32'h600D_600D); put(i_type(6'h2B, 16, 8, 16'd252));
@@ -201,7 +221,7 @@ module mips32_1_fp_compare_tb;
         void'($value$plusargs("SEED=%d", seed));
         process::self().srandom(seed);
         for (int p = 0; (p < PROGRAMS) && (errors == 0); p++) begin
-            build();
+            known.delete(); build();
             rst_n = 1'b0; irq_en = 1'b0; end_one = 1'b0; end_two = 1'b0;
             repeat (5) @(negedge clk);
             u_one.stores.delete(); u_two.stores.delete();
@@ -213,6 +233,11 @@ module mips32_1_fp_compare_tb;
                 if (i == 200_000) begin errors++; $display("[FAIL] program %0d does not end", p); end
             end
             repeat (3) @(negedge clk);
+            foreach (known[i]) if ((errors == 0) && ((u_one.stores[i] != known[i]) || (u_two.stores[i] != known[i]))) begin
+                errors++;
+                $display("[FAIL] program %0d: branch %0d (gap %0d, FCC to %0d, BC1%s after %s): %0d and %0d, not taken is %0d", p, i, i / 8,
+                         (i / 4) % 2, ((i / 2) % 2) ? "T" : "F", (i % 2) ? "CTC1" : "C.EQ.S", u_one.stores[i][31:0], u_two.stores[i][31:0], known[i][31:0]);
+            end
             total += u_one.stores.size();
             if (u_one.stores.size() != u_two.stores.size()) begin
                 errors++; $display("[FAIL] program %0d: %0d and %0d stores", p, u_one.stores.size(), u_two.stores.size());
