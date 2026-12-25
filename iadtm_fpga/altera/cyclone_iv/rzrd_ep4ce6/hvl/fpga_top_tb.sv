@@ -244,7 +244,8 @@ module top_tb;
     logic seen_cpu_ps2_uart_echo_5a;
     logic seen_cpu_ps2_data_read;
     logic seen_memory_size_prompt;
-    logic [8*11-1:0] uart_tx_tail;      // last 11 bytes the CPU wrote to UART TXDATA
+    logic [8*11-1:0] uart_tx_tail;      // last 11 bytes received from the uart_txd pin
+    int unsigned uart_wire_count;       // bytes received from the uart_txd pin
     int unsigned cpu_uart_tx_write_count;
 
     task automatic ps2_send_bit(input logic b);
@@ -343,7 +344,6 @@ module top_tb;
             seen_cpu_ps2_uart_echo_5a <= 1'b0;
             seen_cpu_ps2_data_read <= 1'b0;
             seen_memory_size_prompt <= 1'b0;
-            uart_tx_tail <= '0;
             cpu_uart_tx_write_count <= 0;
         end
         else begin
@@ -362,7 +362,6 @@ module top_tb;
                 if (!dut.w_cpu_rd_wr_n && dut.w_periph_sel && dut.w_cpu_ready
                  && (dut.w_cpu_adr == 16'h1080)) begin
                      cpu_uart_tx_write_count <= cpu_uart_tx_write_count + 1;
-                     uart_tx_tail <= {uart_tx_tail[8*10-1:0], dut.w_cpu_dat_o};
                 end
 
                 // EhBASIC cold start (LAB_COLD) opens with this prompt; the
@@ -400,6 +399,32 @@ module top_tb;
                 seen_uart_rx_valid <= 1'b1;
         end
     end : SMOKE_MONITOR
+
+    // Receive the console text from the pin (9600 8N1), as a terminal would. The CPU's
+    // writes are not enough: the UART drops one made while it is still sending (BUG-016).
+    initial begin : UART_WIRE_MONITOR
+        localparam int UART_BIT_TIME_NS = 104_167;
+        logic [7:0] b;
+        uart_tx_tail    = '0;
+        uart_wire_count = 0;
+        @(posedge rst_n);
+        forever begin
+            @(negedge uart_txd);
+            #(UART_BIT_TIME_NS / 2);
+            if (!uart_txd) begin
+                for (int i = 0; i < 8; i++) begin
+                    #(UART_BIT_TIME_NS);
+                    b[i] = uart_txd;
+                end
+                #(UART_BIT_TIME_NS);
+                if (!uart_txd) $fatal(1, "UART TX: no stop bit after 0x%02h", b);
+                uart_tx_tail    = {uart_tx_tail[8*10-1:0], b};
+                uart_wire_count = uart_wire_count + 1;
+                if (b >= 8'h20 && b < 8'h7F) $write("%c", b);
+                else if (b == 8'h0A)         $write("\n");
+            end
+        end
+    end : UART_WIRE_MONITOR
 
     initial begin
         ckey     = 4'hF;
@@ -461,9 +486,11 @@ module top_tb;
                     end
                 end
                 if (done)
-                    $display("PASS: EhBASIC cold start complete (UART_TX=%0d)", cpu_uart_tx_write_count);
+                    $display("\nPASS: EhBASIC cold start complete (UART_TX=%0d, received=%0d)",
+                             cpu_uart_tx_write_count, uart_wire_count);
                 else
-                    $display("INFO: EhBASIC cold start not reached: no \"Memory size\" prompt (UART_TX=%0d) - continuing", cpu_uart_tx_write_count);
+                    $fatal(1, "EhBASIC cold start: no \"Memory size\" on the UART pin (UART_TX=%0d, received=%0d)",
+                           cpu_uart_tx_write_count, uart_wire_count);
             end
 
             $display("PASS: EhBASIC simulation complete");

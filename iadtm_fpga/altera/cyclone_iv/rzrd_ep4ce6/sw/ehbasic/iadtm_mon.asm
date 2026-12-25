@@ -16,7 +16,7 @@
 ;    $1044  APB PS/2 STATUS (bit0 = rx_valid)
 ;    $1048  APB PS/2 CTRL   (bit0 = irq_enable)
 ;    $1080  APB UART TXDATA (write to transmit byte)
-;    $108C  APB UART STATUS (bit0 = rx_valid)
+;    $108C  APB UART STATUS (bit0 = rx_valid, bit3 = tx_ready)
 ;    $1090  APB UART RXDATA (read clears rx_valid)
 ;
 ;  The keyboard sends PS/2 scan code set 2; ACIAin passes each byte through
@@ -218,7 +218,7 @@ UART_RXDATA     = $1090
         ; Keep the .org above: basic_ca65.asm leaves ca65 in absolute mode
         ; (.org $C000), so without it this code would be assembled for the
         ; address after EhBASIC while ld65 places it at the MONITOR start.
-        ; The monitor is $94 bytes, so MONITOR in iadtm.cfg starts at $FF00
+        ; The monitor is $9D bytes, so MONITOR in iadtm.cfg starts at $FF00
         ; ($FF80 leaves only $7A bytes below the vectors).
 
 ; ---------------------------------------------------------------------------
@@ -267,9 +267,17 @@ LAB_dowarm:
         JMP     LAB_WARM
 
 ; ---------------------------------------------------------------------------
-;  Character output – write A to UART TXDATA
+;  Character output – write A to UART TXDATA once the UART can take it. It has
+;  no FIFO and drops a byte written while it is sending (STATUS bit 3 = 0).
+;  A, X and Y are kept.
 ; ---------------------------------------------------------------------------
 ACIAout:
+        PHA
+CO_wait:
+        LDA     UART_STATUS
+        AND     #$08            ; tx_ready
+        BEQ     CO_wait
+        PLA
         STA     UART_TXDATA
         RTS
 

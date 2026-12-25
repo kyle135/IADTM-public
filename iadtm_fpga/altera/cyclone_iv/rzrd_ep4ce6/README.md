@@ -14,12 +14,12 @@ Verilator smoke test, SDRAM adapter, APB peripherals, and boot-ROM software.
 | Field | Value |
 | --- | --- |
 | **Status** | Active RTL and simulation target; physical-board verification remains incomplete |
-| **Maturity** | **Synthesized** (Quartus 18.0, 2026-10-24), timing met; the directed simulation cold-starts EhBASIC from PS/2 input since the `BUG-016` fix (2026-11-30, not yet rebuilt in Quartus or tried on the board) — see [Recorded Results](#recorded-results) |
+| **Maturity** | **Synthesized** (Quartus Prime Lite 18.0, 2026-12-25), timing met; the directed simulation cold-starts EhBASIC from PS/2 input and reads its text from the UART pin (`BUG-016`; not yet tried on the board) — see [Recorded Results](#recorded-results) |
 | **Project path** | `iadtm_fpga/altera/cyclone_iv/rzrd_ep4ce6/` |
 | **Board** | RZRD Cyclone IV starter board V3.0 |
 | **FPGA** | Intel/Altera Cyclone IV E `EP4CE6E22C8N`; Quartus device `EP4CE6E22C8` |
 | **Package / speed** | 144-pin EQFP (`E22`), speed grade -8 |
-| **Toolchain** | Quartus Prime; Makefile default points to 18.0, project was last saved by 20.1.1 Lite |
+| **Toolchain** | Quartus Prime; Makefile default is Lite 18.0, project was last saved by 20.1.1 Lite |
 | **Clock source** | 50 MHz on-board oscillator on `PIN_23` |
 | **On-board memory** | 64 Mbit / 8 MB, 16-bit SDR SDRAM (`HY57V641620` class) |
 | **Configuration storage** | `EPCS16N`, 16 Mbit serial configuration device |
@@ -86,11 +86,13 @@ These are device capacities, not utilization results for the current image.
 
 ### Verification items
 
-- Console input is fixed in simulation but not confirmed on the board (`BUG-016`).
-  Peripheral accesses now stall the CPU until their own APB transfer completes
+- The console works in simulation but is not confirmed on the board (`BUG-016`).
+  Peripheral accesses stall the CPU until their own APB transfer completes
   (`r_apb_busy`, with the core's `RW_DURING_STALL = 1`), and the monitor translates
-  PS/2 scan codes to ASCII (`PS2_xlat`). Rebuild the image in Quartus and type on
-  the board.
+  PS/2 scan codes to ASCII (`PS2_xlat`). Since 2026-12-25 the monitor also waits for the
+  UART's `tx_ready` before each character: the UART has no FIFO and drops a byte written
+  while it is sending, so of 49 characters one reached the pin. Load the image
+  (`make program`) and type on the board; see [Console test](#console-test).
 - The P2 Rev A mapping is wrong for this board (`BUG-053`): its FPGA pins 58-83 are the
   on-board SDRAM and 84-87 the LEDs. The module actually reaches the board through the
   OMDAZZ adapter on P1 and P3; green and one 5-bit channel are measured, the rest is open
@@ -103,7 +105,15 @@ These are device capacities, not utilization results for the current image.
 
 ### Recorded Results
 
-Re-run on 2026-10-24 after the `BUG-001` and `BUG-011` fixes, with Quartus Prime
+Built on 2026-12-25 with Quartus Prime Lite 18.0.0 Build 614, simulated with Verilator 5.052:
+
+| Flow | Result |
+| --- | --- |
+| `make bit` | Passes, 0 errors; 3,494 / 6,272 LEs (56 %), 1,104 registers, 139,776 / 276,480 memory bits (51 %), 86 / 92 pins |
+| Timing Analyzer | **Passes in every corner.** Slow 85 °C setup slack: `cpu_clk` +2.267 ns, `clk_50` +2.692 ns; worst hold +0.106 ns (fast 0 °C) |
+| `make verilator_sim` | **Passes:** the sign-on, a PS/2 `C`, then `Memory size`, all received from the UART pin at 9600 baud (46 characters written, 46 received). With the boot ROM before the `tx_ready` wait it fails: 49 written, 1 received |
+
+The results before those fixes and the later 6502 and peripheral changes: re-run on 2026-10-24 after the `BUG-001` and `BUG-011` fixes, with Quartus Prime
 18.0.0 Build 614 Standard Edition and Verilator 5.048 (g++, C++20).
 
 | Flow | Result |
@@ -230,10 +240,8 @@ PASS: CPU boot smoke complete (fetch, LED, UART signon)
 PASS: EhBASIC simulation complete
 ```
 
-Between those lines the bench reports whether the PS/2 cold start reached the
-EhBASIC "Memory size" prompt. Since the `BUG-016` fix it prints `PASS: EhBASIC cold
-start complete` once the ROM is rebuilt with ca65 (`make -C sw rom`); the
-[Recorded Results](#recorded-results) table predates the fix.
+Between those lines the bench prints the text it receives from the UART pin, and it fails
+if the PS/2 cold start does not bring the EhBASIC "Memory size" prompt there.
 
 ### Quartus build
 
@@ -277,6 +285,20 @@ Select a particular cable when more than one USB-Blaster is connected:
 ```bash
 make CABLE="USB-Blaster [X-Y]" program
 ```
+
+### Console test
+
+The image's text goes to the UART only; the monitor writes nothing to the VGA output.
+
+1. Connect a PS/2 keyboard, the RS-232 port to a terminal at 9600 baud, 8N1, no flow
+   control, and the USB-Blaster. Power the board and run `make program`.
+2. The terminal shows `IADTM EhBASIC [C]old/[W]arm ?` (press the reset button to see it again).
+3. Press `C` on the PS/2 keyboard: `Memory size` appears. Press Enter, then answer any
+   further question the same way until `Ready`.
+4. Type `PRINT 2+2` and Enter: `4`.
+
+If step 2 shows nothing, check the serial cable and settings; if step 3 does nothing, press `C`
+in the terminal: when that works, the fault is on the PS/2 side.
 
 ## Boot ROM Software
 

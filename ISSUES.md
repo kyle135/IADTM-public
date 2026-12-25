@@ -32,7 +32,7 @@ history or the repository changelog. New items get a row here and a matching iss
 
 | ID | Category | Area | Issue | Source |
 |----|----------|------|-------|--------|
-| [`BUG-016`](https://github.com/kyle135/IADTM-public/issues/13) | Bug | RZRD EP4CE6 | Console input (EhBASIC cold start from the PS/2 keyboard) works in simulation but is not confirmed on the board. Next: rebuild the image in Quartus and type on it. | [RZRD README](iadtm_fpga/altera/cyclone_iv/rzrd_ep4ce6/README.md) |
+| [`BUG-016`](https://github.com/kyle135/IADTM-public/issues/13) | Bug | RZRD EP4CE6 | The console (EhBASIC cold start from the PS/2 keyboard, text on the UART) works in simulation but is not confirmed on the board. The image is rebuilt (2026-12-25, Quartus Lite 18.0, timing met) with a second fix: the monitor waits for the UART, which dropped all but the first character. Next: load it and type on it, with a terminal at 9600 8N1 (README, Console test). | [RZRD README](iadtm_fpga/altera/cyclone_iv/rzrd_ep4ce6/README.md) |
 | [`HW-030`](https://github.com/kyle135/IADTM-public/issues/14) | Hardware | Cyclone IV GX75 | Correctable PCIe errors on the card's transmit side while the CPU runs under host traffic, replayed until the link drops; suspected transmit-PLL jitter or supply. On external 12 V (2026-12-24), images built from `main` and loaded over JTAG show none (0 of 100 trigger windows at 12.5 and 25 MHz in every `stress.bin` mode; a one-hour soak at 25 MHz, 0 of 1,200), while the November flash image still fails most windows. Cause not isolated; 12 V with the newer build is likeliest. Next: write the current image to the flash. | [GX75 README](iadtm_fpga/altera/cyclone_iv/a-e4gx75/README.md) |
 
 ## P1 — Correctness and Major Verification
