@@ -79,8 +79,8 @@ float followed in rev 1.40.
   I/O paths have no external delay budgeted; a board wrapper sets real I/O timing
   (Gate 12's `mot_68000_system.sv` is a simulation system, not a board wrapper).
 - **The 30 ns `i_clk` still closes after Gate 13 and the clock enable** (`make gate11`,
-  rerun at rev 1.40 on 2026-12-19), with less margin: OSU018 setup slack fell from +16.6 ns
-  to +7.7 ns. The added
+  rerun at rev 1.40 on 2026-12-19, and at rev 1.47 on 2026-12-25), with less margin: OSU018
+  setup slack fell from +16.6 ns to +7.7 ns at rev 1.40 (+7.9 ns at rev 1.47). The added
   depth is where the bus request chain now runs through one state (the prefetch unit's
   demand read, the operand unit's chained requests, the cycle table feeding the timing
   governor).
@@ -1716,14 +1716,16 @@ The flow:
 
 | Metric | Value |
 | --- | --- |
-| Cells | 40,872 (2,418 `DFFSR` flops, 17 `TBUFX1`) |
-| Cell area | 1.50 mm² (1,496,319 µm²) |
-| Setup, worst slack at 30 ns | +7.7 ns (TNS 0) |
+| Cells | 42,493 (2,496 `DFFSR` flops, 17 `TBUFX1`) |
+| Cell area | 1.56 mm² (1,559,203 µm²) |
+| Setup, worst slack at 30 ns | +7.9 ns (TNS 0) |
 | Hold, worst slack | +0.05 ns |
 
-These (rev 1.40, 2026-12-19) are estimates with ideal clocks and no placement, routing or parasitics. The
-gate-level netlist passes the whole software regression (`make gate11_sim_osu018`,
-cell `specify` delays, 40 ns `i_clk`).
+These (rev 1.47, 2026-12-25, `make gate11` at `3173f1de4`) are estimates with ideal clocks and
+no placement, routing or parasitics; rev 1.40 had 40,872 cells, 1.50 mm² and +7.7 ns. The
+gate-level netlist passes the whole software regression (`make gate11_sim_osu018`, cell
+`specify` delays, 40 ns `i_clk`: 22 of 22 programs, MCL68 being left out at gate level), and
+sv2v's output passes it with MCL68 (23 of 23).
 
 ### Nangate45: routed layout
 
