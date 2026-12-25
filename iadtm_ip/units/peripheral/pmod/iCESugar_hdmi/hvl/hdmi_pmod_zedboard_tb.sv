@@ -175,7 +175,7 @@ module hdmi_pmod_zedboard_tb;
         for (int yy = 0; yy < 480; yy++)
             for (int xx = 0; xx < 640; xx++) begin
                 logic [23:0] e;
-                logic [2:0]  bar = 3'(xx / 80);
+                automatic logic [2:0]  bar = 3'(xx / 80);
                 e = (yy >= 360) ? {3{grey(xx)}} : {{8{~bar[1]}}, {8{~bar[2]}}, {8{~bar[0]}}};
                 if (px(xx, yy) !== e) begin
                     if (bad < 3) $display("  (%0d,%0d) %h expected %h", xx, yy, px(xx, yy), e);
@@ -291,8 +291,8 @@ module hdmi_pmod_zedboard_tb;
             int bad = 0;
             for (int yy = 0; yy < 480; yy++)
                 for (int xx = 0; xx < 640; xx++) begin
-                    logic [2:0]  bar = 3'(xx / 80);
-                    logic [23:0] e = (yy >= 360) ? {3{grey(xx)}} : {{8{~bar[1]}}, {8{~bar[2]}}, {8{~bar[0]}}};
+                    automatic logic [2:0]  bar = 3'(xx / 80);
+                    automatic logic [23:0] e = (yy >= 360) ? {3{grey(xx)}} : {{8{~bar[1]}}, {8{~bar[2]}}, {8{~bar[0]}}};
                     if (px(xx, yy) !== (e ^ 24'hFEFEFE)) bad++;
                 end
             check($sformatf("T8 mirrored rows, SW7 down: negative bars (%0d wrong)", bad), bad == 0);
