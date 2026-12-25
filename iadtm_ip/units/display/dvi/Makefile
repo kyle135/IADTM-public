@@ -32,8 +32,9 @@ questa_all:   .questa.simulate.timestamp
 #----------------------------------------------------------------------------------------
 # VER-016: dvi_serializer's VIRTEX5 path (Virtex-5 OSERDES pair) against GENERIC, in
 # Questa: first over the UNISIM OSERDES model, then as ISE's post-PAR SIMPRIM netlist
-# with SDF timing for the ML505's part (XST, NGDBuild, MAP, PAR, TRCE, netgen). Both
-# runs must print SIMULATION PASS, and TRCE must report no timing errors.
+# with SDF timing for the ML505's part (XST, NGDBuild, MAP, PAR, TRCE, netgen); then the
+# whole dvi_tx with it (virtex5_tx_check). Every run must print SIMULATION PASS, and TRCE
+# must report no timing errors.
 V5_DIR      := .virtex5_check
 V5_TOP      := dvi_serializer_v5_top
 V5_PART     := $(XILINX_ISE_SYNTH_PART)
@@ -45,7 +46,23 @@ V5_UCF      := $(abspath hvl/$(V5_TOP).ucf)
 V5_VSIM_DO  := "onerror {quit -f}; run -all; quit -f"
 V5_PASS     = grep -q 'SIMULATION PASS' $(1) && ! grep -qE 'SIMULATION FAIL|MISMATCH|\*\* (Error|Fatal)' $(1)
 
-virtex5_check: virtex5_rtl_check virtex5_gate_check
+virtex5_check: virtex5_rtl_check virtex5_gate_check virtex5_tx_check
+
+# The whole dvi_tx with TECHNOLOGY="VIRTEX5" (OSERDES serializers, OBUFDS pads) in
+# hvl/dvi_tx_tb.sv, beside its four portable instances, over the UNISIM models.
+virtex5_tx_check:
+	mkdir -p $(V5_DIR)/tx
+	cd $(V5_DIR)/tx && $(VLIB) work > vlib.log
+	cd $(V5_DIR)/tx && $(VLOG) -work work -sv +define+DVI_TX_VIRTEX5 \
+		$(addprefix +incdir+,$(call to_win_list,$(VERILOG_INCLUDE))) \
+		$(call to_win,$(V5_XSRC)/glbl.v) $(call to_win,$(V5_XSRC)/unisims/OSERDES.v) \
+		$(call to_win,$(V5_XSRC)/unisims/OBUFDS.v) \
+		$(call to_win_list,$(VERILOG_HDL_FILES)) $(call to_win,$(abspath hvl/dvi_tx_tb.sv)) > vlog.log
+	cd $(V5_DIR)/tx && $(VSIM) -c -t ps work.dvi_tx_tb work.glbl \
+		-do $(V5_VSIM_DO) < /dev/null > vsim.log; true
+	grep -E '^# \[dvi_tx_tb\]' $(V5_DIR)/tx/vsim.log
+	grep -q 'VIRTEX5 lat 1: [1-9][0-9]* frames, [1-9][0-9]* pixels, 0 errors' $(V5_DIR)/tx/vsim.log
+	grep -q 'dvi_tx_tb\] SIMULATION PASS' $(V5_DIR)/tx/vsim.log && ! grep -qE 'SIMULATION FAIL|\*\* (Error|Fatal)' $(V5_DIR)/tx/vsim.log
 
 virtex5_rtl_check:
 	mkdir -p $(V5_DIR)/rtl
@@ -84,4 +101,4 @@ virtex5_gate_check: $(V5_DIR)/gate/$(V5_TOP)_timesim.v
 	grep -E '^# \[dvi_serializer_v5_tb\]|MISMATCH|SDF' $(V5_DIR)/gate/vsim.log | head -20
 	$(call V5_PASS,$(V5_DIR)/gate/vsim.log)
 
-.PHONY: clean verilator_all xilinx_all questa_all virtex5_check virtex5_rtl_check virtex5_gate_check
+.PHONY: clean verilator_all xilinx_all questa_all virtex5_check virtex5_rtl_check virtex5_gate_check virtex5_tx_check

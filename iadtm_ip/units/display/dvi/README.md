@@ -26,8 +26,9 @@ TMDS encoding, the GENERIC and SERIES7 serializer paths and the whole `dvi_tx`
 are simulation-verified (see Verification below); the GENERIC top level also
 synthesizes with 0 XST errors on a Virtex-5 target. The VIRTEX5 serializer
 path (a Virtex-5 `OSERDES` pair) is verified in simulation at RTL and as
-ISE's post-route gate-level netlist (`make virtex5_check`, VER-016), but has
-not run on hardware - see its own section below.**
+ISE's post-route gate-level netlist, and the whole `dvi_tx` with it over the
+UNISIM models (`make virtex5_check`, VER-016), but has not run on hardware -
+see its own section below.**
 
 ---
 
@@ -147,6 +148,14 @@ Questa (2026-12-25: all pass in both).
   stream is 2 bits behind `GENERIC` at RTL and 4 at gate level.** Three wrong
   cascades (slave D3/D4 swapped, master D1/D2 swapped, SHIFTIN1/2 crossed) each
   fail the RTL run.
+- `hvl/dvi_tx_tb.sv` with `+define+DVI_TX_VIRTEX5` (`make virtex5_tx_check`,
+  part of `virtex5_check`): a fifth transmitter, `TECHNOLOGY="VIRTEX5"` with
+  `PIXEL_LATENCY` 1, beside the four above and checked by the same receiver
+  model, over Xilinx's UNISIM `OSERDES` and `OBUFDS` models. **Result
+  (2026-12-25): 4 frames, 384 pixels, 0 errors**, all five instances passing.
+  Swapping the red and blue `OBUFDS` inputs (1,321 errors) or the master's
+  D1/D2 (384 errors) fails it. The TOPS runs build the bench without the
+  define, so Verilator and `questa_all` need no Xilinx models.
 
 Both a standalone `tmds_encoder`/`dvi_serializer` build and the full
 `dvi_tx` top level (with `TECHNOLOGY="GENERIC"`, the default) were also run
@@ -197,8 +206,10 @@ SDF timing (Verification above). Not yet done:
 
 - No hardware run. The ML505's DVI connector is driven by a Chrontel CH7301C,
   not raw TMDS, so no board in the repository uses this path today.
-- `dvi_tx` with `TECHNOLOGY="VIRTEX5"` (the `OBUFDS` outputs) has not been
-  simulated whole; `virtex5_check` covers `dvi_serializer` alone.
+- `dvi_tx` with `TECHNOLOGY="VIRTEX5"` is simulated whole at RTL only, over
+  the UNISIM models (`virtex5_tx_check`); the post-route gate-level run covers
+  `dvi_serializer` alone, and `dvi_tx` itself has not been through MAP and PAR
+  with its `OBUFDS` pairs.
 - MAP warns (`PhysDesignRules:1350/1351`) that the slave carries `INIT_OQ`
   and `SRVAL_OQ` with OQ unused. XST writes those defaults on every
   `OSERDES`; the warning comes with any width-expansion slave and changes
@@ -208,8 +219,7 @@ SDF timing (Verification above). Not yet done:
 
 ## Known Issues / TODO
 
-- Run the `VIRTEX5` path on hardware, and simulate `dvi_tx` whole with it
-  (see its section above).
+- Run the `VIRTEX5` path on hardware (see its section above).
 - `clk_5x` comes from the board design, since the clock primitive is
   technology-specific. `peripheral/pmod/sipeed_dvi/hdl/dvi_zedboard.sv` is a
   working example: a 7-series `MMCME2_BASE` makes 25 MHz and 125 MHz from a

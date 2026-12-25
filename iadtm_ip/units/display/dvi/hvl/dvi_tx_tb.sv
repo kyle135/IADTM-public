@@ -21,6 +21,13 @@
 //                  lasts V_SYNC lines (both active low, on blue's c0/c1)
 //                - red and green carry only the c1,c0 = 0,0 token outside DE
 //                - every N wire is the inverse of its P wire
+//
+//              With +define+DVI_TX_VIRTEX5 a fifth transmitter runs with
+//              TECHNOLOGY="VIRTEX5" (PIXEL_LATENCY 1): its serializers are the
+//              Virtex-5 OSERDES pairs and its pads OBUFDS, so it needs Xilinx's
+//              UNISIM OSERDES and OBUFDS models and glbl. `make virtex5_tx_check`
+//              (part of `make virtex5_check`) runs it in Questa; the TOPS runs
+//              leave the define off and build the four portable instances only.
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 `default_nettype none
@@ -189,7 +196,11 @@ endmodule
 module dvi_tx_tb;
     localparam int H_ACTIVE = 16, H_FP = 2, H_SYNC = 4, H_BP = 3;
     localparam int V_ACTIVE = 6,  V_FP = 1, V_SYNC = 2, V_BP = 2;
+`ifdef DVI_TX_VIRTEX5
+    localparam int NDUT     = 5;
+`else
     localparam int NDUT     = 4;
+`endif
     localparam int FRAMES   = 4;
 
     // clk_5x 125 MHz; clk_pixel = clk_5x / 5, edges taken from clk_5x so the two stay locked
@@ -204,10 +215,11 @@ module dvi_tx_tb;
     int errors [NDUT], frames [NDUT], pixels [NDUT];
 
     for (genvar gd = 0; gd < NDUT; gd++) begin : g_dut
-        localparam string TECH = (gd == 0 || gd == 3) ? "GENERIC" : "SERIES7";
-        localparam int    LAT  = (gd == 0) ? 1 : (gd == 1) ? 1 : (gd == 2) ? 0 : 3;
+        localparam string TECH = (gd == 0 || gd == 3) ? "GENERIC" : (gd == 4) ? "VIRTEX5" : "SERIES7";
+        localparam int    LAT  = (gd == 0) ? 1 : (gd == 1) ? 1 : (gd == 2) ? 0 : (gd == 3) ? 3 : 1;
         localparam string NAME = (gd == 0) ? "GENERIC lat 1" : (gd == 1) ? "SERIES7 lat 1" :
-                                 (gd == 2) ? "SERIES7 lat 0" : "GENERIC lat 3";
+                                 (gd == 2) ? "SERIES7 lat 0" : (gd == 3) ? "GENERIC lat 3" :
+                                 "VIRTEX5 lat 1";
 
         wire [10:0] w_x, w_y;
         wire        w_de;
@@ -278,10 +290,16 @@ module dvi_tx_tb;
         total += errors[1] + g_dut[1].e;
         total += errors[2] + g_dut[2].e;
         total += errors[3] + g_dut[3].e;
+`ifdef DVI_TX_VIRTEX5
+        total += errors[4] + g_dut[4].e;
+`endif
         $display("[dvi_tx_tb] GENERIC lat 1: %0d frames, %0d pixels, %0d errors", frames[0], pixels[0], errors[0] + g_dut[0].e);
         $display("[dvi_tx_tb] SERIES7 lat 1: %0d frames, %0d pixels, %0d errors", frames[1], pixels[1], errors[1] + g_dut[1].e);
         $display("[dvi_tx_tb] SERIES7 lat 0: %0d frames, %0d pixels, %0d errors", frames[2], pixels[2], errors[2] + g_dut[2].e);
         $display("[dvi_tx_tb] GENERIC lat 3: %0d frames, %0d pixels, %0d errors", frames[3], pixels[3], errors[3] + g_dut[3].e);
+`ifdef DVI_TX_VIRTEX5
+        $display("[dvi_tx_tb] VIRTEX5 lat 1: %0d frames, %0d pixels, %0d errors", frames[4], pixels[4], errors[4] + g_dut[4].e);
+`endif
         for (int d = 0; d < NDUT; d++) if (frames[d] < FRAMES) total++;
         if (total == 0) $display("[dvi_tx_tb] SIMULATION PASS");
         else            $display("[dvi_tx_tb] SIMULATION FAIL - %0d error(s)", total);
