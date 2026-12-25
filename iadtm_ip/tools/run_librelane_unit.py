@@ -199,6 +199,14 @@ def main() -> int:
         "PL_RESIZER_SETUP_SLACK_MARGIN": 1.2,
         "GRT_RESIZER_SETUP_SLACK_MARGIN": 1.0,
         "RUN_POST_GRT_RESIZER_TIMING": True,
+        # sky130's delay cells, which design repair otherwise takes as fanout buffers at 1 ns each.
+        # Hold repair uses dlygate4sd3_1, which stays.
+        "EXTRA_EXCLUDED_CELLS": [
+            f"sky130_fd_sc_hd__{cell}"
+            for cell in ("clkdlybuf4s15_2", "clkdlybuf4s18_2", "clkdlybuf4s25_1", "clkdlybuf4s25_2",
+                         "clkdlybuf4s50_1", "clkdlybuf4s50_2",
+                         "dlymetal6s2s_1", "dlymetal6s4s_1", "dlymetal6s6s_1")
+        ],
         "PRIMARY_GDSII_STREAMOUT_TOOL": "klayout",
         "RUN_MAGIC_STREAMOUT": False,
         "RUN_MAGIC_WRITE_LEF": False,

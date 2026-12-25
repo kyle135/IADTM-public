@@ -347,7 +347,11 @@ Use two sub-sections: Flow (§9.1) and LibreLane Results (§9.2).
   clock tree synthesis and 1.0 ns after global routing, so that 10 ns also
   holds at the slow corner. LibreLane only warns when just that corner misses,
   so read its slack. A few units come out faster mapped for area; those set
-  `SYNTH_STRATEGY` in `LIBRELANE_CONFIG_OVERRIDES`, with a comment. Check
+  `SYNTH_STRATEGY` in `LIBRELANE_CONFIG_OVERRIDES`, with a comment. The
+  runner also keeps sky130's delay cells (`clkdlybuf*`, `dlymetal*`) out of
+  the layout, because design repair used them as fanout buffers at about 1 ns
+  each; hold repair uses `dlygate4sd3_1`, which stays. A unit that does better
+  with them sets `EXTRA_EXCLUDED_CELLS=[]` the same way. Check
   the `Clock:` line and any `WARNING` the runner prints. The repository-wide
   preparation check is
   `make -C iadtm_ip librelane-prepare`; it skips directories marked with
