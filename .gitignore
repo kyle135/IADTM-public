@@ -49,6 +49,8 @@ vsim.wlf
 *_vsim_gui.log
 *_vlog.log
 *_vlib.log
+# dvi's make virtex5_check (Questa runs and the ISE build of its gate-level netlist)
+.virtex5_check/
 *_vmap.log
 
 # Xilinx Vivado / xsim simulator artifacts

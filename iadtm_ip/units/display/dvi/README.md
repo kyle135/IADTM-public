@@ -24,9 +24,10 @@ no data islands); this unit supplies the real 10:1 serializer.
 DVI in the ZedBoard's JD (`peripheral/pmod/sipeed_dvi`, top `dvi_zedboard`).
 TMDS encoding, the GENERIC and SERIES7 serializer paths and the whole `dvi_tx`
 are simulation-verified (see Verification below); the GENERIC top level also
-synthesizes with 0 XST errors on a Virtex-5 target. The VIRTEX5/OSERDES2
-serializer path is unverified - see its own section below before trusting it
-on hardware.**
+synthesizes with 0 XST errors on a Virtex-5 target. The VIRTEX5 serializer
+path (a Virtex-5 `OSERDES` pair) is verified in simulation at RTL and as
+ISE's post-route gate-level netlist (`make virtex5_check`, VER-016), but has
+not run on hardware - see its own section below.**
 
 ---
 
@@ -35,7 +36,7 @@ on hardware.**
 | File | Module | Status |
 |------|--------|--------|
 | `hdl/tmds_encoder.sv` | `tmds_encoder` | Verified (simulation + XST synthesis) |
-| `hdl/dvi_serializer.sv` | `dvi_serializer` | `GENERIC` path verified; `SERIES7` (ODDR) path verified and Hardware Verified; `VIRTEX5` path unverified (see below) |
+| `hdl/dvi_serializer.sv` | `dvi_serializer` | `GENERIC` path verified; `SERIES7` (ODDR) path verified and Hardware Verified; `VIRTEX5` (`OSERDES` pair) path verified at RTL and post-route gate level, not on hardware (see below) |
 | `hdl/dvi_tx.sv` | `dvi_tx` | Top-level transmitter; verified end to end (`hvl/dvi_tx_tb.sv`); Hardware Verified with `TECHNOLOGY="SERIES7"` on the ZedBoard; synthesizes clean (0 XST errors) with `"GENERIC"` |
 
 ---
@@ -127,7 +128,25 @@ small units in this repo use instead of `NO_HVL.md`-style omission.
   **Result: 4 frames x 96 pixels per instance, 0 errors.**
 
 Run all three with `make xilinx_all` (xsim) from this directory (2026-12-05:
-all pass). `make verilator_all` runs them where Verilator is installed.
+all pass). `make verilator_all` and `make questa_all` run them in Verilator and
+Questa (2026-12-25: all pass in both).
+
+- `hvl/dvi_serializer_v5_tb.sv` (`make virtex5_check`, Questa and ISE 14.7, not
+  in `TOPS`): the `VIRTEX5` path beside a `GENERIC` one, on the same 125 MHz
+  `clk_5x`, 25 MHz `clk_pixel` and 400 words (all zeros, all ones, alternating,
+  walking one and walking zero, then random). Each output's bits are recovered
+  from the times of its transitions, so pad and route delays do not matter, and
+  each stream must hold the sent words, bit 0 first, at exactly one offset;
+  a pulse of nonzero width under half a bit fails the run. It runs twice:
+  `virtex5_rtl_check` over Xilinx's UNISIM `OSERDES` model, and
+  `virtex5_gate_check` over the netlist that netgen writes after XST, NGDBuild,
+  MAP, PAR and TRCE for `xc5vlx50t-1-ff1136` (`hvl/dvi_serializer_v5_top.sv`,
+  constraints in `hvl/dvi_serializer_v5_top.ucf`), with SIMPRIM cells and the
+  SDF timing. **Result (2026-12-25): 384 words bit-exact in both runs, no
+  glitches, no timing-check violations; TRCE 0 timing errors. The `VIRTEX5`
+  stream is 2 bits behind `GENERIC` at RTL and 4 at gate level.** Three wrong
+  cascades (slave D3/D4 swapped, master D1/D2 swapped, SHIFTIN1/2 crossed) each
+  fail the RTL run.
 
 Both a standalone `tmds_encoder`/`dvi_serializer` build and the full
 `dvi_tx` top level (with `TECHNOLOGY="GENERIC"`, the default) were also run
@@ -155,38 +174,42 @@ assignment fixed it - see the testbench's own comments.
 
 ---
 
-## VIRTEX5 Serializer Path - Read Before Trusting On Hardware
+## VIRTEX5 Serializer Path
 
-`dvi_serializer`'s `TECHNOLOGY="VIRTEX5"` branch instantiates two `OSERDES2`
-primitives (`MASTER`/`SLAVE` cascade, `DATA_WIDTH=5`, `DATA_RATE_OQ="DDR"` -
-the standard Xilinx pattern for Virtex-4/5 TMDS output, 5 bits x DDR = 10:1)
-and `dvi_tx`'s matching branch instantiates real `OBUFDS` primitives for the
-differential outputs.
+`dvi_serializer`'s `TECHNOLOGY="VIRTEX5"` branch is the Virtex-5 10:1 DDR
+serializer of UG190's "OSERDES Width Expansion": two `OSERDES` cells,
+`DATA_WIDTH=10`, `DATA_RATE_OQ="DDR"`, `SERDES_MODE` `MASTER` and `SLAVE`.
+The master takes `tmds_word[5:0]` on D1-D6, the slave `tmds_word[9:6]` on
+D3-D6 (its D1 and D2 are unused), and the slave's SHIFTOUT1/2 feed the
+master's SHIFTIN1/2. D1 leaves first, so `tmds_word[0]` is the first bit on
+the wire, as on the other paths. `CLK` is `clk_5x` (both edges) and `CLKDIV`
+is `clk_pixel`: they must come from one PLL or DCM, phase-aligned. SR follows
+`rst_n` and is released on a `clk_pixel` edge, as UG190 asks. `dvi_tx`'s
+matching branch drives the pads through `OBUFDS`.
 
-This was written directly from `OSERDES2`'s functional simulation model
-(`$XILINX/verilog/src/unisims/OSERDES2.v`) - no Xilinx application note or
-reference TMDS design was available locally to cross-check the exact
-`SHIFTIN`/`SHIFTOUT` cascade wiring against, which is the part of an
-`OSERDES2` MASTER/SLAVE cascade most likely to hide a subtle bit-ordering bug
-(wrong bit sent in the wrong slot - looks like a working serial stream, isn't
-the right one). It **has** been confirmed to synthesize/map structurally
-against the real Virtex-5 primitive library with 0 XST errors (correct port
-names, legal parameter values, valid cascade connectivity) for the
-`xc5vlx50t-1-ff1136` part - but that only proves it elaborates, not that the
-bit ordering is correct. It has not been checked against a gate-level
-`SIMPRIM` simulation or real hardware.
+Until 2026-12-25 (VER-016) this branch instantiated `OSERDES2`, which is the
+Spartan-6 primitive. XST accepted it only as a black box, and NGDBuild then
+fails with `NgdBuild:604` ("could not be resolved"), so it had never built for
+a Virtex-5. The earlier "0 XST errors" was not evidence that it mapped.
 
-Before trusting this path on a board: simulate it against Xilinx's `SIMPRIM`
-gate-level model for `OSERDES2` (or real hardware bring-up) and diff its
-output stream against the `GENERIC` path's already-verified stream for the
-same input word - they must match bit-for-bit.
+It is now verified in simulation, at RTL and at post-route gate level with
+SDF timing (Verification above). Not yet done:
+
+- No hardware run. The ML505's DVI connector is driven by a Chrontel CH7301C,
+  not raw TMDS, so no board in the repository uses this path today.
+- `dvi_tx` with `TECHNOLOGY="VIRTEX5"` (the `OBUFDS` outputs) has not been
+  simulated whole; `virtex5_check` covers `dvi_serializer` alone.
+- MAP warns (`PhysDesignRules:1350/1351`) that the slave carries `INIT_OQ`
+  and `SRVAL_OQ` with OQ unused. XST writes those defaults on every
+  `OSERDES`; the warning comes with any width-expansion slave and changes
+  nothing.
 
 ---
 
 ## Known Issues / TODO
 
-- Verify the `VIRTEX5`/`OSERDES2` path per the section above before hardware
-  use.
+- Run the `VIRTEX5` path on hardware, and simulate `dvi_tx` whole with it
+  (see its section above).
 - `clk_5x` comes from the board design, since the clock primitive is
   technology-specific. `peripheral/pmod/sipeed_dvi/hdl/dvi_zedboard.sv` is a
   working example: a 7-series `MMCME2_BASE` makes 25 MHz and 125 MHz from a

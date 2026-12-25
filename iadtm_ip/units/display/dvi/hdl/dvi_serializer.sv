@@ -17,19 +17,13 @@
 //                  shift-register serializer. Synthesizable on any FPGA
 //                  family (no vendor primitives), verified by roundtrip
 //                  simulation (see hvl/). This is the one to trust today.
-//                "VIRTEX5" - Xilinx OSERDES2 in MASTER/SLAVE cascade
-//                  (DATA_WIDTH=5, DATA_RATE_OQ=DDR -> 5*2=10:1), the
-//                  standard Xilinx pattern for Virtex-4/5 TMDS output.
-//                  UNVERIFIED: written directly from the OSERDES2
-//                  functional model's documented behavior
-//                  ($XILINX/verilog/src/unisims/OSERDES2.v), not cross-
-//                  checked against a Xilinx application note or reference
-//                  design (none was available locally) or real hardware.
-//                  The 5th data bit's cascade routing (SHIFTIN/SHIFTOUT
-//                  wiring between the two instances) is the part most
-//                  likely to be wrong if this has a bug - simulate against
-//                  the GENERIC path's known-good serial stream before
-//                  trusting this on a board.
+//                "VIRTEX5" - Virtex-5 OSERDES pair, MASTER/SLAVE width
+//                  expansion (DATA_WIDTH=10, DATA_RATE_OQ=DDR), UG190's 10:1
+//                  pattern. Verified in simulation over the UNISIM model and as
+//                  ISE's post-route SIMPRIM netlist with SDF timing
+//                  (`make virtex5_check`, VER-016); not run on hardware.
+//                  Until 2026-12-25 this branch used OSERDES2, the Spartan-6
+//                  primitive, which never built for a Virtex-5.
 //
 //                "SERIES7" - the GENERIC phase logic feeding Xilinx 7-series
 //                  ODDR cells (SAME_EDGE), one for serial_out and one, fed
@@ -50,7 +44,7 @@ module dvi_serializer
 #(  //----------------------------------//-----------------------------------------------
     // Parameters                       // Descriptions
     //----------------------------------//-----------------------------------------------
-    parameter TECHNOLOGY = "GENERIC"    // "GENERIC", "SERIES7" (verified) or "VIRTEX5" (unverified)
+    parameter TECHNOLOGY = "GENERIC"    // "GENERIC", "SERIES7" or "VIRTEX5"
 )  (//----------------------------------//-----------------------------------------------
     // Global Signals                   // Descriptions
     //----------------------------------//-----------------------------------------------
@@ -178,82 +172,91 @@ module dvi_serializer
         end
         else if (TECHNOLOGY == "VIRTEX5") begin : GEN_VIRTEX5
             //-----------------------------------------------------------------------
-            // UNVERIFIED - see the module header. Standard Xilinx Virtex-5
-            // MASTER/SLAVE OSERDES2 cascade for DATA_WIDTH=5, DDR mode.
+            // Virtex-5 OSERDES pair, 10:1 DDR (UG190, "OSERDES Width Expansion"):
+            // DATA_WIDTH=10 with DATA_RATE_OQ=DDR needs a MASTER and a SLAVE. The
+            // master takes word bits 0-5 on D1-D6, the slave bits 6-9 on D3-D6
+            // (its D1/D2 are unused), and the slave's SHIFTOUT1/2 (its D3/D4
+            // rank) feed the master's SHIFTIN1/2. D1 leaves first, so
+            // tmds_word[0] is still the first bit on the wire. CLK is clk_5x
+            // (both edges), CLKDIV is clk_pixel; the two must come from one
+            // PLL/DCM, phase-aligned. The words are taken on CLKDIV's rising edge.
+            //
+            // SR is asserted with rst_n and released on a clk_pixel edge, as
+            // UG190 asks (release synchronous to CLKDIV).
             //-----------------------------------------------------------------------
-            wire w_shiftout1_m, w_shiftout2_m, w_shiftout3_m, w_shiftout4_m;
-            wire w_shiftout3_s, w_shiftout4_s;   // declared before the master uses them
+            reg  [1:0] r_sr_sync;
+            wire       w_sr = r_sr_sync[1];
+            wire       w_shift1, w_shift2;
+
+            always @(posedge clk_pixel or negedge rst_n) begin
+                if (!rst_n) r_sr_sync <= 2'b11;
+                else        r_sr_sync <= {r_sr_sync[0], 1'b0};
+            end
+
             assign serial_out_n = ~serial_out; // dvi_tx uses OBUFDS on serial_out instead
 
-            OSERDES2 #(
-                .DATA_RATE_OQ ( "DDR"    ),
-                .DATA_RATE_OT ( "BUF"    ),
-                .DATA_WIDTH   ( 5        ),
-                .OUTPUT_MODE  ( "SINGLE_ENDED" ),
-                .SERDES_MODE  ( "MASTER" )
+            OSERDES #(
+                .DATA_RATE_OQ   ( "DDR"    ),
+                .DATA_RATE_TQ   ( "BUF"    ),
+                .DATA_WIDTH     ( 10       ),
+                .INIT_OQ        ( 1'b0     ),
+                .SERDES_MODE    ( "MASTER" ),
+                .SRVAL_OQ       ( 1'b0     ),
+                .TRISTATE_WIDTH ( 1        )
             ) u_oserdes_master (
-                .OQ        ( serial_out ),
-                .SHIFTOUT1 ( w_shiftout1_m ),
-                .SHIFTOUT2 ( w_shiftout2_m ),
-                .SHIFTOUT3 (),
-                .SHIFTOUT4 (),
-                .TQ        (),
-                .CLK0      ( clk_5x ),
-                .CLK1      ( clk_5x ),
-                .CLKDIV    ( clk_pixel ),
+                .OQ        ( serial_out   ),
+                .SHIFTOUT1 (              ),
+                .SHIFTOUT2 (              ),
+                .TQ        (              ),
+                .CLK       ( clk_5x       ),
+                .CLKDIV    ( clk_pixel    ),
                 .D1        ( tmds_word[0] ),
                 .D2        ( tmds_word[1] ),
                 .D3        ( tmds_word[2] ),
                 .D4        ( tmds_word[3] ),
-                .IOCE      ( 1'b1 ),
-                .OCE       ( 1'b1 ),
-                .RST       ( ~rst_n ),
-                .SHIFTIN1  ( w_shiftout3_s ),
-                .SHIFTIN2  ( w_shiftout4_s ),
-                .SHIFTIN3  ( 1'b0 ),
-                .SHIFTIN4  ( 1'b0 ),
-                .T1        ( 1'b0 ),
-                .T2        ( 1'b0 ),
-                .T3        ( 1'b0 ),
-                .T4        ( 1'b0 ),
-                .TCE       ( 1'b0 ),
-                .TRAIN     ( 1'b0 )
+                .D5        ( tmds_word[4] ),
+                .D6        ( tmds_word[5] ),
+                .OCE       ( 1'b1         ),
+                .REV       ( 1'b0         ),
+                .SHIFTIN1  ( w_shift1     ),
+                .SHIFTIN2  ( w_shift2     ),
+                .SR        ( w_sr         ),
+                .T1        ( 1'b0         ),
+                .T2        ( 1'b0         ),
+                .T3        ( 1'b0         ),
+                .T4        ( 1'b0         ),
+                .TCE       ( 1'b0         )
             );
 
-
-            OSERDES2 #(
-                .DATA_RATE_OQ ( "DDR"    ),
-                .DATA_RATE_OT ( "BUF"    ),
-                .DATA_WIDTH   ( 5        ),
-                .OUTPUT_MODE  ( "SINGLE_ENDED" ),
-                .SERDES_MODE  ( "SLAVE"  )
+            OSERDES #(
+                .DATA_RATE_OQ   ( "DDR"    ),
+                .DATA_RATE_TQ   ( "BUF"    ),
+                .DATA_WIDTH     ( 10       ),
+                .SERDES_MODE    ( "SLAVE"  ),
+                .TRISTATE_WIDTH ( 1        )
             ) u_oserdes_slave (
-                .OQ        (),
-                .SHIFTOUT1 (),
-                .SHIFTOUT2 (),
-                .SHIFTOUT3 ( w_shiftout3_s ),
-                .SHIFTOUT4 ( w_shiftout4_s ),
-                .TQ        (),
-                .CLK0      ( clk_5x ),
-                .CLK1      ( clk_5x ),
-                .CLKDIV    ( clk_pixel ),
-                .D1        ( tmds_word[4] ),
-                .D2        ( 1'b0 ),
-                .D3        ( 1'b0 ),
-                .D4        ( 1'b0 ),
-                .IOCE      ( 1'b1 ),
-                .OCE       ( 1'b1 ),
-                .RST       ( ~rst_n ),
-                .SHIFTIN1  ( w_shiftout1_m ),
-                .SHIFTIN2  ( w_shiftout2_m ),
-                .SHIFTIN3  ( 1'b0 ),
-                .SHIFTIN4  ( 1'b0 ),
-                .T1        ( 1'b0 ),
-                .T2        ( 1'b0 ),
-                .T3        ( 1'b0 ),
-                .T4        ( 1'b0 ),
-                .TCE       ( 1'b0 ),
-                .TRAIN     ( 1'b0 )
+                .OQ        (              ),
+                .SHIFTOUT1 ( w_shift1     ),
+                .SHIFTOUT2 ( w_shift2     ),
+                .TQ        (              ),
+                .CLK       ( clk_5x       ),
+                .CLKDIV    ( clk_pixel    ),
+                .D1        ( 1'b0         ),
+                .D2        ( 1'b0         ),
+                .D3        ( tmds_word[6] ),
+                .D4        ( tmds_word[7] ),
+                .D5        ( tmds_word[8] ),
+                .D6        ( tmds_word[9] ),
+                .OCE       ( 1'b1         ),
+                .REV       ( 1'b0         ),
+                .SHIFTIN1  ( 1'b0         ),
+                .SHIFTIN2  ( 1'b0         ),
+                .SR        ( w_sr         ),
+                .T1        ( 1'b0         ),
+                .T2        ( 1'b0         ),
+                .T3        ( 1'b0         ),
+                .T4        ( 1'b0         ),
+                .TCE       ( 1'b0         )
             );
         end
     endgenerate

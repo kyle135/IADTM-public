@@ -1,0 +1,7 @@
+# VER-016 gate-level check of dvi_serializer's VIRTEX5 path (make virtex5_check).
+# Pins are left to PAR; only the two clocks are constrained, at the rates the bench
+# runs (25 MHz pixel clock, 125 MHz serial clock, 250 Mb/s per lane).
+NET "clk_5x"    TNM_NET = "clk_5x";
+TIMESPEC "TS_clk_5x"    = PERIOD "clk_5x"    8 ns HIGH 50%;
+NET "clk_pixel" TNM_NET = "clk_pixel";
+TIMESPEC "TS_clk_pixel" = PERIOD "clk_pixel" 40 ns HIGH 50%;

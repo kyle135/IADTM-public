@@ -43,7 +43,7 @@ module dvi_tx
     parameter int V_SYNC     = 2,       // Vertical sync pulse width
     parameter int V_BP       = 33,      // Vertical back porch
     parameter int PIXEL_LATENCY = 1,    // clk_pixel cycles from pixel_x/y_o to red/green/blue_i
-    parameter     TECHNOLOGY = "GENERIC" // "GENERIC" (portable), "SERIES7" (ODDR outputs) or "VIRTEX5" (unverified)
+    parameter     TECHNOLOGY = "GENERIC" // "GENERIC" (portable), "SERIES7" (ODDR outputs) or "VIRTEX5" (OSERDES pair)
 )  (//----------------------------------//-----------------------------------------------
     // Global Signals                   // Descriptions
     //----------------------------------//-----------------------------------------------

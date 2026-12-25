@@ -11,12 +11,9 @@
 //              periods x 2 bits, DDR), checking the captured serial stream
 //              is bit-exact and in the documented order (tmds_word[0] first).
 //
-//              Only the GENERIC path is checked here - the VIRTEX5/OSERDES2
-//              path cannot be functionally simulated without Xilinx's
-//              SIMPRIM gate-level models, which this testbench does not
-//              pull in; it has only been checked for structural
-//              synthesizability against the real primitive (see the unit
-//              README).
+//              Only the GENERIC path is checked here. The VIRTEX5 (OSERDES)
+//              path needs Xilinx's simulation models and has its own bench,
+//              hvl/dvi_serializer_v5_tb.sv (make virtex5_check).
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 module dvi_serializer_tb;
