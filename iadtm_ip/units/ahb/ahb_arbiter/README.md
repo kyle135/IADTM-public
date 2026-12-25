@@ -100,7 +100,7 @@ On an edge where `m_HREADY[i] = 1`, any outstanding transfer completes, and a tr
 ### 4.2 Slave address and data phases
 
 - **Address phase:** the granted master's pending transfer if it has one, else its live transfer. `s_HSEL` is high when either exists.
-- **Data phase:** the arbiter records which master's transfer the slave accepted (`r_dp_owner`). `s_HWDATA` comes from that master, and only that master sees `s_HREADY`. The grant may already have moved on to the next master's address phase.
+- **Data phase:** the arbiter records which master's transfer the slave accepted (`r_dp_owner`, one-hot). `s_HWDATA` comes from that master, and only that master sees `s_HREADY`. The grant may already have moved on to the next master's address phase.
 - **HTRANS:** pending (replayed) transfers go out as NONSEQ. A live SEQ is passed through only when the previous slave transfer came from the same master; otherwise it becomes NONSEQ.
 - **HRDATA** is broadcast to every master; only the data-phase owner sees HREADY high with valid data.
 
@@ -150,7 +150,8 @@ A cycle model of the new logic in Python passed the same kind of test for N = 1 
 Arbitration logic requires at most `N` request checks per arbitration event.
 
 - combinational selector work: `O(N)`
-- sequential state: `O(log2(N))` for grant pointers + request-dependent masks
+- sequential state: `N` bits each for the grant, the data-phase owner and the last owner (one-hot) + request-dependent masks
+- next grant: `O(N^2)` small terms, all evaluated in parallel
 
 For small to moderate `N` (e.g., 4 to 8), this is typically timing-friendly in FPGA flows.
 

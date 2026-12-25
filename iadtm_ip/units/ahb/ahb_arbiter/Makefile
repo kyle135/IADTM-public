@@ -15,6 +15,8 @@ IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME   := ahb
 UNIT_NAME := ahb_arbiter
 TOP_NAME  := ahb_arbiter
+# Four masters' ports need more edge than the cells do
+LIBRELANE_DIE_AREA := 0 0 500 500
 #------------------------------------------------------------------------------
 # Include dependencies
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
