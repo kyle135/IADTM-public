@@ -1,0 +1,8 @@
+# make virtex5_tx_par: dvi_tx with TECHNOLOGY="VIRTEX5" through MAP and PAR. Pins are
+# left to PAR. The TMDS pairs are LVDS_25 (OBUFDS); everything else stays LVCMOS25.
+# Clocks at 640x480's 25.175 MHz pixel clock and its 125.875 MHz 5x clock.
+NET "tmds_*"    IOSTANDARD = LVDS_25;
+NET "clk_5x"    TNM_NET = "clk_5x";
+TIMESPEC "TS_clk_5x"    = PERIOD "clk_5x"    7.944 ns HIGH 50%;
+NET "clk_pixel" TNM_NET = "clk_pixel";
+TIMESPEC "TS_clk_pixel" = PERIOD "clk_pixel" 39.722 ns HIGH 50%;

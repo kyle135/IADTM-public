@@ -156,6 +156,17 @@ Questa (2026-12-25: all pass in both).
   Swapping the red and blue `OBUFDS` inputs (1,321 errors) or the master's
   D1/D2 (384 errors) fails it. The TOPS runs build the bench without the
   define, so Verilator and `questa_all` need no Xilinx models.
+- `make virtex5_tx_par` (part of `virtex5_check`, ISE 14.7): the whole `dvi_tx`
+  with `VIRTEX5` at its default 640x480 timing (`hvl/dvi_tx_v5_top.sv`, which
+  makes the colour from the pixel position) through XST, NGDBuild, MAP, PAR and
+  TRCE for `xc5vlx50t-1-ff1136`, with the TMDS pairs at `LVDS_25` and the clocks
+  at 25.175 and 125.875 MHz (`hvl/dvi_tx_v5_top.ucf`; pins left to PAR). It stops
+  unless TRCE reports 0 timing errors, MAP counts 8 `OSERDES`, and
+  `hvl/dvi_tx_v5_pads.awk` finds each pair at `LVDS_25` with P on an `IOBM` and N
+  on the `IOBS` of the same pin pair. **Result (2026-12-25): all constraints met
+  (`clk_pixel` logic 9.5 ns of 39.7; `clk_5x` drives only the `OSERDES`), 8
+  `OSERDES`, 11 IOBs, 101 registers and 335 LUTs; the four pairs on banks 13
+  and 17, each on one pin pair.**
 
 Both a standalone `tmds_encoder`/`dvi_serializer` build and the full
 `dvi_tx` top level (with `TECHNOLOGY="GENERIC"`, the default) were also run
@@ -206,14 +217,15 @@ SDF timing (Verification above). Not yet done:
 
 - No hardware run. The ML505's DVI connector is driven by a Chrontel CH7301C,
   not raw TMDS, so no board in the repository uses this path today.
-- `dvi_tx` with `TECHNOLOGY="VIRTEX5"` is simulated whole at RTL only, over
-  the UNISIM models (`virtex5_tx_check`); the post-route gate-level run covers
-  `dvi_serializer` alone, and `dvi_tx` itself has not been through MAP and PAR
-  with its `OBUFDS` pairs.
+- `dvi_tx` with `TECHNOLOGY="VIRTEX5"` is simulated whole over the UNISIM
+  models (`virtex5_tx_check`) and built through MAP and PAR with its `LVDS_25`
+  pairs (`virtex5_tx_par`), but its post-route netlist is not simulated: the
+  gate-level run covers `dvi_serializer` alone. The PAR build leaves pins to the
+  tools, so a board design still needs its own pins and banks.
 - MAP warns (`PhysDesignRules:1350/1351`) that the slave carries `INIT_OQ`
   and `SRVAL_OQ` with OQ unused. XST writes those defaults on every
   `OSERDES`; the warning comes with any width-expansion slave and changes
-  nothing.
+  nothing (four of them in `virtex5_tx_par`, one per lane).
 
 ---
 

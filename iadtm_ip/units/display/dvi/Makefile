@@ -33,8 +33,9 @@ questa_all:   .questa.simulate.timestamp
 # VER-016: dvi_serializer's VIRTEX5 path (Virtex-5 OSERDES pair) against GENERIC, in
 # Questa: first over the UNISIM OSERDES model, then as ISE's post-PAR SIMPRIM netlist
 # with SDF timing for the ML505's part (XST, NGDBuild, MAP, PAR, TRCE, netgen); then the
-# whole dvi_tx with it (virtex5_tx_check). Every run must print SIMULATION PASS, and TRCE
-# must report no timing errors.
+# whole dvi_tx with it (virtex5_tx_check), and the whole dvi_tx through MAP and PAR with
+# LVDS_25 pairs (virtex5_tx_par). Every run must print SIMULATION PASS, and TRCE must
+# report no timing errors.
 V5_DIR      := .virtex5_check
 V5_TOP      := dvi_serializer_v5_top
 V5_PART     := $(XILINX_ISE_SYNTH_PART)
@@ -46,7 +47,7 @@ V5_UCF      := $(abspath hvl/$(V5_TOP).ucf)
 V5_VSIM_DO  := "onerror {quit -f}; run -all; quit -f"
 V5_PASS     = grep -q 'SIMULATION PASS' $(1) && ! grep -qE 'SIMULATION FAIL|MISMATCH|\*\* (Error|Fatal)' $(1)
 
-virtex5_check: virtex5_rtl_check virtex5_gate_check virtex5_tx_check
+virtex5_check: virtex5_rtl_check virtex5_gate_check virtex5_tx_check virtex5_tx_par
 
 # The whole dvi_tx with TECHNOLOGY="VIRTEX5" (OSERDES serializers, OBUFDS pads) in
 # hvl/dvi_tx_tb.sv, beside its four portable instances, over the UNISIM models.
@@ -75,20 +76,39 @@ virtex5_rtl_check:
 	grep -E '^# \[dvi_serializer_v5_tb\]|MISMATCH' $(V5_DIR)/rtl/vsim.log
 	$(call V5_PASS,$(V5_DIR)/rtl/vsim.log)
 
+# ISE build for xc5vlx50t: $(1) directory, $(2) top, $(3) sources, $(4) UCF. sv2v, XST,
+# NGDBuild, MAP, PAR and TRCE; it stops unless TRCE reports 0 timing errors.
+define V5_ISE_BUILD
+	mkdir -p $(1)
+	cd $(1) && $(XILINX_ISE_SYNTH_SV2V) -D XILINX_ISE $(addprefix -I ,$(VERILOG_INCLUDE)) --top $(2) -w $(2).v $(3)
+	sed -i 's/function automatic /function /g' $(1)/$(2).v
+	cd $(1) && printf 'verilog work "%s.v"\n' $(2) > $(2).prj
+	cd $(1) && printf 'run\n-ifn %s.prj\n-ifmt mixed\n-ofn %s.ngc\n-ofmt NGC\n-p %s\n-top %s\n-iobuf YES\n' \
+		$(2) $(2) $(V5_PART) $(2) > $(2).xst
+	cd $(1) && $(XILINX_ISE_ENV) $(XILINX_ISE_BIN)/xst -ifn $(2).xst -ofn $(2).syr > xst.log
+	cd $(1) && $(XILINX_ISE_ENV) $(XILINX_ISE_BIN)/ngdbuild -p $(V5_PART) -uc $(4) $(2).ngc $(2).ngd > ngdbuild.log
+	cd $(1) && $(XILINX_ISE_ENV) $(XILINX_ISE_BIN)/map -w -p $(V5_PART) -o $(2)_map.ncd $(2).ngd $(2).pcf > map.log
+	cd $(1) && $(XILINX_ISE_ENV) $(XILINX_ISE_BIN)/par -w $(2)_map.ncd $(2).ncd $(2).pcf > par.log
+	cd $(1) && $(XILINX_ISE_ENV) $(XILINX_ISE_BIN)/trce -v 10 -o $(2).twr $(2).ncd $(2).pcf > trce.log
+	grep -E 'Timing errors: 0 ' $(1)/$(2).twr
+endef
+
 $(V5_DIR)/gate/$(V5_TOP)_timesim.v: $(V5_HDL) $(V5_HVL) $(V5_UCF)
-	mkdir -p $(V5_DIR)/gate
-	cd $(V5_DIR)/gate && $(XILINX_ISE_SYNTH_SV2V) -D XILINX_ISE --top $(V5_TOP) -w $(V5_TOP).v $(V5_HDL) $(V5_HVL)
-	cd $(V5_DIR)/gate && printf 'verilog work "%s.v"\n' $(V5_TOP) > $(V5_TOP).prj
-	cd $(V5_DIR)/gate && printf 'run\n-ifn %s.prj\n-ifmt mixed\n-ofn %s.ngc\n-ofmt NGC\n-p %s\n-top %s\n-iobuf YES\n' \
-		$(V5_TOP) $(V5_TOP) $(V5_PART) $(V5_TOP) > $(V5_TOP).xst
-	cd $(V5_DIR)/gate && $(XILINX_ISE_ENV) $(XILINX_ISE_BIN)/xst -ifn $(V5_TOP).xst -ofn $(V5_TOP).syr > xst.log
-	cd $(V5_DIR)/gate && $(XILINX_ISE_ENV) $(XILINX_ISE_BIN)/ngdbuild -p $(V5_PART) -uc $(V5_UCF) $(V5_TOP).ngc $(V5_TOP).ngd > ngdbuild.log
-	cd $(V5_DIR)/gate && $(XILINX_ISE_ENV) $(XILINX_ISE_BIN)/map -w -p $(V5_PART) -o $(V5_TOP)_map.ncd $(V5_TOP).ngd $(V5_TOP).pcf > map.log
-	cd $(V5_DIR)/gate && $(XILINX_ISE_ENV) $(XILINX_ISE_BIN)/par -w $(V5_TOP)_map.ncd $(V5_TOP).ncd $(V5_TOP).pcf > par.log
-	cd $(V5_DIR)/gate && $(XILINX_ISE_ENV) $(XILINX_ISE_BIN)/trce -v 10 -o $(V5_TOP).twr $(V5_TOP).ncd $(V5_TOP).pcf > trce.log
-	grep -E 'Timing errors: 0 ' $(V5_DIR)/gate/$(V5_TOP).twr
+	$(call V5_ISE_BUILD,$(V5_DIR)/gate,$(V5_TOP),$(V5_HDL) $(V5_HVL),$(V5_UCF))
 	cd $(V5_DIR)/gate && $(XILINX_ISE_ENV) $(XILINX_ISE_BIN)/netgen -w -sim -ofmt verilog -sdf_anno true \
 		-pcf $(V5_TOP).pcf $(V5_TOP).ncd $(V5_TOP)_timesim.v > netgen.log
+
+# The whole dvi_tx with VIRTEX5 through MAP and PAR (hvl/dvi_tx_v5_top.sv, LVDS_25
+# pairs): it must meet timing and hold 8 OSERDES and 4 OBUFDS, every pair on a P/N pin
+# pair at LVDS_25.
+V5_TX_TOP := dvi_tx_v5_top
+V5_TX_DIR := $(V5_DIR)/tx_par
+
+virtex5_tx_par:
+	$(call V5_ISE_BUILD,$(V5_TX_DIR),$(V5_TX_TOP),$(VERILOG_HDL_FILES) $(abspath hvl/$(V5_TX_TOP).sv),$(abspath hvl/$(V5_TX_TOP).ucf))
+	grep -E 'All constraints were met|Number of OSERDESs|Number of bonded IOBs' $(V5_TX_DIR)/$(V5_TX_TOP).twr $(V5_TX_DIR)/$(V5_TX_TOP)_map.mrp
+	grep -qE 'Number of OSERDESs: +8$$' $(V5_TX_DIR)/$(V5_TX_TOP)_map.mrp
+	awk -F'|' -f $(abspath hvl/dvi_tx_v5_pads.awk) $(V5_TX_DIR)/$(V5_TX_TOP)_pad.txt
 
 virtex5_gate_check: $(V5_DIR)/gate/$(V5_TOP)_timesim.v
 	cd $(V5_DIR)/gate && $(VLIB) work > vlib.log
@@ -101,4 +121,4 @@ virtex5_gate_check: $(V5_DIR)/gate/$(V5_TOP)_timesim.v
 	grep -E '^# \[dvi_serializer_v5_tb\]|MISMATCH|SDF' $(V5_DIR)/gate/vsim.log | head -20
 	$(call V5_PASS,$(V5_DIR)/gate/vsim.log)
 
-.PHONY: clean verilator_all xilinx_all questa_all virtex5_check virtex5_rtl_check virtex5_gate_check virtex5_tx_check
+.PHONY: clean verilator_all xilinx_all questa_all virtex5_check virtex5_rtl_check virtex5_gate_check virtex5_tx_check virtex5_tx_par
