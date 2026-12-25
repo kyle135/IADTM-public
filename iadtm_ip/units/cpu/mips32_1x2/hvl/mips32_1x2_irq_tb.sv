@@ -17,6 +17,9 @@
 //                 T3  no further interrupts once every line is masked and low
 //                 T4  core 1 held in reset (core_enable = 01): core 0 takes hw_irq[2],
 //                     core 1 logs nothing
+//               With IRQ_TB_CTRL = 1 the complex has its interrupt controller
+//               (IRQ_CTRL = 1): its reset masks send every line to both cores, so every
+//               check is the same (make verilator_irq runs both).
 //               Ends with $fatal on any failure.
 //------------------------------------------------------------------------------
 `default_nettype none
@@ -27,6 +30,11 @@ module mips32_1x2_irq_tb;
     localparam int A = 32;
     localparam int D = 32;
     localparam int O = 5;
+`ifdef IRQ_TB_CTRL
+    localparam bit IRQ_CTRL = `IRQ_TB_CTRL;
+`else
+    localparam bit IRQ_CTRL = 1'b0;
+`endif
 
     bit        cpu_clk   = 1'b0;
     bit        cpu_rst_n = 1'b0;
@@ -44,7 +52,7 @@ module mips32_1x2_irq_tb;
 
     mips32_1x2 #(
         .A ( A ), .D ( D ), .O ( O ),
-        .BOOT_ROM_HEX_FILE ( "hvl/mips32_1x2_irq_boot.hex" )
+        .BOOT_ROM_HEX_FILE ( "hvl/mips32_1x2_irq_boot.hex" ), .IRQ_CTRL ( IRQ_CTRL )
     ) u_dut (
         .cpu_clk ( cpu_clk ), .cpu_rst_n ( cpu_rst_n ), .core_enable ( core_enable ),
         .i_HSEL ( i_HSEL ), .i_HWRITE ( i_HWRITE ), .i_HTRANS ( i_HTRANS ), .i_HSIZE ( i_HSIZE ),

@@ -10,8 +10,24 @@
 #   R4  the same routine after the rewrite and CACHE I-invalidate
 #   R5  LL/SC counter after both cores added 200 each (core 1 is let run by core 0)
 #   R6  core 1's CPUNum
+# With the interrupt controller (IRQ_CTRL = 1; the bench's word 0x1000_0108 is then 1), both
+# cores take interrupts (handler at the BEV = 1 vector, 0xBFC0_0380) and:
+#   R7  IPIs core 1 took (OR of IPI_PENDING): core 0 sent 0x05
+#   R8  IPIs core 0 took: core 1 sent 0x80 once it had its own
+#   R9  hw_irq lines core 1 took (OR of IRQ_STATUS): the bench raises line 2
+#   R10 times core 0 took a hw_irq line (its IRQ_MASK leaves line 2 out)
+#   R11 IPI_PENDING of both cores ORed, at the end
+#   R12 core 0's IRQ_MASK read back (0x3B written)
+#   R13 CORE_RUN read back
+#   R14 times core 1 took a hw_irq line
+#   R15 1 when the program is done (the bench waits for it)
+#   R16 Cause.IP bits core 0 saw on entry, ORed (line 2 must never reach it: IP6 alone)
+#   R17 the same for core 1 (IP4 and IP6)
 # The bench's handshake register at 0x1000_0100: the program writes n, the bench acts and
-# writes n | 0x8000_0000 back; 0x1FFE_00C0 is the bench's CORE_RUN (bit n lets core n run).
+# writes n | 0x8000_0000 back; 0x1FFE_00C0 is CORE_RUN (bit n lets core n run): the bench's
+# register, or the interrupt controller's. Handshake 4 raises hw_irq[2]; a write to
+# 0x1000_010C drops it. Records per core at kseg0 0x8000_5000 + 0x100 n: +0 IPIs, +4 lines,
+# +8 line count, +0xC Cause.IP bits seen, +0x40 the handler's saved registers.
 # Build: make sysbus_boot (GNU as, mips*-linux-gnu-, -EL -march=mips32); the object is not linked
         .set noreorder
         .set noat
@@ -87,6 +103,57 @@ reset:
         sw    $t2, 20($s7)          # R5
         lw    $t2, 0x4008($s0)
         sw    $t2, 24($s7)          # R6
+        lw    $t0, 0x108($s7)       # the interrupt controller is there?
+        beqz  $t0, 9f
+        nop
+
+        # R7-R14: interrupts through the controller (its window: kseg1 0xBFFE_0000)
+        addiu $t1, $s0, 0x400c      # wait until core 1 takes interrupts
+10:     lw    $t2, 0($t1)
+        beqz  $t2, 10b
+        nop
+        lui   $s6, 0xbffe
+        li    $t0, 0x3b
+        sw    $t0, 0($s6)           # core 0's IRQ_MASK: every line but 2
+        bal   irq_on
+        nop
+        li    $a0, 4
+        bal   handshake             # the bench raises hw_irq[2]
+        nop
+        addiu $t1, $s0, 0x5104      # wait until core 1 has taken it
+11:     lw    $t2, 0($t1)
+        beqz  $t2, 11b
+        nop
+        li    $t0, 0x05
+        sw    $t0, 0x1c($s6)        # IPI_SET of core 1: messages 0 and 2
+        addiu $t1, $s0, 0x5000      # wait for core 1's answer
+12:     lw    $t2, 0($t1)
+        beqz  $t2, 12b
+        nop
+        lw    $t2, 0x5100($s0)
+        sw    $t2, 28($s7)          # R7
+        lw    $t2, 0x5000($s0)
+        sw    $t2, 32($s7)          # R8
+        lw    $t2, 0x5104($s0)
+        sw    $t2, 36($s7)          # R9
+        lw    $t2, 0x5008($s0)
+        sw    $t2, 40($s7)          # R10
+        lw    $t2, 0x08($s6)
+        lw    $t3, 0x18($s6)
+        or    $t2, $t2, $t3
+        sw    $t2, 44($s7)          # R11
+        lw    $t2, 0x00($s6)
+        sw    $t2, 48($s7)          # R12
+        lw    $t2, 0xc0($s6)
+        sw    $t2, 52($s7)          # R13
+        lw    $t2, 0x5108($s0)
+        sw    $t2, 56($s7)          # R14
+        lw    $t2, 0x500c($s0)
+        sw    $t2, 64($s7)          # R16
+        lw    $t2, 0x510c($s0)
+        sw    $t2, 68($s7)          # R17
+9:      li    $t0, 1
+        sw    $t0, 60($s7)          # R15: done
 5:      b     5b
         nop
 
@@ -98,7 +165,32 @@ core1:
         sw    $t0, 0x4008($s0)      # CPUNum
         li    $t0, 1
         sw    $t0, 0x4004($s0)      # done
+        lw    $t0, 0x108($s7)       # the interrupt controller is there?
+        beqz  $t0, 6f
+        nop
+        bal   irq_on
+        nop
+        li    $t0, 1
+        sw    $t0, 0x400c($s0)      # core 1 takes interrupts
+        addiu $t1, $s0, 0x5100      # wait for core 0's IPI
+13:     lw    $t2, 0($t1)
+        beqz  $t2, 13b
+        nop
+        lui   $t0, 0xbffe
+        li    $t2, 0x80
+        sw    $t2, 0x0c($t0)        # IPI_SET of core 0: message 7
 6:      b     6b
+        nop
+
+        # Interrupts on: no timer (Compare = all ones), Status = BEV, IM4 (line 2), IM6 (line 4, the IPIs), IE
+irq_on: li    $t0, -1
+        mtc0  $t0, $11
+        nop
+        lui   $t0, 0x0040
+        ori   $t0, $t0, 0x5001
+        mtc0  $t0, $12
+        nop
+        jr    $ra
         nop
 
         # 200 LL/SC increments of the word at 0x4000 (kseg0)
@@ -125,3 +217,49 @@ handshake:
         nop
         jr    $ra
         lw    $v0, 0x104($s7)
+
+        .org 0x380                  # General exception vector, BEV = 1 (both cores)
+handler:
+        mfc0  $k0, $15, 1           # EBase
+        nop
+        andi  $k0, $k0, 0x3ff       # CPUNum
+        sll   $k0, $k0, 8
+        lui   $k1, 0x8000
+        addu  $k1, $k1, $k0
+        addiu $k1, $k1, 0x5000      # this core's records
+        sw    $t0, 0x40($k1)
+        sw    $t1, 0x44($k1)
+        sw    $t2, 0x48($k1)
+        mfc0  $t0, $13              # Cause: the lines that brought the core here
+        nop
+        andi  $t0, $t0, 0xfc00
+        lw    $t2, 0xc($k1)
+        or    $t2, $t2, $t0
+        sw    $t2, 0xc($k1)
+        srl   $t0, $k0, 4           # CPUNum * 0x10: this core's register bank
+        lui   $t1, 0xbffe
+        addu  $t1, $t1, $t0
+        lw    $t2, 8($t1)           # IPI_PENDING
+        beqz  $t2, 14f
+        nop
+        sw    $t2, 8($t1)           # clear what was seen (write 1 to clear)
+        lw    $t0, 0($k1)
+        or    $t0, $t0, $t2
+        sw    $t0, 0($k1)
+14:     lw    $t2, 4($t1)           # IRQ_STATUS: hw_irq lines after IRQ_MASK
+        beqz  $t2, 15f
+        nop
+        lw    $t0, 4($k1)
+        or    $t0, $t0, $t2
+        sw    $t0, 4($k1)
+        lw    $t0, 8($k1)
+        addiu $t0, $t0, 1
+        sw    $t0, 8($k1)
+        lui   $t1, 0xb000
+        sw    $t0, 0x10c($t1)       # the bench drops the line
+        lw    $t0, 0x10c($t1)       # and has done so once this load returns
+15:     lw    $t0, 0x40($k1)
+        lw    $t1, 0x44($k1)
+        lw    $t2, 0x48($k1)
+        eret
+        nop

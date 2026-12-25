@@ -27,6 +27,13 @@
 //                                                    instruction fetches see the same window)
 //   0x1000_0000 .. 0x1000_FFFF   Peripherals  64 KB  (p_* port)
 //   0x0000_0000 .. 0x0FFF_FFFF   DDR2        256 MB  (d_* port; kseg0 0x8000_0000, kseg1 0xA000_0000)
+//
+// IRQ_CTRL = 1 adds mips32_1x4_irq_ctrl on the shared data bus, after the data arbiter, in
+// either mode: its 256-byte window at 0x1FFE_0000 is served inside the complex (it never
+// reaches d_*, p_* or the decoder) and holds each core's IRQ_MASK, IRQ_STATUS, IPI_PENDING
+// and IPI_SET, START_PC, and CORE_RUN at 0x1FFE_00C0 (bit n = 0 holds core n in reset,
+// ANDed with core_enable; bit 0 always 1). Each core then gets hw_irq through its own
+// IRQ_MASK, with its pending IPIs ORed onto line IPI_LINE (mips32_1x4_irq_ctrl.sv).
 //============================================================================
 
 import mips32_1_hdl_pkg::*;
@@ -60,7 +67,12 @@ module mips32_1x2
     // cache. SYSTEM_BUS = 0 (default): the map in the header, unchanged.
     parameter bit SYSTEM_BUS = 1'b0,
     parameter bit DCACHE_WRITE_THROUGH = 1'b0, // 1: the D-cache writes every store to memory
-    parameter int CACHE_LINES = 4    // Lines of 16 bytes in each shared cache (power of two, >= 2)
+    parameter int CACHE_LINES = 4,   // Lines of 16 bytes in each shared cache (power of two, >= 2)
+    // IRQ_CTRL = 1: per-core interrupt routing, IPIs and run control (header). 0 (default):
+    // hw_irq goes to every core and core_enable alone runs them, as before.
+    parameter bit IRQ_CTRL = 1'b0,
+    parameter int IPI_LINE = 4,      // With IRQ_CTRL: the hw_irq line pending IPIs drive (0-5)
+    parameter logic [NUM_CORES-1:0] CORE_RUN_RESET = '1 // With IRQ_CTRL: CORE_RUN after reset
 )(  //-------------------------------//------------------------------------------------
     // Global Signals                // Descriptions
     //-------------------------------//------------------------------------------------
@@ -105,7 +117,7 @@ module mips32_1x2
     //-------------------------------//------------------------------------------------
     // Hardware Interrupt Lines      // Descriptions
     //-------------------------------//------------------------------------------------
-    input  wire [  5:0] hw_irq,      // HW interrupt lines — broadcast to all NUM_CORES cores
+    input  wire [  5:0] hw_irq,      // HW interrupt lines: to every core, or through IRQ_CTRL's masks
     input  wire [NUM_CORES-1:0] nmi,        // Per-core NMI: a rising edge requests one (FEAT-051)
     input  wire [NUM_CORES-1:0] soft_reset, // Per-core soft reset: a rising edge requests one
     input  wire [NUM_CORES-1:0] dint,       // Per-core EJTAG debug interrupt (with EJTAG)
@@ -162,9 +174,23 @@ module mips32_1x2
     wire [D-1:0] w_darb_HRDATA;
     wire         w_darb_HREADY;
     wire         w_ll_invalidate;
+    // The data arbiter's own slave side; w_darb_* is the bus after the optional
+    // interrupt controller (the same wires without IRQ_CTRL)
+    wire         w_darbo_HSEL;
+    wire         w_darbo_HWRITE;
+    wire [  1:0] w_darbo_HTRANS;
+    wire [  2:0] w_darbo_HSIZE;
+    wire [  3:0] w_darbo_HPROT;
+    wire [A-1:0] w_darbo_HADDR;
+    wire [D-1:0] w_darbo_HWDATA;
+    wire [D-1:0] w_darbo_HRDATA;
+    wire         w_darbo_HREADY;
+    wire [NUM_CORES-1:0][5:0] w_core_irq;    // Each core's interrupt lines
+    wire [NUM_CORES-1:0]      w_core_run;    // CORE_RUN (all ones without IRQ_CTRL)
 
-    assign w_ll_invalidate = w_darb_HSEL && w_darb_HWRITE &&
-                             w_darb_HTRANS[1] && w_darb_HREADY;
+    // Any completed store on the shared data bus, the controller's window included
+    assign w_ll_invalidate = w_darbo_HSEL && w_darbo_HWRITE &&
+                             w_darbo_HTRANS[1] && w_darbo_HREADY;
 
     //-----------------------------------------------------------------------------------
     // I-cache bridge wires  (I-bus arbiter output → I-cache → i_* port)
@@ -252,7 +278,7 @@ module mips32_1x2
 				//--------------------------------------//-------------------------------
                 
                 .i_clk    ( cpu_clk                  ), // [  1] CPU clock
-                .i_rst_n   ( cpu_rst_n & core_enable[ci] ), // [  1] Global reset plus per-core release
+                .i_rst_n   ( cpu_rst_n & core_enable[ci] & w_core_run[ci] ), // [  1] Global reset plus per-core release
                 .ll_invalidate ( w_ll_invalidate      ), // [  1] Any completed shared-path store
                 //-------------------------------// Instruction AHB port (→ I-bus arbiter)
                 .i_HSEL   ( w_ci_HSEL  [ci]          ),  // [  1]
@@ -281,7 +307,7 @@ module mips32_1x2
                 .eic_local (                         ), // [  4]
                 .eic_ack   (                         ), // [  1]
                 .perf_ext ( 4'h0                     ), // [  4]  Performance-counter events 4-7: none (FEAT-026)
-                .hw_irq   ( hw_irq                   ), .i_cache_cm_we(1'b0), .i_cache_cm(1'b0), .i_cache_perr(1'b0), // [  6]  HW interrupt lines
+                .hw_irq   ( w_core_irq[ci]           ), .i_cache_cm_we(1'b0), .i_cache_cm(1'b0), .i_cache_perr(1'b0), // [  6]  HW interrupt lines
                 .i_cop2_rdat ( 32'h0 ), .i_cop2_busy ( 1'b0 ), .i_cop2_cond ( 8'h0 ), // No CP2 in this top (COP2_ENABLE = 0)
                 .o_icache_invalidate ( w_icache_inv[ci] ), // [  1]  CACHE I-invalidate (SYSTEM_BUS)
                 .o_dcache_invalidate ( w_dcache_inv[ci] ), // [  1]  CACHE D-invalidate (DCACHE_WRITE_THROUGH)
@@ -352,16 +378,61 @@ module mips32_1x2
         .o_m_HRDATA ( w_cd_HRDATA    ),   // [4*D]
         .o_m_HREADY ( w_cd_HREADY    ),   // [  4]
         //-------------------------------// Slave (to AHB decoder)
-        .o_s_HSEL   ( w_darb_HSEL    ),   // [  1]
-        .o_s_HWRITE ( w_darb_HWRITE  ),   // [  1]
-        .o_s_HTRANS ( w_darb_HTRANS  ),   // [  2]
-        .o_s_HSIZE  ( w_darb_HSIZE   ),   // [  3]
-        .o_s_HPROT  ( w_darb_HPROT   ),   // [  4]
-        .o_s_HADDR  ( w_darb_HADDR   ),   // [  A]
-        .o_s_HWDATA ( w_darb_HWDATA  ),   // [  D]
-        .i_s_HRDATA ( w_darb_HRDATA  ),   // [  D]
-        .i_s_HREADY ( w_darb_HREADY  )    // [  1]
+        .o_s_HSEL   ( w_darbo_HSEL   ),   // [  1]
+        .o_s_HWRITE ( w_darbo_HWRITE ),   // [  1]
+        .o_s_HTRANS ( w_darbo_HTRANS ),   // [  2]
+        .o_s_HSIZE  ( w_darbo_HSIZE  ),   // [  3]
+        .o_s_HPROT  ( w_darbo_HPROT  ),   // [  4]
+        .o_s_HADDR  ( w_darbo_HADDR  ),   // [  A]
+        .o_s_HWDATA ( w_darbo_HWDATA ),   // [  D]
+        .i_s_HRDATA ( w_darbo_HRDATA ),   // [  D]
+        .i_s_HREADY ( w_darbo_HREADY )    // [  1]
     );
+
+
+    //-----------------------------------------------------------------------------------
+    // Optional interrupt control, IPI and run-control registers (IRQ_CTRL), between the
+    // data arbiter and everything after it
+    //-----------------------------------------------------------------------------------
+    generate if (IRQ_CTRL) begin : g_irq_ctrl
+        mips32_1x4_irq_ctrl #(
+            .NUM_CORES      ( NUM_CORES             ),
+            .ADR_BITS       ( A                     ),
+            .DATA_BITS      ( D                     ),
+            .IPI_LINE       ( IPI_LINE              ),
+            .CORE_RUN_RESET ( 8'(CORE_RUN_RESET)    )
+        ) u_irq_ctrl (
+            .i_clk      ( cpu_clk         ),  // [  1]
+            .i_rst_n    ( cpu_rst_n       ),  // [  1]
+            .i_m_HSEL   ( w_darbo_HSEL    ),  // [  1] From the data arbiter
+            .i_m_HADDR  ( w_darbo_HADDR   ),  // [  A]
+            .i_m_HWRITE ( w_darbo_HWRITE  ),  // [  1]
+            .i_m_HSIZE  ( w_darbo_HSIZE   ),  // [  3]
+            .i_m_HTRANS ( w_darbo_HTRANS  ),  // [  2]
+            .i_m_HWDATA ( w_darbo_HWDATA  ),  // [  D]
+            .o_m_HRDATA ( w_darbo_HRDATA  ),  // [  D]
+            .o_m_HREADY ( w_darbo_HREADY  ),  // [  1]
+            .o_s_HSEL   ( w_darb_HSEL     ),  // [  1] Low (and IDLE) in the window
+            .o_s_HTRANS ( w_darb_HTRANS   ),  // [  2]
+            .i_s_HRDATA ( w_darb_HRDATA   ),  // [  D]
+            .i_s_HREADY ( w_darb_HREADY   ),  // [  1]
+            .i_irq      ( hw_irq          ),  // [  6]
+            .o_core_irq ( w_core_irq      ),  // [N*6]
+            .o_core_run ( w_core_run      )   // [  N]
+        );
+    end else begin : g_no_irq_ctrl
+        assign w_darb_HSEL    = w_darbo_HSEL;
+        assign w_darb_HTRANS  = w_darbo_HTRANS;
+        assign w_darbo_HRDATA = w_darb_HRDATA;
+        assign w_darbo_HREADY = w_darb_HREADY;
+        assign w_core_irq     = {NUM_CORES{hw_irq}};
+        assign w_core_run     = '1;
+    end endgenerate
+    assign w_darb_HWRITE = w_darbo_HWRITE;
+    assign w_darb_HSIZE  = w_darbo_HSIZE;
+    assign w_darb_HPROT  = w_darbo_HPROT;
+    assign w_darb_HADDR  = w_darbo_HADDR;
+    assign w_darb_HWDATA = w_darbo_HWDATA;
 
     generate if (!SYSTEM_BUS) begin : g_soc_map
         //-----------------------------------------------------------------------------------

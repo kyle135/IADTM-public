@@ -128,7 +128,7 @@ The following table summarizes the implementation maturity of the major architec
 | Boot ROM | Supplies reset/bring-up code for early firmware execution. | Implemented | 64 KB AHB ROM initialized from `boot_rom.hex`. |
 | DDR integration | Connects the complex to external memory. | External | Upstream board / controller dependent. |
 | UART integration | Provides early serial console support. | Planned upstream | Needed for ROM banner and bring-up diagnostics. |
-| Interrupt controller | Collects and routes interrupt sources to the cores. | Not in this complex | `hw_irq[5:0]` is broadcast to every core; the CP0 timer is per core. Routing is left to the system. |
+| Interrupt controller | Collects and routes interrupt sources to the cores. | Optional (`IRQ_CTRL`) | With `IRQ_CTRL` = 1, `mips32_1x4_irq_ctrl` on the shared data bus: a mask of `hw_irq` lines per core, eight IPI messages per core, `START_PC` and `CORE_RUN` (window `0x1FFE_0000`). Without it `hw_irq[5:0]` reaches every core. The CP0 timer is per core. |
 | Linux boot | Runs the full OS bring-up path. | Not attempted | Deferred until MMU/exception flow stabilizes. |
 | SMP coherency | Keeps core data views coherent and provides atomic synchronization. | Shared-cache baseline | One shared D-cache serializes data visibility; remote stores invalidate LL reservations; `SYNC` drains older memory operations. Private-cache scalability is not implemented. |
 | Complex-level simulation | Exercises reset, controlled secondary release, boot fetch, AHB wait states, arbitration, and LL/SC invalidation. | Pass | Wrapper 12/12; decoder 10/10; data arbiter pass; LL/SC 5/5. |
@@ -543,8 +543,8 @@ with particular focus on:
 
 The exception engine (ExcCode, BadVAddr, Cause.BD, EXL/ERL, vector selection with BEV, IV and
 EBase, ERET) and the Count/Compare timer (Cause.TI, IntCtl.IPTI) are implemented and checked
-in `mips32_1`. What remains for this complex is system-level: an interrupt controller or
-inter-core interrupts, which `hw_irq` broadcast does not provide.
+in `mips32_1`. Per-core routing and inter-core interrupts come with `IRQ_CTRL` = 1 (§5). Still
+open: an EIC-mode controller (one vector per interrupt).
 
 ### 3.7 CP1 — Floating Point Unit
 
@@ -725,9 +725,12 @@ override, not a `mips32_1x2` top-level parameter.
 | `SYSTEM_BUS` | `0` | 1: the system decodes the whole address space, as for `mips32_1x4`. No boot ROM or decoder inside; `i_*` carries every fetch and `d_*` every data access, and `p_*` is idle. A transfer the core marks cacheable (`HPROT[3]`: kseg0 with Config.K0 &ne; 2, or a cacheable TLB page) goes through the shared cache, any other around it (`hdl/mips32_1x2_uncached_split.sv`); `d_HPROT` and `i_HPROT` carry the core's own `HPROT` for those, and `4'b1011` / `4'b1010` for the caches' fills and writes. CACHE's I-cache invalidate (op 0x00, Index Invalidate; SYNCI too) clears the shared I-cache. |
 | `DCACHE_WRITE_THROUGH` | `0` | 1: the shared D-cache writes every store to memory as it happens (after a fill on a miss), so memory always holds what the cache does; with `SYSTEM_BUS`, CACHE's D-cache invalidate (op 0x01) then clears it. With 0 (write-back) CACHE leaves the D-cache alone: it would lose dirty lines. |
 | `CACHE_LINES` | `4` | Lines of 16 bytes in each shared cache, a power of two and at least 2. The lines are registers, not block RAM. |
+| `IRQ_CTRL` | `0` | 1: [`mips32_1x4_irq_ctrl`](../mips32_1x4/hdl/mips32_1x4_irq_ctrl.sv) between the data arbiter and everything after it, in either mode. It serves its 256-byte window at `0x1FFE_0000` itself (nothing there reaches the decoder, `d_*` or `p_*`): per core n at `0x1FFE_0000 + 0x10 n`, `IRQ_MASK` (+0, reset `0x3F`), `IRQ_STATUS` (+4), `IPI_PENDING` (+8, write 1 to clear) and `IPI_SET` (+0xC); `START_PC` at +0x80 + 4n; `CORE_RUN` at +0xC0. Core n takes `hw_irq & IRQ_MASK[n]`, with its pending IPIs ORed onto line `IPI_LINE`, and runs while `core_enable[n]` and `CORE_RUN[n]` are both 1. The boot ROM of this complex does not read `START_PC`. |
+| `IPI_LINE` | `4` | With `IRQ_CTRL`: the `hw_irq` line (0-5) that pending IPIs drive; line 4 is Cause.IP6. |
+| `CORE_RUN_RESET` | `'1` | With `IRQ_CTRL`: `CORE_RUN` after reset (bit 0 is always 1). |
 
-`EIC_ENABLE` is not offered: `hw_irq` reaches every core, so an external controller's level
-could not name one core.
+`EIC_ENABLE` is not offered: with or without `IRQ_CTRL`, nothing gives a core one vector per
+interrupt.
 
 ---
 
@@ -745,7 +748,7 @@ and `NUM_CORES` refer to the parameters in [§5](#5-parameters).
 | `cpu_clk` | in | 1 | Clock for both cores, arbiters, decoder, boot ROM, and shared caches. |
 | `cpu_rst_n` | in | 1 | Active-low asynchronous global reset. |
 | `core_enable` | in | `NUM_CORES` | Per-core run mask; a low bit holds that core in reset. |
-| `hw_irq` | in | 6 | Hardware interrupt lines broadcast to every core. |
+| `hw_irq` | in | 6 | Hardware interrupt lines: to every core, or with `IRQ_CTRL` through each core's `IRQ_MASK`. |
 | `nmi` | in | `NUM_CORES` | Per-core NMI: a rising edge requests one (FEAT-051). Tie 0 if unused. |
 | `soft_reset` | in | `NUM_CORES` | Per-core soft reset: a rising edge requests one. Tie 0 if unused. |
 | `dint` | in | `NUM_CORES` | Per-core EJTAG debug interrupt; ignored without `EJTAG`. Tie 0 if unused. |
@@ -860,9 +863,9 @@ data-phase response ownership while DDR inserts a wait state.
 | `hvl/mips32_1x2_ddr_tb.sv` | **Complete** | Both cores run `hvl/mips32_1x2_ddr_boot.S` with a DDR model on `d_*` and `i_*`. Core 0 stores and loads through `kseg0` and `kseg1` (words, halfwords, bytes, the last word of the window) and runs code it copied there, while core 1 fills and checks its own region on the same cache lines (`make verilator_ddr`, 13 checks). |
 | `hvl/boot_rom_image_tb.sv` | **Complete** | Built with `SYNTHESIS`: every word on both boot ROM ports equals `hdl/boot_rom.hex` (`make verilator_boot_rom`). |
 | `hvl/data_arbiter_repro_tb.sv` | **Complete** | Two real `data_memory` masters contending through the shared registered arbiter. |
-| `hvl/mips32_1x2_irq_tb.sv` | **Complete** | Both cores run `hvl/mips32_1x2_irq_boot.S` from the boot ROM, enable `hw_irq[5:0]` and log each interrupt's Cause on the peripheral port. Each line alone reaches both cores with only its `Cause.IP` bit set and ExcCode 0; nothing more is taken once the lines are masked; with `core_enable` = 01, core 1 takes nothing (`make verilator_irq`, 18 checks; fails with core 1's lines tied low or the lines reversed). |
+| `hvl/mips32_1x2_irq_tb.sv` | **Complete** | Both cores run `hvl/mips32_1x2_irq_boot.S` from the boot ROM, enable `hw_irq[5:0]` and log each interrupt's Cause on the peripheral port. Each line alone reaches both cores with only its `Cause.IP` bit set and ExcCode 0; nothing more is taken once the lines are masked; with `core_enable` = 01, core 1 takes nothing (`make verilator_irq`, 18 checks, built without and with `IRQ_CTRL`, whose reset masks send every line to both cores; fails with core 1's lines tied low or the lines reversed). |
 | `hvl/ll_sc_invalidation_tb.sv` | **Complete** | A remote store clears the LL reservation; the failed SC reports failure and makes no AHB store. |
-| `hvl/mips32_1x2_sysbus_tb.sv` | **Complete** | `SYSTEM_BUS` = 1 and `DCACHE_WRITE_THROUGH` = 1, as the A-E4GX75 uses it. The bench is the system (RAM, a boot ROM, result registers and a `CORE_RUN` register) with random wait states on `i_*` and `d_*`; both cores run `hvl/mips32_1x2_sysbus_boot.S` (`make sysbus_boot` rebuilds the image). Checks: kseg0 stores in memory at once (write-through), a word and a routine the bench changes behind the caches seen after CACHE D- and I-invalidate, a two-core LL/SC counter, core 1 held until `CORE_RUN`, only RAM ever marked cacheable, the caches' transfers words, nothing on `p_*` (`make verilator_sysbus`: 13 checks, `CACHE_LINES` 4 and 16, three seeds with 0, 3 and 7 wait states; fails with either invalidate unconnected, with no bypass, or with a write-back D-cache). |
+| `hvl/mips32_1x2_sysbus_tb.sv` | **Complete** | `SYSTEM_BUS` = 1 and `DCACHE_WRITE_THROUGH` = 1, as the A-E4GX75 uses it. The bench is the system (RAM, a boot ROM, result registers and a `CORE_RUN` register) with random wait states on `i_*` and `d_*`; both cores run `hvl/mips32_1x2_sysbus_boot.S` (`make sysbus_boot` rebuilds the image). Checks: kseg0 stores in memory at once (write-through), a word and a routine the bench changes behind the caches seen after CACHE D- and I-invalidate, a two-core LL/SC counter, core 1 held until `CORE_RUN`, only RAM ever marked cacheable, the caches' transfers words, nothing on `p_*`, the program's end (`make verilator_sysbus`: 14 checks, `CACHE_LINES` 4 and 16, three seeds with 0, 3 and 7 wait states; fails with either invalidate unconnected, with no bypass, or with a write-back D-cache). Built with `IRQ_CTRL` = 1 too (`SYSBUS_IRQ`, `CORE_RUN_RESET` = 01: the controller holds core 1), with 11 more checks: both cores take interrupts (handler at the BEV vector); core 0's `IRQ_MASK` leaves out line 2, which the bench raises: core 1 takes it and core 0 never sees Cause.IP4; an IPI from core 0 to core 1 (0x05) and back (0x80), each cleared by its handler; `IRQ_MASK` and `CORE_RUN` read back; nothing in the window reaches `d_*`. Fails with the lines sent to both cores past the masks, the cores' lines swapped, `CORE_RUN` ignored, or the window passed on to the bus. 12 runs. |
 
 ### 8.2 Test Cases / Workloads
 
@@ -1044,6 +1047,7 @@ The current physical memory map exposed by the AHB decoder is shown below.
 | 0x1FC0_0000–0x1FC0_FFFF | Boot ROM (64 KB; data reads on port A, instruction fetches on port B) |
 | 0x0000_0000–0x0FFF_FFFF | DDR / RAM (through the shared D-cache): `kseg0` `0x8000_0000`, `kseg1` `0xA000_0000` |
 | 0x1000_0000–0x1000_FFFF | Peripherals (`p_*`) |
+| 0x1FFE_0000–0x1FFE_00FF | With `IRQ_CTRL`: interrupt, IPI and run-control registers, inside the complex (§5) |
 
 #### 10.1.1 Planned Peripheral Layout
 
@@ -1534,6 +1538,7 @@ hash after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 |-----|------------|------------|---------|-----------------|
+| 1.8 | 2026-12-25 | _pending_ | **`IRQ_CTRL`: per-core interrupt routing, IPIs and run control.** With `IRQ_CTRL` = 1 the complex puts `mips32_1x4_irq_ctrl` (unchanged) on the shared data bus after the data arbiter, in either mode; parameters `IPI_LINE` and `CORE_RUN_RESET`. Each core takes `hw_irq` through its own mask with its IPIs on `IPI_LINE`, and `CORE_RUN` holds cores in reset alongside `core_enable`. The LL/SC invalidate now comes from the arbiter's side, so a store to the window counts too. Default 0 keeps the build as it was: `make verilator_all` gives the same 72 PASS lines as before. `make verilator_sysbus` also runs with the controller (25 checks; 4 mutants caught) and `make verilator_irq` with it (18 checks). | |
 | 1.7 | 2026-12-25 | `1863b815` | **`SYSTEM_BUS`, `DCACHE_WRITE_THROUGH` and `CACHE_LINES` (for the A-E4GX75).** With `SYSTEM_BUS` = 1 the complex has no boot ROM or decoder: `i_*` and `d_*` carry every access to a system that decodes them, uncached ones go around the shared caches (new `hdl/mips32_1x2_uncached_split.sv`), and CACHE's invalidates reach the caches. New `d_HPROT` output. The shared caches take `CACHE_LINES` and the D-cache a write-through mode (`direct_mapped_cache_controller` and `ahb_direct_mapped_cache` gain `NUM_LINES`, `WRITE_THROUGH` and an invalidate input). Defaults keep the build as it was: `make verilator_all` gives the same 72 PASS lines as before. New `hvl/mips32_1x2_sysbus_tb.sv` (`make verilator_sysbus`, 13 checks, 6 runs). | |
  `05c90b40c` | **Routed layout on Nangate45 (§9.4); no RTL change.** The complex misses 10 ns by 15.85 ns at the typical corner, with timing repair cut short; the FPU is not the limit. | |
 | 1.5 | 2026-12-21 | `c5483a3` | **DDR at physical `0x0000_0000`, boot ROM contents in synthesis builds.** The data decoder's DDR window moves from `0x8000_0000`, which the MMU never makes from `kseg0` or `kseg1`, to `0x0000_0000`. `ahb_decoder` selects a slave only as `HREADY` ends the address phase. With `SYNTHESIS` (not ISE) `boot_rom_ahb` reads `boot_rom_image_pkg`. New `mips32_1x2_ddr_tb` and `boot_rom_image_tb`; the first found three faults in the shared D-cache (sub-word stores cleared the other bytes, a transfer accepted as another completed was lost, an extra read after a fill corrupted the next miss), fixed in `ahb_direct_mapped_cache` and `direct_mapped_cache_controller`. `make verilator_all`'s benches pass (Verilator 5.052). Not synthesized. | `BUG-094`, `BUG-095` |

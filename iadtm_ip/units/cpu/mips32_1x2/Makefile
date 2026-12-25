@@ -46,9 +46,12 @@ clean:
 verilator_compile_for_simulation: .verilator.compile.timestamp
 verilator_all: .verilator.simulate.timestamp verilator_decoder_all verilator_data_arbiter_repro verilator_ll_sc_invalidation verilator_irq verilator_ddr verilator_boot_rom verilator_sysbus
 # hw_irq delivery to both cores (VER-046): boot program hvl/mips32_1x2_irq_boot.S
+# IRQ_CTRL = 1 too (the controller's reset masks: every line to both cores, the same checks)
 verilator_irq:
 	$(VERILATOR) --binary --sv --timing -j $(or $(VERILATOR_BUILD_JOBS),2) --top-module mips32_1x2_irq_tb -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_irq -o Vmips32_1x2_irq_tb $(VERILOG_HDL_FILES) hvl/mips32_1x2_irq_tb.sv
 	./obj_dir_irq/Vmips32_1x2_irq_tb
+	$(VERILATOR) --binary --sv --timing -j $(or $(VERILATOR_BUILD_JOBS),2) +define+IRQ_TB_CTRL=1 --top-module mips32_1x2_irq_tb -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_irq_ctrl -o Vmips32_1x2_irq_tb $(VERILOG_HDL_FILES) hvl/mips32_1x2_irq_tb.sv
+	./obj_dir_irq_ctrl/Vmips32_1x2_irq_tb
 # DDR through kseg0 and kseg1 (BUG-094): boot program hvl/mips32_1x2_ddr_boot.S
 verilator_ddr:
 	$(VERILATOR) --binary --sv --timing -j $(or $(VERILATOR_BUILD_JOBS),2) --top-module mips32_1x2_ddr_tb -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_ddr -o Vmips32_1x2_ddr_tb $(VERILOG_HDL_FILES) hvl/mips32_1x2_ddr_tb.sv
@@ -63,17 +66,20 @@ verilator_boot_rom:
 	./obj_dir_boot_rom/Vboot_rom_image_tb
 # SYSTEM_BUS = 1 with a write-through D-cache, as the A-E4GX75 uses it: both cores run
 # hvl/mips32_1x2_sysbus_boot.S on a system the bench decodes, with random wait states.
-# SYSBUS_RUNS: seed:most-wait-states pairs.
+# SYSBUS_RUNS: seed:most-wait-states pairs. SYSBUS_IRQ: IRQ_CTRL values (1 adds the
+# interrupt controller and the program's interrupt checks).
 SYSBUS_LINES ?= 4 16
+SYSBUS_IRQ   ?= 0 1
 SYSBUS_RUNS  ?= 1:0 2:3 3:7
 verilator_sysbus:
-	@set -e; for n in $(SYSBUS_LINES); do \
-	  $(VERILATOR) --binary --sv --timing -j $(or $(VERILATOR_BUILD_JOBS),2) +define+SYSBUS_LINES=$$n --top-module mips32_1x2_sysbus_tb -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir obj_dir_sysbus_$$n -o Vmips32_1x2_sysbus_tb $(VERILOG_HDL_FILES) hvl/mips32_1x2_sysbus_tb.sv > obj_dir_sysbus_$$n.log 2>&1 || { cat obj_dir_sysbus_$$n.log; exit 1; }; \
+	@set -e; for n in $(SYSBUS_LINES); do for q in $(SYSBUS_IRQ); do \
+	  o=obj_dir_sysbus_$${n}_$$q; \
+	  $(VERILATOR) --binary --sv --timing -j $(or $(VERILATOR_BUILD_JOBS),2) +define+SYSBUS_LINES=$$n +define+SYSBUS_IRQ=$$q --top-module mips32_1x2_sysbus_tb -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-MULTITOP $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir $$o -o Vmips32_1x2_sysbus_tb $(VERILOG_HDL_FILES) hvl/mips32_1x2_sysbus_tb.sv > $$o.log 2>&1 || { cat $$o.log; exit 1; }; \
 	  for r in $(SYSBUS_RUNS); do \
-	    ./obj_dir_sysbus_$$n/Vmips32_1x2_sysbus_tb +SEED=$${r%%:*} +WAITS=$${r##*:} > sysbus_check.log 2>&1 || { cat sysbus_check.log; exit 1; }; \
+	    ./$$o/Vmips32_1x2_sysbus_tb +SEED=$${r%%:*} +WAITS=$${r##*:} > sysbus_check.log 2>&1 || { cat sysbus_check.log; exit 1; }; \
 	    grep -E 'FAIL|passed|Error' sysbus_check.log; grep -q '\] PASS$$' sysbus_check.log; \
 	  done; \
-	done
+	done; done
 
 # Rebuild hvl/mips32_1x2_sysbus_boot.hex from its source (GNU as for MIPS, as for the A-E4GX75 firmware)
 MIPS_PREFIX ?= $(shell for p in mips-linux-gnu- mipsel-linux-gnu- mips64-linux-gnu- mips64el-linux-gnu- mips-elf-; do command -v $${p}as >/dev/null 2>&1 && { echo $$p; break; }; done)

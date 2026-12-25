@@ -81,6 +81,8 @@ are the EP4CGX150 board's (`qmtech_ep4cgx150/hdl/fpga_top.sv`). The caches treat
 `0xBFFE_0000 + (core * 0x10)`. A core finds its number in `EBase.CPUNum`. Any core can access
 any bank, so core 0 can route interrupts for the others. Accesses complete with no wait states
 of their own, though one that overlaps a stalled external transfer waits for it.
+[`mips32_1x2`](../mips32_1x2/README.md) uses the same block with `IRQ_CTRL` = 1, so a change
+here should also pass its `make verilator_sysbus` and `make verilator_irq`.
 
 | Offset | Name | Access | Reset | Bits |
 | --- | --- | --- | --- | --- |
