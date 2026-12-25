@@ -365,6 +365,19 @@ needed for more.
 (`qmegawiz`); the Makefile sets it. Without it the generated transceiver PLL
 has zero multiply/divide factors and synthesis fails (Error 15898).
 
+On Ubuntu 26.04 the sub-generator does not work: without `libpng12.so.0` it does not start, and with it the PLL
+factors are still zero (Quartus 18.0 Standard and Lite alike). There, generate the IP in the Ubuntu 16.04 container
+at `/NAS/tools/quartus-container` (`bwrap`, no root), from the top of the repository, then build on the host:
+
+```bash
+/NAS/tools/quartus-container/run.sh "$PWD" make -C iadtm_fpga/altera/cyclone_iv/a-e4gx75 pcie-ip
+make -C iadtm_fpga/altera/cyclone_iv/a-e4gx75 bit
+```
+
+After a failed `make pcie-ip`, delete `ip/pcie_avmm/gx75_pcie` first: it leaves a `.qip`, which `make` takes for a
+finished IP. Checked 2026-12-25 (CHANGELOG 8.05): `5551b1d8` built this way with Quartus Prime Lite gives the same size and
+worst slacks as the Standard build of 8.04.
+
 ### Stage 4: CPU (`mips32_1x1`; two cores since 2026-12-24, below)
 
 ```bash
