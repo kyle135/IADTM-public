@@ -304,7 +304,9 @@ hardware.
 Common vendor-path configuration lives in [`inc/tools.mk`](inc/tools.mk). It
 defines the tool roots used by the board Makefiles, including:
 
-- `ALTERA_HOME` and `QUARTUS_BIN`
+- `ALTERA_HOME` and `QUARTUS_BIN`: Quartus Prime Lite 18.0 by default, which needs no licence file and has every
+  Cyclone IV used here. Set `ALTERA_HOME` for another install. Results recorded before CHANGELOG 8.01 are from the
+  Standard Edition
 - `XILINX_HOME` and `XILINX_VIVADO_HOME`
 - Verilator, `sv2v`, Icarus Verilog, and other open-source simulation/lint tools
 

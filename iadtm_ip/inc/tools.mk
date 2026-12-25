@@ -549,7 +549,8 @@ XILINX_ISE_DJTG_DEVICE  ?=
 XILINX_ISE_DJTG_INDEX   ?= 0
 XILINX_ISE_ENV           = env -u LD_LIBRARY_PATH XILINX=$(XILINX_ISE_HOME) $(if $(wildcard $(XILINX_ISE_LICENSE)),LM_LICENSE_FILE=$(XILINX_ISE_LICENSE):$$LM_LICENSE_FILE)
 
-ALTERA_HOME             ?= /NAS/tools/altera/18.0
+# Quartus Prime Lite: free, needs no licence file, and has every Cyclone IV
+ALTERA_HOME             ?= /NAS/tools/altera/18.0lite
 ALTERA_SYNTH_QUARTUS_SH ?= $(firstword $(wildcard $(ALTERA_HOME)/quartus/bin/quartus_sh) $(shell which quartus_sh 2>/dev/null))
 ALTERA_SYNTH_FAMILY     ?= Cyclone IV GX
 ALTERA_SYNTH_DEVICE     ?= EP4CGX75CF23I7

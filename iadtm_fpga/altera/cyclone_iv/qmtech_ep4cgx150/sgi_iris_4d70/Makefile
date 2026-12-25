@@ -8,7 +8,7 @@ IADTM_IP_DIRECTORY := $(abspath ../../../../../iadtm_ip)
 include $(IADTM_IP_DIRECTORY)/inc/tools.mk
 include $(UNIT)/inc/sgi_iris_4d70_filelist.mk
 .DEFAULT_GOAL := help
-QUARTUS   ?= /NAS/tools/altera/18.0/quartus/bin
+QUARTUS   ?= /NAS/tools/altera/18.0lite/quartus/bin
 WORK      ?= /tmp/sgi_iris_4d70_top
 PYTHON    ?= python3
 SEED      ?= 1

@@ -22,7 +22,7 @@ virtual JTAG node index (default 0); QUARTUS_STP overrides the quartus_stp path.
 """
 import argparse, os, subprocess, sys
 
-QUARTUS_STP = os.environ.get('QUARTUS_STP', '/NAS/tools/altera/18.0/quartus/bin/quartus_stp')
+QUARTUS_STP = os.environ.get('QUARTUS_STP', '/NAS/tools/altera/18.0lite/quartus/bin/quartus_stp')
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 NUM_CORES_MAX = 8

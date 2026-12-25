@@ -2,7 +2,7 @@
 SHELL := /bin/bash
 
 # Local HVL smoke simulation for EP4CGX150 gate-level netlist.
-SIM_LIB_DIR ?= /NAS/tools/altera/18.0/quartus/eda/sim_lib
+SIM_LIB_DIR ?= /NAS/tools/altera/18.0lite/quartus/eda/sim_lib
 NETLIST     ?= ../syn/simulation/modelsim/fpga_top.vo
 SDF         ?= ../syn/simulation/modelsim/fpga_top_v.sdo
 TB          ?= fpga_top_tb.sv

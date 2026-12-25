@@ -4,7 +4,7 @@
 # 20 ns clock). Usage: quartus_fit.sh [module...]; defaults to all blocks.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
-QBIN="${QUARTUS_BIN:-/NAS/tools/altera/18.0/quartus/bin}"
+QBIN="${QUARTUS_BIN:-/NAS/tools/altera/18.0lite/quartus/bin}"
 DEVICE="${SNES_DEVICE:-EP4CGX150DF31I7}"
 WORK="${SNES_QUARTUS_DIR:-/tmp/snes_quartus}"
 MODS=("$@"); [ ${#MODS[@]} -gt 0 ] || MODS=(muldiv timing joypad clkdiv dma bbus ppu dsp apu cpu_io top)

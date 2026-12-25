@@ -4,7 +4,7 @@
 # virtual pins, so it needs no board top level. Usage (from make quartus_fit, which sets
 # HDL_FILES and HDL_INCLUDE): quartus_fit.sh. Reports go to $WORK and a summary to stdout.
 set -euo pipefail
-QBIN="${QUARTUS_BIN:-/NAS/tools/altera/18.0/quartus/bin}"
+QBIN="${QUARTUS_BIN:-/NAS/tools/altera/18.0lite/quartus/bin}"
 DEVICE="${SGI_DEVICE:-EP4CGX150DF27I7}"
 WORK="${SGI_QUARTUS_DIR:-/tmp/sgi_iris_4d70_quartus}"
 PERIOD="${SGI_PERIOD_NS:-40.000}"

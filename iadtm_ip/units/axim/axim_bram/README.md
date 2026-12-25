@@ -479,7 +479,7 @@ all 30 checks, T10 and T13 included, with those lanes on Quartus's
 in `altera_mf.v`):
 
 ```bash
-xvlog /NAS/tools/altera/18.0/quartus/eda/sim_lib/altera_mf.v
+xvlog /NAS/tools/altera/18.0lite/quartus/eda/sim_lib/altera_mf.v
 xvlog -sv -d ALTERA_DUAL_PORT_RAM hdl/axim_bram.sv \
     ../../memory/simple_dual_port_memory/hdl/simple_dual_port_memory.sv hvl/axim_bram_tb.sv
 xelab --timescale 1ns/1ps axim_bram_tb -s axim_bram_altera && xsim axim_bram_altera -R

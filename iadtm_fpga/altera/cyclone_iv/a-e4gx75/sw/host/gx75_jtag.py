@@ -11,7 +11,7 @@ for the register layout.
 """
 import os, subprocess, sys
 
-QUARTUS_STP = os.environ.get('QUARTUS_STP', '/NAS/tools/altera/18.0/quartus/bin/quartus_stp')
+QUARTUS_STP = os.environ.get('QUARTUS_STP', '/NAS/tools/altera/18.0lite/quartus/bin/quartus_stp')
 HERE = os.path.dirname(os.path.abspath(__file__))
 W = 384
 J10_HZ = 100e6          # J10 oscillator (marked 27 MHz, measured 100 MHz)

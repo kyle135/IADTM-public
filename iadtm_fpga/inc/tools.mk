@@ -26,11 +26,11 @@ SURFER_HOME           := /NAS/tools/surfer
 #-----------------------------------------------------------
 # Altera Tools
 #-----------------------------------------------------------
-ALTERA_HOME := /NAS/tools/altera/18.0
+# ALTERA_HOME, the Quartus Prime Lite install, comes from iadtm_ip/inc/tools.mk.
+# Lite needs no licence file.
 QUARTUS_HOME := $(ALTERA_HOME)/quartus
 QUARTUS_BIN := $(QUARTUS_HOME)/bin
 
-export LM_LICENSE_FILE += $(ALTERA_HOME)/Lic_Q18+IP.dat:
 QUARTUS     := $(QUARTUS_BIN)
 QUARTUS_MAP := $(QUARTUS)/quartus_map
 QUARTUS_FIT := $(QUARTUS)/quartus_fit
@@ -54,8 +54,7 @@ export MICROCHIP_COMMON_HOME := /NAS/tools/microchip/Common
 
 export LIBERO_HOME           := /NAS/tools/microchip/Libero_SoC_2025.1
 
-export LM_LICENSE_FILE      := $(ALTERA_HOME)/Lic_Q18+IP.dat:
-export LM_LICENSE_FILE      += $(XILINX_ISE_ROOT)/xilinx_ise.lic
+export LM_LICENSE_FILE      := $(XILINX_ISE_ROOT)/xilinx_ise.lic
 
 
 all: quartus_all
