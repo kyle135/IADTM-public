@@ -115,6 +115,7 @@ SMP_ERRORS = {1: 'PASS', 2: 'core 1 never started', 3: 'core 1 did not finish',
 
 
 def smp(path):
+    mb_set(MB_APP, 0)                           # clear the last run's "SMP1" first
     load(path)
     t = time.time()
     while mb(MB_APP) != 0x534D5031:             # "SMP1"
