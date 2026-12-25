@@ -18,6 +18,9 @@ TOP_NAME                := axim_to_axil
 # The bench is plain SystemVerilog (no UVM)
 VERILATOR_USE_UVM       := 0
 # Include dependencies
+# Mapped for area this unit is smaller and also faster at the slow corner than with the default
+# DELAY 1 (HW-041). \u0020 is a JSON space, as Make splits this list at spaces.
+LIBRELANE_CONFIG_OVERRIDES := 'SYNTH_STRATEGY="AREA\u00200"'
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/axim/axim_to_axil/inc/axim_to_axil_filelist.mk)
 -include $(abspath $(IADTM_VIP_DIRECTORY)/units/axim/axim_to_axil/inc/axim_to_axil_filelist.mk)

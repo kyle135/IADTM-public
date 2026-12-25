@@ -192,6 +192,13 @@ def main() -> int:
         "FP_CORE_UTIL": 35,
         "PL_TARGET_DENSITY_PCT": 55,
         "GRT_ADJUSTMENT": 0.25,
+        # Speed before area, and timing repair that works to a margin on the wires estimated after
+        # clock tree synthesis and again after global routing, so that 10 ns also holds at the slow
+        # corner (HW-041). A unit that does better mapped for area overrides SYNTH_STRATEGY.
+        "SYNTH_STRATEGY": "DELAY 1",
+        "PL_RESIZER_SETUP_SLACK_MARGIN": 1.2,
+        "GRT_RESIZER_SETUP_SLACK_MARGIN": 1.0,
+        "RUN_POST_GRT_RESIZER_TIMING": True,
         "PRIMARY_GDSII_STREAMOUT_TOOL": "klayout",
         "RUN_MAGIC_STREAMOUT": False,
         "RUN_MAGIC_WRITE_LEF": False,

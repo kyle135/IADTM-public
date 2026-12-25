@@ -6,6 +6,9 @@ IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME    := avalon
 UNIT_NAME  := avalon_memory_mapped
 TOP_NAME   := avalon_memory_mapped
+# Mapped for area this unit is smaller and also faster at the slow corner than with the default
+# DELAY 1 (HW-041). \u0020 is a JSON space, as Make splits this list at spaces.
+LIBRELANE_CONFIG_OVERRIDES := 'SYNTH_STRATEGY="AREA\u00200"'
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/avalon_memory_mapped_filelist.mk)
 TOPS              := $(TOP_NAME)

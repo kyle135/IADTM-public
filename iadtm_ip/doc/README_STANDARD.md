@@ -342,7 +342,12 @@ Use two sub-sections: Flow (§9.1) and LibreLane Results (§9.2).
   that needs other constraints names its file in `LIBRELANE_SDC_FILE`. A unit
   with hard macros puts their views, placement and power hookup in a JSON file
   of LibreLane variables named in `LIBRELANE_CONFIG_FILE` (example:
-  `units/memory/ecc_memory/syn/librelane.json`). Check
+  `units/memory/ecc_memory/syn/librelane.json`). The runner maps for speed
+  (`SYNTH_STRATEGY` `DELAY 1`) and repairs setup to a margin of 1.2 ns after
+  clock tree synthesis and 1.0 ns after global routing, so that 10 ns also
+  holds at the slow corner. LibreLane only warns when just that corner misses,
+  so read its slack. A few units come out faster mapped for area; those set
+  `SYNTH_STRATEGY` in `LIBRELANE_CONFIG_OVERRIDES`, with a comment. Check
   the `Clock:` line and any `WARNING` the runner prints. The repository-wide
   preparation check is
   `make -C iadtm_ip librelane-prepare`; it skips directories marked with

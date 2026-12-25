@@ -30,6 +30,9 @@ ICE40_IMPL_PCF  := $(THIS_MAKEFILE_DIRECTORY)syn/axim_spi.pcf
 XILINX_IMPL_PART := xc7a35tcsg324-1
 #----------------------------------------------------------------------------------------
 # Include dependencies
+# Mapped for area this unit is smaller and also faster at the slow corner than with the default
+# DELAY 1 (HW-041). \u0020 is a JSON space, as Make splits this list at spaces.
+LIBRELANE_CONFIG_OVERRIDES := 'SYNTH_STRATEGY="AREA\u00200"'
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/axim_spi_filelist.mk)
 #----------------------------------------------------------------------------------------
