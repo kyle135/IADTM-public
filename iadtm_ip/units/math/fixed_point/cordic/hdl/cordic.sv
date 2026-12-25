@@ -261,7 +261,7 @@ module cordic
     wire signed [D-1:0]         w_next_y;       // y after this iteration
     wire signed [31:0]          w_next_z;       // z after this iteration
     wire [4:0]                  w_first_shift;  // k of the first iteration
-    wire [4:0]                  w_next_shift;   // k of the next iteration, or of the first when idle
+    wire [4:0]                  w_next_shift;   // k + 1
     wire                        w_repeat;       // Hyperbolic: run this k once more
 
     //-----------------------------------------------------------------------------------
@@ -342,19 +342,33 @@ module cordic
     assign w_first_shift = IS_HYPERBOLIC ? 5'd1 : 5'd0;
     assign w_repeat      = IS_HYPERBOLIC && !r_repeated
                         && ((r_shift == 5'd4) || (r_shift == 5'd13));
-    assign w_next_shift  = !r_busy ? w_first_shift : w_repeat ? r_shift : r_shift + 5'd1;
+    assign w_next_shift  = r_shift + 5'd1;
 
     //-----------------------------------------------------------------------------------
     // Sequential logic
     //-----------------------------------------------------------------------------------
+    // The shift and what the next iteration needs decoded from it, one clock ahead: decoding r_shift in
+    // front of the shifters and adders missed 10 ns at sky130's slow corner. While idle they wait at the
+    // first iteration, which also puts them right after a reset, so they need no reset of their own.
+    always_ff @(posedge i_clk) begin : SHIFT_SEQUENCE
+        if (!r_busy) begin
+            r_shift      <= w_first_shift;
+            r_fine       <= 4'd1 << w_first_shift[1:0];
+            r_coarse     <= 8'd1;
+            r_elementary <= elementary(w_first_shift);
+        end
+        else if (!w_repeat) begin
+            r_shift      <= w_next_shift;
+            r_fine       <= 4'd1 << w_next_shift[1:0];
+            r_coarse     <= 8'd1 << w_next_shift[4:2];
+            r_elementary <= elementary(w_next_shift);
+        end
+    end : SHIFT_SEQUENCE
+
     always_ff @(posedge i_clk) begin : CORDIC_SEQUENCE
         if (!i_rst_n) begin
             r_busy     <= 1'b0;
             r_count    <= '0;
-            r_shift    <= '0;
-            r_fine     <= 4'd1;
-            r_coarse   <= 8'd1;
-            r_elementary <= elementary(5'd0);
             r_repeated <= 1'b0;
             r_x        <= '0;
             r_y        <= '0;
@@ -366,14 +380,6 @@ module cordic
         end
         else begin
             o_valid <= 1'b0;
-            // The shift and what the next iteration needs decoded from it, one clock ahead: decoding
-            // r_shift in front of the shifters and adders missed 10 ns at sky130's slow corner.
-            if (r_busy || i_start) begin
-                r_shift      <= w_next_shift;
-                r_fine       <= 4'd1 << w_next_shift[1:0];
-                r_coarse     <= 8'd1 << w_next_shift[4:2];
-                r_elementary <= elementary(w_next_shift);
-            end
             if (!r_busy) begin
                 if (i_start) begin
                     r_busy     <= 1'b1;
