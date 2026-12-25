@@ -26,6 +26,8 @@ payload interfaces, and an IEEE 802.3 Clause 22 MDIO management master.
   frame shorter than 64 or longer than 1518 bytes (FCS included), or 1522 bytes for a
   VLAN-tagged frame (TPID `0x8100`, or `0x88A8` for a service tag, at bytes 12-13). With
   `CRC_EN` the FCS is stripped; without it, every frame byte passes through unchecked.
+  The port is driven by a register that always holds the FIFO's oldest entry, so the FIFO's
+  read mux is not in the output path; no latency is added.
 - **Backpressure:** GMII cannot pause, so the FIFO absorbs short stalls. Under sustained
   backpressure a frame that overflows it arrives cut short with `tuser` set, and a frame
   that finds it full is dropped whole; a frame is never delivered corrupted with `tuser`

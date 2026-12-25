@@ -180,6 +180,9 @@ module ethernet_mac
     reg [9:0]       rx_fifo [0:RX_FIFO_DEPTH-1];
     reg [RX_AW:0]   rx_wr_ptr;          // Write pointer, one wrap bit
     reg [RX_AW:0]   rx_rd_ptr;          // Read pointer, one wrap bit
+    reg [RX_AW:0]   rx_rd_nxt;          // rx_rd_ptr + 1
+    reg [9:0]       rx_head;            // Copy of the entry at rx_rd_ptr: drives the AXI-Stream
+    reg             rx_head_v;          // The FIFO is not empty
     wire [RX_AW:0]  rx_count = rx_wr_ptr - rx_rd_ptr;
     reg             rx_push;            // Write {rx_push_user, rx_push_last, rx_push_data}
     wire [RX_AW:0]  rx_used  = rx_count + (RX_AW+1)'(rx_push); // entries, push in flight included
@@ -239,9 +242,10 @@ module ethernet_mac
                          (CRC_EN != 0 && (rx_crc != CRC32_RESIDUE || rx_len < 11'(RX_MIN_LEN) ||
                                           rx_len > (rx_tag ? 11'(RX_MAX_TAG) : 11'(RX_MAX_LEN))));
 
-    // RX AXI-Stream master: the FIFO head
-    assign axis_rx_tvalid = (rx_count != '0);
-    assign {axis_rx_tuser, axis_rx_tlast, axis_rx_tdata} = rx_fifo[rx_rd_ptr[RX_AW-1:0]];
+    // RX AXI-Stream master: the FIFO head, from a register. Reading the FIFO straight onto the
+    // port missed 10 ns at sky130's slow corner with 64 entries.
+    assign axis_rx_tvalid = rx_head_v;
+    assign {axis_rx_tuser, axis_rx_tlast, axis_rx_tdata} = rx_head;
 
     //-----------------------------------------------------------------------------------
     // Sequential Logic
@@ -433,7 +437,9 @@ module ethernet_mac
 
     //-----------------------------------------------------------------------------------
     // RX FIFO. The push is registered, so rx_data_room and rx_end_room look one cycle
-    // ahead: they count a push still in flight as written.
+    // ahead: they count a push still in flight as written. rx_head is loaded on the edge
+    // that moves rx_rd_ptr, from the next entry or, if that is the one being written, from
+    // the push, so the port sees each byte as soon as if it read the FIFO.
     //-----------------------------------------------------------------------------------
     always @(posedge clk) begin
         if (rx_push) rx_fifo[rx_wr_ptr[RX_AW-1:0]] <= {rx_push_user, rx_push_last, rx_push_data};
@@ -443,9 +449,21 @@ module ethernet_mac
         if (!rst_n) begin
             rx_wr_ptr <= '0;
             rx_rd_ptr <= '0;
+            rx_rd_nxt <= (RX_AW+1)'(1);
+            rx_head   <= '0;
+            rx_head_v <= 1'b0;
         end else begin
-            if (rx_push)                          rx_wr_ptr <= rx_wr_ptr + 1'b1;
-            if (axis_rx_tvalid && axis_rx_tready) rx_rd_ptr <= rx_rd_ptr + 1'b1;
+            if (rx_push) rx_wr_ptr <= rx_wr_ptr + 1'b1;
+            if (rx_head_v && axis_rx_tready) begin          // The head leaves
+                rx_rd_ptr <= rx_rd_nxt;
+                rx_rd_nxt <= rx_rd_nxt + 1'b1;
+                rx_head_v <= rx_push || (rx_wr_ptr != rx_rd_nxt);
+                rx_head   <= (rx_wr_ptr == rx_rd_nxt) ? {rx_push_user, rx_push_last, rx_push_data}
+                                                      : rx_fifo[rx_rd_nxt[RX_AW-1:0]];
+            end else if (!rx_head_v && rx_push) begin       // First entry of an empty FIFO
+                rx_head_v <= 1'b1;
+                rx_head   <= {rx_push_user, rx_push_last, rx_push_data};
+            end
         end
     end
 
