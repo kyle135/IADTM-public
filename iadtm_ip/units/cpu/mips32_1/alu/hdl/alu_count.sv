@@ -20,7 +20,8 @@ module alu_count
     parameter integer   D = 32,             // Data Path width in bits.
     parameter integer   S = clog2(D),      // Shift amount width in bits.
     parameter integer   R = 32,             // Register Count
-    parameter integer   O = clog2(D+1)     // Output width for count results (0..D)
+    parameter integer   O = clog2(D+1),     // Output width for count results (0..D)
+    parameter bit       FAST_ADD = 1'b0     // 1: count in a tree (D a power of two), 0: bit by bit
 )  (//--------------------------------------//---------------------------------
     // Inputs from Registered Data Sources  // Descriptions
     //--------------------------------------//---------------------------------
@@ -105,8 +106,8 @@ module alu_count
                     CLO_a = gpr_a;
                     CLZ_a = {D{1'b0}};
                     {gpr_a_val, gpr_a_dat} = {1'b0, gpr_a};
-                    {gpr_b_val, gpr_b_dat} = (&gpr_a) ? {1'b1, 32'd32} : {1'b1, 32'(CLO_c)};
-                    {gpr_c_val, gpr_c_dat} = (&gpr_a) ? {1'b1, 32'd32} : {1'b1, 32'(CLO_c)};
+                    {gpr_b_val, gpr_b_dat} = (!FAST_ADD && &gpr_a) ? {1'b1, 32'd32} : {1'b1, 32'(CLO_c)};
+                    {gpr_c_val, gpr_c_dat} = (!FAST_ADD && &gpr_a) ? {1'b1, 32'd32} : {1'b1, 32'(CLO_c)};
                     {gpr_h_val, gpr_h_dat} = {1'b0, gpr_h};
                     {gpr_l_val, gpr_l_dat} = {1'b0, gpr_l};
                     {gpr_o_val, gpr_z_val} = {1'b0, 1'(~&gpr_a) & (CLO_c == 0)};
@@ -128,8 +129,8 @@ module alu_count
                     CLO_a = {D{1'b0}};
                     CLZ_a = gpr_a;
                     {gpr_a_val, gpr_a_dat} = {1'b0, gpr_a};
-                    {gpr_b_val, gpr_b_dat} = (~|gpr_a) ? {1'b1, 32'd32} : {1'b1, 32'(CLZ_c)};
-                    {gpr_c_val, gpr_c_dat} = (~|gpr_a) ? {1'b1, 32'd32} : {1'b1, 32'(CLZ_c)};
+                    {gpr_b_val, gpr_b_dat} = (!FAST_ADD && ~|gpr_a) ? {1'b1, 32'd32} : {1'b1, 32'(CLZ_c)};
+                    {gpr_c_val, gpr_c_dat} = (!FAST_ADD && ~|gpr_a) ? {1'b1, 32'd32} : {1'b1, 32'(CLZ_c)};
                     {gpr_h_val, gpr_h_dat} = {1'b0, gpr_h};
                     {gpr_l_val, gpr_l_dat} = {1'b0, gpr_l};
                     {gpr_o_val, gpr_z_val} = {1'b0, 1'b0 };
@@ -151,35 +152,64 @@ module alu_count
     //-------------------------------------------------------------------------
     // Module Instances
     //-------------------------------------------------------------------------
-    fixed_point_count_leading_zeros
-    #(  //--------------------------------//-----------------------------------
-        // Parameters                     // Descriptions
-        //--------------------------------//-----------------------------------
-        .D        ( D                  )) // Width of operands A, B, C in bits.
-    u_fixed_point_count_leading_zeros         //-----------------------------------
-    (   //--------------------------------//-----------------------------------
-        // Inputs                         // Descriptions
-        //--------------------------------//-----------------------------------
-        .a        ( CLZ_a              ), // [I][D] Operand A
-        //--------------------------------//-----------------------------------
-        // Outputs                        // Descriptions
-        //--------------------------------//-----------------------------------
-        .c        ( CLZ_c              ));// [O][O] Result C
+    generate
+        if (FAST_ADD) begin : g_fast_count
+            // One tree counts for both instructions: the leading ones of a are the leading zeros
+            // of ~a, and bit 0 of the function code tells CLO from CLZ. Each level joins the
+            // counts of two neighbouring blocks, so the count is S levels deep, not D. A word
+            // with no such bit counts D by itself.
+            function automatic [O-1:0] f_count_leading_zeros(input [D-1:0] value);
+                logic [O-1:0] count [D];
+                logic [O-1:0] high, low;
+                for (int i = 0; i < D; i++) count[i] = O'(!value[D-1-i]);
+                for (int level = 1; level <= S; level++)
+                    for (int i = 0; i < (D >> level); i++) begin
+                        high              = count[2*i];
+                        low               = count[2*i+1];
+                        count[i]          = high[level-1] ? low : high;
+                        count[i][level-1] = high[level-1] & ~low[level-1];
+                        count[i][level]   = high[level-1] &  low[level-1];
+                    end
+                return count[0];
+            endfunction
 
-    fixed_point_count_leading_ones
-    #(  //--------------------------------//-----------------------------------
-        // Parameters                     // Descriptions
-        //--------------------------------//-----------------------------------
-        .D        ( D                  )) // Datapath width in bits.
-    u_fixed_point_count_leading_ones
-    (   //--------------------------------//-----------------------------------
-        // Inputs                         // Descriptions
-        //--------------------------------//-----------------------------------
-        .a        ( CLO_a              ), // [I][D] Operand A
-        //--------------------------------//-----------------------------------
-        // Outputs                        // Descriptions
-        //--------------------------------//-----------------------------------
-        .c        ( CLO_c              ));// [O][O] Result C
+            wire [D-1:0] w_count_a = gpr_a ^ {D{instruction[0]}};
+
+            assign CLZ_c = f_count_leading_zeros(w_count_a);
+            assign CLO_c = CLZ_c;
+        end : g_fast_count
+        else begin : g_count
+            fixed_point_count_leading_zeros
+            #(  //--------------------------------//-----------------------------------
+                // Parameters                     // Descriptions
+                //--------------------------------//-----------------------------------
+                .D        ( D                  )) // Width of operands A, B, C in bits.
+            u_fixed_point_count_leading_zeros         //-----------------------------------
+            (   //--------------------------------//-----------------------------------
+                // Inputs                         // Descriptions
+                //--------------------------------//-----------------------------------
+                .a        ( CLZ_a              ), // [I][D] Operand A
+                //--------------------------------//-----------------------------------
+                // Outputs                        // Descriptions
+                //--------------------------------//-----------------------------------
+                .c        ( CLZ_c              ));// [O][O] Result C
+
+            fixed_point_count_leading_ones
+            #(  //--------------------------------//-----------------------------------
+                // Parameters                     // Descriptions
+                //--------------------------------//-----------------------------------
+                .D        ( D                  )) // Datapath width in bits.
+            u_fixed_point_count_leading_ones
+            (   //--------------------------------//-----------------------------------
+                // Inputs                         // Descriptions
+                //--------------------------------//-----------------------------------
+                .a        ( CLO_a              ), // [I][D] Operand A
+                //--------------------------------//-----------------------------------
+                // Outputs                        // Descriptions
+                //--------------------------------//-----------------------------------
+                .c        ( CLO_c              ));// [O][O] Result C
+        end : g_count
+    endgenerate
 
 endmodule : alu_count
 `default_nettype wire

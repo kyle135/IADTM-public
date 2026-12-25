@@ -27,7 +27,8 @@ iterative divider that `mips32_1` instantiates beside the ALU and holds in EX fo
 With `MULTIPLY_PIPE = 1` (default 0) the multiplies do the same in `alu_multiply.sv`, for four
 clocks, and `alu_multiply_divide` keeps only the moves to and from Hi and Lo. With
 `FAST_ADD = 1` (default 0) add, subtract and compare use `alu_fast_add.sv`, a prefix adder in a
-module that an ASIC synthesis keeps, in place of the ripple-carry one.
+module that an ASIC synthesis keeps, in place of the ripple-carry one, and CLZ and CLO count in
+one tree of five levels, not bit by bit.
 
 ## Architecture
 

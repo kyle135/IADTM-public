@@ -4,7 +4,7 @@
 // Module:  mips32_1_fast_add_tb
 // Random programs run on the core with FAST_ADD = 0 and 1 side by side: both must drive the
 // same buses in every clock. The programs use what alu_fast_add adds for: ADD, SUB, ADDIU
-// and the SLT family; divisions; loads and stores from any base, with TLB and alignment faults; forward
+// and the SLT family; CLZ and CLO; divisions; loads and stores from any base, with TLB and alignment faults; forward
 // and backward branches; every trap; vectors at a random EBase; and both performance
 // counters, read back into stores. The line port answers as an I-cache does, so the fetch unit
 // looks the next line up.
@@ -144,7 +144,7 @@ module mips32_1_fast_add_tb;
 
     task automatic one();
         int s = $urandom_range(7) + 8, t = $urandom_range(7) + 8, d = $urandom_range(7) + 8;
-        case ($urandom_range(20))
+        case ($urandom_range(21))
             0:       put(r_type(6'h00, s, t, d, 6'h20));                                  // ADD
             1:       put(r_type(6'h00, s, t, d, 6'h21));                                  // ADDU
             2:       put(r_type(6'h00, s, t, d, 6'h22));                                  // SUB
@@ -180,6 +180,11 @@ module mips32_1_fast_add_tb;
                          put(r_type(6'h00, s, t, 0, $urandom_range(1) ? 6'h1A : 6'h1B));
                          put(r_type(6'h00, 0, 0, d, 6'h12)); put(i_type(6'h2B, 16, d, 16'd80));
                          put(r_type(6'h00, 0, 0, d, 6'h10)); put(i_type(6'h2B, 16, d, 16'd84));
+                     end
+            20:      begin                                                                // CLZ, CLO of 0 to 32
+                         put({6'h00, 5'd0, 5'(s), 5'(d), 5'($urandom()), $urandom_range(1) ? 6'h02 : 6'h03});  // SRL, SRA
+                         put(r_type(6'h1C, d, t, t, $urandom_range(1) ? 6'h20 : 6'h21));
+                         put(i_type(6'h2B, 16, t, 16'd88));
                      end
             default: begin                                                                // out and back
                          int n = $urandom_range(20);
