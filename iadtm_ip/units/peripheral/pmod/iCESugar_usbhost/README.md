@@ -29,7 +29,7 @@ Since 2026-12-25 enumeration asks what a PC asks (the whole device descriptor; s
 the product string when the device has one; for HID, SET_IDLE(0) and the report
 descriptor), for pads that change mode or start reporting only after seeing those. On the
 board 2026-12-25 (an SMS image with the change): the SNES-style controller still enumerates
-and plays (LD6, every button). The AD-T408 still gives no input: it stays in its plain HID
+and plays (LD6 on, as reported by the user). The AD-T408 still gives no input: it stays in its plain HID
 mode, which sends only its at-rest report. Its mode-switch method, if any, is not known.
 
 **New to this, or debugging another interface?** [`doc/USB_BRINGUP.md`](doc/USB_BRINGUP.md)
