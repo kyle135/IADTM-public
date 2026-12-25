@@ -2495,6 +2495,22 @@ wires. The slow corner is 1.3 ns worse for that. The target is still missed by 0
 10.2 and 10.4 ns: a load or store's op code to the ALU result, the FP compare's condition to the FPRs, the
 UART's oversampling mode to its bit timer, an MFC1's register number to the fetch address.
 
+**With the tied paths of revs 7.97 and 7.98 shortened** (2026-12-25): `asic_top`, the same die and layout
+steps, the last with a 0.1 ns margin in the repair on routed wires:
+
+| Build | Mapped, typical / slow | Global route, typical / slow | Cache reads, global route, typical / slow |
+|-------|------------------------|------------------------------|-------------------------------------------|
+| `61e89a5d` | 12.29 / 23.85 ns | 10.39 / 22.86 ns | 7.3 / 13.2 ns |
+| `be4e9700` (7.97) | 11.55 / 23.28 ns | 10.03 / 20.58 ns | 8.4 / 15.0 ns |
+| `b42872f0` (7.98) | 10.84 / 22.63 ns | 9.97 / 20.06 ns | 8.3 / 15.9 ns |
+
+- **The typical corner meets 10 ns, by 0.03 ns, in one run,** with no overflows. That is a trial: no clock tree,
+  power grid, hold or detailed routing, and the FPU's 25-clock paths and the resets are left out.
+- **At 7.97 one path missed,** by 0.03 ns: `ex_mem_write` through the forwarding into the CLO and CLZ
+  counters, which counted bit by bit.
+- **The slow corner still takes twice the target.** A one-bit core register that synthesis left
+  unnamed, into the data memory stage, leads; `ex_mem_write` into the next fetch comes next (19.9 ns).
+
 ### 9.3 Place and Route (FPGA)
 
 The core alone, placed and routed on the ZedBoard's XC7Z020-1 with Vivado 2024.2 on 2026-12-24
