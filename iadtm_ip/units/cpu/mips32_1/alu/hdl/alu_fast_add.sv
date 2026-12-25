@@ -51,12 +51,15 @@ module alu_fast_add
 `endif
 
 `ifndef SYNTHESIS
-    // Every sum of every simulation is checked
+    // synthesis translate_off
+    // Every sum of every simulation is checked. Quartus 18 cannot parse a final assertion and
+    // does not define SYNTHESIS, so it skips this between the translate pragmas.
     wire [D:0] w_check = {1'b0, i_a} + {1'b0, i_b} + {{D{1'b0}}, i_carry};
     always_comb
         if (!$isunknown(w_check))
             assert final ({o_carry, o_sum} == w_check)
             else $error("alu_fast_add: %h + %h + %b gave %b_%h", i_a, i_b, i_carry, o_carry, o_sum);
+    // synthesis translate_on
 `endif
 
 endmodule : alu_fast_add

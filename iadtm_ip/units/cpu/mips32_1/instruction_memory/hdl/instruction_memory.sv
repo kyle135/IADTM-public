@@ -205,7 +205,8 @@ module instruction_memory
     generate
         if (FAST_ADD) begin : g_fast_next
             wire [A-1:0] w_next [0:1];
-            for (genvar b = 0; b < 2; b++) begin : g_buffer
+            genvar b;
+            for (b = 0; b < 2; b++) begin : g_buffer
                 alu_fast_add #(.D(A)) u_next
                     (.i_a(line_base_r[b]), .i_b(A'(16)), .i_carry(1'b0), .o_sum(w_next[b]), .o_carry());
             end
