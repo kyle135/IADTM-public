@@ -2487,6 +2487,13 @@ which also has the FP branch fix of rev 7.95, the same steps:
   register number, through the register file, into the ALU result.
 - One placement run each, so small differences mean little.
 
+**The same netlist in a better layout** (2026-12-25), same die, after a global route from scratch: 10.39 ns
+typical and 22.86 ns slow, cache reads 7.3 and 13.2 ns, no overflows. No cells go into the gaps between the
+memories any more, and timing repair runs at the typical corner, before the route and again on the routed
+wires. The slow corner is 1.3 ns worse for that. The target is still missed by 0.4 ns, by many paths between
+10.2 and 10.4 ns: a load or store's op code to the ALU result, the FP compare's condition to the FPRs, the
+UART's oversampling mode to its bit timer, an MFC1's register number to the fetch address.
+
 ### 9.3 Place and Route (FPGA)
 
 The core alone, placed and routed on the ZedBoard's XC7Z020-1 with Vivado 2024.2 on 2026-12-24
