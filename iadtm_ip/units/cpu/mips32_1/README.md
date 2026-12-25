@@ -131,6 +131,7 @@ and MMU subsystems in [§3 Architecture](#3-architecture); the top-level dual-AH
 | Bench | Date, simulator | Result |
 |-------|-----------------|--------|
 | `mips32_1_address_tb` (`make verilator_address_check`) | 2026-12-24, Verilator 5.054 (rev 7.87) | 4 seeds of 40 programs pass with `ADDRESS_PIPE` 0 and 1; 6 of 8 planted faults caught, and the other 2 (a clear on a flush, a gate on the fault bits) could not be made to show |
+| `mips32_1_address_tb` with ASIDs and watchpoints | 2026-12-25, Verilator 5.054 (rev 7.96) | 4 seeds of 40 programs, 198,587 stores checked on each core with `ADDRESS_PIPE` 0 and 1, 602 Watch exceptions; all 8 faults planted in the registered ASID match caught. A missing or late data Watch in the registered bus stop does not show: Watch is taken a clock before the access could go out |
 | `mips32_1_fast_add_tb` (`make verilator_fast_add_check`) | 2026-12-25, Verilator 5.054 (rev 7.94) | 4 seeds of 40 programs, 5.6 million clocks, now with divisions and the line port, drive the same buses with `FAST_ADD` 0 and 1; all 4 newly planted faults caught (10 of 10 at rev 7.90) |
 | `mips32_1_tlb_write_tb` (`make verilator_tlb_write_check`) | 2026-12-24, Verilator 5.054 (rev 7.92) | 4 seeds of 40 programs: the same 159,635 stores with `TLB_WRITE_PIPE` 0 and 1 where Random is pinned, about 65,000 Machine Checks in each core, every one as the TLB's contents call for; all 5 planted faults caught |
 | `mips32_1_fp_compare_tb` (`make verilator_fp_compare_check`) | 2026-12-25, Verilator 5.054 (rev 7.94) | 4 seeds of 40 programs: the same 128,536 stores with `FP_CMP_STAGE` 0 and 1, 16,377 FP exceptions on a compare in each core; all 4 planted faults caught |
@@ -515,7 +516,10 @@ and an 8-bit ASID; kseg0/kseg1 direct mapping; TLBWI/TLBWR/TLBR/TLBP via CP0. A 
 that would make two entries match the same address takes a Machine Check (ExcCode 24,
 Status.TS) and does not write: `u_immu`'s `o_tlb_wdup` raises `exc_mcheck` in EX, and both MMUs
 write only on `tlb_we_commit` (the TLB instruction commits). With `TLB_WRITE_PIPE = 1` the
-comparison is registered and the write waits one clock in EX for it (`tw_hold`). A TLB miss with
+comparison is registered and the write waits one clock in EX for it (`tw_hold`). With
+`ADDRESS_PIPE = 1` each entry's ASID match (its G bit, or its ASID against EntryHi's) is a register
+in both MMUs (`ASID_PIPE`), renewed as an MTC0 to EntryHi, a TLBR or a TLB write takes effect, so
+the fetch and data lookups compare only the page number and no instruction sees a difference. A TLB miss with
 Status.EXL clear goes to the refill vector (offset 0x000); a miss inside a handler, an
 invalid entry and a store to a clean page go to the general vector. The refill vector is
 used only when the exception taken is that miss (`exc_tlb_refill` follows `exc_code`): an
@@ -859,7 +863,7 @@ latency. `FPU_ENABLE = 0` removes it. Details in
 | `EJTAG_IDCODE` | `32'h0000_1001` | The TAP's IDCODE with `EJTAG`; bit 0 reads 1 ([§6.9](#the-tap-and-dmseg)) |
 | `MIPS16` | `0` | 1: the MIPS16e ASE ([§6.10](#610-mips16e)): the ISA mode bit, JALX, and 16-bit instructions expanded to MIPS32 ahead of the decoder; Config1.CA = 1. Ignored in the R3000A mode; 0: JALX is Reserved Instruction |
 | `MULTIPLY_PIPE` | `0` | 1: MULT, MULTU, MUL, MADD, MADDU, MSUB and MSUBU take four clocks in EX, not one, for a faster clock ([Multiply / Divide](#multiply--divide)) |
-| `ADDRESS_PIPE` | `0` | 1: a load or store spends its first clock in EX on the data TLB alone, and an SC one clock more, for a faster clock ([Load](#load)). Ignored in the R3000A mode |
+| `ADDRESS_PIPE` | `0` | 1: a load or store spends its first clock in EX on the data TLB alone, and an SC one clock more, for a faster clock ([Load](#load)). Also registers the TLB entries' ASID matches, at no cost in clocks. Ignored in the R3000A mode |
 | `TLB_WRITE_PIPE` | `0` | 1: a TLBWI or TLBWR spends its first clock in EX on the check for a duplicate entry, whose answer is registered before it can raise a Machine Check, for a faster clock. One clock more per TLB write. Ignored in the R3000A mode |
 | `FAST_ADD` | `0` | 1: the ALU's add, subtract and compare, the data address, branch targets, traps, exception vectors, performance counters, the divider and the fetch unit's next line use `alu_fast_add`, which an area-driven ASIC synthesis cannot turn back into a ripple chain. The fetch unit also takes its line buffer from the PC, not from the translated address, which has the same bit for every fetch that translates. Same results and clocks; no use on an FPGA, which has carry chains |
 | `SMALL_PAGES` | `0` | 1: 1 KB TLB pages ([§3.5](#35-memory-management-unit)): PageGrain.ESP is writable and Config3.SP = 1. Ignored in the R3000A mode |
@@ -2015,7 +2019,9 @@ exception is taken, in the next clock. An SC waits one clock more, while `data_m
 whether its address is the linked one; the link itself is still checked as the store goes out, so
 a store from another core in those clocks fails the SC. Exceptions that need no translation (a
 misaligned address, Watch, breakpoints) are taken in the first clock, and drseg accesses do not
-wait. A held load's result is also offered to forwarding at once, as RD cannot move before EX does.
+wait. What stops an access before the bus (a Watch or a breakpoint) is registered in the first clock
+too (`g_stop_pipe`), so the address compares do not reach the bus; only SWC2, whose data comes when CP2
+is ready, is compared as it goes out. A held load's result is also offered to forwarding at once, as RD cannot move before EX does.
 Consecutive word accesses go out as single NONSEQ beats, not as SEQ beats, because of the clock between them.
 `asic_top` builds its cores this way ([§9.2](#92-mapped-synthesis-sky130hd)); the FPGA builds keep the default.
 
@@ -2136,7 +2142,7 @@ against a predictor.
 | `hvl/ocd/mips32_1_ocd_tb.sv` | **Complete** | The core under OpenOCD 0.12.0 (`remote_bitbang`, `mips_m4k`), little- and big-endian; 18 checks each (`verilator_ocd_check`, [OpenOCD](#openocd)) |
 | `hvl/mips32_1_r2_tb.sv` | **Complete** | Config.AR, DI/EI, WAIT and its wake-up, EHB, JR.HB; 15 checks (`verilator_r2_check`) |
 | `hvl/mips32_1_multiply_tb.sv` | **Complete** | Random multiply, divide and Hi/Lo programs with interrupts, on the core with `MULTIPLY_PIPE` 0 and 1, against a model in the bench (`verilator_multiply_check`) |
-| `hvl/mips32_1_address_tb.sv` | **Complete** | Random programs of every integer load and store, LL/SC and TLB, address and misalignment faults, with interrupts and `ll_invalidate`, on the core with `ADDRESS_PIPE` 0 and 1, against a model in the bench (`verilator_address_check`) |
+| `hvl/mips32_1_address_tb.sv` | **Complete** | Random programs of every integer load and store, LL/SC and TLB, address and misalignment faults, with ASIDs that change by MTC0 and TLBR, data watchpoints, interrupts and `ll_invalidate`, on the core with `ADDRESS_PIPE` 0 and 1, against a model in the bench (`verilator_address_check`) |
 | `hvl/mips32_1_tlb_write_tb.sv` | **Complete** | Random programs of TLBWI, TLBWR, TLBP, TLBR and accesses through the TLB, many of whose entries overlap, with interrupts on the writes, on the core with `TLB_WRITE_PIPE` 0 and 1: same stores in the same order, and each Machine Check compared with the TLB's contents (`verilator_tlb_write_check`) |
 | `hvl/mips32_1_fp_compare_tb.sv` | **Complete** | Random programs of C.cond.S, ABS.S and NEG.S on NaNs, zeros and infinities, with the FP traps on and off, BC1F/BC1T, MOVF/MOVT, moves and arithmetic, CP1 unusable at times and interrupts, on the core with `FP_CMP_STAGE` 0 and 1: same stores in the same order (`verilator_fp_compare_check`) |
 | `hvl/mips32_1_fast_add_tb.sv` | **Complete** | Random programs of adds, subtracts, compares, divisions, traps, branches, loads and stores with faults, vectors at a random EBase and performance counters, on the core with `FAST_ADD` 0 and 1 side by side, compared on both buses and the line port in every clock (`verilator_fast_add_check`) |
@@ -2608,6 +2614,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 7.96 | 2026-12-25 | `_pending_` | **The TLB's ASID compare and the Watch and breakpoint address compares leave the fetch and bus paths of `asic_top`.** Part of `ADDRESS_PIPE`, so off by default. Each MMU keeps every entry's ASID match in a register (`ASID_PIPE`), which CP0 renews with `o_asid_we` and `o_asid_d` in the clock the ASID changes; Yosys proves it always equal to the comparison, with the CP0 side. The compares that stop a load or store before the bus are registered while the access waits for its translation. No clocks added, and no other build changes. `mips32_1_address_tb` has ASIDs and data watchpoints now. | |
 | 7.95 | 2026-12-25 | `ce12730c` | **Fixed: BC1F or BC1T right behind C.cond.S or CTC1 branched on the old condition code.** The branch reads the code in RD while the compare still holds it in EX. It now waits there for one clock (`fcc_hold`) in every MIPS32 build with an FPU; an instruction in between costs nothing. The R3000A mode is as it was. `mips32_1_fp_compare_tb` has directed cases with known outcomes for it, which failed before the fix. | |
 | 7.94 | 2026-12-25 | `95283ae1` | **Shorter paths into the data access and the fetch, for `asic_top`.** What stops a load or store before the bus (`ex_access_stop`) no longer waits for the interrupt, NMI, soft reset, deferred Watch and Machine Check logic, none of which a load or store ever meets; a SAT proof on the lines of the source shows the same answer, and an assertion watches it. `FP_CMP_STAGE` works in the MIPS32 mode too, where C.cond.S, ABS.S and NEG.S then take one clock more. `FAST_ADD` also covers the divider and the fetch unit's next line, and the fetch unit takes its line buffer from the PC. Yosys proves `alu_divide`, `instruction_memory` and `coprocessor_1` unchanged at their defaults, and the first two alike with `FAST_ADD` 0 and 1. New bench `mips32_1_fp_compare_tb`; `verilator_asic_core_check` runs with the stage on. Not run: the UVM build, any FPGA build |
 | 7.93 | 2026-12-24 | `78e7b8c7` | **The register file's load-slot inputs have no default values, so Quartus elaborates the core again.** `registers.sv` gave `sl_byp_v`, `sl_byp_adr` and `sl_byp_dat` port defaults (7.85); Quartus 18.0 rejects those (error 10231), so no Quartus build of the core worked since. `mips32_1.sv` already drives the three; the registers UVM bench now ties them to 0. No change in behaviour. Quartus analysis of the A-E4GX75 project passes; Verilator 5.052 `verilator_core_lint`, `verilator_options_check` (16 of 16) and `verilator_branch_check` (36 of 36) pass. Not run: the registers UVM bench. |

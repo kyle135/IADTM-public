@@ -194,6 +194,8 @@ module coprocessor_0
     output logic [31:0]  tlb_entry_lo1,          // CP0.EntryLo1 (odd page)
     output logic [31:0]  tlb_page_mask,          // CP0.PageMask (Mask[28:13])
     output logic [  7:0] tlb_asid,               // Current ASID (EntryHi[7:0])
+    output logic         o_asid_we,              // The ASID is written at this clock edge (MTC0 EntryHi, TLBR)
+    output logic [  7:0] o_asid_d,               // ...with this value
     output logic         o_esp,                  // PageGrain.ESP: 1 KB pages (0 without SMALL_PAGES)
     output logic         o_status_erl,           // Status.ERL: kuseg unmapped and uncached
     output logic         o_kseg0_cacheable,      // Config.K0 != 2: kseg0 is cacheable (FEAT-044)
@@ -1032,6 +1034,11 @@ module coprocessor_0
         tlb_entry_lo1 = r_cp0.r_entrylo1;
         tlb_page_mask = r_cp0.r_pagemask;
         tlb_asid      = r_cp0.r_entryhi[7:0];
+        // For the MMUs' registered ASID matches (ASID_PIPE). o_asid_we has the priorities of
+        // the register write above and comes late; o_asid_d does not wait for it
+        o_asid_d      = cp0_we ? cp0_wdata[7:0] : tlb_read_entry_hi[7:0];
+        o_asid_we     = cp0_en && !exception_req && !w_exc_ejtag_any && !w_deret && !eret_req
+                        && (cp0_we ? (cp0_addr == `CP0(10, 0)) : (cp0_tlbop == TLBOP_R));
         o_status_erl = r_cp0.r_status[CP0_STATUS_ERL_BIT];
         o_kseg0_cacheable = (r_cp0.r_config_k0 != CP0_CONFIG_K0_UNCACHED);
         // User mode (MIPS32 PRA 3.3): KSU = 10 with EXL and ERL clear. Supervisor mode is

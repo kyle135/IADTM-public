@@ -9,7 +9,9 @@
 // the one or two before them wrote. The addresses are in kseg1, kseg0 and eight kuseg pages
 // that each program maps at random: valid, valid but clean, invalid, or in no TLB entry.
 // Some are formed or loaded by the instruction before, some are misaligned, and the program
-// changes a TLB entry now and then.
+// changes a TLB entry now and then. An entry is global or belongs to an ASID, and the ASID
+// changes too (MTC0 or TLBR, with no EHB behind it). A data watchpoint on some doublewords
+// moves about; its access must raise Watch and not reach the bus.
 // The exception handler stores EPC, Cause and BadVAddr and returns past the instruction.
 // The model works the program out as it is written. Every store on the bus is compared
 // (address, the word it leaves, and order), as are the registers at the end and the number
@@ -123,7 +125,7 @@ module mips32_1_address_tb;
     localparam int PROGRAMS = 40;               // programs per run
     localparam int LENGTH   = 1200;             // random steps in each
     localparam int LOG      = 8'hF0;            // the word the handler and the SC results go to
-    localparam int KINDS    = 20;
+    localparam int KINDS    = 22;
 
     logic clk = 1'b0, rst_n = 1'b0, disturb = 1'b0;
     always #5 clk = ~clk;
@@ -143,6 +145,9 @@ module mips32_1_address_tb;
     item_t       want [$];
     page_t       state [0:7];
     int          frame [0:7];                   // physical page of each virtual page
+    logic        global_e [0:2];                // each entry's G bit and ASID
+    logic [7:0]  asid_e [0:2], asid;            // and EntryHi's
+    logic [31:0] watchlo, watchhi, bad;         // the watchpoint, and BadVAddr
     logic        link;
     logic [7:0]  link_adr;
     int          pc;                            // next ROM word
@@ -171,15 +176,28 @@ module mips32_1_address_tb;
     task automatic map(input int n);
         logic [31:0] lo [0:1];
         for (int i = 0; i < 2; i++)
-            lo[i] = {6'h0, 20'(20'h00100 + frame[2*n+i]), 3'd2, state[2*n+i] == VALID, state[2*n+i] != INVALID, 1'b1};
+            lo[i] = {6'h0, 20'(20'h00100 + frame[2*n+i]), 3'd2, state[2*n+i] == VALID, state[2*n+i] != INVALID, global_e[n]};
         li(24, 32'(n));               put(cp0(5'h04, 24, 0));           // Index
-        li(24, 32'(n << 13));         put(cp0(5'h04, 24, 10));          // EntryHi
+        li(24, 32'(n << 13) | 32'(asid_e[n])); put(cp0(5'h04, 24, 10)); // EntryHi
         li(24, lo[0]);                put(cp0(5'h04, 24, 2));
         li(24, lo[1]);                put(cp0(5'h04, 24, 3));
         put(32'h0000_00C0);           put(32'h4200_0002);               // EHB, TLBWI
         if ($urandom_range(1)) put(32'h0000_00C0);                      // EHB
+        asid = asid_e[n];
     endtask
+    function automatic logic [7:0] some_asid();                         // three, two of them one bit apart
+        case ($urandom_range(2)) 0: return 8'h15; 1: return 8'h95; default: return 8'hEA; endcase
+    endfunction
+    function automatic page_t reach(input int page);                    // a kuseg page as the ASID sees it
+        if ((page < 6) && !global_e[page >> 1] && (asid_e[page >> 1] != asid)) return MISSING;
+        return state[page];
+    endfunction
+    function automatic bit watched(input bit wr, input logic [31:0] va);
+        return (wr ? watchlo[0] : watchlo[1]) && (((va ^ watchlo) & ~(watchhi & 32'hFF8) & 32'hFFFF_FFF8) == 0)
+               && (watchhi[30] || (watchhi[23:16] == asid));
+    endfunction
     task automatic pages(input int n);          // what entry n will map
+        global_e[n] = 1'($urandom_range(1)); asid_e[n] = some_asid();
         for (int i = 0; i < 2; i++) begin
             case ($urandom_range(5))
                 0:       state[2*n+i] = CLEAN;
@@ -200,7 +218,7 @@ module mips32_1_address_tb;
         ofs  = (page << 12) | 32'(low);
         va   = va + 32'(ofs);
         w    = (((seg < 2) ? page : frame[page]) << 4) | 32'(low[5:2]);
-        st   = (seg < 2) ? VALID : state[page];
+        st   = (seg < 2) ? VALID : reach(page);
         // The base may come from the instruction before: formed by it or loaded by it
         case ($urandom_range(3))
             0: begin put(i_type(6'h09, base, 19, 16'(ofs))); base = 19; ofs = 0; end    // ADDIU
@@ -218,7 +236,8 @@ module mips32_1_address_tb;
         codes[code]++;
         store(LOG,   32'hBFC0_0000 + 32'((pc-1)*4));
         store(LOG+2, 32'(code << 2));
-        store(LOG+3, va);
+        if (code != 23) bad = va;                                       // Watch leaves BadVAddr
+        store(LOG+3, bad);
         link = 1'b0;
     endtask
     // 0, or the exception that an access makes
@@ -259,6 +278,29 @@ module mips32_1_address_tb;
                 pages(n); map(n);
             end
             4: begin int r = $urandom_range(7); g[r] = $urandom(); li(r+8, g[r]); end
+            20: begin                                                   // the watchpoint moves
+                logic [31:0] seg;
+                int          clear;
+                case ($urandom_range(3)) 0: seg = 32'hA010_0000; 1: seg = 32'h8010_0000; default: seg = 32'h0; endcase
+                watchhi = {1'b0, $urandom_range(3) != 0, 6'h0, some_asid(), 4'h0,
+                           ($urandom_range(3) != 0) ? 6'h3F : 6'h0, 6'($urandom_range(63) << 3)};
+                watchlo = seg | 32'($urandom_range(7) << 12) | 32'($urandom_range(7) << 3) | 32'($urandom_range(3));
+                // One address bit is compared and is 0, which leaves out the words of LL and SC
+                clear = $urandom_range(5, 3); watchhi[clear] = 1'b0; watchlo[clear] = 1'b0;
+                li(24, watchhi); put(cp0(5'h04, 24, 19));
+                li(24, watchlo); put(cp0(5'h04, 24, 18));
+            end
+            21: begin                                                   // the ASID changes
+                if ($urandom_range(3) == 0) begin                       // by TLBR
+                    int n = $urandom_range(2);
+                    li(24, 32'(n)); put(cp0(5'h04, 24, 0));
+                    put(32'h0000_00C0); put(32'h4200_0001);
+                    asid = asid_e[n];
+                end else begin
+                    asid = some_asid();
+                    li(24, 32'($urandom_range(7) << 13) | 32'(asid)); put(cp0(5'h04, 24, 10));
+                end
+            end
             18, 19: begin                                               // LL, a few steps, SC
                 int  p = $urandom_range(14);
                 bit  seg = 1'($urandom_range(1));
@@ -274,7 +316,7 @@ module mips32_1_address_tb;
                     int q = $urandom_range(7);
                     if (frame[q] != p) for (int i = 0; i < 8; i++) if (frame[i] == p) q = i;
                     if ((frame[q] == p) || ($urandom_range(3) == 0)) begin
-                        va = 32'h3C + 32'(q << 12); w = (frame[q] << 4) | 15; st = state[q];
+                        va = 32'h3C + 32'(q << 12); w = (frame[q] << 4) | 15; st = reach(q);
                     end
                 end
                 mis = ($urandom_range(15) == 0);
@@ -307,7 +349,7 @@ module mips32_1_address_tb;
                 mis = ((op inside {6'h21, 6'h25, 6'h29}) && low[0]) || ((op inside {6'h23, 6'h2B}) && (low[1:0] != 0));
                 address(low, base, ofs, va, w, st);
                 put(i_type(op, base, t+8, 16'(ofs)));
-                code = access(wr, mis, st);
+                code = watched(wr, va) ? 23 : access(wr, mis, st);
                 if (code != 0) fault(code, va);
                 else begin
                     b = low[1:0]; sh = 8*b; m = mem[w]; v = g[t];
@@ -341,7 +383,7 @@ module mips32_1_address_tb;
     task automatic build();
         pc = 0;
         for (int i = 0; i < 4096; i++) rom[i] = 32'h0;
-        want.delete(); link = 1'b0;
+        want.delete(); link = 1'b0; asid = 8'h0; bad = 32'h0; watchlo = 32'h0; watchhi = 32'h0;
         for (int i = 0; i < 256; i++) begin mem[i] = $urandom(); rom[3840 + i] = mem[i]; end
         li(16, 32'hA010_0000);                                          // kseg1
         li(17, 32'h8010_0000);                                          // kseg0
@@ -449,11 +491,12 @@ module mips32_1_address_tb;
         for (int c = 1; c < 6; c++) if (codes[c] == 0) begin
             errors++; $display("[FAIL] exception code %0d never came", c);
         end
+        if (codes[23] == 0) begin errors++; $display("[FAIL] Watch never came"); end
         if ((u_two.inval_on_sc == 0) || (sc_lost[1] == 0) || (u_two.irqs == 0)) begin
             errors++; $display("[FAIL] no interrupt, or no ll_invalidate on an SC");
         end
-        $display("Programs %h: %0d stores checked on each core; exceptions Mod %0d, TLBL %0d, TLBS %0d, AdEL %0d, AdES %0d",
-                 sum, total, codes[1], codes[2], codes[3], codes[4], codes[5]);
+        $display("Programs %h: %0d stores checked on each core; exceptions Mod %0d, TLBL %0d, TLBS %0d, AdEL %0d, AdES %0d, Watch %0d",
+                 sum, total, codes[1], codes[2], codes[3], codes[4], codes[5], codes[23]);
         $display("SCs that stored %0d and %0d, lost to a disturbance %0d and %0d; interrupts %0d and %0d",
                  sc_ok[0], sc_ok[1], sc_lost[0], sc_lost[1], u_one.irqs, u_two.irqs);
         if (errors == 0) $display("[TEST] SIMULATION PASS");

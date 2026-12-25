@@ -124,7 +124,8 @@ module memory_management_unit
     parameter int A = 32,                // Address width in bits (must be 32 for MIPS32)
     parameter int N = 16,                // Dual TLB entries (1..32; the 4KEc has 16 or 32)
     parameter bit SMALL_PAGES = 1'b0,    // 1: 1 KB pages while i_esp is set (FEAT-051 step 12)
-    parameter bit WRITE_PIPE = 1'b0      // 1: o_tlb_wdup answers for the CP0 entry of the clock before
+    parameter bit WRITE_PIPE = 1'b0,     // 1: o_tlb_wdup answers for the CP0 entry of the clock before
+    parameter bit ASID_PIPE = 1'b0       // 1: the lookup reads registered ASID matches (i_asid_we, i_asid_d)
 )  (//-----------------------------------//----------------------------------------------
     // Global Signals                    // Descriptions
     //-----------------------------------//----------------------------------------------
@@ -140,6 +141,8 @@ module memory_management_unit
     input  wire          i_kseg0_cacheable, // CP0 Config.K0 != 2: kseg0 is cacheable (FEAT-044)
     input  wire          i_user,         // CP0 user mode: kseg0-kseg3 are an address error (BUG-055)
     input  wire  [  7:0] asid,           // Current ASID, CP0 EntryHi[7:0]
+    input  wire          i_asid_we,      // asid changes at this clock edge (read with ASID_PIPE only)
+    input  wire  [  7:0] i_asid_d,       // ...to this value
     input  wire          i_esp,          // CP0 PageGrain.ESP: TLB writes and TLBR use the 1 KB formats
     //-----------------------------------//----------------------------------------------
     // Translation Result                // Descriptions
@@ -266,6 +269,7 @@ module memory_management_unit
     logic        hit_d;
     logic [ 8:0] hit_mask;
     logic [N-1:0] hit_match;
+    wire  [N-1:0] w_asid_ok;             // ASID_PIPE: entry i is global or has the current ASID
 
 `ifdef XILINX_ISE
     always @(vaddr or asid) begin
@@ -282,7 +286,7 @@ module memory_management_unit
         for (int i = 0; i < N; i++) begin
             hit_match[i] = tlb_valid[i]
                         && (((tlb_vpn2[i] ^ vaddr[31:11]) & ~mask_ignore(tlb_mask[i])) == 21'd0)
-                        && (tlb_g[i] || (tlb_asid[i] == asid));
+                        && (ASID_PIPE ? w_asid_ok[i] : (tlb_g[i] || (tlb_asid[i] == asid)));
             odd      = odd_select(vaddr, tlb_mask[i]);
             hit_pfn  = hit_pfn  | ((odd ? tlb_pfn1[i] : tlb_pfn0[i]) & {22{hit_match[i]}});
             hit_c    = hit_c    | ((odd ? tlb_c1[i]   : tlb_c0[i])   & {3{hit_match[i]}});
@@ -446,6 +450,37 @@ module memory_management_unit
             tlb_valid[idx] <= 1'b1;
         end
     end
+
+    //-----------------------------------------------------------------------------------
+    // Registered ASID matches (ASID_PIPE). The ASID changes seldom and the fetch address
+    // changes every clock, so each entry keeps its G bit or ASID match in a register, worked
+    // out again when the ASID or the entry is written. Each match is the one the comparison
+    // in the lookup would give in the same clock: no instruction sees a difference. All
+    // entries and the ASID are 0 at reset, which is a match.
+    //-----------------------------------------------------------------------------------
+    generate
+        if (ASID_PIPE) begin : g_asid_pipe
+            reg [N-1:0] r_asid_ok;
+            always_ff @(posedge i_clk or negedge i_rst_n)
+                if (!i_rst_n) r_asid_ok <= '1;
+                else
+                    for (int i = 0; i < N; i++)
+                        if (tlb_we && idx_ok && (i[TLB_IW-1:0] == idx))
+                            r_asid_ok[i] <= w_g || (w_asid == (i_asid_we ? i_asid_d : asid));
+                        else if (i_asid_we)
+                            r_asid_ok[i] <= tlb_g[i] || (tlb_asid[i] == i_asid_d);
+            assign w_asid_ok = r_asid_ok;
+`ifndef SYNTHESIS
+            always_ff @(posedge i_clk)
+                if (i_rst_n)
+                    for (int i = 0; i < N; i++)
+                        if (r_asid_ok[i] != (tlb_g[i] || (tlb_asid[i] == asid)))
+                            $error("memory_management_unit: the registered ASID match of entry %0d is wrong", i);
+`endif
+        end else begin : g_no_asid_pipe
+            assign w_asid_ok = '0;
+        end
+    endgenerate
 
 `ifndef SYNTHESIS
     // The pipeline drops tlb_we when the write check fails (Machine Check)

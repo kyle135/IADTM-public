@@ -554,6 +554,8 @@ module mips32_1
     wire [31:0]  tlb_entry_lo1;         // CP0 → MMU: EntryLo1 value (odd page)
     wire [31:0]  tlb_page_mask;         // CP0 → MMU: PageMask value
     wire [  7:0] tlb_asid;              // CP0 → MMU: current ASID
+    wire         tlb_asid_we;           // CP0 → MMU: the ASID changes at this clock edge
+    wire [7:0]   tlb_asid_d;            // ...to this value
     wire         tlb_esp;               // CP0 → MMU: PageGrain.ESP (1 KB pages)
     wire         tlb_wdup;              // MMU: the TLB write would make two entries match
     wire         cp0_status_erl;        // CP0 → MMU: Status.ERL (kuseg unmapped)
@@ -3026,14 +3028,33 @@ module mips32_1
                        && !exc_cpu && !exc_mcheck;
     assign exc_watch   = ((ex_watch_i || ex_watch_d) && !cp0_exl_or_erl) || exc_wdef;
     wire   watch_defer = (ex_watch_i || ex_watch_d) && cp0_exl_or_erl;
-    // A load or store that stops before the bus (see memory_read)
-    assign ex_access_stop = ex_dbg_trap || dbg_pre || (EJ && ej_ib_brk)
-                            || (EJ && ej_db_brk && !ex_ifault && !exc_cpu)
-                            || ((ex_watch_i_m || (ex_watch_d_m && !exc_cpu)) && !cp0_exl_or_erl);
+    // A load or store that stops before the bus (see memory_read): the instruction's own
+    // breakpoints and Watch, then the ones on its data
+    wire ex_stop_i = (EJ && ej_ib_brk) || (ex_watch_i_m && !cp0_exl_or_erl);
+    wire ex_stop_d = (EJ && ej_db_brk && !ex_ifault && !exc_cpu)
+                     || (ex_watch_d_m && !exc_cpu && !cp0_exl_or_erl);
+    // With ADDRESS_PIPE the address compares are made in the clock that looks up the TLB, and the
+    // bus sees their registered answer. What they compare does not change while the access
+    // waits, with two exceptions. SWC2's data comes when CP2 is ready, so SWC2 takes the
+    // answer of the same clock. A breakpoint on a load's value matches once the read is over,
+    // when there is nothing left to stop. The exceptions themselves still use the compares
+    // directly and are taken in the clock they always were: the first, before the access could
+    // go out, so for all but SWC2 the register is a second safeguard.
+    generate
+        if (APIPE) begin : g_stop_pipe
+            wire w_swc2 = COP2_ENABLE && ex_cop2_swc2;
+            reg  r_stop;
+            always @(posedge i_clk) r_stop <= ex_stop_i || (ex_stop_d && !w_swc2);
+            assign ex_access_stop = dbg_pre || r_stop || (ex_stop_d && w_swc2);
+        end else begin : g_no_stop_pipe
+            assign ex_access_stop = ex_dbg_trap || dbg_pre || ex_stop_i || ex_stop_d;
+        end
+    endgenerate
 `ifndef SYNTHESIS
     a_access_no_async: assert property (@(posedge i_clk) disable iff (!i_rst_n)
         (ex_mem_read || ex_mem_write) |-> (!exc_async && !exc_wdef && !exc_mcheck
-            && (ex_access_stop == (ex_dbg_trap || exc_watch || dbg_pre || exc_dib || exc_ddb))))
+            && ((APIPE && (!xl_done || ex_drseg || memory_load_done))
+                || (ex_access_stop == (ex_dbg_trap || exc_watch || dbg_pre || exc_dib || exc_ddb)))))
         else $error("mips32_1: a load or store meets an exception that its bus access ignores");
 `endif
     wire [2:0] watch_hit = {ex_watch_i, ex_watch_d && ex_mem_read, ex_watch_d && ex_mem_write};
@@ -3855,6 +3876,8 @@ module mips32_1
             assign tlb_entry_lo1       = 32'd0;
             assign tlb_page_mask       = 32'd0;
             assign tlb_asid            = 8'd0;
+            assign tlb_asid_we         = 1'b0;
+            assign tlb_asid_d          = 8'd0;
             assign tlb_esp             = 1'b0;
             assign cp0_status_erl      = 1'b0;
             assign cp0_kseg0_cacheable = 1'b1;
@@ -3965,6 +3988,8 @@ module mips32_1
             .tlb_entry_lo1       ( tlb_entry_lo1       ), // [O][32] CP0.EntryLo1: odd page
             .tlb_page_mask       ( tlb_page_mask       ), // [O][32] CP0.PageMask
             .tlb_asid            ( tlb_asid            ), // [O][8]  Current ASID (CP0.EntryHi[7:0])
+            .o_asid_we           ( tlb_asid_we         ), // [O][1]  It changes at this clock edge
+            .o_asid_d            ( tlb_asid_d          ), // [O][8]  ...to this value
             .o_esp               ( tlb_esp             ), // [O][1]  PageGrain.ESP
             .o_status_erl        ( cp0_status_erl      ), // [O][1]  Status.ERL → u_immu/u_dmmu
             .o_kseg0_cacheable   ( cp0_kseg0_cacheable ), // [O][1] Config.K0 != 2 → u_immu/u_dmmu
@@ -4190,7 +4215,8 @@ module mips32_1
             .A                   ( A                   ), // Address width in bits
             .N                   ( N                   ), // TLB entry count (16)
             .SMALL_PAGES         ( SMALL_PAGES         ), // 1 KB pages
-            .WRITE_PIPE          ( TWPIPE              )) // The write check is registered
+            .WRITE_PIPE          ( TWPIPE              ), // The write check is registered
+            .ASID_PIPE           ( APIPE               )) // The entries' ASID matches are registered
         u_immu                                            //-----------------------------------
         (   //--------------------------------------------//---------------------------------
             // Global Signals                             // Direction, Size & Description(s)
@@ -4207,6 +4233,8 @@ module mips32_1
             .i_kseg0_cacheable   ( cp0_kseg0_cacheable ), // [I][1] Config.K0 != 2
             .i_user              ( cp0_user_mode       ), // [I][1] User mode: kernel addresses fault
             .asid                ( tlb_asid            ), // [I][8] Current ASID (from CP0.EntryHi[7:0])
+            .i_asid_we           ( tlb_asid_we         ), // [I][1] It changes at this clock edge
+            .i_asid_d            ( tlb_asid_d          ), // [I][8] ...to this value
             .i_esp               ( tlb_esp             ), // [I][1] PageGrain.ESP
             //--------------------------------------------//---------------------------------
             // Translation Result                         // Direction, Size & Description(s)
@@ -4247,7 +4275,8 @@ module mips32_1
             //------------------------------------------//-----------------------------------
             .A                  ( A                  ), // Address width in bits
             .N                  ( N                  ), // TLB entry count (16)
-            .SMALL_PAGES        ( SMALL_PAGES        )) // 1 KB pages
+            .SMALL_PAGES        ( SMALL_PAGES        ), // 1 KB pages
+            .ASID_PIPE          ( APIPE              )) // The entries' ASID matches are registered
         u_dmmu                                           //-----------------------------------
         (   //------------------------------------------//-----------------------------------
             // Global Signals                           // Direction, Size & Description(s)
@@ -4264,6 +4293,8 @@ module mips32_1
             .i_kseg0_cacheable  ( cp0_kseg0_cacheable ), // [I][1] Config.K0 != 2
             .i_user             ( cp0_user_mode      ), // [I][1] User mode: kernel addresses fault
             .asid               ( tlb_asid           ), // [I][8] Current ASID (from CP0.EntryHi[7:0])
+            .i_asid_we          ( tlb_asid_we        ), // [I][1] It changes at this clock edge
+            .i_asid_d           ( tlb_asid_d         ), // [I][8] ...to this value
             .i_esp              ( tlb_esp            ), // [I][1] PageGrain.ESP
             //------------------------------------------//-----------------------------------
             // Translation Result                       // Direction, Size & Description(s)

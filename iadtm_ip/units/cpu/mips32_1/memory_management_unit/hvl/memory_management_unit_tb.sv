@@ -55,6 +55,8 @@ module memory_management_unit_tb;
         .i_kseg0_cacheable  ( 1'b1                      ), // Config.K0 = 3 (reset)
         .i_user             ( 1'b0                      ), // Kernel mode; user-mode address errors: mips32_1_exception_tb
         .asid               ( dut_if.asid               ),
+        .i_asid_we          ( 1'b0                      ),   // read with ASID_PIPE only
+        .i_asid_d           ( 8'd0                      ),
         .i_esp              ( 1'b0                      ), // SMALL_PAGES = 0; 1 KB pages: mips32_1_tlb_tb
         .paddr              ( dut_if.paddr              ),
         .paddr_valid        ( dut_if.paddr_valid        ),
