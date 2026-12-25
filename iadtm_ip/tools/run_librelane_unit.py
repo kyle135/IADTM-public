@@ -100,6 +100,27 @@ def check_required_cells(design_dir: Path, run_tag: str, top: str, requirements:
         print(f"[LibreLane] Required cell: {cell} x{actual}", flush=True)
 
 
+def sky130_wire_rc() -> dict:
+    """Resistance (kohm/um) and capacitance (pF/um) of sky130's routing layers for timing repair.
+
+    Without them repair takes the tech LEF's capacitance, which leaves out the coupling to
+    neighbouring wires and is about half of what is extracted after routing. The capacitance here is
+    fitted to the extracted nets of routed units (met5, which they do not use, is twice the LEF's);
+    the resistance is the tech LEF's for the same corner.
+    """
+    layers = ("met1", "met2", "met3", "met4", "met5")
+    corners = {
+        #       met1     met2     met3     met4     met5
+        "min": ((1.51e-4, 1.28e-4, 1.64e-4, 1.50e-4, 1.76e-4), (0.00075, 0.00075, 0.000127, 0.000127, 1.33e-05)),
+        "nom": ((1.70e-4, 1.40e-4, 1.81e-4, 1.58e-4, 1.76e-4), (0.000893, 0.000893, 0.000157, 0.000157, 1.78e-05)),
+        "max": ((1.82e-4, 1.59e-4, 1.92e-4, 1.60e-4, 1.76e-4), (0.00104, 0.00104, 0.000187, 0.000187, 2.24e-05)),
+    }
+    return {
+        f"{corner}_*": {layer: {"res": r, "cap": c} for layer, c, r in zip(layers, cap, res)}
+        for corner, (cap, res) in corners.items()
+    }
+
+
 def main() -> int:
     args = parse_args()
     design_dir = args.design_dir.resolve()
@@ -198,6 +219,7 @@ def main() -> int:
         "SYNTH_STRATEGY": "DELAY 1",
         "PL_RESIZER_SETUP_SLACK_MARGIN": 1.2,
         "GRT_RESIZER_SETUP_SLACK_MARGIN": 1.0,
+        "LAYERS_RC": sky130_wire_rc(),
         "RUN_POST_GRT_RESIZER_TIMING": True,
         # sky130's delay cells, which design repair otherwise takes as fanout buffers at 1 ns each.
         # Hold repair uses dlygate4sd3_1, which stays.

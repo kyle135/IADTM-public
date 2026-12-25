@@ -351,7 +351,10 @@ Use two sub-sections: Flow (§9.1) and LibreLane Results (§9.2).
   runner also keeps sky130's delay cells (`clkdlybuf*`, `dlymetal*`) out of
   the layout, because design repair used them as fanout buffers at about 1 ns
   each; hold repair uses `dlygate4sd3_1`, which stays. A unit that does better
-  with them sets `EXTRA_EXCLUDED_CELLS=[]` the same way. Check
+  with them sets `EXTRA_EXCLUDED_CELLS=[]` the same way. Timing repair works on
+  wire values fitted to extracted layouts for each corner (`LAYERS_RC`, in
+  `sky130_wire_rc` of the runner), because the tech LEF's capacitance leaves out
+  coupling and is about half of what is extracted after routing. Check
   the `Clock:` line and any `WARNING` the runner prints. The repository-wide
   preparation check is
   `make -C iadtm_ip librelane-prepare`; it skips directories marked with
