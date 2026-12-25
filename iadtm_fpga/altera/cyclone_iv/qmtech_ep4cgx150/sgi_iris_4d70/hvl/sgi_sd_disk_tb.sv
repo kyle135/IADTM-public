@@ -44,26 +44,36 @@ module sgi_sd_disk_tb;
     endtask
 
     task automatic block(input logic w, input int k);
-        int pause;
+        int pause, gap;
         pause = $urandom_range(3) == 0 ? 6 : 0;
         req <= 1'b1; we <= w; lba <= k;
         do @(posedge clk); while (!ack);
         req <= 1'b0; lba <= $urandom;
         for (int i = 0; i < 512; i++) begin
-            repeat ($urandom_range(pause)) @(posedge clk);
+            // wvalid and rready stay up between bytes with no gap: each is assigned once a clock,
+            // as two assignments in one time step came out in the wrong order in Verilator 5.052
+            gap = $urandom_range(pause);
+            if (gap != 0) begin wvalid <= 1'b0; rready <= 1'b0; end
+            repeat (gap) @(posedge clk);
             if (w) begin
                 wvalid <= 1'b1; wdata <= $urandom;
                 do @(posedge clk); while (!wready);
                 copy[k*512 + i] = wdata;
-                wvalid <= 1'b0;
             end else begin
                 rready <= 1'b1;
                 do @(posedge clk); while (!rvalid);
                 check(rdata === copy[k*512 + i], $sformatf("block %0d byte %0d: %h, expected %h", k, i, rdata, copy[k*512 + i]));
-                rready <= 1'b0;
             end
         end
+        wvalid <= 1'b0; rready <= 1'b0;
     endtask
+
+    // A hang is a failure (a run takes well under a second of simulated time)
+    initial begin
+        #5s;
+        $display("RESULT: FAIL, stuck");
+        $finish;
+    end
 
     initial begin
         void'($value$plusargs("COUNT=%d", count));

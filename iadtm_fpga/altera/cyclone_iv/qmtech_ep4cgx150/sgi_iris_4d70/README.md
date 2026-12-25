@@ -54,7 +54,8 @@ make build PROM=<image> NVRAM_SET="--set console=d --set bootmode=m"   # Three p
 make program                   # Over JTAG
 ```
 
-Then open the core board's USB port at 9600 baud, 8N1, and press KEY0. By simulated clock counts, the
+**First time on a board: follow [BOARD_RUN.md](BOARD_RUN.md)**, step by step, with what to expect and what to do if
+it goes wrong. In short: open the core board's USB port at 9600 baud, 8N1, and press KEY0. By simulated clock counts, the
 prompt should come after about 5 seconds with the short set of power-on tests, and about 50 with all of them (the
 default; an estimate, since this image has only been simulated with the short set). The SCSI tests report no disk without a card.
 
@@ -75,6 +76,10 @@ a small one that boots a test program in `/tmp/sgi_iris_4d70_top/monitor/disk.im
 Results on 2026-12-22: `make check` passes, and `monitor_check` passes with 4D1-2.1 (181 million clocks) and
 4D1-3.0 (186 million), 26 blocks read from the card in each.
 
+On 2026-12-25, on `main` at `420b9210`: `lint` and the four checks above pass again (4D1-3.0 shows `>>` after 131 million
+clocks, 5.2 seconds). `disk_check` had hung: its bench set a signal twice in one time step, which Verilator 5.052 put in
+the wrong order; the bench is mended and now fails if it gets stuck. Quartus has not built this version yet.
+
 Quartus 18.0 at `5e3f726`, seed 1, with 256 KB of random data in place of the PROM:
 
 | Item | Result |
@@ -94,4 +99,5 @@ platform's "verify" note, which a build cannot settle; the two being swapped wou
 | Rev | Date | Commit | Summary |
 | --- | --- | --- | --- |
 | 0.1 | 2026-12-22 | `c6299e3` | Created (`FEAT-088` Gate 9): the board top level, the SDRAM and microSD bridges, pins and timing constraints; simulated, not built. |
+| 0.3 | 2026-12-25 | _pending_ | [BOARD_RUN.md](BOARD_RUN.md), the first board run step by step. Every check run again on the current core; `disk_check`'s bench mended. |
 | 0.2 | 2026-12-22 | `cef4784` | SGI's PROM reaches its prompt on the simulated image and boots from the card; the Quartus build meets timing. |

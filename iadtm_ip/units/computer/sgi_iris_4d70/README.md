@@ -418,7 +418,7 @@ make prom_check PROM=<image> PROM_STOP=">> " PROM_ARGS="+DISK=obj_dir_prom/monit
       `printenv` and a boot from the card (`make monitor_check` there).
 - [x] It builds in Quartus with those pins and meets its timing (one seed, with random data in place
       of the PROM): 34% of the logic, 423 of 720 M9K blocks, worst setup slack 6.093 ns of 40.
-- [ ] The `>>` prompt on the board.
+- [ ] The `>>` prompt on the board: [step by step](../../../../iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/sgi_iris_4d70/BOARD_RUN.md).
 
 Gate 10's disk controller is in that image, simulated with a card model. Gates 11-14 have not started.
 
