@@ -2527,7 +2527,8 @@ clock pins, with 0.25 ns of clock uncertainty on top of the real arrival times:
   typical model). No overflows; cache reads 7.8 and 14.5 ns.
 - **Every path over 10 ns began at Status.FR** until 7.99. One is left, 0.01 ns over: `r_rd_stale`, which has an
   FPR read again, through the held stores into another core.
-- **`alu_fast_add` is slower than it need be:** mapping for area leaves a chain of about 36 gates, 2.3 ns, in it.
+- **`alu_fast_add` is slower than it need be:** mapping for area leaves a chain of about 36 gates, 2.3 ns, in it
+  (since rev 8.00 it is made of library cells in `asic_top`).
 - The last three rows route critical nets on the upper metal layers (`-resistance_aware`). Not done: power
   grid, detailed routing, reset tree, on-chip variation.
 
@@ -2674,6 +2675,7 @@ after `git commit`.
 
 | Rev | Date | Commit | Summary | Resolved Issues |
 | --- | ---- | ------ | ------- | --------------- |
+| 8.00 | 2026-12-25 | `_pending_` | **`alu_fast_add` in sky130 cells for `asic_top`.** With `FAST_ADD_SKY130` defined, which only IADTM_1000's LibreLane build does, the adder is `sky130_prefix_add`: the same Kogge-Stone tree, made of library cells that synthesis cannot rebuild. One 32-bit adder, placed on its own, goes from 2.2 to 1.2 ns. Proven equal to the generic one at 32 and 33 bits (`make check-fast-add`). No other build changes |
 | 7.99 | 2026-12-25 | `847e8b45` | **Status.FR leaves the slowest paths of `asic_top`.** An FPR read in RD (`FP_CMP_STAGE` with `ADDRESS_PIPE`) was compared with Status.FR in EX, and the wait that follows holds back stores. RD now decides it: an MFHC1 right behind a write of Status reads its FPR again, one clock more even when FR stays the same. No other instruction and no other build changes: Yosys proves `coprocessor_1` the same as before at its defaults. | |
 | 7.98 | 2026-12-25 | `b42872f0` | **CLZ and CLO count in a tree with `FAST_ADD`.** The two bit-by-bit counters were a chain of more than twenty gates behind the operand forwarding, the slowest path of `asic_top` after the last layout. One tree of five levels now counts for both. No clocks added; Yosys proves `alu_count` the same as before with `FAST_ADD` 0 and 1. `mips32_1_fast_add_tb` runs CLZ and CLO now; no bench did before. | |
 | 7.97 | 2026-12-25 | `be4e9700` | **Four paths out of EX's registers shortened for `asic_top`.** With `ADDRESS_PIPE` a load or store is decoded in RD: SC, whose result is picked ahead of the ALU, and the alignment checks. With `FP_CMP_STAGE` as well, MFC1, MFHC1 and SWC1 read their FPR as they leave RD, and an MFC1 or MFHC1 right behind an instruction that writes that pair takes one clock more; the directed roundings take their mode from a register. With `FAST_ADD`, EPC's `PC - 4` borrows in three groups of ten bits, not through one chain. No other build changes: Yosys proves `data_memory` and `coprocessor_1` the same as before at their defaults, and `coprocessor_1` as the SGI 4D/70 sets it. `mips32_1_fp_compare_tb` has reads right behind every kind of FPR write, Status.FR both ways and the directed roundings. | |

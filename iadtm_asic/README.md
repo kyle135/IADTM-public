@@ -332,6 +332,7 @@ This is the current RTL, not a frozen bus map (DEC-02). As a documented MIPS imp
 | ASIC top | `iadtm_asic/IADTM_1000/hdl/asic_top.sv` |
 | CPU complex | `iadtm_asic/IADTM_1000/hdl/asic_cpu_complex.sv`, `iadtm_ip/units/cpu/mips32_1x4/` |
 | Cache memories in SRAM macros | `iadtm_asic/IADTM_1000/hdl/cache_sram_1r1w.sv`; models in `hvl/sky130_sram_models.sv` |
+| CPU's fast adders in sky130 cells | `iadtm_asic/IADTM_1000/hdl/sky130_prefix_add.sv`, used by LibreLane builds (`FAST_ADD_SKY130=1`, the default) |
 | Boot ROM, four-core test and SRAM/UART1 test programs | `iadtm_asic/IADTM_1000/sw/` |
 | GPIO/UART0/Timer0 subsystem | `iadtm_ip/units/ahb/periph_top/` |
 | AXI UART1 | `iadtm_ip/units/axim/axim_uart/` |
@@ -353,6 +354,7 @@ make sim                 # boots asic_top in Verilator with models of the black 
 make sim-cores           # four-core test on asic_top, with DDR2 always ready and stalling
 make sim-caches          # mips32_1x4's cache and coherency checks on the SRAM macro caches
 make boot_rom            # rebuilds the boot ROM from sw/boot_rom.S (MIPS binutils)
+make check-fast-add      # proves the sky130 cell adders equal to the generic ones
 make check-warnings      # the same with all lint warnings, counted by category
 make check-tools         # installed tools against syn/tools.lock
 make synth-generic       # technology-independent synthesis with cell counts

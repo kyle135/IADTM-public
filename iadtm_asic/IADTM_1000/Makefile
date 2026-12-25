@@ -114,7 +114,14 @@ BUILD_DEFINES := \
     YEAR=$(YEAR) MONTH=$(MONTH) DAY=$(DAY) \
     HOUR=$(HOUR) MINUTE=$(MINUTE) SECOND=$(SECOND) $(SRAM_DEFINES)
 
-LIBRELANE_SLANG_OPTS := --keep-hierarchy $(addprefix -D,$(BUILD_DEFINES))
+# FAST_ADD_SKY130 = 1 (default): the CPU's fast adders are sky130 cells (hdl/sky130_prefix_add.sv)
+# in LibreLane builds only. 0 maps the generic ones, about 1 ns slower each.
+FAST_ADD_SKY130 ?= 1
+ifeq ($(FAST_ADD_SKY130),1)
+FAST_ADD_DEFINES := FAST_ADD_SKY130
+endif
+
+LIBRELANE_SLANG_OPTS := --keep-hierarchy $(addprefix -D,$(BUILD_DEFINES) $(FAST_ADD_DEFINES))
 
 #---------------------------------------------------------------------------------------
 # Default target
@@ -152,6 +159,16 @@ synth-generic: check-sources check-tools syn/out
 	    -p "synth -top $(TOP) -noabc" \
 	    -p "tee -o syn/out/$(TOP)_generic_stat.txt stat -top $(TOP)"
 	@echo "[YOSYS] Stats: syn/out/$(TOP)_generic_stat.txt"
+
+#---------------------------------------------------------------------------------------
+# check-fast-add — proof that sky130_prefix_add gives every sum and carry that the generic
+#   alu_fast_add does, at the widths the CPU uses. The cells' functions come from the PDK's .lib.
+#---------------------------------------------------------------------------------------
+.PHONY: check-fast-add
+check-fast-add: syn/out
+	bash syn/check_fast_add.sh "$(LIBRELANE_PREPROCESS_YOSYS)" "$(IADTM_IP)" \
+	    "$(firstword $(wildcard $(LIBRELANE_PDK_ROOT)/ciel/sky130/versions/*/sky130A/libs.ref/sky130_fd_sc_hd/lib/sky130_fd_sc_hd__tt_025C_1v80.lib) \
+	        $(wildcard $(LIBRELANE_PDK_ROOT)/sky130A/libs.ref/sky130_fd_sc_hd/lib/sky130_fd_sc_hd__tt_025C_1v80.lib))"
 
 #---------------------------------------------------------------------------------------
 # check-tools / tool-manifest — pin and record the toolchain (syn/tools.lock)

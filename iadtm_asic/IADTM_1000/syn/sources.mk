@@ -148,4 +148,6 @@ ALL_HDL := \
     $(UART_HDL) \
     $(MEMORY_HDL) \
     syn/blackbox_stubs.sv \
+    syn/sky130_cell_stubs.sv \
+    hdl/sky130_prefix_add.sv \
     hdl/asic_top.sv
