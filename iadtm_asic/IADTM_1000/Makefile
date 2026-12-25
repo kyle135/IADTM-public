@@ -98,6 +98,9 @@ SRAM_MODELS         := hvl/sky130_sram_models.sv
 LIBRELANE_EXTRA_LEFS = $(foreach m,$(SRAM_MACRO_CELLS),$(SRAM_MACRO_LIBRARY)/lef/$(m).lef)
 LIBRELANE_EXTRA_GDS  = $(foreach m,$(SRAM_MACRO_CELLS),$(SRAM_MACRO_LIBRARY)/gds/$(m).gds)
 LIBRELANE_EXTRA_LIBS = $(foreach m,$(SRAM_MACRO_CELLS),$(SRAM_MACRO_LIBRARY)/lib/$(m)_TT_1p8V_25C.lib)
+# The build fails unless all 32 are in the mapped netlist: per core, five for the I-cache and three for
+# the D-cache
+LIBRELANE_REQUIRED_CELLS := sky130_sram_1kbyte_1rw1r_32x256_8=24 sky130_sram_2kbyte_1rw1r_32x512_8=8
 endif
 
 include $(IADTM_IP)/inc/tools.mk

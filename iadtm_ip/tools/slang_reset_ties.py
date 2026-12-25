@@ -39,6 +39,7 @@ class UndrivenBit:
     netname: str
     index: int  # bit within the net, 0 = LSB
     path: str   # hierarchical name of the variable, as slang writes it: top.inst.var
+    names: tuple[tuple[str, int], ...] = ()  # (path, index) of every net that shares the bit, this one first
 
 
 def _cell_bits(cell: dict, wanted: set[str]) -> list[int]:
@@ -73,14 +74,19 @@ def undriven_bits(design_json: Path, top: str) -> list[UndrivenBit]:
         missing = used - driven
         if not missing:
             continue
-        seen: set[int] = set()
+        # With --keep-hierarchy each instance is a module of its own, named module$top.inst.inst
+        instance_path = module_name.partition("$")[2] or module_name
+        # A wire assigned from the register shares its bits, and only the register has a reset value
+        names: dict[int, list[tuple[str, int, str]]] = {}
         for netname, net in sorted(module.get("netnames", {}).items(), key=lambda item: item[1].get("hide_name", 0)):
             for index, bit in enumerate(net.get("bits", [])):
-                if bit in missing and bit not in seen:
-                    seen.add(bit)
+                if bit in missing:
                     hdlname = net.get("attributes", {}).get("hdlname", netname)
-                    path = ".".join([module_name, *hdlname.split(" ")])
-                    found.append(UndrivenBit(module_name, netname, index, path))
+                    path = ".".join([instance_path, *hdlname.split(" ")])
+                    names.setdefault(bit, []).append((netname, index, path))
+        for aliases in names.values():
+            netname, index, path = aliases[0]
+            found.append(UndrivenBit(module_name, netname, index, path, tuple((a[2], a[1]) for a in aliases)))
     return found
 
 
@@ -300,8 +306,9 @@ def connect_commands(bits: list[UndrivenBit], values: dict[str, dict[int, str]])
     by_module: dict[str, list[str]] = {}
     untied: list[UndrivenBit] = []
     for bit in bits:
-        value = values.get(bit.path, {}).get(bit.index)
-        if value is None or value == "x":
+        candidates = (values.get(path, {}).get(index) for path, index in bit.names or ((bit.path, bit.index),))
+        value = next((candidate for candidate in candidates if candidate in ("0", "1")), None)
+        if value is None:
             untied.append(bit)
             continue
         by_module.setdefault(bit.module, []).append(

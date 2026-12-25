@@ -159,7 +159,7 @@ def main() -> int:
             args.top,
             ["SYNTHESIS"],
             [token for token in shlex.split(args.slang_options) if token not in slang_reset_ties.YOSYS_ONLY_OPTIONS],
-            {bit.path for bit in undriven},
+            {path for bit in undriven for path, _ in bit.names},
         )
         ties, untied = slang_reset_ties.connect_commands(undriven, values)
         if ties:
