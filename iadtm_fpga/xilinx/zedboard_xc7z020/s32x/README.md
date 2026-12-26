@@ -17,8 +17,8 @@ SD card. This page says what is different; the rest is there. It also runs plain
 | Top level | [`hdl/s32x_zedboard_top.sv`](hdl/s32x_zedboard_top.sv) (MMCM, PS7, MCLK) around [`hdl/s32x_zed_core.sv`](hdl/s32x_zed_core.sv), with the Mega Drive's [`md_ddr_cart`](../md/hdl/md_ddr_cart.sv) and [`md_vga_doubler`](../md/hdl/md_vga_doubler.sv) and the PS1's two-port PS wrapper, [`ps1_zedboard_ps7`](../ps1/hdl/ps1_zedboard_ps7.sv) |
 | Constraints | [`syn/s32x_zedboard.xdc`](syn/s32x_zedboard.xdc) |
 | Clocks | As the Mega Drive: one MMCM, 53.693182 MHz for the whole console and 26.846591 MHz for the codec. The SH-2s run on the master clock, 3 of every 7 clocks (23.011 MHz) |
-| Resources | 46,684 LUTs (88%), 13,097 slices (98%), 22,216 registers (21%), 133 of 140 block RAM tiles (95%), 16 DSPs (2026-12-22, with the DREQ FIFO in flip-flops and its debug counters; 45,837 LUTs with the SCI on 2026-12-20, CHANGELOG 6.10) |
-| Timing | Setup slack 0.125 ns, hold 0.035 ns at 53.69 MHz (2026-12-22, `XILINX_IMPL_EXPLORE=1`; the default directives missed by 0.069 ns), with the Mega Drive's multicycle paths and the SH-2s' 2-cycle ones (no two of their clocks in a row). Worst path: the master SH-2's fetch address to the cartridge's battery RAM. The slices are nearly all in use, so another build may miss by a little; `XILINX_IMPL_EXPLORE=1 make bit` tries harder |
+| Resources | 47,004 LUTs (88%), 13,220 slices (99%), 22,730 registers (21%), 133 of 140 block RAM tiles (95%), 16 DSPs (2026-12-25, CHANGELOG 7.90, with the SD save write-back; 46,684 LUTs before it on 2026-12-22; 45,837 LUTs with the SCI on 2026-12-20, CHANGELOG 6.10) |
+| Timing | Setup slack 0.003 ns, hold 0.035 ns at 53.69 MHz (2026-12-25, CHANGELOG 7.90, `XILINX_IMPL_EXPLORE=1`; 0.125 ns on 2026-12-22), with the Mega Drive's multicycle paths and the SH-2s' 2-cycle ones (no two of their clocks in a row). Worst path: the master SH-2's fetch address to the SH-2 bus's ready flag, then to the cartridge's battery RAM. The slices are nearly all in use, so another build may miss by a little; `XILINX_IMPL_EXPLORE=1 make bit` tries harder, and the placer seed moves timing too |
 
 ## Build and run
 
