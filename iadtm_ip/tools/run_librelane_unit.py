@@ -14,6 +14,7 @@ import sys
 
 import librelane_clocks
 import slang_reset_ties
+import slang_rom_init
 
 
 def parse_args() -> argparse.Namespace:
@@ -192,6 +193,18 @@ def main() -> int:
         for bit in untied:
             print(f"[LibreLane] WARNING: {bit.path} [{bit.index}] has no driver and no constant reset value",
                   flush=True)
+
+    # BUG-105: read_slang drops $readmemh and $readmemb. Put the files' words into the netlist.
+    include_dirs = [path for path in includes if path.is_dir()]
+    if slang_rom_init.may_load(sources, include_dirs):
+        loads = slang_rom_init.find_loads(
+            sources, include_dirs, args.top, ["SYNTHESIS"],
+            [token for token in shlex.split(args.slang_options) if token not in slang_reset_ties.YOSYS_ONLY_OPTIONS],
+        )
+        blocks, messages = slang_rom_init.initial_blocks(design_json, loads, design_dir)
+        slang_rom_init.insert_blocks(normalized_verilog, blocks)
+        for message in messages:
+            print(f"[LibreLane] {message}", flush=True)
 
     elaborated = json.loads(design_json.read_text())
     ports = elaborated.get("modules", {}).get(args.top, {}).get("ports", {})

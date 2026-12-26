@@ -217,24 +217,20 @@ def _bits_of(value, width: int) -> str | None:
     return text[-width:]
 
 
-def reset_values(
+def elaborate(
     sources: list[Path],
     includes: list[Path],
     top: str,
     defines: list[str],
     extra_options: list[str],
-    wanted_paths: set[str],
-) -> dict[str, dict[int, str]]:
-    """For each wanted variable, the reset value of each bit an asynchronous reset assigns.
-
-    Returns {hierarchical path: {bit: '0' | '1' | 'x'}}. Only constant reset values are kept.
-    """
+    purpose: str,
+):
+    """The design elaborated by pyslang. ``purpose`` starts the message when pyslang is missing."""
     try:
         import pyslang as ps
     except ImportError as error:
         raise SystemExit(
-            "read_slang left register bits undriven (BUG-091); tying them to their reset value "
-            "needs pyslang in the Python that runs this script (pip install pyslang)"
+            f"{purpose} needs pyslang in the Python that runs this script (pip install pyslang)"
         ) from error
 
     driver = ps.driver.Driver()
@@ -250,7 +246,26 @@ def reset_values(
         raise SystemExit("pyslang could not parse its command line")
     if not driver.processOptions() or not driver.parseAllSources():
         raise SystemExit("pyslang could not read the sources")
-    compilation = driver.createCompilation()
+    return driver.createCompilation()
+
+
+def reset_values(
+    sources: list[Path],
+    includes: list[Path],
+    top: str,
+    defines: list[str],
+    extra_options: list[str],
+    wanted_paths: set[str],
+) -> dict[str, dict[int, str]]:
+    """For each wanted variable, the reset value of each bit an asynchronous reset assigns.
+
+    Returns {hierarchical path: {bit: '0' | '1' | 'x'}}. Only constant reset values are kept.
+    """
+    compilation = elaborate(
+        sources, includes, top, defines, extra_options,
+        "read_slang left register bits undriven (BUG-091); tying them to their reset value",
+    )
+    import pyslang as ps
 
     values: dict[str, dict[int, str]] = {}
 

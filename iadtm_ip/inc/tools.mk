@@ -242,6 +242,8 @@ LIBRELANE_YOSYS_WRAPPER ?= /NAS/asic_libs/librelane/bin/pyosys-wrapper
 # front ends drop a register assigned only at reset and leave its bits undriven (BUG-091);
 # run_librelane_unit.py then ties them to their reset value, found with pyslang, which
 # must be installed in LIBRELANE_PYTHON (pip install pyslang).
+# slang also drops $$readmemh and $$readmemb without a message (BUG-105): the runner puts the
+# files' words into the netlist, and stops if a file is missing or cannot be carried over.
 LIBRELANE_PREPROCESS_YOSYS ?= /NAS/tools/openroad/tools/install/yosys/bin/yosys
 LIBRELANE_OPENROAD ?= /NAS/tools/openroad/tools/install/OpenROAD/bin/openroad
 LIBRELANE_RUNTIME_LIB_DIR ?= /NAS/tools/openroad/dependencies/lib64
