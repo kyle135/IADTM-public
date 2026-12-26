@@ -10,7 +10,9 @@ scan server: one DR scan carries the batch in, the next ones read back TDO.
     ejtag_bridge.py --port 44853 --sim 127.0.0.1:44860   the Verilator bench (scan_server.cpp)
     ejtag_bridge.py --port 44853 --xsdb                  the board, through Vivado's xsdb and
                                                          hw_server (host/ejtag_xsdb.tcl)
-    ejtag_bridge.py --port 44853 --server 'CMD ...'      any scan server on stdin/stdout
+    ejtag_bridge.py --port 44853 --server 'CMD ...'      any scan server on stdin/stdout, such as
+                                                         OpenOCD with a Digilent FT232H cable
+                                                         (host/ejtag_openocd.tcl)
 
 Scan servers speak lines: "S <hex>" shifts the bits (bit 0 first) and answers "R <hex>",
 the bits captured; "Q" quits. A board server prints "READY ..." first.

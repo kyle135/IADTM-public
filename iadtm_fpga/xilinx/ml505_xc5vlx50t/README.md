@@ -597,6 +597,16 @@ HW_SERVER_URL=TCP:<host>:3121 python3 host/ejtag_bridge.py --port 44853 --xsdb
 OCD_PORT=44853 openocd -f ../../../iadtm_ip/units/cpu/mips32_1/hvl/ocd/mips32_1.cfg
 ```
 
+With a Digilent FT232H cable (JTAG-HS2 or JTAG-SMT2) no `hw_server` is needed: an OpenOCD
+built with the `ftdi` adapter carries the scans (`host/ejtag_openocd.tcl`). Load the bitstream
+with `make program-hs2` or `djtgcfg prog -d JtagSmt2 -i 4 -f build/ml505.bit`, then start the
+bridge from this directory, and OpenOCD as in step 2:
+
+```bash
+python3 host/ejtag_bridge.py --port 44853 \
+    --server 'openocd -f ml505_openocd.cfg -f host/ejtag_openocd.tcl'
+```
+
 Then (`telnet localhost 4444`) `halt`, `reg`, `mdw 0xbfc00000 8` and so on. For a full
 check, stop that OpenOCD, start the bridge again (it serves one connection), and add the
 board's script:
