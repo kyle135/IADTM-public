@@ -29,7 +29,7 @@ block-beta
     SI_TITLE["symbol_interface"]
     SI_MAP["I/Q → 3-bit\nWaveform Code"]
     SI_FIFO["Async FIFO\n128-deep CDC"]
-    SI_BUF["axis_register\nSkid Buffer"]
+    SI_BUF["Symbol Prefetch\n(one ahead)"]
   end
 
   block:PA:1
@@ -71,7 +71,7 @@ block-beta
 | Module | File | Description |
 |---|---|---|
 | `non_commensurate_sample_mapper` | [hdl/dds.sv](hdl/dds.sv) | Top-level: instantiates and wires the three sub-modules |
-| `symbol_interface` | [hdl/symbol_interface.sv](hdl/symbol_interface.sv) | Cross-clock-domain symbol interface; maps I/Q chips to 3-bit waveform codes via async FIFO and AXI-Stream skid buffer |
+| `symbol_interface` | [hdl/symbol_interface.sv](hdl/symbol_interface.sv) | Cross-clock-domain symbol interface; maps I/Q chips to 3-bit waveform codes via an async FIFO, and fetches one symbol ahead for the wave mux |
 | `phase_accumulator` | [hdl/phase_accumulator.sv](hdl/phase_accumulator.sv) | 16 parallel 48-bit phase accumulators producing 12-bit LUT indices each clock |
 | `wave_mux` | [hdl/wave_mux.sv](hdl/wave_mux.sv) | 8-waveform ROM LUT lookup, wave-counting chip-transition detection, and final JESD sample muxing |
 | `NonCommensurateSampleMapperHDL_pkg` | [hdl/dds_hdl_pkg.sv](hdl/dds_hdl_pkg.sv) | Auto-generated package with computed JESD/GPS/DSP constants |
@@ -81,7 +81,7 @@ block-beta
 | Module | Source | Usage |
 |---|---|---|
 | `AsynchronousFIFO` | Workspace IP (`units/FIFO/AsynchronousFIFO`) | Symbol clock-to-frame-clock domain crossing in `symbol_interface` |
-| `axis_register` | Third-party IP (Alex Forencich verilog-axis) | AXI-Stream skid-buffer pipeline registers in `symbol_interface` and `wave_mux` |
+| `axis_register` | Third-party IP (Alex Forencich verilog-axis) | AXI-Stream pipeline register in `wave_mux`; replaced by the in-tree `axis_buffer` |
 
 ## Signal Description
 
@@ -110,7 +110,7 @@ block-beta
 | `axis_sym_i_ena` | Input | 1 | Enable I-channel symbol transmission (P-code XOR LNAV) |
 | `axis_sym_i_ready` | Output | 1 | Backpressure: target ready to accept I symbol |
 | `axis_sym_i_valid` | Input | 1 | I symbol is valid on this clock |
-| `axis_sym_i_sop` | Input | 1 | Start of packet (first chip of epoch) |
+| `axis_sym_i_sop` | Input | 1 | Start of packet: the symbol accepted with it is the first chip of the epoch (see [Start of Packet](#start-of-packet)) |
 | `axis_sym_i_data` | Input | 1 | I symbol value (1 bit per chip) |
 
 ### AXI-Stream Quadrature Symbol Input
@@ -120,7 +120,7 @@ block-beta
 | `axis_sym_q_ena` | Input | 1 | Enable Q-channel symbol transmission (C/A XOR LNAV) |
 | `axis_sym_q_ready` | Output | 1 | Backpressure: target ready to accept Q symbol |
 | `axis_sym_q_valid` | Input | 1 | Q symbol is valid on this clock |
-| `axis_sym_q_sop` | Input | 1 | Start of packet |
+| `axis_sym_q_sop` | Input | 1 | Start of packet; either channel's marker is enough |
 | `axis_sym_q_strobe` | Input | 1 | Q symbol rate strobe (1/10th of I rate for C/A code) |
 | `axis_sym_q_data` | Input | 1 | Q symbol value (1 bit per chip) |
 
@@ -130,7 +130,7 @@ block-beta
 |---|---|---|---|
 | `axis_fc_ready` | Input | 1 | JESD SerDes is ready to accept a frame |
 | `axis_fc_valid` | Output | 1 | Output frame is valid |
-| `axis_fc_sop` | Output | 1 | Start of packet indicator |
+| `axis_fc_sop` | Output | 1 | High for one frame per packet: the frame in which its first symbol starts |
 | `axis_fc_data` | Output | 256 | 16 x 16-bit time-interleaved samples (`J_FCbps` bits) |
 
 ## Waveform Encoding
@@ -243,7 +243,7 @@ Eight pre-computed waveform ROMs (4,096 entries x 16 bits each) are loaded at el
 
 ### Clock Domain Crossing
 
-Symbol data arrives at the 200 MHz symbol clock and must be consumed at the 375 MHz frame clock. The `symbol_interface` uses a 128-deep `AsynchronousFIFO` (gray-code pointers) to safely cross clock domains, followed by an `axis_register` skid buffer to decouple combinational timing from the downstream pipeline.
+Symbol data arrives at the 200 MHz symbol clock and must be consumed at the 375 MHz frame clock. The `symbol_interface` uses a 128-deep `AsynchronousFIFO` (gray-code pointers) to safely cross clock domains, and fetches one symbol ahead on the frame clock. At a chip boundary the wave mux moves to that symbol; if none has arrived, the current symbol is repeated for another chip. Nothing is accepted (`axis_sym_*_ready` is low) until the FIFO is out of reset, three symbol clocks after `arm` rises.
 
 ```mermaid
 flowchart LR
@@ -263,14 +263,20 @@ flowchart LR
 
     subgraph FC_CLK ["Frame Clock Domain — 375 MHz"]
         direction TB
-        RD_FIFO["FIFO Read\nFSM"] --> CURR_NEXT["curr_symbol\nnext_symbol\nRegisters"]
-        CURR_NEXT --> SKID["axis_register\nSkid Buffer"]
-        SKID --> OUT["axis_fc_s_curr\naxis_fc_s_next\nto wave_mux"]
+        RD_FIFO["FIFO Read\nPrefetch"] --> CURR_NEXT["curr_symbol\nnext_symbol\nRegisters"]
+        CURR_NEXT --> OUT["axis_fc_s_curr\naxis_fc_s_next\nto wave_mux"]
     end
 
     WR_FIFO --> ASYNC_FIFO
     ASYNC_FIFO --> RD_FIFO
 ```
+
+### Start of Packet
+
+- The symbol accepted in the same clock as `axis_sym_i_sop` or `axis_sym_q_sop` is the first symbol of the packet. It is transmitted like any other.
+- A marker raised while ready is high but no I symbol is valid is kept for the next symbol.
+- `axis_fc_sop` is high for one accepted frame per packet. The chip boundary usually falls inside that frame, so its first samples can still belong to the previous symbol.
+- In tone mode every symbol clock writes a tone symbol, and a marker goes with the one written in its clock.
 
 ## Pipeline Stages
 
@@ -355,6 +361,7 @@ dds/
 │   └── wave_mux.sv                             # LUT ROM, wave counting, JESD muxing
 ├── hvl/
 │   ├── dds_tb.sv                              # GPS-vector testbench (external vectors required)
+│   ├── dds_packet_tb.sv                       # Symbol-mode samples and start-of-packet check
 │   ├── dds_smoke_tb.sv                        # Bounded tone-mode integration smoke test
 │   └── wave_mux_tb.sv                         # Standalone waveform-table/mux checks
 ├── inc/
@@ -396,6 +403,7 @@ This regenerates:
 make generate        # Full build + simulation with log capture
 make validate_tones  # Post-sim waveform validation (generates .png plots)
 make verilator_all   # Bounded tone-mode DDS integration smoke test
+make verilator_dds_packet # Symbol mode: every symbol once and in order, start-of-packet marker
 make verilator_wave_mux_check # Standalone waveform selection and LUT check
 make clean           # Remove build artifacts
 ```

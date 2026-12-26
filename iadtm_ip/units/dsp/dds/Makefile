@@ -65,7 +65,7 @@ validate_tones:
 	-rm -rf *.png
 	python3 ./doc/validate_waves.py
 
-.PHONY: clean xilinx_all generate validate_tones verilator_wave_mux_check verilator_dds_smoke
+.PHONY: clean xilinx_all generate validate_tones verilator_wave_mux_check verilator_dds_smoke verilator_dds_packet
 
 verilator_wave_mux_check:
 	$(VERILATOR) --binary --timing -Wno-fatal --top-module wave_mux_tb \
@@ -79,5 +79,13 @@ verilator_dds_smoke:
 		--Mdir obj_dir_dds_smoke -o Vdds_smoke_tb \
 		$(VERILOG_HDL_FILES) hvl/dds_smoke_tb.sv
 	./obj_dir_dds_smoke/Vdds_smoke_tb
+
+# Symbol mode and the start-of-packet marker
+verilator_dds_packet:
+	$(VERILATOR) --binary --timing -Wno-fatal --top-module dds_packet_tb \
+		-I$(VERILOG_HDL_INCLUDE) -I$(VERILOG_HVL_INCLUDE) \
+		--Mdir obj_dir_dds_packet -o Vdds_packet_tb \
+		$(VERILOG_HDL_FILES) hvl/dds_packet_tb.sv
+	./obj_dir_dds_packet/Vdds_packet_tb
 
 verilator_all: .verilator.simulate.timestamp

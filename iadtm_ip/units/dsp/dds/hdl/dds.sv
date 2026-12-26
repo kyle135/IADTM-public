@@ -144,6 +144,7 @@ module non_commensurate_sample_mapper
     wire [        2:0] axis_fc_s_curr;
     wire [        2:0] axis_fc_s_next;
     // AXI-Stream Frame Clock Phases
+    wire               axis_fc_ready_w;
     wire               axis_fc_valid_w;
     wire               axis_fc_sop_w;
     wire [J_FCbps-1:0] axis_fc_data_w;
@@ -163,10 +164,20 @@ module non_commensurate_sample_mapper
     end
     endgenerate
 
-    always_ff @(posedge axis_fc_clk) begin
-        axis_fc_sop   <= axis_fc_sop_w;
-        axis_fc_valid <= axis_fc_valid_w;
-        axis_fc_data  <= axis_fc_data_w;
+    // A frame stays on the output until axis_fc_ready takes it
+    assign axis_fc_ready_w = ~axis_fc_valid | axis_fc_ready;
+
+    always_ff @(posedge axis_fc_clk, posedge axis_fc_rst) begin
+        if (axis_fc_rst) begin
+            axis_fc_sop   <= 1'b0;
+            axis_fc_valid <= 1'b0;
+            axis_fc_data  <= {J_FCbps{1'b0}};
+        end
+        else if (axis_fc_ready_w) begin
+            axis_fc_sop   <= axis_fc_sop_w & axis_fc_valid_w;
+            axis_fc_valid <= axis_fc_valid_w;
+            axis_fc_data  <= axis_fc_data_w;
+        end
     end
 
     //---------------------------------------------------------------------------------------------
@@ -289,7 +300,7 @@ module non_commensurate_sample_mapper
         //----------------------------------------------//-----------------------------------------
         // SerDes Interface                             // Direciton, Size & Descriptions
         //----------------------------------------------//-----------------------------------------
-        .axis_fc_ready        ( axis_fc_ready        ), // [I][ 1] AXI-Stream JESD Frame Target is Ready
+        .axis_fc_ready        ( axis_fc_ready_w      ), // [I][ 1] AXI-Stream JESD Frame Target is Ready
         .axis_fc_valid        ( axis_fc_valid_w      ), // [O][ 1] AXI-Stream JESD Frame Symbols are Valid
         .axis_fc_sop          ( axis_fc_sop_w        ), // [O][ 1] AXI-Stream JESD Frame Start of Packet
         .axis_fc_data         ( axis_fc_data_w       ));// [O][J_S*J_Np]

@@ -12,7 +12,7 @@ DDS_HVL_DIRECTORY  := $(abspath $(DDS_DIRECTORY)/hvl)
 DDS_HVL_INCLUDE    := $(abspath $(DDS_DIRECTORY)/inc)
 #----------------------------------------------------------------------------------------
 # Cross-unit dependencies. symbol_interface.sv instantiates fifo_asynchronous
-# and axis_buffer directly; pull in their filelists so the HDL ships with dds.
+# and wave_mux.sv axis_buffer; pull in their filelists so the HDL ships with dds.
 include $(IADTM_IP_DIRECTORY)/units/fifo/fifo_asynchronous/inc/fifo_asynchronous_filelist.mk
 include $(IADTM_IP_DIRECTORY)/units/axis/axis_buffer/inc/axis_buffer_filelist.mk
 #----------------------------------------------------------------------------------------

@@ -38,11 +38,11 @@ module symbol_interface
     //---------------------------------------------//----------------------------------------------
     input  wire             axis_fc_clk,           // AXI-Stream Clock
     input  wire             axis_fc_rst,           // AXI-Stream Reset (Active-High)
-    output wire             axis_fc_s_sop,         // AXI-Stream Start of Packet
-    input  wire             axis_fc_s_ready,       // AXI-Stream Ready
-    output wire             axis_fc_s_valid,       // AXI-Stream Valid
-    output reg [       2:0] axis_fc_s_curr,        // AXI-Stream Current Data
-    output reg [       2:0] axis_fc_s_next         // AXI-Stream Next Data
+    output reg              axis_fc_s_sop,         // axis_fc_s_next is the first symbol of a packet
+    input  wire             axis_fc_s_ready,       // Chip boundary: the wave mux moves to axis_fc_s_next
+    output reg              axis_fc_s_valid,       // axis_fc_s_next is a symbol that has not been played
+    output reg [       2:0] axis_fc_s_curr,        // Symbol being played, two clocks after its boundary
+    output reg [       2:0] axis_fc_s_next         // Symbol after the boundary (the same one if none waits)
 );
 
     //---------------------------------------------------------------------------------------------
@@ -58,18 +58,20 @@ module symbol_interface
     localparam bit [2:0] NSIN_PCOS = 3'b001;       // -SIN +COS GPS Waveform
     localparam bit [2:0] PSIN_NCOS = 3'b010;       // +SIN -COS GPS Waveform
     localparam bit [2:0] NSIN_NCOS = 3'b000;       // -SIN -COS GPS Waveform
-    localparam int SW  = 3;                        // Symbol Width
-    localparam int SBW = 2*SW;                     // FIFO Width
     
     //---------------------------------------------------------------------------------------------
     // Local Nets
     //---------------------------------------------------------------------------------------------
     // Symbols                                     //----------------------------------------------
-    reg               axis_fc_fifo_s_next_valid;   // AXI-Stream FIFO Next Valid
-    reg               axis_fc_fifo_s_curr_valid;   // AXI-Stream FIFO Current Valid
-    reg  [    SW-1:0] axis_fc_fifo_s_curr;         // AXI-Stream FIFO Current Data
-    reg  [    SW-1:0] axis_fc_fifo_s_next;         // AXI-Stream FIFO Next Data
     reg               axis_sym_q_data_r;           // Q Symbol (registered)
+    reg               axis_sym_sop_r;              // Marker seen without a symbol: goes with the next one
+    wire              axis_sym_sop;                // The symbol accepted now is the first of a packet
+    wire              axis_sym_q_new;              // A new Q Symbol arrives
+    wire              axis_sym_q_now;              // Q Symbol for the I Symbol accepted now
+    wire              axis_sym_ready;              // Symbols are accepted
+    reg  [       2:0] symbol_c;                    // Waveform code of the symbol accepted now
+    reg  [       2:0] symbol_curr;                 // Symbol being played
+    reg               playing;                     // The first symbol has started
     reg               tone_enable_r;               // Registered Tone Enable
     reg  [       1:0] tone_select_r;               // Registered Tone Select
     // FIFO Write Interface                        //----------------------------------------------
@@ -77,48 +79,43 @@ module symbol_interface
     reg               fifo_wvalid_r;               // Write Enable
     reg  [       3:0] fifo_wdata;                  // Data to be pushed into FIFO
     reg               fifo_wvalid;                 // Write Enable
-    wire              fifo_wvalid_c;               // Write Enable
-    wire              fifo_full;                   // FIFO is full
     wire              fifo_almost_full;            // FIFO is almost full (Based on Watermark)
-    wire              fifo_not_full;               // FIFO is full
     // FIFO Read Interface                         //----------------------------------------------
-    reg               fifo_rvalid;                 // Read from FIFO
+    wire              fifo_rena;                   // Read from FIFO
+    reg               fifo_rvalid;                 // fifo_rdata is the word read in the previous clock
     wire [       3:0] fifo_rdata;                  // Data read from FIFO
     wire              fifo_empty;                  // FIFO is empty
-    wire              fifo_not_empty;              // FIFO is not empty
-    // AXI-Stream Buffer Inputs                    //----------------------------------------------
-    wire              axis_fc_fifo_s_ready;        // AXI-Stream FIFO Ready
-    reg               axis_fc_fifo_s_valid;        // AXI-Stream FIFO Valid
-    reg               axis_fc_fifo_s_sop;          // AXI-Stream FIFO Start of Packet
-    wire [   SBW-1:0] axis_fc_fifo_s_data;         // AXI-Stream FIFO Data
-    // AXI-Stream Buffer Outputs                   //----------------------------------------------
-    wire [   SBW-1:0] axis_fc_s_data;              // AXI-Stream Data
-    wire [       6:0] axis_fc_s_data_w;            // AXI-Stream Data Width
-    wire              axis_sym_sop;                // AXI-Stream Start of Packet
     // FIFO Controls
-    reg               fifo_rrst, fifo_rrst_r1, fifo_rrst_r2;
+    reg               arm_fc_r1, arm_fc;           // Arm in the frame clock domain
+    reg               fifo_rrst_n;                 // The FIFO's read side is emptied while not armed
+    reg               fifo_wopen;                  // The FIFO's write side is out of reset
     reg               fifo_wrst, fifo_wrst_r1, fifo_wrst_r2;
 
     //---------------------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
     //---------------------------------------------------------------------------------------------
-    assign fifo_not_full       = ~fifo_full;
-    assign fifo_not_empty      = ~fifo_empty;
-    assign axis_fc_s_sop       = axis_fc_s_data_w[6];
-    assign axis_fc_fifo_s_data = {axis_fc_fifo_s_curr, axis_fc_fifo_s_next};
-    assign axis_sym_sop        = axis_sym_q_sop | axis_sym_i_sop;
-    assign axis_sym_i_ready    = arm & ~fifo_almost_full;
-    assign axis_sym_q_ready    = arm & ~fifo_almost_full;
-    assign fifo_wvalid_c       = arm & (axis_sym_q_valid | axis_sym_i_valid) & ~fifo_almost_full;
+    // The FIFO is still held in reset for three clocks after arm rises. Nothing is accepted
+    // until it is out of reset, or the first symbols of the transmission would be lost.
+    assign axis_sym_ready      = arm & fifo_wopen & ~fifo_almost_full;
+    assign axis_sym_i_ready    = axis_sym_ready;
+    assign axis_sym_q_ready    = axis_sym_ready;
+    assign axis_sym_sop        = axis_sym_q_sop | axis_sym_i_sop | axis_sym_sop_r;
+    assign axis_sym_q_new      = axis_sym_q_valid & axis_sym_q_strobe;
+    assign axis_sym_q_now      = axis_sym_q_new ? axis_sym_q_data : axis_sym_q_data_r;
+
+    // Symbol/Waveform Mapings
+    always @* begin
+        case ({axis_sym_i_ena, axis_sym_q_ena})
+            2'b10:   symbol_c = axis_sym_i_data ? PSIN : NSIN;
+            2'b01:   symbol_c = axis_sym_q_now  ? PCOS : NCOS;
+            // PSIN_PCOS, PSIN_NCOS, NSIN_PCOS, NSIN_NCOS
+            default: symbol_c = {1'b0, axis_sym_i_data, axis_sym_q_now};
+        endcase
+    end
 
     //---------------------------------------------------------------------------------------------
     // Syncnronous Logic
     //---------------------------------------------------------------------------------------------
-    always @* begin
-        axis_fc_s_curr = axis_fc_s_data_w[5:3];
-        axis_fc_s_next = axis_fc_s_data_w[2:0];
-    end
-
     // Flopping to reduce combinational/routing delay for modulated output in tne next syncnronous block
     always_ff @(posedge axis_sym_clk, posedge axis_sym_rst) begin
         if (axis_sym_rst) begin
@@ -153,75 +150,42 @@ module symbol_interface
     //  '------------------------'            | /
     //                                        |/
 
-    always @(posedge axis_sym_clk, posedge axis_sym_rst) begin
+    // The symbol accepted together with the start-of-packet marker is the first symbol of the
+    // packet: it is written like any other, with bit 3 set. A marker raised while no symbol is
+    // valid is kept for the next symbol.
+    always_ff @(posedge axis_sym_clk, posedge axis_sym_rst) begin
         if (axis_sym_rst) begin
-            // P Interface
             axis_sym_q_data_r     <= 1'b0;
-            // FIFO Interface
+            axis_sym_sop_r        <= 1'b0;
             fifo_wvalid_r         <= 1'b0;
             fifo_wdata_r          <= 4'd0;
         end
         // We are transmitting tones. We assert ready even though
         // we aren't pulling from the I or Q AXI-Stream.
-        else if (arm & ~fifo_almost_full &  tone_enable_r) begin
+        else if (axis_sym_ready & tone_enable_r) begin
+            axis_sym_sop_r        <= 1'b0;
             fifo_wvalid_r         <= 1'b1;
             fifo_wdata_r          <= {axis_sym_sop, 1'b1, tone_select_r};
         end
-        // If we are not transmitting tones, we check to see if there
-        // is room in the FIFO's.
-        else if (arm &  ~fifo_almost_full & ~tone_enable_r & ~axis_sym_q_sop & ~axis_sym_i_sop) begin
-            // If there is a Q symbol (1/10'the the frequency of I Symbols) we 
-            // capture this Q for use against the next 9 I's after this one.
-            if      (axis_sym_i_valid &  axis_sym_q_valid & axis_sym_q_strobe) begin
-                axis_sym_q_data_r   <= axis_sym_q_data;
-                fifo_wvalid_r       <= 1'b1;
-                // Symbol/Waveform Mapings
-                // PSIN      100      // +SIN Test Tone
-                if      ( axis_sym_i_ena & ~axis_sym_q_ena &  axis_sym_i_data  ) fifo_wdata_r <= {1'b0, PSIN};
-                // NSIN      101      // -SIN Test Tone
-                else if ( axis_sym_i_ena & ~axis_sym_q_ena & ~axis_sym_i_data  ) fifo_wdata_r <= {1'b0, NSIN};
-                // PCOS      110      // +COS Test Tone
-                else if (~axis_sym_i_ena &  axis_sym_q_ena &  axis_sym_q_data  ) fifo_wdata_r <= {1'b0, PCOS};
-                // NCOS      111      // -COS Test Tone
-                else if (~axis_sym_i_ena &  axis_sym_q_ena & ~axis_sym_q_data  ) fifo_wdata_r <= {1'b0, NCOS}; 
-                // PSIN_PCOS 011      // +SIN +COS GPS Waveform
-                // NSIN_PCOS 001      // -SIN +COS GPS Waveform
-                // PSIN_NCOS 010      // +SIN -COS GPS Waveform
-                // NSIN_NCOS 000      // -SIN -COS GPS Waveform
-                else                                                             fifo_wdata_r <= {1'b0, 1'b0, axis_sym_i_data, axis_sym_q_data  };
-            end
-            // If this is the other 9 I's Symbols or if we don't have a Q this 
-            // pushes the regstered Q Symbol (0 if no C/A) and the current Q.
-            else if (axis_sym_i_valid & ~axis_sym_q_valid) begin
-                fifo_wvalid_r       <= 1'b1;
-                // Symbol/Waveform Mapings
-                // PSIN      100      // +SIN Test Tone
-                if      ( axis_sym_i_ena & ~axis_sym_q_ena &  axis_sym_i_data  ) fifo_wdata_r <= {1'b0, PSIN};
-                // NSIN      101      // -SIN Test Tone
-                else if ( axis_sym_i_ena & ~axis_sym_q_ena & ~axis_sym_i_data  ) fifo_wdata_r <= {1'b0, NSIN};
-                // PCOS      110      // +COS Test Tone
-                else if (~axis_sym_i_ena &  axis_sym_q_ena &  axis_sym_q_data_r) fifo_wdata_r <= {1'b0, PCOS};
-                // NCOS      111      // -COS Test Tone              
-                else if (~axis_sym_i_ena &  axis_sym_q_ena & ~axis_sym_q_data_r) fifo_wdata_r <= {1'b0, NCOS};
-                // PSIN_PCOS 011      // +SIN +COS GPS Waveform
-                // NSIN_PCOS 001      // -SIN +COS GPS Waveform
-                // PSIN_NCOS 010      // +SIN -COS GPS Waveform
-                // NSIN_NCOS 000      // -SIN -COS GPS Waveform
-                else                                                             fifo_wdata_r <= {1'b0, 1'b0, axis_sym_i_data,  axis_sym_q_data_r};
-            end
-            else begin
-                fifo_wvalid_r       <= 1'b0;
+        // Every I symbol makes one waveform symbol. Q runs at 1/10th of the rate: a new Q
+        // symbol is captured and used for the I symbols that come without one.
+        else if (axis_sym_ready) begin
+            fifo_wvalid_r         <= axis_sym_i_valid;
+            axis_sym_sop_r        <= axis_sym_sop & ~axis_sym_i_valid;
+            if (axis_sym_i_valid) begin
+                axis_sym_q_data_r <= axis_sym_q_now;
+                fifo_wdata_r      <= {axis_sym_sop, symbol_c};
             end
         end
         else begin
-            // FIFO Interface
-            fifo_wvalid_r           <= 1'b0;
+            fifo_wvalid_r         <= 1'b0;
+            if (~arm) axis_sym_sop_r <= 1'b0;
         end
     end
 
     always @(posedge axis_sym_clk, posedge axis_sym_rst)
         if (axis_sym_rst) begin
-            fifo_wdata  <= 6'd0;
+            fifo_wdata  <= 4'd0;
             fifo_wvalid <= 1'd0;
         end
         else begin
@@ -234,11 +198,13 @@ module symbol_interface
             fifo_wrst_r2 <= 1'b1;
             fifo_wrst_r1 <= 1'b1;
             fifo_wrst    <= 1'b1;
+            fifo_wopen   <= 1'b0;
         end
         else begin
             fifo_wrst_r2 <= ~arm;
             fifo_wrst_r1 <= fifo_wrst_r2;
             fifo_wrst    <= fifo_wrst_r1;
+            fifo_wopen   <= ~fifo_wrst_r1;
         end
 
     //---------------------------------------------------------------------------------------------
@@ -261,68 +227,64 @@ module symbol_interface
     //       '-'-'-'-' |              '------'        '------'
     // ----------------'             axis_fc_s_next     axis_fc_s_curr
     //
-    always_ff @(posedge axis_fc_clk, posedge axis_fc_rst)
+    // One symbol is fetched ahead into axis_fc_s_next. In a clock with axis_fc_s_ready the wave
+    // mux takes the samples after the chip boundary from axis_fc_s_next. It picks the waveform
+    // for that whole frame by axis_fc_s_curr one clock later, so axis_fc_s_curr changes in the
+    // second clock after the boundary. If no symbol has arrived by then, axis_fc_s_next still
+    // equals the symbol being played, which is repeated for another chip.
+    assign fifo_rena = arm_fc & ~fifo_empty & ~fifo_rvalid & ~axis_fc_s_valid;
+
+    always_ff @(posedge axis_fc_clk, posedge axis_fc_rst) begin
         if (axis_fc_rst) begin
-            // AXI-Stream Frame Clock Symbol Interface
-            axis_fc_fifo_s_valid          <= 1'b0;
-            axis_fc_fifo_s_sop            <= 1'b0;
-            axis_fc_fifo_s_curr_valid     <= 1'b0;
-            axis_fc_fifo_s_curr           <= 3'b000;
-            axis_fc_fifo_s_next_valid     <= 1'b0;
-            axis_fc_fifo_s_next           <= 3'b000;
-            // FIFO Read Interface
-            fifo_rvalid                   <= 1'b0;
+            arm_fc_r1             <= 1'b0;
+            arm_fc                <= 1'b0;
+            fifo_rrst_n           <= 1'b0;
         end
-        // [Get the First Chip]
-        // So, if we are just starting out we can only know the current symbol.
-        // We get that before even starting to transmiter
-        else if (arm & axis_fc_s_ready & ~fifo_empty & ~axis_fc_fifo_s_curr_valid & ~axis_fc_fifo_s_next_valid) begin
-            axis_fc_fifo_s_curr_valid     <= 1'b1;
-            axis_fc_fifo_s_curr           <= fifo_rdata[2:0];        
-            // FIFO Read Interface
-            fifo_rvalid                   <= 1'b1;
+        else begin
+            arm_fc_r1             <= arm;
+            arm_fc                <= arm_fc_r1;
+            fifo_rrst_n           <= arm_fc_r1;
         end
-        else if (arm & axis_fc_s_ready & ~fifo_empty &  axis_fc_fifo_s_curr_valid & ~axis_fc_fifo_s_next_valid) begin
-            // AXI-Stream Frame Clock Symbol Interface
-            axis_fc_fifo_s_valid          <= 1'b1;
-            axis_fc_fifo_s_sop            <= 1'b0;
-            if (~axis_fc_fifo_s_next_valid) begin
-                axis_fc_fifo_s_next_valid <= 1'b1;
-                axis_fc_fifo_s_next       <= fifo_rdata[2:0];
+    end
+
+    always_ff @(posedge axis_fc_clk, posedge axis_fc_rst) begin
+        if (axis_fc_rst) begin
+            fifo_rvalid           <= 1'b0;
+            symbol_curr           <= 3'b000;
+            playing               <= 1'b0;
+            axis_fc_s_curr        <= 3'b000;
+            axis_fc_s_next        <= 3'b000;
+            axis_fc_s_sop         <= 1'b0;
+            axis_fc_s_valid       <= 1'b0;
+        end
+        else if (~arm_fc) begin
+            fifo_rvalid           <= 1'b0;
+            symbol_curr           <= 3'b000;
+            playing               <= 1'b0;
+            axis_fc_s_curr        <= 3'b000;
+            axis_fc_s_next        <= 3'b000;
+            axis_fc_s_sop         <= 1'b0;
+            axis_fc_s_valid       <= 1'b0;
+        end
+        else begin
+            fifo_rvalid           <= fifo_rena;
+            axis_fc_s_curr        <= symbol_curr;
+            if (axis_fc_s_ready & axis_fc_s_valid) begin
+                symbol_curr       <= axis_fc_s_next;
+                playing           <= 1'b1;
+                axis_fc_s_sop     <= 1'b0;
+                axis_fc_s_valid   <= 1'b0;
             end
-            // FIFO Read Interface
-            fifo_rvalid                   <= 1'b0;
+            else if (fifo_rvalid) begin
+                axis_fc_s_sop     <= fifo_rdata[3];
+                axis_fc_s_next    <= fifo_rdata[2:0];
+                axis_fc_s_valid   <= 1'b1;
+                // The wave mux changes waveform inside a frame only within a mode: I and Q
+                // (0xx), I only (10x) or Q only (11x). The idle code follows the first symbol.
+                if (~playing) symbol_curr <= {fifo_rdata[2], fifo_rdata[2] & fifo_rdata[1], 1'b0};
+            end
         end
-        // So, if we are at the end of the the chip we need to have the current we need to able to get the next chip.
-        else if (arm & axis_fc_s_ready & ~fifo_empty &  axis_fc_fifo_s_curr_valid &  axis_fc_fifo_s_next_valid) begin 
-            // AXI-Stream Frame Clock Symbol Interface
-            axis_fc_fifo_s_valid          <= 1'b1;
-            axis_fc_fifo_s_sop            <= 1'b0;
-            // Switch over to the next symbol.
-            axis_fc_fifo_s_curr           <= axis_fc_fifo_s_next;
-            axis_fc_fifo_s_next           <= fifo_rdata[2:0];
-            // FIFO Read Interface
-            fifo_rvalid                   <= 1'b1;
-        end 
-        else begin
-            // AXI-Stream Frame Clock Symbol Interface
-            axis_fc_fifo_s_valid          <= 1'b0;
-            axis_fc_fifo_s_sop            <= 1'b0;
-            // FIFO Read Interface
-            fifo_rvalid                   <= 1'b0;
-        end
-    
-        always_ff @(posedge axis_fc_clk, posedge axis_fc_rst)
-        if (axis_fc_rst) begin
-            fifo_rrst_r2 <= 1'b1;
-            fifo_rrst_r1 <= 1'b1;
-            fifo_rrst    <= 1'b1;
-        end
-        else begin
-            fifo_rrst_r2 <= ~arm & ~fifo_empty;
-            fifo_rrst_r1 <= fifo_rrst_r2;
-            fifo_rrst    <= fifo_rrst_r1;
-        end
+    end
 
     //---------------------------------------------------------------------------------------------
     // Module Instantiation
@@ -348,49 +310,17 @@ module symbol_interface
         .i_wrst_n      ( ~fifo_wrst           ), // [I][1] Inverted: dds drives active-HIGH
         .i_wena        ( fifo_wvalid          ), // [I][1] Write Enable
         .i_wdat        ( fifo_wdata           ), // [I][W] Data to be pushed into FIFO
-        .o_full        ( fifo_full            ), // [O][1] FIFO is full
+        .o_full        (                      ), // [O][1] FIFO is full
         .o_almost_full ( fifo_almost_full     ), // [O][1] FIFO is almost full (Based on Watermark)
         //---------------------------------------//------------------------------------------------
         // Read interface (rclk domain)          // Direction, Size & Descriptions
         //---------------------------------------//------------------------------------------------
         .i_rclk        ( axis_fc_clk          ), // [I][1] Core Clock
-        .i_rrst_n      ( ~fifo_rrst           ), // [I][1] Inverted: dds drives active-HIGH
-        .i_rena        ( fifo_rvalid          ), // [I][1] Read from FIFO
+        .i_rrst_n      ( fifo_rrst_n          ), // [I][1] Emptied while not armed
+        .i_rena        ( fifo_rena            ), // [I][1] Read from FIFO
         .o_rdat        ( fifo_rdata           ), // [O][W] Data read from FIFO
         .o_empty       ( fifo_empty           ), // [O][1] FIFO is empty
         .o_almost_empty(                      ));// [O][1] Unused
-
-    // The legacy external `axis_register` IP (with REG_TYPE=2 skid buffer)
-    // was replaced with the in-tree `axis_buffer`: parameter DATA_WIDTH maps
-    // to D, the reset is inverted from active-HIGH (dds convention) to
-    // active-LOW (`axis_rst_n`), and the s_axis_t*/m_axis_t* ports map onto
-    // axis_buffer's axis_in_*/axis_out_* names. axis_buffer is itself a
-    // 1-deep skid register slice, which matches the REG_TYPE=2 behaviour.
-    axis_buffer
-    #(  //---------------------------------------//------------------------------------------------
-        // Parameters                            // Descriptions
-        //---------------------------------------//------------------------------------------------
-        .D             ( 7                    )) // Width of AXI stream interfaces in bits
-    u_axis_buffer
-    (   //---------------------------------------//------------------------------------------------
-        // Global Inputs                         // Direction, Size & Descriptions
-        //---------------------------------------//------------------------------------------------
-        .axis_clk      ( axis_fc_clk          ), // [I][1] AXI-Stream JESD Frame Clock
-        .axis_rst_n     ( ~axis_fc_rst         ), // [I][1] Inverted: dds drives active-HIGH
-        //---------------------------------------//------------------------------------------------
-        // AXI Stream input                      // Direction, Size & Descriptions
-        //---------------------------------------//------------------------------------------------
-        .axis_in_ready ( axis_fc_fifo_s_ready ), // [O][1] AXI Stream Ready
-        .axis_in_valid ( axis_fc_fifo_s_valid ), // [I][1] AXI Stream Valid
-        .axis_in_data  ({axis_fc_fifo_s_sop,     // [I][1] AXI Stream Start of Packet
-                         axis_fc_fifo_s_next,    // [I][3] AXI Stream Next Symbol
-                         axis_fc_fifo_s_curr} ), // [I][3] AXI Stream Current Symbol
-        //---------------------------------------//------------------------------------------------
-        // AXI Stream output                     // Direction, Size & Descriptions
-        //---------------------------------------//------------------------------------------------
-        .axis_out_ready( axis_fc_s_ready      ), // [I][1] AXI Stream Ready
-        .axis_out_valid( axis_fc_s_valid      ), // [O][1] AXI Stream Valid
-        .axis_out_data ( axis_fc_s_data_w     ));// [O][7] AXI Stream Data
 
 endmodule : symbol_interface
 `default_nettype wire

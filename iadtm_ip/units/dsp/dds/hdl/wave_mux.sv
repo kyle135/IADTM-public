@@ -146,6 +146,8 @@ module wave_mux
     wire               axis_fc_prebuf_ready;      // AXI-Stream Prebuffer Ready
     reg                axis_fc_prebuf_valid;      // AXI-Stream Prebuffer Valid
     reg                axis_fc_prebuf_sop;        // AXI-Stream Prebuffer Start of Packet
+    reg                axis_fc_sop_r;             // The packet's first frame has not been taken yet
+    wire               axis_fc_prebuf_load;       // The prebuffer takes a new frame
     reg  [J_FCbps-1:0] axis_fc_prebuf_data;       // AXI-Stream Prebuffer Data
     wire [J_FCbps  :0] axis_fc_data_w;            // AXI-Stream Data Width
     reg  [  A_LAW-1:0] axis_fc_phase_prev;        // AXI-Stream Phase Previous
@@ -164,6 +166,7 @@ module wave_mux
     assign axis_fc_data     = axis_fc_data_w[J_FCbps-1:0];
     assign axis_fc_s_ready  = arm_w & wave_next[J_S-1];
     assign arm_w            = arm_r2;
+    assign axis_fc_prebuf_load = ~axis_fc_prebuf_valid | axis_fc_prebuf_ready;
 
     //---------------------------------------------------------------------------------------------
     // Synchronous Logic
@@ -492,6 +495,15 @@ module wave_mux
     endgenerate
 
 
+    // Start of packet: axis_fc_s_sop belongs to axis_fc_s_next, which starts inside the frame
+    // of the chip boundary. That one frame carries axis_fc_sop; its samples reach the output
+    // mux one clock after the boundary. The marker waits here if the sink is stalling.
+    always_ff @(posedge axis_fc_clk, posedge axis_fc_rst)
+        if      (axis_fc_rst)                                        axis_fc_sop_r <= 1'b0;
+        else if (~arm_w)                                             axis_fc_sop_r <= 1'b0;
+        else if (axis_fc_s_ready & axis_fc_s_valid & axis_fc_s_sop)  axis_fc_sop_r <= 1'b1;
+        else if (axis_fc_prebuf_load)                                axis_fc_sop_r <= 1'b0;
+
     always_ff @(posedge axis_fc_clk, posedge axis_fc_rst)
         if (axis_fc_rst) begin
             // JESD Interface
@@ -499,9 +511,9 @@ module wave_mux
             axis_fc_prebuf_valid <= 1'b0;
             axis_fc_prebuf_data  <= {J_FCbps{1'b0}};
         end
-        else if (arm_w & axis_fc_prebuf_ready) begin
+        else if (arm_w & axis_fc_prebuf_load) begin
             // JESD Interface
-            axis_fc_prebuf_sop   <= axis_fc_s_sop;
+            axis_fc_prebuf_sop   <= axis_fc_sop_r;
 	        axis_fc_prebuf_valid <= 1'b1;
             case (axis_fc_s_curr)
                 PSIN: axis_fc_prebuf_data <= axis_psin_data;
@@ -514,7 +526,7 @@ module wave_mux
                 NSIN_NCOS: axis_fc_prebuf_data <= axis_nsin_ncos_data;
             endcase
         end
-        else begin
+        else if (~arm_w) begin
             // JESD Interface
             axis_fc_prebuf_valid   <= 1'b0;
             axis_fc_prebuf_sop     <= 1'b0;
