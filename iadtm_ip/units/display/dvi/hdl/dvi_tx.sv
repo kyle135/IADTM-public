@@ -24,6 +24,8 @@
 //              clk_pixel cycles later (0: combinational from x/y; 1, the
 //              default: one register stage, and so on); sync and DE are
 //              delayed by the same amount inside, so they stay aligned.
+//              ENCODER_PIPELINE = 1 makes all three TMDS words one clk_pixel
+//              cycle later, colour, sync and DE alike.
 //
 //              clk_5x must be a real 5x clk_pixel (e.g. via a PLL/DCM/MMCM
 //              external to this module - not generated here, since that is
@@ -43,6 +45,7 @@ module dvi_tx
     parameter int V_SYNC     = 2,       // Vertical sync pulse width
     parameter int V_BP       = 33,      // Vertical back porch
     parameter int PIXEL_LATENCY = 1,    // clk_pixel cycles from pixel_x/y_o to red/green/blue_i
+    parameter bit ENCODER_PIPELINE = 1'b0, // 1 = two-clock TMDS encoders, for a faster clk_pixel
     parameter     TECHNOLOGY = "GENERIC" // "GENERIC" (portable), "SERIES7" (ODDR outputs) or "VIRTEX5" (OSERDES pair)
 )  (//----------------------------------//-----------------------------------------------
     // Global Signals                   // Descriptions
@@ -145,19 +148,19 @@ module dvi_tx
     endgenerate
 
     // Channel 2 (Red): control bits fixed 0,0 per DVI 1.0 table 3-2.
-    tmds_encoder u_tmds_red
+    tmds_encoder #( .PIPELINE ( ENCODER_PIPELINE ) ) u_tmds_red
     (   .clk  ( clk_pixel ), .rst_n ( rst_n ),
         .data ( red_i     ), .c0 ( 1'b0 ), .c1 ( 1'b0 ), .de ( w_de ),
         .tmds ( w_tmds_red ));
 
     // Channel 1 (Green): control bits fixed 0,0 per DVI 1.0 table 3-2.
-    tmds_encoder u_tmds_green
+    tmds_encoder #( .PIPELINE ( ENCODER_PIPELINE ) ) u_tmds_green
     (   .clk  ( clk_pixel ), .rst_n ( rst_n ),
         .data ( green_i   ), .c0 ( 1'b0 ), .c1 ( 1'b0 ), .de ( w_de ),
         .tmds ( w_tmds_green ));
 
     // Channel 0 (Blue): carries HSYNC (c0) and VSYNC (c1) per DVI 1.0 table 3-2.
-    tmds_encoder u_tmds_blue
+    tmds_encoder #( .PIPELINE ( ENCODER_PIPELINE ) ) u_tmds_blue
     (   .clk  ( clk_pixel ), .rst_n ( rst_n ),
         .data ( blue_i    ), .c0 ( w_hs ), .c1 ( w_vs ), .de ( w_de ),
         .tmds ( w_tmds_blue ));
@@ -208,13 +211,13 @@ module dvi_tx
             // output primitive) rather than relying on this for an actual
             // physical DVI/HDMI connector.
             assign tmds_clk_p     = w_ser_clk;
-            assign tmds_clk_n     = ~w_ser_clk;
+            assign tmds_clk_n     = w_ser_clk_n;
             assign tmds_data_p[0] = w_ser_blue;
-            assign tmds_data_n[0] = ~w_ser_blue;
+            assign tmds_data_n[0] = w_ser_blue_n;
             assign tmds_data_p[1] = w_ser_green;
-            assign tmds_data_n[1] = ~w_ser_green;
+            assign tmds_data_n[1] = w_ser_green_n;
             assign tmds_data_p[2] = w_ser_red;
-            assign tmds_data_n[2] = ~w_ser_red;
+            assign tmds_data_n[2] = w_ser_red_n;
         end
     endgenerate
 

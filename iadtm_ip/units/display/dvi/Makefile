@@ -7,6 +7,11 @@ IP_NAME    := display
 UNIT_NAME  := dvi
 TOP_NAME   := dvi_tx
 FPGA_SYNTH_TOP := $(TOP_NAME)
+# The TMDS encoder does not fit in one 10 ns clock at sky130's slow corner
+LIBRELANE_SLANG_OPTS := -G ENCODER_PIPELINE=1
+# Without this, timing repair can stop on ODB-0445: OpenROAD cannot undo a change to a clock
+# net that has the double-spacing rule
+LIBRELANE_CONFIG_OVERRIDES := CTS_APPLY_NDR=none
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk)
 TOPS              := tmds_encoder dvi_serializer dvi_tx

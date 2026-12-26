@@ -68,40 +68,48 @@ module dvi_serializer
             // Generic DDR-emulated serializer, indexed rather than shifted.
             //   - r_hold captures the full 10-bit tmds_word once per pixel period
             //     (at phase 4 -> 0 rollover).
-            //   - r_pair captures BOTH bits of the current phase's 2-bit group
-            //     {odd,even} = tmds_word[2*phase+1 -: 2] together, at a single
-            //     clk_5x posedge, using r_phase's value from BEFORE that same
-            //     edge (nonblocking-assignment semantics) - this deliberately
-            //     avoids driving the two DDR halves from two different clock
-            //     edges against a register that has already shifted out from
-            //     under the second one, which silently sends the wrong bit
-            //     pairing (caught by simulation while developing this module).
-            //   - serial_out then just level-muxes between the two already-
-            //     captured bits of r_pair by clk_5x, needing no further clocked
-            //     logic. This is a combinational, clock-level-selected mux, not
-            //     a true dual-edge-triggered DDR flip-flop - correct
-            //     functionally (verified in hvl/), but real hardware should
-            //     prefer a vendor ODDR primitive for the tightest output skew;
-            //     this GENERIC path targets portability and correctness first.
+            //   - serial_out is r_even while clk_5x is high and r_odd while it is low.
+            //     Each of the two registers changes only in the half period in which
+            //     the other one is selected: r_even on the falling edge, r_odd on the
+            //     rising edge. So neither bit moves while it is on the wire. (Until
+            //     2026-12-26 both changed on the rising edge, and the old even bit
+            //     showed for a clock-to-output delay.)
+            //   - Both take the group {odd,even} = r_hold[2*r_phase+1 -: 2], for the
+            //     same r_phase: the falling edge comes half a period before the
+            //     rising edge that steps it.
+            //   - serial_out_n has registers and a mux of its own, not an inverter behind
+            //     serial_out, so the two wires of the pair switch together.
+            //   - This is a clock-selected mux, not a DDR flip-flop; real hardware
+            //     should prefer a vendor ODDR primitive for the tightest skew.
             //-----------------------------------------------------------------------
             reg [2:0]  r_phase;          // 0..4, one pixel period = 5 clk_5x cycles
             reg [9:0]  r_hold;           // Captured once per pixel period
-            reg [1:0]  r_pair;           // {odd_bit, even_bit} for the current phase
+            reg        r_even;           // Bit sent while clk_5x is high
+            reg        r_odd;            // Bit sent while clk_5x is low
+            reg        r_even_n, r_odd_n; // Their inverses, for serial_out_n
+            reg [1:0]  w_pair;           // {odd_bit, even_bit} of the current phase
 
-            always @(posedge clk_5x or negedge rst_n) begin
+            always_comb begin
+                case (r_phase)
+                    3'd0:    w_pair = r_hold[1:0];
+                    3'd1:    w_pair = r_hold[3:2];
+                    3'd2:    w_pair = r_hold[5:4];
+                    3'd3:    w_pair = r_hold[7:6];
+                    default: w_pair = r_hold[9:8];
+                endcase
+            end
+
+            // No reset, which would make these slower: r_hold's reset clears them on the
+            // first clock
+            always_ff @(negedge clk_5x) {r_even, r_even_n} <= {w_pair[0], ~w_pair[0]};
+            always_ff @(posedge clk_5x) {r_odd,  r_odd_n}  <= {w_pair[1], ~w_pair[1]};
+
+            always_ff @(posedge clk_5x or negedge rst_n) begin
                 if (!rst_n) begin
                     r_phase <= 3'd0;
                     r_hold  <= 10'd0;
-                    r_pair  <= 2'd0;
                 end
                 else begin
-                    case (r_phase)
-                        3'd0: r_pair <= r_hold[1:0];
-                        3'd1: r_pair <= r_hold[3:2];
-                        3'd2: r_pair <= r_hold[5:4];
-                        3'd3: r_pair <= r_hold[7:6];
-                        default: r_pair <= r_hold[9:8];
-                    endcase
                     if (r_phase == 3'd4) begin
                         r_phase <= 3'd0;
                         r_hold  <= tmds_word; // reload for the next pixel period
@@ -112,8 +120,8 @@ module dvi_serializer
                 end
             end
 
-            assign serial_out   = clk_5x ? r_pair[0] : r_pair[1];
-            assign serial_out_n = ~serial_out;
+            assign serial_out   = clk_5x ? r_even   : r_odd;
+            assign serial_out_n = clk_5x ? r_even_n : r_odd_n;
         end
         else if (TECHNOLOGY == "SERIES7") begin : GEN_SERIES7
             //-----------------------------------------------------------------------

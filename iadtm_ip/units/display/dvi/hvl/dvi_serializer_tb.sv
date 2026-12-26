@@ -36,6 +36,12 @@ module dvi_serializer_tb;
         .serial_out_n ( serial_out_n )
     );
 
+    // The mux sends r_even while clk_5x is high and r_odd while it is low: a bit that
+    // changes while it is selected would be a glitch on the wire
+    integer moved = 0;
+    always @(u_dut.GEN_GENERIC.r_even) if (rst_n === 1'b1 &&  clk_5x) moved = moved + 1;
+    always @(u_dut.GEN_GENERIC.r_odd)  if (rst_n === 1'b1 && !clk_5x) moved = moved + 1;
+
     reg [9:0] captured;
     integer   i, errors, word_trial;
     integer   seed = 32'hFACEFEED;
@@ -65,6 +71,11 @@ module dvi_serializer_tb;
                 errors = errors + 1;
                 $display("MISMATCH trial=%0d sent=%03h captured=%03h", word_trial, tmds_word, captured);
             end
+        end
+
+        if (moved != 0) begin
+            errors = errors + 1;
+            $display("MISMATCH: a bit changed %0d times while it was on the wire", moved);
         end
 
         if (errors == 0)

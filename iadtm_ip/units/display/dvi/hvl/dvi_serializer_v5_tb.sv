@@ -15,8 +15,7 @@
 //              words. Each output's bits are recovered from the times of its
 //              transitions (one bit is half a clk_5x period), so a fixed pad or
 //              route delay does not matter; a pulse of nonzero width shorter than
-//              half a bit is counted as a glitch (GENERIC's clock-level output mux
-//              flips for zero time at each clk_5x rising edge, which adds no bit). Each recovered stream must contain the sent
+//              half a bit is counted as a glitch. Each recovered stream must contain the sent
 //              words, tmds_word[0] first, at exactly one bit offset; that offset
 //              is printed as each path's latency.
 //---------------------------------------------------------------------------------------

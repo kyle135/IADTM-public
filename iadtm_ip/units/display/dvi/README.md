@@ -61,14 +61,16 @@ Parameters: `H_ACTIVE/H_FP/H_SYNC/H_BP/V_ACTIVE/V_FP/V_SYNC/V_BP` (video
 timing, passed to `vga_syn_counters`; default 640x480@60), `PIXEL_LATENCY`
 (default 1: clocks from the position outputs to the colour inputs; sync and DE
 are delayed by the same amount inside, so a pattern with that many register
-stages lines up), `TECHNOLOGY` (`"GENERIC"` default, `"SERIES7"` or
+stages lines up), `ENCODER_PIPELINE` (default 0; 1 = two-clock TMDS encoders for a
+faster `clk_pixel`, all outputs one pixel clock later; the LibreLane layout uses it),
+`TECHNOLOGY` (`"GENERIC"` default, `"SERIES7"` or
 `"VIRTEX5"`).
 
 ### Technology options
 
 | `TECHNOLOGY` | Serializer | Outputs | Status |
 |---|---|---|---|
-| `"GENERIC"` | Phase-indexed pair, clock-level mux | P and `~P` (pseudo-differential) | Simulation-verified; portable |
+| `"GENERIC"` | Phase-indexed pair, clock-level mux; each bit is registered while the other is selected | P and N, each from its own registers and mux (pseudo-differential) | Simulation-verified; portable |
 | `"SERIES7"` | Same pair logic into Xilinx 7-series `ODDR` cells (`SAME_EDGE`) | P and N each from its own `ODDR` (pseudo-differential, e.g. two LVCMOS33 pins) | Simulation-verified, **Hardware Verified** (ZedBoard + Sipeed PMOD DVI) |
 | `"VIRTEX5"` | `OSERDES2` MASTER/SLAVE cascade | `OBUFDS` | Unverified (see below) |
 
@@ -91,7 +93,7 @@ control-period control bits; channels 1 (Green) and 2 (Red) carry fixed
 2. **Video data period** (`de=1`): 8b→10b minimum-transition XOR/XNOR encode
    (`tmds_encoder`'s "step 1"), then a DC-balancing polarity choice driven by
    the running-disparity accumulator (`tmds_encoder`'s "step 2").
-   `tmds_encoder`'s `PIPELINE` parameter (default 0, as `dvi_tx` uses it) registers the word
+   `tmds_encoder`'s `PIPELINE` parameter (`dvi_tx`'s `ENCODER_PIPELINE`, default 0) registers the word
    between the two steps, for a faster clock and one more clock of latency.
 3. **Serialization**: each 10-bit TMDS word is sent 2 bits per `clk_5x`
    period (DDR), LSB first, via `dvi_serializer`.
@@ -118,16 +120,19 @@ small units in this repo use instead of `NO_HVL.md`-style omission.
   `GENERIC` path, each captured bit-by-bit (5 `clk_5x` periods x 2 bits,
   DDR) and checked against the source word in order (bit 0 first).
   **Result: 50/50 words bit-exact.**
-- `hvl/dvi_tx_tb.sv`: the whole transmitter, end to end. Four `dvi_tx`
+- `hvl/dvi_tx_tb.sv`: the whole transmitter, end to end. Five `dvi_tx`
   instances run side by side on a small raster (25 x 11 total, 16 x 6
-  active): `GENERIC` and `SERIES7`, with `PIXEL_LATENCY` 0, 1 and 3, each fed a
+  active): `GENERIC` and `SERIES7`, with `PIXEL_LATENCY` 0, 1 and 3, and one with `ENCODER_PIPELINE`, each fed a
   colour computed from its own `pixel_x_o`/`pixel_y_o` through that many
   registers. A receiver model per instance samples the four lanes mid-bit,
   aligns words on the clock lane, TMDS-decodes them and checks every active
   pixel against its x, y; active line and frame sizes; HSYNC width, line
   length and VSYNC height; red/green control tokens; `pixel_de_o`; and that
   every N wire is the inverse of its P wire. Deliberately setting every
-  latency off by one makes all 1,536 pixels fail, so the check has teeth.
+  latency off by one makes all 1,920 pixels fail, so the check has teeth.
+  Sampling starts at the first falling edge of `clk_5x` (the `GENERIC` output
+  registers have no reset), and a frame starts at a VSYNC seen to go from high
+  to low (the encoders' reset word reads as VSYNC asserted).
   **Result: 4 frames x 96 pixels per instance, 0 errors.**
 
 Run all three with `make xilinx_all` (xsim) from this directory (2026-12-05:
@@ -152,7 +157,7 @@ Questa (2026-12-25: all pass in both).
   fail the RTL run.
 - `hvl/dvi_tx_tb.sv` with `+define+DVI_TX_VIRTEX5` (`make virtex5_tx_check`,
   part of `virtex5_check`): a fifth transmitter, `TECHNOLOGY="VIRTEX5"` with
-  `PIXEL_LATENCY` 1, beside the four above and checked by the same receiver
+  `PIXEL_LATENCY` 1, beside the five above and checked by the same receiver
   model, over Xilinx's UNISIM `OSERDES` and `OBUFDS` models. **Result
   (2026-12-25): 4 frames, 384 pixels, 0 errors**, all five instances passing.
   Swapping the red and blue `OBUFDS` inputs (1,321 errors) or the master's
@@ -192,10 +197,11 @@ register by 2 bits per `clk_5x` cycle and sampled bit 0 on the rising edge,
 bit 1 on the falling edge - but the falling-edge sample landed *after* that
 same cycle's rising-edge shift had already moved the register, so it silently
 read the wrong bit pair. Caught by `dvi_serializer_tb.sv`'s bit-exact check,
-not by review. Fixed by capturing both bits of a pair together at a single
-clock edge (indexed by a phase counter, not shifted) and muxing between them
-combinationally by clock level - see the module's own comments for the full
-explanation. A separate, unrelated bug in the *testbench* itself (not the
+not by review. Fixed by indexing the held word with a phase counter instead of
+shifting it, and muxing the pair combinationally by clock level - see the
+module's own comments. Until 2026-12-26 both bits of a pair changed on the rising
+edge, where the mux had just selected the even one; now each changes while the
+other is on the wire, and `dvi_serializer_tb.sv` checks that. A separate, unrelated bug in the *testbench* itself (not the
 design) also came up while developing `tmds_encoder_tb.sv`: driving
 `rst_n`'s release in the same delta-cycle as the last reset-held clock edge
 raced the DUT's sensitivity list and left its internal disparity counter at

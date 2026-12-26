@@ -6,9 +6,9 @@
 // File:        dvi_tx_tb.sv
 // Module:      dvi_tx_tb
 // Description: Direct (non-UVM) self-checking testbench for dvi_tx, end to end.
-//              Four transmitters run side by side on a small raster (25 x 11,
+//              Five transmitters run side by side on a small raster (25 x 11,
 //              16 x 6 active): GENERIC and SERIES7 serializers, PIXEL_LATENCY
-//              0, 1 and 3. Each drives red/green/blue from pixel_x_o/pixel_y_o
+//              0, 1 and 3, and GENERIC with ENCODER_PIPELINE. Each drives red/green/blue from pixel_x_o/pixel_y_o
 //              through a pipeline of PIXEL_LATENCY registers.
 //
 //              A receiver model per transmitter samples the four serial lanes
@@ -22,12 +22,12 @@
 //                - red and green carry only the c1,c0 = 0,0 token outside DE
 //                - every N wire is the inverse of its P wire
 //
-//              With +define+DVI_TX_VIRTEX5 a fifth transmitter runs with
+//              With +define+DVI_TX_VIRTEX5 a sixth transmitter runs with
 //              TECHNOLOGY="VIRTEX5" (PIXEL_LATENCY 1): its serializers are the
 //              Virtex-5 OSERDES pairs and its pads OBUFDS, so it needs Xilinx's
 //              UNISIM OSERDES and OBUFDS models and glbl. `make virtex5_tx_check`
 //              (part of `make virtex5_check`) runs it in Questa; the TOPS runs
-//              leave the define off and build the four portable instances only.
+//              leave the define off and build the five portable instances only.
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 `default_nettype none
@@ -102,14 +102,21 @@ module dvi_tx_tb_rx
         end
     endtask
 
-    initial forever begin
-        @(posedge clk_5x); #2 sample();
+    // GENERIC's output registers have no reset: they hold nothing until each has had its
+    // first clock edge, so sampling starts at the first falling edge
+    initial begin
         @(negedge clk_5x); #2 sample();
+        forever begin
+            @(posedge clk_5x); #2 sample();
+            @(negedge clk_5x); #2 sample();
+        end
     end
 
     // Word-level checks
     bit  r_started = 0;                        // Seen the first VSYNC
-    bit  r_prev_hs = 1, r_prev_vs = 1, r_prev_de = 0;
+    // r_prev_vs starts low: the encoders' reset word reads as VSYNC asserted, and that is not
+    // the start of a frame until VSYNC has been seen high
+    bit  r_prev_hs = 1, r_prev_vs = 0, r_prev_de = 0;
     int  r_x, r_y, r_hs_len, r_since_hs = -1, r_vs_lines, r_line_cnt;
 
     task automatic word();
@@ -197,9 +204,9 @@ module dvi_tx_tb;
     localparam int H_ACTIVE = 16, H_FP = 2, H_SYNC = 4, H_BP = 3;
     localparam int V_ACTIVE = 6,  V_FP = 1, V_SYNC = 2, V_BP = 2;
 `ifdef DVI_TX_VIRTEX5
-    localparam int NDUT     = 5;
+    localparam int NDUT     = 6;
 `else
-    localparam int NDUT     = 4;
+    localparam int NDUT     = 5;
 `endif
     localparam int FRAMES   = 4;
 
@@ -215,11 +222,11 @@ module dvi_tx_tb;
     int errors [NDUT], frames [NDUT], pixels [NDUT];
 
     for (genvar gd = 0; gd < NDUT; gd++) begin : g_dut
-        localparam string TECH = (gd == 0 || gd == 3) ? "GENERIC" : (gd == 4) ? "VIRTEX5" : "SERIES7";
+        localparam string TECH = (gd == 0 || gd == 3 || gd == 4) ? "GENERIC" : (gd == 5) ? "VIRTEX5" : "SERIES7";
         localparam int    LAT  = (gd == 0) ? 1 : (gd == 1) ? 1 : (gd == 2) ? 0 : (gd == 3) ? 3 : 1;
         localparam string NAME = (gd == 0) ? "GENERIC lat 1" : (gd == 1) ? "SERIES7 lat 1" :
                                  (gd == 2) ? "SERIES7 lat 0" : (gd == 3) ? "GENERIC lat 3" :
-                                 "VIRTEX5 lat 1";
+                                 (gd == 4) ? "GENERIC lat 1, encoder pipeline" : "VIRTEX5 lat 1";
 
         wire [10:0] w_x, w_y;
         wire        w_de;
@@ -238,7 +245,7 @@ module dvi_tx_tb;
         dvi_tx #(
             .H_ACTIVE ( H_ACTIVE ), .H_FP ( H_FP ), .H_SYNC ( H_SYNC ), .H_BP ( H_BP ),
             .V_ACTIVE ( V_ACTIVE ), .V_FP ( V_FP ), .V_SYNC ( V_SYNC ), .V_BP ( V_BP ),
-            .PIXEL_LATENCY ( LAT ), .TECHNOLOGY ( TECH )
+            .PIXEL_LATENCY ( LAT ), .ENCODER_PIPELINE ( gd == 4 ), .TECHNOLOGY ( TECH )
         ) u_dut (
             .clk_pixel ( clk_pixel ), .clk_5x ( clk_5x ), .rst_n ( rst_n ),
             .red_i ( w_rgb[23:16] ), .green_i ( w_rgb[15:8] ), .blue_i ( w_rgb[7:0] ),
@@ -290,15 +297,17 @@ module dvi_tx_tb;
         total += errors[1] + g_dut[1].e;
         total += errors[2] + g_dut[2].e;
         total += errors[3] + g_dut[3].e;
-`ifdef DVI_TX_VIRTEX5
         total += errors[4] + g_dut[4].e;
+`ifdef DVI_TX_VIRTEX5
+        total += errors[5] + g_dut[5].e;
 `endif
         $display("[dvi_tx_tb] GENERIC lat 1: %0d frames, %0d pixels, %0d errors", frames[0], pixels[0], errors[0] + g_dut[0].e);
         $display("[dvi_tx_tb] SERIES7 lat 1: %0d frames, %0d pixels, %0d errors", frames[1], pixels[1], errors[1] + g_dut[1].e);
         $display("[dvi_tx_tb] SERIES7 lat 0: %0d frames, %0d pixels, %0d errors", frames[2], pixels[2], errors[2] + g_dut[2].e);
         $display("[dvi_tx_tb] GENERIC lat 3: %0d frames, %0d pixels, %0d errors", frames[3], pixels[3], errors[3] + g_dut[3].e);
+        $display("[dvi_tx_tb] GENERIC lat 1, encoder pipeline: %0d frames, %0d pixels, %0d errors", frames[4], pixels[4], errors[4] + g_dut[4].e);
 `ifdef DVI_TX_VIRTEX5
-        $display("[dvi_tx_tb] VIRTEX5 lat 1: %0d frames, %0d pixels, %0d errors", frames[4], pixels[4], errors[4] + g_dut[4].e);
+        $display("[dvi_tx_tb] VIRTEX5 lat 1: %0d frames, %0d pixels, %0d errors", frames[5], pixels[5], errors[5] + g_dut[5].e);
 `endif
         for (int d = 0; d < NDUT; d++) if (frames[d] < FRAMES) total++;
         if (total == 0) $display("[dvi_tx_tb] SIMULATION PASS");
