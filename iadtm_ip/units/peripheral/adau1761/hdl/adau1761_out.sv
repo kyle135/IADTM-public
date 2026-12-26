@@ -24,7 +24,9 @@
 //
 //      Samples: i_left and i_right are read every clock and averaged over each frame
 //      (FRAME_CLKS clocks), which also keeps tones above fs / 2 from folding back as
-//      loudly.
+//      loudly. With AVERAGE = 0 the frame's last clock's sample is sent instead (for a
+//      source whose sample period is the frame, such as the Saturn's SCSP: one sample
+//      each frame, unchanged, and no multiplier).
 //
 //      Setup (after WAIT_CLKS, so the codec has powered up with MCLK running): 3-byte
 //      writes to I2C address I2C_ADDR (0x3B with ADDR1 = ADDR0 = 1), register address
@@ -37,7 +39,7 @@
 //      their DACs; line-out mixers at 0 dB; headphone and line outputs at 0 dB, unmuted;
 //      DACs and playback on; all clocks on; then the dejitter circuit restarted. A NACK is
 //      retried from the start up to three times; o_error says the codec never answered.
-//  Date:        2026-12-04 (PLL 2026-12-06)
+//  Date:        2026-12-04 (PLL 2026-12-06, AVERAGE 2026-12-25)
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module adau1761_out
@@ -53,7 +55,8 @@ module adau1761_out
     parameter int        PLL_R     = 4,          // Its integer part (2-8)
     parameter int        PLL_N     = 100,        // Its fraction's numerator
     parameter int        PLL_M     = 487,        // and denominator
-    parameter int        HP_VOL    = 0           // Headphone volume, dB (-57 to +6, 1 dB steps)
+    parameter int        HP_VOL    = 0,          // Headphone volume, dB (-57 to +6, 1 dB steps)
+    parameter bit        AVERAGE   = 1'b1        // 0: each frame's last sample, not the mean
 ) ( //------------------------------------------//---------------------------------------
     // Clock and reset                          // Descriptions
     //------------------------------------------//---------------------------------------
@@ -236,8 +239,8 @@ module adau1761_out
         end else begin
             if (r_cnt == CW'(FRAME_CLKS - 1)) begin
                 r_cnt <= '0; r_ph <= '0; r_h <= '0;
-                r_out_l <= mean(r_acc_l);
-                r_out_r <= mean(r_acc_r);
+                r_out_l <= AVERAGE ? mean(r_acc_l) : i_left;
+                r_out_r <= AVERAGE ? mean(r_acc_r) : i_right;
                 r_acc_l <= AW'(i_left);
                 r_acc_r <= AW'(i_right);
             end else begin

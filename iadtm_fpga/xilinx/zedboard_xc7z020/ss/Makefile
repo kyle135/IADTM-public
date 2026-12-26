@@ -19,6 +19,9 @@
 #   SS_TEST=pad                  the two pads (sw/cpu/pad.S, Saturn Gate 9): a box for each
 #                                button on the VGA port; `make read SS_TEST=pad` names those held;
 #                                `make sim SS_TEST=pad` presses them on modelled USB controllers
+#   SS_TEST=tone                 test tones (Saturn Gate 7 step 6): sw/cpu/snd_pcm.S starts the
+#                                68000's sw/snd/snd_tone.s (a scale, A4 middle / right / left, a
+#                                chord), round and round, on the codec's outputs; SW5 the volume
 #   SS_TEST=scu_probe            the SCU probe (sw/scu_probe) in WRAM-H, started by
 #                                sw/cpu/wramh_boot.S; sim decodes its log
 #   make sim                     Verilator: ss_zed_core with a modelled DDR running the
@@ -33,7 +36,7 @@
 # The core is iadtm_ip/units/consoles/ss. Without SS_BIOS the "BIOS" is the dual test
 # (both SH-2s; its result words in WRAM-H, which `make read` shows), with SS_CACHE=1 its
 # cache on. SS_BIOS is a raw BIOS image (512 KB, as dumped: big-endian): BIOS images are
-# not stored here, and nothing in build/ is committed. There is no sound yet; the pads are USB controllers in JC (Gate 9).
+# not stored here, and nothing in build/ is committed. Sound goes to the codec's line out and headphones (Gate 7 step 6; SW5 up: BTNU / BTND the volume); the pads are USB controllers in JC (Gate 9).
 #----------------------------------------------------------------------------------------
 SHELL      := /bin/bash
 SS_ROOT    := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
@@ -72,14 +75,26 @@ INCLUDES     := $(call uniq,$(ALL_VERILOG_INCLUDE))
 SS_CACHE   ?= 1
 SS_TEST    ?= dual
 TEST_DIR   := $(BUILD_DIR)/test
-BOOT_PROG  := $(if $(filter scu_probe,$(SS_TEST)),wramh_boot,$(SS_TEST))
-DUAL_BIN   := $(TEST_DIR)/$(BOOT_PROG).bin
+BOOT_PROG  := $(if $(filter scu_probe,$(SS_TEST)),wramh_boot,$(if $(filter tone,$(SS_TEST)),snd_pcm,$(SS_TEST)))
+IMG_NAME   := $(if $(filter tone,$(SS_TEST)),tone,$(BOOT_PROG))
+DUAL_BIN   := $(TEST_DIR)/$(IMG_NAME).bin
 SS_BIOS    ?=
 
-$(DUAL_BIN): $(SS_CORE)/sw/cpu/$(BOOT_PROG).S $(SS_CORE)/sw/cpu/sh2_test.inc
+# SS_TEST=tone (Gate 7 step 6): sw/cpu/snd_pcm.S starts the 68000's sw/snd/snd_tone.s,
+# attached at H'4000: test tones that play until reset
+VASM       ?= $(IP_ROOT)/units/cpu/mot_68000/sw/tools/vasm/vasmm68k_mot
+ifeq ($(SS_TEST),tone)
+TONE_BIN   := $(TEST_DIR)/snd_tone.bin
+$(TONE_BIN): $(SS_CORE)/sw/snd/snd_tone.s
 	mkdir -p $(TEST_DIR)
-	$(PYTHON) $(SS_CORE)/sw/tools/mk_ss_rom.py $(BOOT_PROG) --out $(TEST_DIR)/$(BOOT_PROG).hex \
-	    --bin $@ --build $(TEST_DIR)/programs --cross $(SH_CROSS)
+	$(VASM) -Fbin -m68000 -no-opt -quiet -o $@ $<
+BOOT_ATTACH := --attach $(TONE_BIN)@4000
+endif
+
+$(DUAL_BIN): $(SS_CORE)/sw/cpu/$(BOOT_PROG).S $(SS_CORE)/sw/cpu/sh2_test.inc $(TONE_BIN)
+	mkdir -p $(TEST_DIR)
+	$(PYTHON) $(SS_CORE)/sw/tools/mk_ss_rom.py $(BOOT_PROG) --out $(TEST_DIR)/$(IMG_NAME).hex \
+	    --bin $@ --build $(TEST_DIR)/programs --cross $(SH_CROSS) $(BOOT_ATTACH)
 
 ifeq ($(SS_TEST),scu_probe)
 # The probe at WRAM-H H'4000 (H'0600_4000), and "QUIC" at H'C_FFF0: step 0 times one
@@ -114,7 +129,9 @@ RUN_DIR    := $(BUILD_DIR)/$(TOP)
 BIT        := $(RUN_DIR)/$(TOP).bit
 USB_PAD    := $(addprefix $(IP_ROOT)/units/peripheral/pmod/iCESugar_usbhost/hdl/, usbh_phy.sv usbh_xact.sv usbh_hid_host.sv) \
               $(ZED_ROOT)/hdl/zedboard_usb_pad.sv
-SOURCES    := $(CORE_SOURCES) $(USB_PAD) $(ZED_ROOT)/hdl/zedboard_scanlines.sv $(SS_ROOT)/hdl/ss_zedboard_ps7.sv $(SS_ROOT)/hdl/$(TOP).sv
+AUDIO      := $(IP_ROOT)/units/peripheral/i2c/hdl/i2c_master.sv \
+              $(IP_ROOT)/units/peripheral/adau1761/hdl/adau1761_out.sv $(ZED_ROOT)/hdl/zedboard_volume.sv
+SOURCES    := $(CORE_SOURCES) $(USB_PAD) $(AUDIO) $(ZED_ROOT)/hdl/zedboard_scanlines.sv $(SS_ROOT)/hdl/ss_zedboard_ps7.sv $(SS_ROOT)/hdl/$(TOP).sv
 
 bit:
 	mkdir -p $(RUN_DIR)

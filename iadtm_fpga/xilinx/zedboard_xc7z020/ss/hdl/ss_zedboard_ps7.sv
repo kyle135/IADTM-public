@@ -8,13 +8,13 @@
 //  Description:
 //      The Zynq PS for the Saturn (Gate 6 step 2, iadtm_ip/units/consoles/ss/doc/
 //      SS_GATE6.md): as ../../hdl/zedboard_ps7_hp0.sv, which describes it, with a second
-//      AXI3 slave onto the same DDR. HP0 has the C-bus memories and sound RAM, HP1 has
-//      VDP1's. Nothing orders one port against the other.
-//  Date:        2026-12-20
+//      AXI3 slave onto the same DDR, and (Gate 7 step 6) a third. HP0 has the C-bus
+//      memories, HP1 VDP1's, HP2 sound RAM. Nothing orders one port against another.
+//  Date:        2026-12-20 (HP2 2026-12-25)
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ss_zedboard_ps7
-(   input  wire           i_aclk,               // [CLK] Both ports' clock (from the PL)
+(   input  wire           i_aclk,               // [CLK] The ports' clock (from the PL)
     //------------------------------------------//---------------------------------------
     // S_AXI_HP0: AXI3 slave, 64 bits           // Descriptions
     //------------------------------------------//---------------------------------------
@@ -82,6 +82,39 @@ module ss_zedboard_ps7
     output wire           o_h1_bvalid,
     input  wire           i_h1_bready,
     //------------------------------------------//---------------------------------------
+    // S_AXI_HP2: AXI3 slave, 64 bits           // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire  [31:0]   i_h2_araddr,
+    input  wire  [5:0]    i_h2_arid,
+    input  wire  [3:0]    i_h2_arlen,
+    input  wire  [1:0]    i_h2_arsize,
+    input  wire  [1:0]    i_h2_arburst,
+    input  wire           i_h2_arvalid,
+    output wire           o_h2_arready,
+    output wire  [63:0]   o_h2_rdata,
+    output wire  [5:0]    o_h2_rid,
+    output wire  [1:0]    o_h2_rresp,
+    output wire           o_h2_rlast,
+    output wire           o_h2_rvalid,
+    input  wire           i_h2_rready,
+    input  wire  [31:0]   i_h2_awaddr,
+    input  wire  [5:0]    i_h2_awid,
+    input  wire  [3:0]    i_h2_awlen,
+    input  wire  [1:0]    i_h2_awsize,
+    input  wire  [1:0]    i_h2_awburst,
+    input  wire           i_h2_awvalid,
+    output wire           o_h2_awready,
+    input  wire  [63:0]   i_h2_wdata,
+    input  wire  [5:0]    i_h2_wid,
+    input  wire  [7:0]    i_h2_wstrb,
+    input  wire           i_h2_wlast,
+    input  wire           i_h2_wvalid,
+    output wire           o_h2_wready,
+    output wire  [5:0]    o_h2_bid,
+    output wire  [1:0]    o_h2_bresp,
+    output wire           o_h2_bvalid,
+    input  wire           i_h2_bready,
+    //------------------------------------------//---------------------------------------
     // PS to PL                                 // Descriptions
     //------------------------------------------//---------------------------------------
     output wire           o_fclk_resetn,        // FCLK_RESET0_N: low until ps7_post_config
@@ -130,6 +163,24 @@ module ss_zedboard_ps7
         .SAXIHP1RDISSUECAP1EN ( 1'b0        ), .SAXIHP1WRISSUECAP1EN ( 1'b0 ),
         .SAXIHP1ARESETN       (             ), .SAXIHP1RACOUNT ( ), .SAXIHP1RCOUNT ( ),
         .SAXIHP1WACOUNT       (             ), .SAXIHP1WCOUNT  ( ),
+        .SAXIHP2ACLK          ( i_aclk      ),
+        .SAXIHP2ARADDR        ( i_h2_araddr    ), .SAXIHP2ARBURST ( i_h2_arburst ), .SAXIHP2ARCACHE ( 4'b0011 ),
+        .SAXIHP2ARID          ( i_h2_arid      ), .SAXIHP2ARLEN   ( i_h2_arlen   ), .SAXIHP2ARLOCK  ( 2'b00   ),
+        .SAXIHP2ARPROT        ( 3'b000      ), .SAXIHP2ARQOS   ( 4'd0      ), .SAXIHP2ARSIZE  ( i_h2_arsize ),
+        .SAXIHP2ARVALID       ( i_h2_arvalid   ), .SAXIHP2ARREADY ( o_h2_arready ),
+        .SAXIHP2RDATA         ( o_h2_rdata     ), .SAXIHP2RID     ( o_h2_rid     ), .SAXIHP2RLAST   ( o_h2_rlast ),
+        .SAXIHP2RRESP         ( o_h2_rresp     ), .SAXIHP2RVALID  ( o_h2_rvalid  ), .SAXIHP2RREADY  ( i_h2_rready ),
+        .SAXIHP2AWADDR        ( i_h2_awaddr    ), .SAXIHP2AWBURST ( i_h2_awburst ), .SAXIHP2AWCACHE ( 4'b0011 ),
+        .SAXIHP2AWID          ( i_h2_awid      ), .SAXIHP2AWLEN   ( i_h2_awlen   ), .SAXIHP2AWLOCK  ( 2'b00   ),
+        .SAXIHP2AWPROT        ( 3'b000      ), .SAXIHP2AWQOS   ( 4'd0      ), .SAXIHP2AWSIZE  ( i_h2_awsize ),
+        .SAXIHP2AWVALID       ( i_h2_awvalid   ), .SAXIHP2AWREADY ( o_h2_awready ),
+        .SAXIHP2WDATA         ( i_h2_wdata     ), .SAXIHP2WID     ( i_h2_wid     ), .SAXIHP2WLAST   ( i_h2_wlast ),
+        .SAXIHP2WSTRB         ( i_h2_wstrb     ), .SAXIHP2WVALID  ( i_h2_wvalid  ), .SAXIHP2WREADY  ( o_h2_wready ),
+        .SAXIHP2BID           ( o_h2_bid       ), .SAXIHP2BRESP   ( o_h2_bresp   ), .SAXIHP2BVALID  ( o_h2_bvalid ),
+        .SAXIHP2BREADY        ( i_h2_bready    ),
+        .SAXIHP2RDISSUECAP1EN ( 1'b0        ), .SAXIHP2WRISSUECAP1EN ( 1'b0 ),
+        .SAXIHP2ARESETN       (             ), .SAXIHP2RACOUNT ( ), .SAXIHP2RCOUNT ( ),
+        .SAXIHP2WACOUNT       (             ), .SAXIHP2WCOUNT  ( ),
         .EMIOGPIOI            ( i_gpio      ), .EMIOGPIOO ( w_gpio_o ), .EMIOGPIOTN ( w_gpio_tn ),
         .FCLKRESETN           ( w_fclk_resetn ));
     assign o_fclk_resetn = w_fclk_resetn[0];
@@ -156,6 +207,17 @@ module ss_zedboard_ps7
     assign o_h1_bid = '0;
     assign o_h1_bresp = 2'b00;
     assign o_h1_bvalid = 1'b0;
+    assign o_h2_arready = 1'b0;
+    assign o_h2_rdata = '0;
+    assign o_h2_rid = '0;
+    assign o_h2_rresp = 2'b00;
+    assign o_h2_rlast = 1'b0;
+    assign o_h2_rvalid = 1'b0;
+    assign o_h2_awready = 1'b0;
+    assign o_h2_wready = 1'b0;
+    assign o_h2_bid = '0;
+    assign o_h2_bresp = 2'b00;
+    assign o_h2_bvalid = 1'b0;
     assign o_fclk_resetn = 1'b1;
     assign o_gpio = '0;
 `endif

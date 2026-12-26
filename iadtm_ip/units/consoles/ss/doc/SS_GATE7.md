@@ -5,7 +5,9 @@ Author: Kyle D. Gilsdorf.
 **Status: step 1 passes in simulation and its board image meets timing (2026-12-23): 83% of the
 LUTs, 95% of the slices. The user (2026-12-24): the ZedBoard stays for this gate, and
 the CD block waits for the XC7K325T board ([D4](SS_SCOPE.md#3-decisions)). Steps 2 to 5 pass in
-simulation (2026-12-24); the DSP is built but off by default (decision 1).**
+simulation (2026-12-24); the DSP is built but off by default (decision 1). Step 6's board
+image meets timing and fits (2026-12-25): 93% of the LUTs, 99.6% of the slices; the test
+tones and the BIOS's sounds on the board are open.**
 
 Today `ss_scsp` is a register file: what is written reads back, and the B-bus reaches sound
 RAM, but nothing sounds and the 68000 waits at its first bus cycle. This gate makes the sound
@@ -330,6 +332,51 @@ updated.
   resampling), SW5 volume as on every ZedBoard console.
 - **Check:** the build meets timing and fits; test tones of our own sound right; the BIOS's
   menu sounds and start-up sound, by ear (the user).
+
+**Result (2026-12-25): the build meets timing and fits; the board run is open.**
+
+- **Sound RAM:** `ss_smem_axi` (new) on S_AXI_HP2, 512 KB at the Saturn's DDR base + 4 MB,
+  behind an 8 KB two-way cache with 32-byte lines; how it works:
+  [`SS_HARDWARE.md`](SS_HARDWARE.md#ss_smem_axi-sound-ram-on-the-zedboard). Straight to
+  the DDR (17 clocks an access) the busiest sample of `make scsp_samples` took 2,712 clocks
+  of its 1,298; direct-mapped, 1,361 (31 misses: the waveforms at H'10000, H'20000 and
+  H'30000 shared sets); two-way with the set hashed, 574; with the request registered (for
+  timing, below), 662, and no sample late.
+- **The clock and the codec:** the SCSP's enable comes exactly 512 times in 1,298 fabric
+  clocks, evenly (a counter, `ss_zed_core`'s SCSP_FRAME), so a sample is exactly the
+  codec's frame: `adau1761_out` with FRAME_CLKS 1298 and its new AVERAGE = 0 (the frame's
+  last sample, not the mean: none to average, and 0.7k LUTs less), its PLL from MCLK =
+  fabric / 2; 44.093 kHz (22.574 MHz for 22.5792, -0.016%), nothing dropped or repeated.
+  SW5 is the volume, as on the other ZedBoard consoles (`zedboard_volume`); LD5 says the
+  codec is set up.
+- **`make scsp_samples`** has a third pass as on the board: `ss_smem_axi` against a DDR
+  model at the board's latency (`ss_axi_ddr_model`, 14 clocks to the first beat), a sample
+  every 1,298 clocks, every read through the cache compared with the bench's copy of sound
+  RAM (1,450,356 reads, 0 wrong; the DDR equals sound RAM at the end); all three passes 0
+  samples differ. **`make scsp_tone`** (new): `sw/snd/snd_tone.s`, our test tones, the same
+  way: a C major scale, A4 left, centre and right, a chord and silence; 147,937 samples, 0
+  differ, the eight notes within 0.2% of their pitch (`sw/tools/scsp_tone_check.py`: 261.58
+  to 523.18 Hz), left = right. **The board's `make sim SS_TEST=tone`** (new `zed_tone`
+  check in `ss_zed_core_tb`): the tone image through HP2 in the whole board core, a tone
+  at the codec's input, left = right; `make sim_check` passes with HP2 in the bench.
+- **Planted bugs** (each in a scratch copy, `make scsp_samples`'s board pass): the kept
+  beat not updated by a write, a write hit not written, the byte lanes swapped, a fill into
+  the wrong set, the wrong way read, a tag bit not compared, and the request register not
+  released once answered are all caught (wrong reads, samples that differ, or both). Two
+  are not: the reset sweep of the tags clearing half (the FPGA and the simulator both start
+  with them clear: it matters only after a second reset), and a read miss not waiting for
+  the write before it (the DDR model doesn't reorder them). Both open.
+- **Timing:** met at 57.23 MHz, setup slack +0.183 ns, hold +0.024 ns: 49,457 LUTs (93%),
+  19,458 registers, 13,246 of 13,300 slices (99.6%), 135.5 of 140 block RAM tiles, 26 DSP
+  slices. Getting there: the first build did not place (9,769 slices wanted, 9,679 free: the
+  cache's tags into distributed RAM and AVERAGE = 0 fixed it); then -11.7 ns, an SH-2's
+  access through the C-bus and the SCSP's arbiter to the cache's tags in one clock (the
+  cache now registers its request); then -4.0 ns in the slot engine's phase step (PLFO,
+  multiply, octave shift and the loop's checks in one clock: the increment is now worked
+  out in C0 and kept for C1) and -4.1 ns from the SH-2s into that request register (a
+  two-clock path, as for `ss_ddr_arb`: added to the XDC's device list).
+- **Open:** the board: `make program SS_TEST=tone` heard on the line out (the user), then
+  the BIOS's sounds by ear.
 
 ## Decisions marked VERIFY
 

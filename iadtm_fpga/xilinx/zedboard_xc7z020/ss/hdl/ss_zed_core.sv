@@ -11,20 +11,27 @@
 //      PS DDR through ss_ddr (an AXI3 master for S_AXI_HP0), and the clock enables, all
 //      on one fabric clock of FAB_HZ (57.23 MHz on the board; decision D7).
 //
-//      Clock enables, from phase accumulators (32 bits; a carry is one enable):
+//      Clock enables, from phase accumulators (32 bits; a carry is one enable), but
+//      i_ce_scsp:
 //        i_ce_sys   the SH-2s, SCU and VDP1. With o_clk352 every other fabric clock
 //                   (28.62 MHz for the console's 28.6364, -0.07 %); without it at
 //                   26.8465 MHz. Never on two clocks in a row, also across a CKCHG, as
 //                   D7's two-clock paths need.
 //        i_ce_dot   every fourth i_ce_sys: the VDP2's dot clock (6.71 or 7.16 MHz)
-//        i_ce_scsp  22.5792 MHz; i_ce_68k with it (a bus state each, two a 68000 clock: 11.2896 MHz)
+//        i_ce_scsp  512 in every SCSP_FRAME (1298) clocks, evenly: 22.574 MHz for the
+//                   console's 22.5792 (-0.016 %), a sample (44.093 kHz) every 1298 clocks,
+//                   the codec's frame (Gate 7 step 6); i_ce_68k with it (a bus state
+//                   each, two a 68000 clock)
 //        i_ce_smpc  4 MHz
 //
 //      The DDR (BASE, then as ss_ddr lays it out): BIOS at BASE, WRAM-L +1 MB, WRAM-H
 //      +2 MB, backup RAM +3 MB, sound RAM +4 MB (512 KB), VDP1's VRAM and framebuffers
-//      +5 MB (1 MB). ss_ddr_arb shares ss_ddr between the C-bus and sound RAM; VDP1 has
-//      an AXI master of its own, ss_v1_axi (o_h1_*, for S_AXI_HP1; Gate 6 step 2). The cartridge port reads H'FFFF_FFFF (no cartridge), the CD block's
-//      buffer answers at once with 0, and there is no disc. No sound yet (Gate 7).
+//      +5 MB (1 MB). ss_ddr has the C-bus (through ss_ddr_arb); VDP1 has an AXI master
+//      of its own, ss_v1_axi (o_h1_*, for S_AXI_HP1; Gate 6 step 2), and so has sound
+//      RAM, ss_smem_axi with its cache (o_h2_*, for S_AXI_HP2; Gate 7 step 6). The
+//      cartridge port reads H'FFFF_FFFF (no cartridge), the CD block's buffer answers at
+//      once with 0, and there is no disc. The SCSP's samples leave as o_snd_l / o_snd_r
+//      (the top sends them to the codec).
 //
 //      The picture leaves as VGA through ss_vga_doubler. o_crc is the CRC-32 (as zlib's)
 //      of every dot of the last whole frame, red, green, blue, 8 bits each, left to
@@ -37,13 +44,13 @@
 //      out as on the Mega Drive (decision 1): Y = A, B = B, A = C, L = X, X = Y, R = Z,
 //      Start = Start; with Select held, L and R are the Saturn's L and R instead of X and
 //      Z. i_usb_on says which ports have a controller.
-//  Date:        2026-12-23 (Gate 9 step 3: the pads)
+//  Date:        2026-12-25 (Gate 7 step 6: sound RAM on HP2, the samples out)
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ss_zed_core
 #(  parameter logic [31:0] BASE        = 32'h0200_0000,
     parameter logic [31:0] INC_SYS320  = 32'd2014666976,   // 26.8465 MHz / FAB_HZ x 2^32
-    parameter logic [31:0] INC_SCSP    = 32'd1694431996,   // 22.5792 MHz / FAB_HZ x 2^32
+    parameter int          SCSP_FRAME  = 1298,             // Clocks a sample: 512 i_ce_scsp
     parameter logic [31:0] INC_SMPC    = 32'd300175736,    // 4 MHz / FAB_HZ x 2^32
     parameter int          SMPC_LONG_CLOCKS = 400_000,
     parameter int          CD_PERIOD        = 66_667,
@@ -77,6 +84,11 @@ module ss_zed_core
     output logic [3:0]    o_vga_b,
     output logic          o_vga_hs,             // Active low
     output logic          o_vga_vs,             // Active low
+    //------------------------------------------//---------------------------------------
+    // Sound                                    // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic [15:0]   o_snd_l,              // The SCSP's samples, one each SCSP_FRAME
+    output logic [15:0]   o_snd_r,              // clocks
     //------------------------------------------//---------------------------------------
     // AXI3 master, 64 bits (to S_AXI_HP0)      // Descriptions
     //------------------------------------------//---------------------------------------
@@ -142,17 +154,55 @@ module ss_zed_core
     input  wire  [5:0]    i_h1_bid,
     input  wire  [1:0]    i_h1_bresp,
     input  wire           i_h1_bvalid,
-    output logic          o_h1_bready
+    output logic          o_h1_bready,
+    //------------------------------------------//---------------------------------------
+    // AXI3 master, 64 bits, sound RAM's (to S_AXI_HP2)
+    //------------------------------------------//---------------------------------------
+    output logic [31:0]   o_h2_araddr,
+    output logic [5:0]    o_h2_arid,
+    output logic [3:0]    o_h2_arlen,
+    output logic [1:0]    o_h2_arsize,
+    output logic [1:0]    o_h2_arburst,
+    output logic          o_h2_arvalid,
+    input  wire           i_h2_arready,
+    input  wire  [63:0]   i_h2_rdata,
+    input  wire  [5:0]    i_h2_rid,
+    input  wire  [1:0]    i_h2_rresp,
+    input  wire           i_h2_rlast,
+    input  wire           i_h2_rvalid,
+    output logic          o_h2_rready,
+    output logic [31:0]   o_h2_awaddr,
+    output logic [5:0]    o_h2_awid,
+    output logic [3:0]    o_h2_awlen,
+    output logic [1:0]    o_h2_awsize,
+    output logic [1:0]    o_h2_awburst,
+    output logic          o_h2_awvalid,
+    input  wire           i_h2_awready,
+    output logic [63:0]   o_h2_wdata,
+    output logic [5:0]    o_h2_wid,
+    output logic [7:0]    o_h2_wstrb,
+    output logic          o_h2_wlast,
+    output logic          o_h2_wvalid,
+    input  wire           i_h2_wready,
+    input  wire  [5:0]    i_h2_bid,
+    input  wire  [1:0]    i_h2_bresp,
+    input  wire           i_h2_bvalid,
+    output logic          o_h2_bready
 );
     //-----------------------------------------------------------------------------------
     // Clock enables
     //-----------------------------------------------------------------------------------
-    logic [31:0] r_acc_sys, r_acc_scsp, r_acc_smpc;
+    logic [31:0] r_acc_sys, r_acc_smpc;
+    localparam int SAW = $clog2(SCSP_FRAME), SAW1 = SAW + 1;
+    logic [SAW-1:0] r_acc_scsp;
     logic        r_ce_sys, r_ce_dot, r_ce_scsp, r_ce_68k, r_ce_smpc;
     logic [1:0]  r_dot_ph;
 
     wire  [32:0] w_sys  = {1'b0, r_acc_sys}  + {1'b0, INC_SYS320};
-    wire  [32:0] w_scsp = {1'b0, r_acc_scsp} + {1'b0, INC_SCSP};
+    // i_ce_scsp: 512 in every SCSP_FRAME clocks, evenly (the codec's frame, so the two
+    // keep step and no sample is dropped or repeated)
+    wire  [SAW:0] w_scsp = {1'b0, r_acc_scsp} + SAW1'(512);
+    wire         w_scsp_ce = w_scsp >= SAW1'(SCSP_FRAME);
     wire  [32:0] w_smpc = {1'b0, r_acc_smpc} + {1'b0, INC_SMPC};
     wire         w_sys_ce = !r_ce_sys && (o_clk352 || w_sys[32]);   // 352: every other clock
 
@@ -163,14 +213,14 @@ module ss_zed_core
             r_ce_smpc <= 1'b0; r_dot_ph <= '0; o_ce_count <= '0;
         end else begin
             r_acc_sys  <= w_sys[31:0];
-            r_acc_scsp <= w_scsp[31:0];
+            r_acc_scsp <= w_scsp_ce ? SAW'(w_scsp - SAW1'(SCSP_FRAME)) : SAW'(w_scsp);
             r_acc_smpc <= w_smpc[31:0];
             r_ce_sys   <= w_sys_ce;
             r_ce_dot   <= w_sys_ce && r_dot_ph == 2'd3;
             if (w_sys_ce) r_dot_ph <= r_dot_ph + 2'd1;
             if (r_ce_sys) o_ce_count <= o_ce_count + 32'd1;
-            r_ce_scsp  <= w_scsp[32];
-            r_ce_68k   <= w_scsp[32];          // one bus state; the CPU clock is two
+            r_ce_scsp  <= w_scsp_ce;
+            r_ce_68k   <= w_scsp_ce;          // one bus state; the CPU clock is two
             r_ce_smpc  <= w_smpc[32];
         end
     end
@@ -196,8 +246,8 @@ module ss_zed_core
     logic [31:0] cart_wdat, sec_lba;
     logic [18:0] s_adr, cd_adr;
     logic [1:0]  s_be, cd_be;
-    logic [15:0] s_wdat, cd_wdat, snd_l, snd_r;
-    logic        s_ready, v1_err, ddr_err;
+    logic [15:0] s_wdat, cd_wdat;
+    logic        s_ready, v1_err, ddr_err, s_err;
     logic [15:0] s_rdat;
     // ss_ddr's port, from ss_ddr_arb
     logic        d_req, d_we, d_burst, d_ready;
@@ -247,7 +297,7 @@ module ss_zed_core
         .o_sec_req(sec_req), .o_sec_lba(sec_lba), .i_sec_ack(1'b0), .i_sec_valid(1'b0),
         .i_sec_dat(8'h0), .i_sec_done(1'b0), .i_disc_present(1'b0),
         .o_pix_ce(pix_ce), .o_r(r), .o_g(g), .o_b(b), .o_hs(hs), .o_vs(vs), .o_de(de),
-        .o_smp_ce(smp_ce), .o_snd_l(snd_l), .o_snd_r(snd_r),
+        .o_smp_ce(smp_ce), .o_snd_l(o_snd_l), .o_snd_r(o_snd_r),
         .i_pad1(r_pad1), .i_pad2(r_pad2), .i_reset_btn(i_reset_btn),
         .o_m_pc(o_m_pc), .o_s_pc(o_s_pc), .o_bus_owner(o_bus_owner));
 
@@ -298,8 +348,8 @@ module ss_zed_core
         .i_c_req(cmem_req), .i_c_rgn(cmem_rgn), .i_c_ofs(cmem_ofs), .i_c_we(cmem_we),
         .i_c_be(cmem_be), .i_c_wdat(cmem_wdat), .i_c_burst(cmem_burst),
         .o_c_ready(cmem_ready), .o_c_rdat(cmem_rdat),
-        .i_s_req(s_req), .i_s_adr(s_adr), .i_s_we(s_we), .i_s_be(s_be),
-        .i_s_wdat(s_wdat), .o_s_ready(s_ready), .o_s_rdat(s_rdat),
+        .i_s_req(1'b0), .i_s_adr('0), .i_s_we(1'b0), .i_s_be('0),       // on HP2
+        .i_s_wdat('0), .o_s_ready(), .o_s_rdat(),
         .i_v_req(1'b0), .i_v_adr('0), .i_v_we(1'b0), .i_v_be('0), .i_v_wdat('0),    // on HP1
         .o_v_ready(), .o_v_rdat(),
         .o_req(d_req), .o_rgn(d_rgn), .o_ofs(d_ofs), .o_we(d_we), .o_be(d_be),
@@ -336,10 +386,23 @@ module ss_zed_core
         .o_wvalid(o_h1_wvalid), .i_wready(i_h1_wready), .i_bid(i_h1_bid), .i_bresp(i_h1_bresp),
         .i_bvalid(i_h1_bvalid), .o_bready(o_h1_bready));
 
-    assign o_ddr_err = ddr_err || v1_err;
+    // Sound RAM, through a cache, on the DDR's third port (Gate 7 step 6)
+    ss_smem_axi #(.BASE(BASE + 32'h40_0000)) u_smem (
+        .i_clk(i_clk), .i_rst_n(i_rst_n), .o_err(s_err),
+        .i_req(s_req), .i_adr(s_adr), .i_we(s_we), .i_be(s_be), .i_wdat(s_wdat),
+        .o_ready(s_ready), .o_rdat(s_rdat),
+        .o_araddr(o_h2_araddr), .o_arid(o_h2_arid), .o_arlen(o_h2_arlen), .o_arsize(o_h2_arsize),
+        .o_arburst(o_h2_arburst), .o_arvalid(o_h2_arvalid), .i_arready(i_h2_arready), .i_rdata(i_h2_rdata),
+        .i_rid(i_h2_rid), .i_rresp(i_h2_rresp), .i_rlast(i_h2_rlast), .i_rvalid(i_h2_rvalid),
+        .o_rready(o_h2_rready), .o_awaddr(o_h2_awaddr), .o_awid(o_h2_awid), .o_awlen(o_h2_awlen),
+        .o_awsize(o_h2_awsize), .o_awburst(o_h2_awburst), .o_awvalid(o_h2_awvalid), .i_awready(i_h2_awready),
+        .o_wdata(o_h2_wdata), .o_wid(o_h2_wid), .o_wstrb(o_h2_wstrb), .o_wlast(o_h2_wlast),
+        .o_wvalid(o_h2_wvalid), .i_wready(i_h2_wready), .i_bid(i_h2_bid), .i_bresp(i_h2_bresp),
+        .i_bvalid(i_h2_bvalid), .o_bready(o_h2_bready));
+
+    assign o_ddr_err = ddr_err || v1_err || s_err;
 
     wire unused = &{1'b0, cart_rgn, cart_ofs, cart_we, cart_be, cart_wdat, cd_adr, cd_we, cd_be,
-                    cd_wdat, sec_req, sec_lba, smp_ce,
-                    snd_l, snd_r};
+                    cd_wdat, sec_req, sec_lba, smp_ce};
 endmodule
 `default_nettype wire

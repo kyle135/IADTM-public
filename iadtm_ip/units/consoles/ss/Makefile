@@ -267,7 +267,7 @@ scu_dma:
 	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
 	    $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir $(SS_SCU_DMA_DIR)/sim -o Vss_scu_sys_tb \
 	    $(VERILOG_HDL_FILES) $(SS_HVL_DIRECTORY)/ss_v1mem_model.sv \
-	    $(SS_HVL_DIRECTORY)/ss_scu_sys_tb.sv
+	    $(SS_HVL_DIRECTORY)/ss_axi_ddr_model.sv $(SS_HVL_DIRECTORY)/ss_scu_sys_tb.sv
 	cd $(SS_SCU_DMA_DIR) && sim/Vss_scu_sys_tb +ROM=scu.hex && \
 	    sim/Vss_scu_sys_tb +ROM=scu.hex +CE_GAP=3 +LAT=7 +verilator+seed+13
 
@@ -290,7 +290,7 @@ snd_cpu:
 	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
 	    $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir $(SS_SND_DIR)/sim -o Vss_scu_sys_tb \
 	    $(VERILOG_HDL_FILES) $(SS_HVL_DIRECTORY)/ss_v1mem_model.sv \
-	    $(SS_HVL_DIRECTORY)/ss_scu_sys_tb.sv
+	    $(SS_HVL_DIRECTORY)/ss_axi_ddr_model.sv $(SS_HVL_DIRECTORY)/ss_scu_sys_tb.sv
 	cd $(SS_SND_DIR) && sim/Vss_scu_sys_tb +ROM=snd.hex +SND=1 && \
 	    sim/Vss_scu_sys_tb +ROM=snd.hex +SND=1 +CE_GAP=3 +LAT=7 +SLAT=9 +verilator+seed+17
 
@@ -300,7 +300,8 @@ snd_cpu:
 # the register writes, EXTS and the DSP's sound RAM reads, and sw/tools/scsp_ref.py
 # computes the same samples: they must be equal, every one, and so must the DSP's
 # reads, what it wrote to sound RAM and its TEMP, MEMS and EFREG. Sound RAM at once,
-# then with latency.
+# then with latency, then as on the ZedBoard (Gate 7 step 6): through its cache
+# (ss_smem_axi) to a DDR model at the board's latency, a sample every 1298 clocks.
 SS_PCM_DIR := obj_ss_pcm
 scsp_samples:
 	mkdir -p $(SS_PCM_DIR)
@@ -314,7 +315,7 @@ scsp_samples:
 	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
 	    $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir $(SS_PCM_DIR)/sim -o Vss_scu_sys_tb \
 	    $(VERILOG_HDL_FILES) $(SS_HVL_DIRECTORY)/ss_v1mem_model.sv \
-	    $(SS_HVL_DIRECTORY)/ss_scu_sys_tb.sv
+	    $(SS_HVL_DIRECTORY)/ss_axi_ddr_model.sv $(SS_HVL_DIRECTORY)/ss_scu_sys_tb.sv
 	cd $(SS_PCM_DIR) && sim/Vss_scu_sys_tb +ROM=snd_pcm.hex +SND=3 +TIMEOUT=400000000 \
 	    +PCMLOG=pcm0.log +PCMSTK=stk0.txt +PCMRAM=ram0.bin +PCMDSP=dsp0.txt
 	$(PYTHON) $(SS_DIRECTORY)/sw/tools/scsp_ref.py $(SS_PCM_DIR)/pcm0.log $(SS_PCM_DIR)/ram0.bin \
@@ -324,6 +325,35 @@ scsp_samples:
 	    +PCMLOG=pcm1.log +PCMSTK=stk1.txt +PCMRAM=ram1.bin +PCMDSP=dsp1.txt
 	$(PYTHON) $(SS_DIRECTORY)/sw/tools/scsp_ref.py $(SS_PCM_DIR)/pcm1.log $(SS_PCM_DIR)/ram1.bin \
 	    --stack $(SS_PCM_DIR)/stk1.txt --dsp $(SS_PCM_DIR)/dsp1.txt
+	cd $(SS_PCM_DIR) && sim/Vss_scu_sys_tb +ROM=snd_pcm.hex +SND=3 +TIMEOUT=400000000 \
+	    +SCACHE=1 +SFRAME=1298 +verilator+seed+5 \
+	    +PCMLOG=pcm2.log +PCMSTK=stk2.txt +PCMRAM=ram2.bin +PCMDSP=dsp2.txt
+	$(PYTHON) $(SS_DIRECTORY)/sw/tools/scsp_ref.py $(SS_PCM_DIR)/pcm2.log $(SS_PCM_DIR)/ram2.bin \
+	    --stack $(SS_PCM_DIR)/stk2.txt --dsp $(SS_PCM_DIR)/dsp2.txt
+
+# Gate 7 step 6 (doc/SS_GATE7.md): the board's test tones, sw/snd/snd_tone.s started by
+# sw/cpu/snd_pcm.S, at the board's sample (1298 clocks) with sound RAM through the board's
+# cache (+SCACHE). The scale's eight notes (about 3.3 s): every sample against our model, and
+# each note's pitch (sw/tools/scsp_tone_check.py).
+SS_TONE_DIR := obj_ss_tone
+scsp_tone:
+	mkdir -p $(SS_TONE_DIR)
+	$(VASM) -Fbin -m68000 -no-opt -quiet -o $(SS_TONE_DIR)/snd_tone.bin \
+	    $(SS_DIRECTORY)/sw/snd/snd_tone.s
+	$(PYTHON) $(SS_DIRECTORY)/sw/tools/mk_ss_rom.py snd_pcm --out $(SS_TONE_DIR)/tone.hex \
+	    --build $(SS_TONE_DIR)/programs --cross $(SH_CROSS) \
+	    --attach $(SS_TONE_DIR)/snd_tone.bin@4000
+	$(VERILATOR) --binary --sv --timing --top-module ss_scu_sys_tb \
+	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
+	    $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir $(SS_TONE_DIR)/sim -o Vss_scu_sys_tb \
+	    $(VERILOG_HDL_FILES) $(SS_HVL_DIRECTORY)/ss_v1mem_model.sv \
+	    $(SS_HVL_DIRECTORY)/ss_axi_ddr_model.sv $(SS_HVL_DIRECTORY)/ss_scu_sys_tb.sv
+	cd $(SS_TONE_DIR) && sim/Vss_scu_sys_tb +ROM=tone.hex +SND=3 +TIMEOUT=400000000 \
+	    +SCACHE=1 +SFRAME=1298 +AFTER=192000000 \
+	    +PCMLOG=tone.log +PCMSTK=stk.txt +PCMRAM=ram.bin +PCMDSP=dsp.txt
+	$(PYTHON) $(SS_DIRECTORY)/sw/tools/scsp_ref.py $(SS_TONE_DIR)/tone.log $(SS_TONE_DIR)/ram.bin \
+	    --stack $(SS_TONE_DIR)/stk.txt
+	$(PYTHON) $(SS_DIRECTORY)/sw/tools/scsp_tone_check.py $(SS_TONE_DIR)/tone.log
 
 # Gate 7 step 2 (doc/SS_GATE7.md): the SCSP's timers, interrupts and DMA. sw/snd/snd_irq.s
 # (the 68000's checks) attached to sw/cpu/snd_irq.S as for snd_cpu; the bench times each
@@ -340,7 +370,7 @@ snd_irq:
 	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
 	    $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir $(SS_SND_IRQ_DIR)/sim -o Vss_scu_sys_tb \
 	    $(VERILOG_HDL_FILES) $(SS_HVL_DIRECTORY)/ss_v1mem_model.sv \
-	    $(SS_HVL_DIRECTORY)/ss_scu_sys_tb.sv
+	    $(SS_HVL_DIRECTORY)/ss_axi_ddr_model.sv $(SS_HVL_DIRECTORY)/ss_scu_sys_tb.sv
 	cd $(SS_SND_IRQ_DIR) && sim/Vss_scu_sys_tb +ROM=snd_irq.hex +SND=2 +TIMEOUT=200000000 && \
 	    sim/Vss_scu_sys_tb +ROM=snd_irq.hex +SND=2 +TIMEOUT=200000000 +CE_GAP=3 +LAT=7 +SLAT=9 \
 	    +verilator+seed+19
@@ -356,7 +386,7 @@ vdp2_frames:
 	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
 	    $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir $(SS_VDP2_FRAMES_DIR)/sim -o Vss_scu_sys_tb \
 	    $(VERILOG_HDL_FILES) $(SS_HVL_DIRECTORY)/ss_v1mem_model.sv \
-	    $(SS_HVL_DIRECTORY)/ss_scu_sys_tb.sv
+	    $(SS_HVL_DIRECTORY)/ss_axi_ddr_model.sv $(SS_HVL_DIRECTORY)/ss_scu_sys_tb.sv
 	cd $(SS_VDP2_FRAMES_DIR) && sim/Vss_scu_sys_tb +ROM=vdp2.hex +FRAMES=4 +DOT=8 +STAY=2 \
 	    +TIMEOUT=100000000
 	$(PYTHON) $(SS_DIRECTORY)/sw/tools/vdp2_frames.py $(SS_VDP2_FRAMES_DIR)/programs/vdp2.elf \
@@ -373,7 +403,7 @@ vdp1_frames:
 	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
 	    $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir $(SS_VDP1_FRAMES_DIR)/sim -o Vss_scu_sys_tb \
 	    $(VERILOG_HDL_FILES) $(SS_HVL_DIRECTORY)/ss_v1mem_model.sv \
-	    $(SS_HVL_DIRECTORY)/ss_scu_sys_tb.sv
+	    $(SS_HVL_DIRECTORY)/ss_axi_ddr_model.sv $(SS_HVL_DIRECTORY)/ss_scu_sys_tb.sv
 	cd $(SS_VDP1_FRAMES_DIR) && sim/Vss_scu_sys_tb +ROM=vdp1.hex +FRAMES=4 +DOT=8 +STAY=2 \
 	    +TIMEOUT=400000000
 	$(PYTHON) $(SS_DIRECTORY)/sw/tools/vdp1_frames.py $(SS_VDP1_FRAMES_DIR)/programs/vdp1.elf \
@@ -510,7 +540,7 @@ vdp1_scenes:
 	for n in 1 2 3; do grep -hE 'FAIL|check' $(VDP1_OBJ)/run$$n.log; \
 	    grep -h '^PASS' $(VDP1_OBJ)/run$$n.log || rc=1; done; exit $$rc
 
-.PHONY: help sim snd_cpu snd_irq scsp_samples vdp1_ref vdp1_scenes vdp2_ref vdp2_scenes top_lint ss_dual bios_check bios_pad cdb_probe cdb_probe_screen scu_probe ss_smpc ss_devregs scu_dma vdp2_frames vdp1_frames scu_dsp_ref scu_dsp_trace sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
+.PHONY: help sim snd_cpu snd_irq scsp_samples scsp_tone vdp1_ref vdp1_scenes vdp2_ref vdp2_scenes top_lint ss_dual bios_check bios_pad cdb_probe cdb_probe_screen scu_probe ss_smpc ss_devregs scu_dma vdp2_frames vdp1_frames scu_dsp_ref scu_dsp_trace sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
 
 # Gate 3 step 6: the CD block probe (sw/cdb_probe), run on the user's Saturn. cdb_probe
 # builds cdb_probe.bin for H'0600_4000 with sh-elf GCC; cdb_probe_screen checks its

@@ -28,17 +28,23 @@
 //                   data bytes as the SMPC manual's table 3.10 lays them out (pressed =
 //                   0), for the buttons that the Mega Drive layout (doc/SS_GATE9.md,
 //                   decision 1) gives, written out here by name
-//        zed_ddr    no AXI protocol error, no address outside the model, no o_ddr_err
+//        zed_tone   with +TEST=tone the BIOS is sw/cpu/snd_pcm.S with sw/snd/snd_tone.s
+//                   attached (SS_TEST=tone, Gate 7 step 6): after its STAT_M (WRAM-H H'10C) = 1, 1.2 million
+//                   clocks of o_snd_l / o_snd_r are a tone (500 changes or more, peak
+//                   4,000 or more), left = right, and HP2 has seen reads and writes
+//        zed_ddr    no AXI protocol error, no address outside the model, no o_ddr_err, on
+//                   HP0 and on HP2 (sound RAM, Gate 7 step 6)
 //        zed_ce     the clock enables: i_ce_sys never on two clocks in a row, at
 //                   26.8465 MHz (o_clk352 is 0 after reset); i_ce_dot on every fourth
-//                   i_ce_sys; i_ce_scsp at 22.5792 MHz, i_ce_68k with each (bus states);
+//                   i_ce_sys; i_ce_scsp 512 in 1298 clocks (22.574 MHz, a sample in the
+//                   codec's frame), i_ce_68k with each (bus states);
 //                   i_ce_smpc at 4 MHz. Each count within 2 of the exact rate's over
 //                   the run.
 //      +CLK352=1 holds o_clk352 at 1 from reset (as CKCHG352 would leave it): i_ce_sys
 //      then comes on every other clock (28.616 MHz for the console's 28.6364).
 //      +DDR_RLAT=, +DDR_RGAP=, +DDR_WLAT=, +DDR_JITTER= set the model's latencies;
 //      +TIMEOUT= the clocks to wait for the test (default 6,000,000).
-//  Date:        2026-12-23 (Gate 9 step 3: +TEST=pad)
+//  Date:        2026-12-25 (Gate 7 step 6: +TEST=tone)
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 `default_nettype none
@@ -94,6 +100,37 @@ module ss_zed_core_tb;
     logic [1:0]  h1_bresp;
     logic        h1_bvalid;
     logic        h1_bready;
+    logic [31:0] h2_araddr;
+    logic [5:0]  h2_arid;
+    logic [3:0]  h2_arlen;
+    logic [1:0]  h2_arsize;
+    logic [1:0]  h2_arburst;
+    logic        h2_arvalid;
+    logic        h2_arready;
+    logic [63:0] h2_rdata;
+    logic [5:0]  h2_rid;
+    logic [1:0]  h2_rresp;
+    logic        h2_rlast;
+    logic        h2_rvalid;
+    logic        h2_rready;
+    logic [31:0] h2_awaddr;
+    logic [5:0]  h2_awid;
+    logic [3:0]  h2_awlen;
+    logic [1:0]  h2_awsize;
+    logic [1:0]  h2_awburst;
+    logic        h2_awvalid;
+    logic        h2_awready;
+    logic [63:0] h2_wdata;
+    logic [5:0]  h2_wid;
+    logic [7:0]  h2_wstrb;
+    logic        h2_wlast;
+    logic        h2_wvalid;
+    logic        h2_wready;
+    logic [5:0]  h2_bid;
+    logic [1:0]  h2_bresp;
+    logic        h2_bvalid;
+    logic        h2_bready;
+    logic [15:0] snd_l, snd_r;
     logic [31:0] m_pc, s_pc, ce_count;
     logic [1:0]  owner;
 
@@ -101,7 +138,7 @@ module ss_zed_core_tb;
         .i_clk(clk), .i_rst_n(rst_n), .i_reset_btn(1'b0),
         .i_usb_p1(usb_p1), .i_usb_p2(usb_p2), .i_usb_on(usb_on),
         .o_ddr_err(ddr_err), .o_clk352(clk352), .o_m_pc(m_pc), .o_s_pc(s_pc),
-        .o_bus_owner(owner), .o_ce_count(ce_count),
+        .o_bus_owner(owner), .o_ce_count(ce_count), .o_snd_l(snd_l), .o_snd_r(snd_r),
         .o_araddr(araddr), .o_arid(arid), .o_arlen(arlen), .o_arsize(arsize),
         .o_arburst(arburst), .o_arvalid(arvalid), .i_arready(arready), .i_rdata(rdata),
         .i_rid(rid), .i_rresp(rresp), .i_rlast(rlast), .i_rvalid(rvalid),
@@ -119,7 +156,17 @@ module ss_zed_core_tb;
         .o_h1_awvalid(h1_awvalid), .i_h1_awready(h1_awready), .o_h1_wdata(h1_wdata),
         .o_h1_wid(h1_wid), .o_h1_wstrb(h1_wstrb), .o_h1_wlast(h1_wlast),
         .o_h1_wvalid(h1_wvalid), .i_h1_wready(h1_wready), .i_h1_bid(h1_bid),
-        .i_h1_bresp(h1_bresp), .i_h1_bvalid(h1_bvalid), .o_h1_bready(h1_bready));
+        .i_h1_bresp(h1_bresp), .i_h1_bvalid(h1_bvalid), .o_h1_bready(h1_bready),
+        .o_h2_araddr(h2_araddr), .o_h2_arid(h2_arid), .o_h2_arlen(h2_arlen),
+        .o_h2_arsize(h2_arsize), .o_h2_arburst(h2_arburst), .o_h2_arvalid(h2_arvalid),
+        .i_h2_arready(h2_arready), .i_h2_rdata(h2_rdata), .i_h2_rid(h2_rid),
+        .i_h2_rresp(h2_rresp), .i_h2_rlast(h2_rlast), .i_h2_rvalid(h2_rvalid),
+        .o_h2_rready(h2_rready), .o_h2_awaddr(h2_awaddr), .o_h2_awid(h2_awid),
+        .o_h2_awlen(h2_awlen), .o_h2_awsize(h2_awsize), .o_h2_awburst(h2_awburst),
+        .o_h2_awvalid(h2_awvalid), .i_h2_awready(h2_awready), .o_h2_wdata(h2_wdata),
+        .o_h2_wid(h2_wid), .o_h2_wstrb(h2_wstrb), .o_h2_wlast(h2_wlast),
+        .o_h2_wvalid(h2_wvalid), .i_h2_wready(h2_wready), .i_h2_bid(h2_bid),
+        .i_h2_bresp(h2_bresp), .i_h2_bvalid(h2_bvalid), .o_h2_bready(h2_bready));
 
     ss_axi_hp_model #(.BASE(BASE + 32'h50_0000)) u_v1mem (
         .i_clk(clk), .i_rst_n(rst_n),
@@ -131,6 +178,19 @@ module ss_zed_core_tb;
         .i_wdata(h1_wdata), .i_wid(h1_wid), .i_wstrb(h1_wstrb), .i_wlast(h1_wlast),
         .i_wvalid(h1_wvalid), .o_wready(h1_wready), .o_bid(h1_bid), .o_bresp(h1_bresp),
         .o_bvalid(h1_bvalid), .i_bready(h1_bready));
+
+    // Sound RAM on HP2 (Gate 7 step 6)
+    ss_axi_ddr_model #(.BASE(BASE + 32'h40_0000), .BYTES(1 << 19)) u_smem (
+        .i_clk(clk), .i_rst_n(rst_n),
+        .i_araddr(h2_araddr), .i_arid(h2_arid), .i_arlen(h2_arlen), .i_arsize(h2_arsize),
+        .i_arburst(h2_arburst), .i_arvalid(h2_arvalid), .o_arready(h2_arready),
+        .o_rdata(h2_rdata), .o_rid(h2_rid), .o_rresp(h2_rresp), .o_rlast(h2_rlast),
+        .o_rvalid(h2_rvalid), .i_rready(h2_rready),
+        .i_awaddr(h2_awaddr), .i_awid(h2_awid), .i_awlen(h2_awlen), .i_awsize(h2_awsize),
+        .i_awburst(h2_awburst), .i_awvalid(h2_awvalid), .o_awready(h2_awready),
+        .i_wdata(h2_wdata), .i_wid(h2_wid), .i_wstrb(h2_wstrb), .i_wlast(h2_wlast),
+        .i_wvalid(h2_wvalid), .o_wready(h2_wready),
+        .o_bid(h2_bid), .o_bresp(h2_bresp), .o_bvalid(h2_bvalid), .i_bready(h2_bready));
 
     ss_axi_ddr_model #(.BASE(BASE), .BYTES(6 << 20)) u_mem (
         .i_clk(clk), .i_rst_n(rst_n),
@@ -302,6 +362,31 @@ module ss_zed_core_tb;
             pad_case(12'h000, (12'(1) << U_B) | (12'(1) << U_DOWN), 2'b10, "player 2 alone");
             pad_case((12'(1) << U_A) | (12'(1) << U_UP), (12'(1) << U_START) | (12'(1) << U_X),
                      2'b11, "both players");
+        end else if (test == "tone") begin
+            // SS_TEST=tone (Gate 7 step 6): the master starts the 68000 on snd_tone.s
+            // (loaded into sound RAM, HP2, through the B-bus), which plays C4 at once;
+            // 1.2 million clocks (21 ms, 900 samples) of o_snd must be a tone, L = R
+            int changes, lr_diff, peak;
+            logic [15:0] last;
+            changes = 0; lr_diff = 0; peak = 0; last = '0;
+            while (wh_rd(I_SCU_STAT) == 0 && clocks < timeout) begin
+                @(posedge clk);
+                clocks++;
+            end
+            repeat (1_200_000) begin
+                @(posedge clk);
+                if (snd_l != last) begin
+                    changes++;
+                    if (snd_l != snd_r) lr_diff++;
+                    if ($signed(snd_l) > peak) peak = $signed(snd_l);
+                    if (-$signed(snd_l) > peak) peak = -$signed(snd_l);
+                    last = snd_l;
+                end
+            end
+            $display("check zed_tone: STAT_M %08x after %0d clocks; then %0d output changes, peak %0d, left/right differ in %0d",
+                     wh_rd(I_SCU_STAT), clocks, changes, peak, lr_diff);
+            if (wh_rd(I_SCU_STAT) != 1 || changes < 500 || peak < 4000 || lr_diff != 0 ||
+                u_smem.n_writes == 0 || u_smem.n_reads == 0) fail("zed_tone");
         end else if (test == "scu") begin
             while (wh_rd(I_SCU_STAT) == 0 && clocks < timeout) begin
                 @(posedge clk);
@@ -324,16 +409,18 @@ module ss_zed_core_tb;
             if (wh_rd(I_STAT_M) != 1 || wh_rd(I_STAT_S) != 0 || wh_rd(I_SDONE) != 2)
                 fail("zed_dual");
         end
-        $display("check zed_ddr: %0d AXI reads, %0d writes, %0d protocol, %0d out of range, err %0d",
-                 u_mem.n_reads, u_mem.n_writes, u_mem.n_proto, u_mem.n_bad, ddr_err);
-        if (u_mem.n_proto != 0 || u_mem.n_bad != 0 || ddr_err) fail("zed_ddr");
+        $display("check zed_ddr: %0d AXI reads, %0d writes, %0d protocol, %0d out of range, err %0d; sound RAM (HP2) %0d reads, %0d writes, %0d protocol, %0d out of range",
+                 u_mem.n_reads, u_mem.n_writes, u_mem.n_proto, u_mem.n_bad, ddr_err,
+                 u_smem.n_reads, u_smem.n_writes, u_smem.n_proto, u_smem.n_bad);
+        if (u_mem.n_proto != 0 || u_mem.n_bad != 0 || ddr_err || u_smem.n_proto != 0 ||
+            u_smem.n_bad != 0) fail("zed_ddr");
         if (clk352 != (clk352_on != 0)) fail("zed_ce: o_clk352");
         if (ce_count != 32'(n_sys)) fail("zed_ce: o_ce_count");
         sys_hz = clk352_on != 0 ? FAB_HZ / 2.0 : 26.8465e6;
         rate("sys",  n_sys,  sys_hz);
         rate("dot",  n_dot,  sys_hz / 4.0);
-        rate("scsp", n_scsp, 22.5792e6);
-        rate("68k",  n_68k,  22.5792e6);
+        rate("scsp", n_scsp, FAB_HZ * 512.0 / 1298.0);
+        rate("68k",  n_68k,  FAB_HZ * 512.0 / 1298.0);
         rate("smpc", n_smpc, 4.0e6);
         if (errors != 0) $fatal(1, "ss_zed_core_tb: %0d failures", errors);
         $display("ss_zed_core_tb: PASS");

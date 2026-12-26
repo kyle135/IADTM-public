@@ -32,7 +32,9 @@
 //      DSP) and EXTS 0-1 with slots 0-17's EFSDL / EFPAN to the sum, applies MVOL and
 //      starts the DSP's run on this sample's MIXS. So EFREG reaches the output a sample
 //      after the slots that fed it.
-//  Date:        2026-12-24
+//      Step 6 (timing on the ZedBoard): the phase step's increment (FNS, OCT, the PLFO)
+//      is worked out in C0 and kept in r_inc for C1, where the position moves.
+//  Date:        2026-12-25
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ss_scsp_slot
@@ -387,17 +389,24 @@ module ss_scsp_slot
     logic signed [32:0] r_ps, r_pl, r_pr;
     logic        r_stop;                        // loop off and past LEA
 
+    // the phase step's increment, from FNS, OCT and the PLFO: worked out in C0 and kept in
+    // r_inc for C1 (for timing on the board; its inputs don't change between the two)
+    logic signed [36:0] w_inc, r_inc;
+    always_comb begin
+        logic signed [26:0] pm;
+        // PLFO: PLFOS 7 moves 1024 + FNS by PLFO / 512 of itself; each step less halves it
+        pm    = 27'($signed({1'b0, 1'b1, w_fns}) * w_plfo) <<< (w_plfos - 3'd1);
+        w_inc = 37'({1'b1, w_fns});
+        if (w_plfos != 3'd0) w_inc = w_inc + 37'(pm >>> 15);
+        w_inc = w_inc << 5'({w_oct[3], w_oct} + 5'd8);
+    end
+
     // phase step (C1) and the envelope (C2), from the latched state
     logic signed [36:0] w_p;
     logic        w_bk, w_lpf, w_stop;
     always_comb begin
         logic signed [36:0] inc, l0, l1;
-        logic signed [26:0] pm;
-        // PLFO: PLFOS 7 moves 1024 + FNS by PLFO / 512 of itself; each step less halves it
-        pm  = 27'($signed({1'b0, 1'b1, w_fns}) * w_plfo) <<< (w_plfos - 3'd1);
-        inc = 37'({1'b1, w_fns});
-        if (w_plfos != 3'd0) inc = inc + 37'(pm >>> 15);
-        inc = inc << 5'({w_oct[3], w_oct} + 5'd8);
+        inc = r_inc;
         l0  = 37'({w_lsa, 18'd0});
         l1  = 37'({w_lea, 18'd0});
         w_p = 37'(r_ph);
@@ -575,6 +584,7 @@ module ss_scsp_slot
                         default: begin a = $signed(m); b = a; end            // zero
                     endcase
                     d = 17'(b) - 17'(a);
+                    r_inc <= w_inc;
                     r_xa <= a;
                     r_d  <= 27'(d) * $signed({1'b0, r_rf});
                     r_att <= w_sd ? 12'd0

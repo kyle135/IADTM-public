@@ -17,7 +17,12 @@
 //
 //      With +SND=1 it runs Gate 7 step 1 (doc/SS_GATE7.md, sw/cpu/snd.S, make snd_cpu):
 //      the SCU's DMA is not used, so scu_owner is left out, and the checks below are made.
-//      Sound RAM then answers after 0 to +SLAT clocks (0: at once, as before).
+//      Sound RAM then answers after +SLAT_MIN plus 0 to +SLAT clocks (0: at once, as before);
+//      with +SCACHE=1 it goes through ss_smem_axi (the ZedBoard's cache) to a DDR model
+//      at the board's latency (+DDR_RLAT etc.), each read checked (check scache). With
+//      +SFRAME=n the SCSP's enable comes 512 times in n clocks (the board: 1298). +AFTER=n
+//      runs n clocks after the program's result instead of 200 (for a program that goes
+//      on playing, such as the board's test tones, sw/snd/snd_tone.s).
 //      +SND=3 is Gate 7 step 3 (sw/cpu/snd_pcm.S, make scsp_samples): the bench writes
 //      the slot engine's every output sample and applied register write to +PCMLOG, the
 //      sound stack as it was at the last sample to +PCMSTK and sound RAM to +PCMRAM, for
@@ -68,7 +73,8 @@ module ss_scu_sys_tb
     always #5 clk = ~clk;
 
     int unsigned ce_gap = 0, lat = 0, timeout = 4000000, trace = 0;
-    int unsigned frames = 0, dot = 2, stay = 0, snd = 0, slat = 0;
+    int unsigned frames = 0, dot = 2, stay = 0, snd = 0, slat = 0, slat_min = 0;
+    int unsigned scache = 0, sframe = 0, after = 200;
     string rom_file = "scu.hex";
 
     // i_ce_sys: one clock in 2 to 2 + ce_gap. The other enables as in ss_tb.
@@ -86,7 +92,15 @@ module ss_scu_sys_tb
     int unsigned n = 0;
     always @(posedge clk) n <= n + 1;
     wire ce_dot = (n % dot == dot - 1);
-    wire ce_scsp = n[0], ce_68k = n[0];
+    // +SFRAME=n: the SCSP's and 68000's enable exactly 512 times in n clocks, as on the
+    // ZedBoard (1298); otherwise every second clock
+    logic ce_br = 1'b0;
+    int unsigned br_acc = 0;
+    always @(posedge clk)
+        if (br_acc + 512 >= sframe) begin br_acc <= br_acc + 512 - sframe; ce_br <= 1'b1; end
+        else begin br_acc <= br_acc + 512; ce_br <= 1'b0; end
+    wire ce_scsp = sframe != 0 ? ce_br : n[0];
+    wire ce_68k  = ce_scsp;
     wire ce_smpc = (n[3:0] == 4'd15);
 
     logic        v1_req, v1_we, v1_gnt, v1_rvalid, v1_rlast;
@@ -111,13 +125,60 @@ module ss_scu_sys_tb
     // Sound RAM (512 KB) as bytes (VDP1's memory is in u_v1mem); be[1] is the
     // even byte (bits 15-8). The cartridge reads a pattern of its address.
     logic [7:0]  sm  [524288];
-    wire  [15:0] s_rdat  = {sm[{s_adr[18:1], 1'b0}], sm[{s_adr[18:1], 1'b1}]};
+    wire  [15:0] sm_rdat = {sm[{s_adr[18:1], 1'b0}], sm[{s_adr[18:1], 1'b1}]};
     int unsigned s_cnt = 0;                     // clocks left before ready (+SLAT)
-    wire         s_ready = s_req && s_cnt == 0;
+    wire         sm_ready = s_req && s_cnt == 0;
+    // +SCACHE=1: sound RAM through ss_smem_axi (the ZedBoard's cache and HP2) to a DDR
+    // model at the board's latency; sm[] still takes every write, and each read is
+    // checked against it
+    logic        c_ready, c_err;
+    logic [15:0] c_rdat;
+    wire         s_ready = scache != 0 ? c_ready : sm_ready;
+    wire  [15:0] s_rdat  = scache != 0 ? c_rdat : sm_rdat;
+    int unsigned sc_reads = 0, sc_wrong = 0;
+    logic [31:0] sc_araddr, sc_awaddr;
+    logic [5:0]  sc_arid, sc_rid, sc_awid, sc_wid, sc_bid;
+    logic [3:0]  sc_arlen, sc_awlen;
+    logic [1:0]  sc_arsize, sc_arburst, sc_rresp, sc_awsize, sc_awburst, sc_bresp;
+    logic        sc_arvalid, sc_arready, sc_rlast, sc_rvalid, sc_rready, sc_awvalid, sc_awready;
+    logic [63:0] sc_rdata, sc_wdata;
+    logic [7:0]  sc_wstrb;
+    logic        sc_wlast, sc_wvalid, sc_wready, sc_bvalid, sc_bready;
+    ss_smem_axi #(.BASE(32'h0240_0000)) u_scache (
+        .i_clk(clk), .i_rst_n(rst_n), .o_err(c_err),
+        .i_req(s_req && scache != 0), .i_adr(s_adr), .i_we(s_we), .i_be(s_be),
+        .i_wdat(s_wdat), .o_ready(c_ready), .o_rdat(c_rdat),
+        .o_araddr(sc_araddr), .o_arid(sc_arid), .o_arlen(sc_arlen), .o_arsize(sc_arsize),
+        .o_arburst(sc_arburst), .o_arvalid(sc_arvalid), .i_arready(sc_arready),
+        .i_rdata(sc_rdata), .i_rid(sc_rid), .i_rresp(sc_rresp), .i_rlast(sc_rlast),
+        .i_rvalid(sc_rvalid), .o_rready(sc_rready), .o_awaddr(sc_awaddr), .o_awid(sc_awid),
+        .o_awlen(sc_awlen), .o_awsize(sc_awsize), .o_awburst(sc_awburst),
+        .o_awvalid(sc_awvalid), .i_awready(sc_awready), .o_wdata(sc_wdata), .o_wid(sc_wid),
+        .o_wstrb(sc_wstrb), .o_wlast(sc_wlast), .o_wvalid(sc_wvalid), .i_wready(sc_wready),
+        .i_bid(sc_bid), .i_bresp(sc_bresp), .i_bvalid(sc_bvalid), .o_bready(sc_bready));
+    ss_axi_ddr_model #(.BASE(32'h0240_0000), .BYTES(1 << 19), .RLAT(14), .RGAP(1),
+                       .WLAT(8)) u_sddr (
+        .i_clk(clk), .i_rst_n(rst_n),
+        .i_araddr(sc_araddr), .i_arid(sc_arid), .i_arlen(sc_arlen), .i_arsize(sc_arsize),
+        .i_arburst(sc_arburst), .i_arvalid(sc_arvalid), .o_arready(sc_arready),
+        .o_rdata(sc_rdata), .o_rid(sc_rid), .o_rresp(sc_rresp), .o_rlast(sc_rlast),
+        .o_rvalid(sc_rvalid), .i_rready(sc_rready), .i_awaddr(sc_awaddr), .i_awid(sc_awid),
+        .i_awlen(sc_awlen), .i_awsize(sc_awsize), .i_awburst(sc_awburst),
+        .i_awvalid(sc_awvalid), .o_awready(sc_awready), .i_wdata(sc_wdata), .i_wid(sc_wid),
+        .i_wstrb(sc_wstrb), .i_wlast(sc_wlast), .i_wvalid(sc_wvalid), .o_wready(sc_wready),
+        .o_bid(sc_bid), .o_bresp(sc_bresp), .o_bvalid(sc_bvalid), .i_bready(sc_bready));
+    always @(posedge clk) if (scache != 0 && c_ready && !s_we) begin
+        sc_reads++;
+        if (c_rdat != sm_rdat) begin
+            if (sc_wrong < 10) $display("scache: read %05x gave %04x, sound RAM holds %04x",
+                                        s_adr, c_rdat, sm_rdat);
+            sc_wrong++;
+        end
+    end
     wire  [31:0] cart_rdat = {cart_ofs[15:2], 2'b00, ~cart_ofs[15:2], 2'b11} ^ 32'h5A3C_96E1;
     always @(posedge clk) begin
-        if (s_req && !s_ready) s_cnt <= s_cnt - 1;
-        if (s_ready) s_cnt <= $urandom_range(0, slat);
+        if (s_req && !sm_ready) s_cnt <= s_cnt - 1;
+        if (sm_ready) s_cnt <= slat_min + $urandom_range(0, slat);
         if (s_ready && s_we) begin
             if (s_be[1]) sm[{s_adr[18:1], 1'b0}] <= s_wdat[15:8];
             if (s_be[0]) sm[{s_adr[18:1], 1'b1}] <= s_wdat[7:0];
@@ -216,6 +277,10 @@ module ss_scu_sys_tb
     // +SND=3: the slot engine's samples and writes, for sw/tools/scsp_ref.py
     int          pcm_fd = 0, pcm_ticks = 0, pcm_writes = 0, pcm_dreads = 0, pcm_runs = 0;
     int          pcm_busy = 0, pcm_most = 0, pcm_most_step = 0;
+    // in that sample: sound RAM accesses by master (B-bus, 68000, DMA, slots, DSP), and with
+    // +SCACHE the cache's misses and the clocks they took
+    int          win_acc[5], most_acc[5], win_miss = 0, most_miss = 0, win_mclk = 0, most_mclk = 0;
+    logic        sc_st_q = 1'b0;
     logic [15:0] pcm_stk [64];
     logic [23:0] pcm_dsp [176];
     always @(posedge clk) if (rst_n && snd == 3 && pcm_fd != 0) begin
@@ -233,12 +298,24 @@ module ss_scu_sys_tb
             pcm_writes++;
         end
         // the slot engine's longest sample: clocks from a tick until it is idle again
-        if (dut.u_scsp.u_slot.o_smp_ce) pcm_busy = 1;
-        else if (pcm_busy != 0 && dut.u_scsp.u_slot.r_e != 0) pcm_busy++;
+        if (dut.u_scsp.u_slot.o_smp_ce) begin
+            pcm_busy = 1; win_miss = 0; win_mclk = 0;
+            for (int k = 0; k < 5; k++) win_acc[k] = 0;
+        end else if (pcm_busy != 0 && dut.u_scsp.u_slot.r_e != 0) pcm_busy++;
         else if (pcm_busy != 0) begin
-            if (pcm_busy > pcm_most) begin pcm_most = pcm_busy; pcm_most_step = {sm[19'h7FF08], sm[19'h7FF09]}; end
+            if (pcm_busy > pcm_most) begin
+                pcm_most = pcm_busy; pcm_most_step = {sm[19'h7FF08], sm[19'h7FF09]};
+                most_acc = win_acc; most_miss = win_miss; most_mclk = win_mclk;
+            end
             pcm_busy = 0;
         end
+        if (pcm_busy != 0) begin
+            for (int k = 0; k < 5; k++)
+                if (dut.u_scsp.w_mg[k] && s_ready) win_acc[k]++;
+            if (sc_arvalid && !sc_st_q) win_miss++;         // a line read asked for
+            if (sc_arvalid || sc_rready) win_mclk++;        // until its last beat
+        end
+        sc_st_q = sc_arvalid;
         if (dut.u_scsp.u_slot.w_xtake)
             $fdisplay(pcm_fd, "E %04x %04x", dut.u_scsp.u_slot.r_xl, dut.u_scsp.u_slot.r_xr);
         if (dut.u_scsp.u_dsp.w_rdone) begin
@@ -389,6 +466,10 @@ module ss_scu_sys_tb
             if ($value$plusargs("PCMLOG=%s", f)) pcm_fd = $fopen(f, "w");
         end
         void'($value$plusargs("SLAT=%d", slat));
+        void'($value$plusargs("SLAT_MIN=%d", slat_min));
+        void'($value$plusargs("SCACHE=%d", scache));
+        void'($value$plusargs("SFRAME=%d", sframe));
+        void'($value$plusargs("AFTER=%d", after));
         for (int k = 0; k < 131072; k++) bios[k] = '0;
         for (int k = 0; k < 262144; k++) begin wraml[k] = '0; wramh[k] = '0; end
         for (int k = 0; k < 524288; k++) sm[k] = '0;
@@ -403,7 +484,7 @@ module ss_scu_sys_tb
             clocks++;
         end
         done_at = clocks;
-        repeat (200) @(posedge clk);
+        repeat (after) @(posedge clk);
         $display("check scu_result: STAT_M %08x at step %0d after %0d clocks, %0d memory cycles",
                  wramh[I_STAT_M], wramh[I_PHASE], done_at, cycles);
         if (wramh[I_STAT_M] != 1) fail("scu_result");
@@ -422,6 +503,9 @@ module ss_scu_sys_tb
                      {sm[19'h7FF02], sm[19'h7FF03]}, {sm[19'h7FF08], sm[19'h7FF09]},
                      pcm_ticks, pcm_writes, pcm_runs, pcm_dreads, dut.u_scsp.u_slot.o_ovr,
                      pcm_most, pcm_most_step);
+            $display("check snd_pcm_mem: in the longest sample, sound RAM accesses by the B-bus %0d, 68000 %0d, DMA %0d, slots %0d, DSP %0d; cache misses %0d taking %0d clocks",
+                     most_acc[0], most_acc[1], most_acc[2], most_acc[3], most_acc[4], most_miss,
+                     most_mclk);
             if (pcm_fd != 0) pcm_dump();
             if (pcm_ticks == 0 || pcm_writes == 0 || dut.u_scsp.u_slot.o_ovr != 0)
                 fail("snd_pcm");
@@ -432,6 +516,14 @@ module ss_scu_sys_tb
                      c_held, both_asked);
             if (c_ram[1] == 0 || c_ram[2] == 0 || c_reg[1] == 0 || c_reg[2] == 0 ||
                 c_held != 0 || both_asked == 0) fail("snd_cpu");
+        end
+        if (scache != 0) begin
+            int diff = 0;
+            for (int k = 0; k < 524288; k++) if (u_sddr.mem[k] != sm[k]) diff++;
+            $display("check scache: %0d reads through the cache, %0d wrong; %0d bytes of the DDR differ from sound RAM; %0d bad addresses, %0d protocol errors, error flag %b",
+                     sc_reads, sc_wrong, diff, u_sddr.n_bad, u_sddr.n_proto, c_err);
+            if (sc_reads == 0 || sc_wrong != 0 || diff != 0 || u_sddr.n_bad != 0 ||
+                u_sddr.n_proto != 0 || c_err) fail("scache");
         end
         if (frames != 0) $display("check frames: %0d of %0d saved", saved, frames);
         if (saved != int'(frames)) fail("frames");

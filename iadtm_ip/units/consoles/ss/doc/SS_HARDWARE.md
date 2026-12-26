@@ -36,8 +36,9 @@ same clock it sees `req`. Byte enables are big-endian, as on the SH-2: bit 3 is 
 
 One fabric clock, `i_clk`, and clock enables from the board: `i_ce_sys` (the SH-2s, SCU
 and VDP1, 26.8465 or 28.6364 MHz: `o_clk352` from the SMPC says which), `i_ce_dot` (VDP2),
-`i_ce_scsp` (22.5792 MHz), `i_ce_68k` (the 68000's bus states: 22.5792 MHz, two to a
-11.2896 MHz CPU clock, as `mot_68000` counts them) and `i_ce_smpc`. A clock
+`i_ce_scsp` (22.5792 MHz; on the ZedBoard 512 in every 1,298 clocks, the codec's frame),
+`i_ce_68k` (the 68000's bus states: with `i_ce_scsp`, two to a 11.2896 MHz CPU clock, as
+`mot_68000` counts them) and `i_ce_smpc`. A clock
 generator (`ss_clkgen`) comes with the first board build.
 
 ### Resets
@@ -296,11 +297,46 @@ Our choices, marked VERIFY until a document or a console says otherwise:
 | DSP register writes wait while the DSP runs; MIXS writes are lost | Not stated |
 | The DSP off unless built with DSP = 1 | Decision 1: our layout until a document gives Sega's |
 
+## `ss_smem_axi`: sound RAM on the ZedBoard
+
+Gate 7 step 6. Sound RAM lives in the PS DDR (512 KB at the Saturn's DDR base + 4 MB, each byte
+at its own address, as `ss_ddr` laid it out before), reached through S_AXI_HP2, a port of its
+own. A read straight from the DDR takes 14 to 27 clocks (the HP0 probe's numbers), and a
+sample is 1,298 clocks on the board: with every access going to the DDR, the slot engine's
+busiest sample in `make scsp_samples` took 2,712 clocks (17 clocks an access). So the port has a
+cache:
+
+- **8 KB, two-way set associative, lines of 32 bytes** (four 64-bit beats; one block RAM a
+  way), the way used longer ago refilled. The set is address bits 5 and up crossed (XOR) with
+  the tag moved up two bits, so blocks on round boundaries fall in different sets: the
+  test's waveforms at H'10000, H'20000 and H'30000 shared a set in a direct-mapped cache and
+  cost 31 misses in one sample (1,361 clocks); now the busiest sample takes 662 clocks of its
+  1,298 (`make scsp_samples`, the pass with the cache).
+- **The request is registered first.** The SH-2s reach sound RAM through the C-bus and the
+  SCSP's arbiter, and the first build, with the request going straight to the tags, missed
+  timing by 11.7 ns (37 logic levels from the master SH-2 to the tag RAM's write enable). So
+  every access starts a clock after its request; the times below count from there.
+- **The last beat read is kept in a register** and a read in it answers at once: the slots
+  read a word and the next, the 68000 its code in order. Another hit answers a clock later.
+- **A miss** reads the whole line as one INCR burst of four beats from its start and answers
+  when its own beat arrives; it waits first for a write still in flight, as AXI doesn't order
+  a read after a write.
+- **Writes go through** (one beat, two byte strobes), answer at once unless the last one is
+  still waiting for its response, and update the line and the kept beat if they hold it; a
+  write miss doesn't fill. Nothing else writes sound RAM in the DDR, so the cache never goes
+  stale.
+- **Errors:** a response other than OKAY or a handshake missing for 65,536 clocks sets
+  `o_err` (LD0 on the board, with the other ports'); a timed-out read answers 0.
+
+The board's SCSP enable comes exactly 512 times in 1,298 clocks, evenly, so a sample is
+exactly the codec's frame (`adau1761_out`, FRAME_CLKS 1298): no sample is dropped or repeated,
+at 44.093 kHz (22.574 MHz for 22.5792, -0.016%).
+
 ## Blocks still idle
 
 In `ss_scsp`, the DSP is built but off (step 5: its layout is ours, VERIFY), so EFREG doesn't
-reach the mix; the slots, MIXS and EXTS work. All of it so far in simulation; the codec comes in
-step 6. The other blocks are covered gate by gate in
+reach the mix; the slots, MIXS and EXTS work. On the ZedBoard the SCSP plays through the codec
+(step 6). The other blocks are covered gate by gate in
 [`SS_GATES.md`](SS_GATES.md).
 
 ## Checks

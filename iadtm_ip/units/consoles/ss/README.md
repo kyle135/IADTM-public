@@ -74,7 +74,8 @@ The board image builds and runs from
 | `ss_cdblock` | CD block host interface (decision D2: our own firmware on `mips32_1` to come) |
 | `ss_regfile` | A device's register area as memory, for the devices not yet built |
 | `ss_b16` | A 32-bit B-bus cycle onto a 16-bit memory (sound RAM) |
-| `ss_ddr`, `ss_ddr_arb` | The C-bus memories and sound RAM in an external DDR over one AXI3 port |
+| `ss_ddr`, `ss_ddr_arb` | The C-bus memories in an external DDR over one AXI3 port (and sound RAM, for a board without `ss_smem_axi`) |
+| `ss_smem_axi` | Sound RAM in an external DDR over an AXI3 port of its own, behind an 8 KB two-way cache (the ZedBoard's S_AXI_HP2, Gate 7 step 6) |
 
 ## Memory Map and Clocking
 
@@ -120,7 +121,8 @@ part's clocks (decision D7).
 | `make vdp2_frames` | Gate 5: four pictures that `sw/cpu/vdp2.S` sets up on the whole top, against `vdp2_ref.py` |
 | `make vdp1_frames` | Gate 6: four pictures that VDP1 draws for `sw/cpu/vdp1.S` on the whole top, against `vdp1_ref.py` and `vdp2_ref.py` |
 | `make snd_cpu` | Gate 7: the 68000 runs its own test from sound RAM (`sw/snd/snd_test.s`), loaded and started by the master (`sw/cpu/snd.S`), SNDOFF and SNDON again, sound RAM at once and with latency |
-| `make scsp_samples` | Gate 7 steps 3-5: the 32 slots, the LFO, FM, noise, the mixer and the DSP (our test programs from `sw/tools/scsp_dsp_prog.py`) played by `sw/snd/snd_pcm.s`, every output sample against our model `sw/tools/scsp_ref.py`, and the DSP's sound RAM reads, writes and buffers; sound RAM at once and with latency |
+| `make scsp_samples` | Gate 7 steps 3-5: the 32 slots, the LFO, FM, noise, the mixer and the DSP (our test programs from `sw/tools/scsp_dsp_prog.py`) played by `sw/snd/snd_pcm.s`, every output sample against our model `sw/tools/scsp_ref.py`, and the DSP's sound RAM reads, writes and buffers; sound RAM at once, with latency, and as on the ZedBoard (through `ss_smem_axi` to a DDR model at the board's latency, a sample every 1,298 clocks; every read checked) |
+| `make scsp_tone` | Gate 7 step 6: the board's test tones (`sw/snd/snd_tone.s`) as on the ZedBoard: the scale's eight notes, every sample against our model and each note's pitch (`sw/tools/scsp_tone_check.py`) |
 | `make snd_irq` | Gate 7 step 2: the SCSP's timers (each request timed by the bench), interrupts to the 68000 and the SCU, and DMA both ways and with GA, from `sw/snd/snd_irq.s` and `sw/cpu/snd_irq.S`, sound RAM at once and with latency |
 | `make bios_check BIOS=<path>` | The user's BIOS on the whole top, to its menu loop; then its picture after V-blank 200 (`SS_BIOS_VB`) against `vdp2_ref.py`, and VDP1's framebuffer for it as drawn by `vdp1_ref.py` from the BIOS's writes |
 | `make sh2_fit`, `make sh2_pair_fit` | One and two `hit_sh2` in Vivado, out of context, on the XC7Z020 |
