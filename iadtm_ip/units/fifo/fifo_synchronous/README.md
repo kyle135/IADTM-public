@@ -157,6 +157,17 @@ Independent write and read ports with registered read output (1-cycle latency).
 3. **No overflow/underflow protection:** The caller is responsible for checking `fifo_full` before writing and `fifo_empty` before reading
 4. **Single clock domain:** Both read and write ports share the same `clk`; for dual-clock designs, use `AsynchronousFIFO`
 
+## sky130 Layout
+
+`make librelane` stores the data in four `sky130_sram_1kbyte_1rw1r_32x256_8` macros (it
+sets the define `SKY130_SRAM`, which selects them in `simple_dual_port_memory`), so it needs the
+default `D = 32`, `N = 1024`. As flip-flops the same storage is 32,768 of them.
+`syn/librelane.json` places the macros, the upper two
+flipped so that the read data pins of all four face the middle of the die. The clock period is 18 ns: the macros
+read on the falling edge, so the read data has half a period. The PDK has only a typical
+timing model for the macro, so the slow-corner check uses slow logic but typical macro
+timing.
+
 ## UVM Verification Testbench
 
 ### UVM Topology

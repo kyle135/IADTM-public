@@ -12,6 +12,16 @@ UNIT_NAME  := fifo_synchronous
 TOP_NAME   := fifo_synchronous_uvm
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk)
+# LibreLane stores the data in four SRAM macros; as flip-flops the default 1024 x 32 is 32,768
+# of them and does not get through timing repair. The macros read on the falling clock edge,
+# which leaves half a period for the read data, so the period is simple_dual_port_memory's.
+SKY130_SRAM_NAME         := sky130_sram_1kbyte_1rw1r_32x256_8
+LIBRELANE_SLANG_OPTS     := -D SKY130_SRAM
+LIBRELANE_CLOCK_PERIOD   := 18
+# The macros' views, placement and power
+LIBRELANE_CONFIG_FILE    := $(THIS_MAKEFILE_DIRECTORY)syn/librelane.json
+LIBRELANE_REQUIRED_CELLS := $(SKY130_SRAM_NAME)=4
+include $(abspath $(IADTM_IP_DIRECTORY)/units/memory/simple_dual_port_memory/inc/sky130_sram_lib.mk)
 TOPS              := $(TOP_NAME)
 VERILOG_INCLUDE   := $(sort $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(sort $(ALL_VERILOG_HDL_FILES))
