@@ -104,6 +104,7 @@ module symbol_interface
     //---------------------------------------------------------------------------------------------
     assign fifo_not_full       = ~fifo_full;
     assign fifo_not_empty      = ~fifo_empty;
+    assign axis_fc_s_sop       = axis_fc_s_data_w[6];
     assign axis_fc_fifo_s_data = {axis_fc_fifo_s_curr, axis_fc_fifo_s_next};
     assign axis_sym_sop        = axis_sym_q_sop | axis_sym_i_sop;
     assign axis_sym_i_ready    = arm & ~fifo_almost_full;
@@ -114,7 +115,6 @@ module symbol_interface
     // Syncnronous Logic
     //---------------------------------------------------------------------------------------------
     always @* begin
-        //axis_fc_s_sop  = axis_fc_s_data_w[6  ];
         axis_fc_s_curr = axis_fc_s_data_w[5:3];
         axis_fc_s_next = axis_fc_s_data_w[2:0];
     end

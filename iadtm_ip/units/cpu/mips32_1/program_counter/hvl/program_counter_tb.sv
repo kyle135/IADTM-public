@@ -60,7 +60,7 @@ module program_counter_tb
         // Outputs                                 //
         //-----------------------------------------//----------------------------
         .branch_target    ( pc_intf.branch_target    ), // [O][A]
-        .program_counter  ( pc_intf.program_counter  ));// [O][A]
+        .o_program_counter( pc_intf.program_counter  ));// [O][A]
 
     //-------------------------------------------------------------------------
     // Clock & Reset

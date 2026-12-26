@@ -74,7 +74,7 @@ flowchart LR
 | `exception_taken`  | Input     | 1     | CP0 redirects the PC this cycle |
 | `exception_vector` | Input     | A     | Exception vector, EPC or ErrorEPC |
 | `branch_target`    | Output    | A     | Target of the RD-stage branch or jump |
-| `program_counter`  | Output    | A     | Current PC (registered) |
+| `o_program_counter` | Output    | A     | Current PC (registered) |
 
 ## UVM Verification Environment
 

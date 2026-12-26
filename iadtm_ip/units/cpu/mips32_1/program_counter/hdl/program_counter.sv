@@ -38,7 +38,7 @@ module program_counter
     // Outputs                              // Direction, Size & Description(s)
     //--------------------------------------//-------------------------------------------
     output wire [A-1:0] branch_target,       // [O][A] Target of the RD-stage branch/jump
-    output reg  [A-1:0] program_counter      // [O][A] Current Program counter Value
+    output reg  [A-1:0] o_program_counter    // [O][A] Current Program counter Value
 );
 
     import mips32_1_hdl_pkg::*;
@@ -62,7 +62,7 @@ module program_counter
     //-----------------------------------------------------------------------------------
     // Continuous Assignments and Combinational Logic
     //-----------------------------------------------------------------------------------
-    assign incremented_pc    = program_counter + (half_step ? {{(A-2){1'b0}}, 2'b10} : PC_INCREMENT);
+    assign incremented_pc    = o_program_counter + (half_step ? {{(A-2){1'b0}}, 2'b10} : PC_INCREMENT);
     assign sign_extend_offset = {{(A-16){instruction[15]}}, instruction[15:0]};
     assign pc_offset         = sign_extend_offset << 2;
     // The PC runs ahead of the RD stage, so branch targets are relative to the fetch PC that
@@ -104,9 +104,9 @@ module program_counter
     always @(posedge i_clk, negedge i_rst_n)
         if (~i_rst_n)
             // MIPS KSEG1 boot vector; the MMU maps it to physical 0x1FC00000.
-            program_counter <= RESET_VECTOR;
+            o_program_counter <= RESET_VECTOR;
         else if (exception_taken || redirect_fire || !stall)
-            program_counter <= next_pc;
+            o_program_counter <= next_pc;
 
 endmodule : program_counter
 `default_nettype wire

@@ -433,7 +433,7 @@ module mips32_1_tb;
         pc_intf.exception_taken        = u_dut.u_program_counter.exception_taken;
         pc_intf.exception_vector       = u_dut.u_program_counter.exception_vector;
         pc_intf.branch_target          = u_dut.u_program_counter.branch_target;
-        pc_intf.program_counter        = u_dut.u_program_counter.program_counter;
+        pc_intf.program_counter        = u_dut.u_program_counter.o_program_counter;
 
         idec_intf.i_rst_n              = mips_intf.i_rst_n;
         // Pipeline Control

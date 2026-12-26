@@ -3509,7 +3509,7 @@ module mips32_1
         // Outputs                                    // Direction, Size & Description(s)
         //--------------------------------------------//---------------------------------
         .branch_target       ( pc_branch_target_pc ), // [O][A] Target of the RD-stage branch/jump
-        .program_counter     ( if_program_counter  ));// [O][A] Virtual Program Counter
+        .o_program_counter   ( if_program_counter  ));// [O][A] Virtual Program Counter
 
     instruction_decoder
     #(  //--------------------------------------------//---------------------------------
