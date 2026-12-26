@@ -1,0 +1,22 @@
+{
+  "FP_SIZING": "absolute",
+  "DIE_AREA": [0, 0, 1165, 1080],
+  "MACROS": {
+    "sky130_sram_1kbyte_1rw1r_32x256_8": {
+      "gds": ["pdk_dir::libs.ref/sky130_sram_macros/gds/sky130_sram_1kbyte_1rw1r_32x256_8.gds"],
+      "lef": ["pdk_dir::libs.ref/sky130_sram_macros/lef/sky130_sram_1kbyte_1rw1r_32x256_8.lef"],
+      "lib": {"*": ["pdk_dir::libs.ref/sky130_sram_macros/lib/sky130_sram_1kbyte_1rw1r_32x256_8_TT_1p8V_25C.lib"]},
+      "vh": ["dir::../simple_dual_port_memory/hdl/sky130_sram_1kbyte_1rw1r_32x256_8_bb.v"],
+      "instances": {
+        "gen_sky130_sram.gen_macro.gen_bank[0].u_ram": {"location": [55, 70], "orientation": "N"},
+        "gen_sky130_sram.gen_macro.gen_bank[1].u_ram": {"location": [630, 70], "orientation": "N"},
+        "gen_sky130_sram.gen_macro.gen_bank[2].u_ram": {"location": [55, 610], "orientation": "N"},
+        "gen_sky130_sram.gen_macro.gen_bank[3].u_ram": {"location": [630, 610], "orientation": "N"}
+      }
+    }
+  },
+  "GRT_ALLOW_CONGESTION": true,
+  "DRT_ANTENNA_REPAIR_ITERS": 10,
+  "PDN_MACRO_CONNECTIONS": ["gen_sky130_sram.* VPWR VGND vccd1 vssd1"],
+  "MAGIC_DRC_MAGLEFS": ["pdk_dir::libs.ref/sky130_sram_macros/maglef/sky130_sram_1kbyte_1rw1r_32x256_8.mag"]
+}

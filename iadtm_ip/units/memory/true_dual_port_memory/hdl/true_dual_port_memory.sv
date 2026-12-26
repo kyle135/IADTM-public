@@ -57,7 +57,8 @@
 //                          DA=DB=32, N=1024, A=10, REGISTERED=1, RESET_RDAT=0, no
 //                          MEM_INIT_FILE, READ_MODE_A=2 (NO_CHANGE).
 //                          The default becomes "ALTERA" / "XILINX" when the legacy define
-//                          ALTERA_DUAL_PORT_RAM / XILINX_DUAL_PORT_RAM is set.
+//                          ALTERA_DUAL_PORT_RAM / XILINX_DUAL_PORT_RAM is set, and
+//                          "SKY130_SRAM" when SKY130_SRAM is set (the LibreLane layout).
 //---------------------------------------------------------------------------------------
 module true_dual_port_memory
 #(  //----------------------------------//--------------------------------------------------
@@ -75,11 +76,13 @@ module true_dual_port_memory
     parameter int       READ_MODE_A   = 0,     // Port A read-during-write: 0 READ_FIRST, 1 WRITE_FIRST, 2 NO_CHANGE
     parameter int       READ_MODE_B   = 0,     // Port B read-during-write: 0 READ_FIRST, 1 WRITE_FIRST, 2 NO_CHANGE
     // IMPLEMENTATION: "RTL" | "ALTERA" | "XILINX" | "SKY130_SRAM"; untyped to keep OpenROAD's slang/sv2v frontend happy.
-    // The legacy ALTERA_DUAL_PORT_RAM / XILINX_DUAL_PORT_RAM defines still select the default.
+    // The ALTERA_DUAL_PORT_RAM / XILINX_DUAL_PORT_RAM / SKY130_SRAM defines select the default.
 `ifdef ALTERA_DUAL_PORT_RAM
     parameter           IMPLEMENTATION = "ALTERA"
 `elsif XILINX_DUAL_PORT_RAM
     parameter           IMPLEMENTATION = "XILINX"
+`elsif SKY130_SRAM
+    parameter           IMPLEMENTATION = "SKY130_SRAM"
 `else
     parameter           IMPLEMENTATION = "RTL"
 `endif

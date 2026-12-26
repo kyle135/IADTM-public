@@ -25,8 +25,13 @@ M20K/M10K primitives in true-dual-port mode. The installed Sky130 OpenRAM
 macros provide one read/write port plus one read-only port, so they cannot
 preserve this unit's two-write-port contract. `IMPLEMENTATION = "SKY130_SRAM"`
 still maps the unit onto them with port B restricted to reads (see §3); the
-default `"RTL"` keeps the full contract, and LibreLane stays on the
-inferred-memory path.
+default `"RTL"` keeps the full contract. LibreLane lays out the
+`"SKY130_SRAM"` version (`make librelane` sets the define `SKY130_SRAM` and
+`READ_MODE_A = 2`): sky130 has no flip-flop with two write clocks, so the
+default cannot be built from standard cells. Its clock period is 18 ns: the macros
+read on the falling edge, so the read data has half a period. The PDK has only a
+typical timing model for the macro, so the slow-corner check uses slow logic but
+typical macro timing.
 
 ---
 
@@ -150,7 +155,7 @@ flowchart LR
 | `AB`              | `int`     | `A` (`DA = DB`), otherwise `$clog2(N*DA/DB)` | Port B address width (`i_badr`) |
 | `READ_MODE_A`     | `int`     | `0`     | Port A read-during-write: `0` READ_FIRST, `1` WRITE_FIRST, `2` NO_CHANGE |
 | `READ_MODE_B`     | `int`     | `0`     | Port B read-during-write: `0` READ_FIRST, `1` WRITE_FIRST, `2` NO_CHANGE |
-| `IMPLEMENTATION`  | untyped   | `"RTL"` | `"RTL"` = inferred memory. `"ALTERA"` = `altsyncram` `BIDIR_DUAL_PORT` (needs `DA = DB = D`, READ_FIRST). `"XILINX"` = `RAMB16_S9_S9` (needs `DA = DB = 9`, `A <= 11`, READ_FIRST). Both vendor paths ignore the byte strobes and `MEM_INIT_FILE`, and `ALTERA` also ignores `RESET_RDAT`. The legacy defines `ALTERA_DUAL_PORT_RAM` / `XILINX_DUAL_PORT_RAM` still change the default to `"ALTERA"` / `"XILINX"`. `"SKY130_SRAM"` = four `sky130_sram_1kbyte_1rw1r_32x256_8` OpenRAM macros: port A on the macro RW port, port B on the read-only port, so **port B cannot write** and port A does not read on a write cycle. Requires `DA = DB = 32`, `N = 1024`, `A = 10`, `REGISTERED = 1`, `RESET_RDAT = 0`, empty `MEM_INIT_FILE`, `READ_MODE_A = 2`; any other value of `IMPLEMENTATION` or configuration is an elaboration `$error` |
+| `IMPLEMENTATION`  | untyped   | `"RTL"` | `"RTL"` = inferred memory. `"ALTERA"` = `altsyncram` `BIDIR_DUAL_PORT` (needs `DA = DB = D`, READ_FIRST). `"XILINX"` = `RAMB16_S9_S9` (needs `DA = DB = 9`, `A <= 11`, READ_FIRST). Both vendor paths ignore the byte strobes and `MEM_INIT_FILE`, and `ALTERA` also ignores `RESET_RDAT`. The legacy defines `ALTERA_DUAL_PORT_RAM` / `XILINX_DUAL_PORT_RAM` still change the default to `"ALTERA"` / `"XILINX"`, and the define `SKY130_SRAM` to `"SKY130_SRAM"`. `"SKY130_SRAM"` = four `sky130_sram_1kbyte_1rw1r_32x256_8` OpenRAM macros: port A on the macro RW port, port B on the read-only port, so **port B cannot write** and port A does not read on a write cycle. Requires `DA = DB = 32`, `N = 1024`, `A = 10`, `REGISTERED = 1`, `RESET_RDAT = 0`, empty `MEM_INIT_FILE`, `READ_MODE_A = 2`; any other value of `IMPLEMENTATION` or configuration is an elaboration `$error` |
 
 Derived constants:
 
