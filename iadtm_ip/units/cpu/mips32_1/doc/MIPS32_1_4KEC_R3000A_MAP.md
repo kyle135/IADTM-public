@@ -126,7 +126,7 @@ It began as a review document; steps 1 to 14 have since been done; only step 11'
 
 ### 2.6 Deferred 4KEc options
 
-EJTAG's probe side is step 11 (`FEAT-086`): drseg, the Debug Control Register, the breakpoints, the TAP with dmseg and FASTDATA, OpenOCD in simulation, and the ML505 path over the FPGA's JTAG port; only the run on the board remains. PageGrain's 1 KB pages are step 12. Still deferred: in-core caches with ErrCtl/TagLo, and scratchpad RAM. Each would be logged in `ISSUES.md` when the work starts.
+EJTAG's probe side is step 11 (`FEAT-086`): drseg, the Debug Control Register, the breakpoints, the TAP with dmseg and FASTDATA, OpenOCD in simulation, and the ML505 path over the FPGA's JTAG port, which passes its OpenOCD checks on the board since 2026-12-26. PageGrain's 1 KB pages are step 12. Still deferred: in-core caches with ErrCtl/TagLo, and scratchpad RAM. Each would be logged in `ISSUES.md` when the work starts.
 
 ### 2.7 Coprocessor 2 interface
 

@@ -9,7 +9,7 @@ Xilinx ISE board support for the ML505 evaluation board.
 
 | Field | Value |
 | --- | --- |
-| **Status** | On hardware (2026-11-25), system clock 25 MHz with timing closed: JTAG programming, ZBT SRAM, `mips32_1x1` running firmware from a block-RAM boot ROM, character LCD, VGA output through the CH7301C, and a CPU-drawn 320 x 240 framebuffer (Mandelbrot with palette cycling). UARTs (no signal reaches the FPGA yet; see [Firmware](#firmware)), PS/2 and IIC are wired but untested on the board. DDR2 (2026-11-26): a hand-written controller at 150 MHz serves the CPU at `0xA800_0000` (the first 128 MB); the firmware's address-line, byte-lane and dense 1 MB tests pass with no errors, and since 2026-11-27 a continuous soak test of all 256 MB, reached through the TLB, runs with no errors. A PCIe x1 endpoint (BARs onto the peripherals, SRAM and DDR2) is built but not yet tried in a host. Ethernet is not implemented. The CPU's EJTAG TAP rides on the FPGA's JTAG port (USER3) for OpenOCD; it passes OpenOCD's checks in simulation. Since 2026-12-17 Yosys synthesizes the CPU, without its FPU (XST 14.7 can no longer build it, `BUG-090`); the bitstream meets timing but has not yet been tried on the board. Open items: `HW-029`. |
+| **Status** | On hardware (2026-11-25), system clock 25 MHz with timing closed: JTAG programming, ZBT SRAM, `mips32_1x1` running firmware from a block-RAM boot ROM, character LCD, VGA output through the CH7301C, and a CPU-drawn 320 x 240 framebuffer (Mandelbrot with palette cycling). UARTs (no signal reaches the FPGA yet; see [Firmware](#firmware)), PS/2 and IIC are wired but untested on the board. DDR2 (2026-11-26): a hand-written controller at 150 MHz serves the CPU at `0xA800_0000` (the first 128 MB); the firmware's address-line, byte-lane and dense 1 MB tests pass with no errors, and since 2026-11-27 a continuous soak test of all 256 MB, reached through the TLB, runs with no errors. A PCIe x1 endpoint (BARs onto the peripherals, SRAM and DDR2) is built but not yet tried in a host. Ethernet is not implemented. The CPU's EJTAG TAP rides on the FPGA's JTAG port (USER3) for OpenOCD; it passes OpenOCD's checks in simulation and, since 2026-12-26, `ml505_ocd_check.tcl` on the board (23 of 23). Since 2026-12-17 Yosys synthesizes the CPU, without its FPU (XST 14.7 can no longer build it, `BUG-090`); the bitstream meets timing and runs on the board (2026-12-26). Open items: `HW-029`. |
 | **Maturity** | **Stub** |
 | **Project path** | `iadtm_fpga/xilinx/ml505_xc5vlx50t/` |
 | **Board** | Xilinx/AMD ML505 evaluation board |
@@ -430,7 +430,8 @@ SystemVerilog -> sv2v -> build/ml505.v -> scripts/split_cpu.py
 
 XST 14.7 can no longer build `mips32_1`: it runs out of memory (past 20 GB) analysing
 the MIPS16e expander inside the core, and with that removed it still rejects sv2v's code
-for CP0 and the MMU. Yosys (`YOSYS`, default the LibreLane install's
+for CP0 and the MMU. The Yosys-built CPU runs on the board since 2026-12-26 (see
+[CPU EJTAG over the FPGA's JTAG port](#cpu-ejtag-over-the-fpgas-jtag-port)). Yosys (`YOSYS`, default the LibreLane install's
 `/NAS/tools/openroad/tools/install/yosys/bin/yosys`, 0.62) builds the core in under two
 minutes and 600 MB. `scripts/split_cpu.py` takes every module under `mips32_1x1` out of
 sv2v's output, leaves XST a port-only black box, and writes the Yosys script
@@ -582,9 +583,15 @@ TAP would drive it at 6 MHz, and a small ROM and RAM). It then runs
 OpenOCD runs the core's own checks (`mips32_1` `hvl/ocd/ocd_check.tcl`). 18 of
 18 pass. `EJTAG_HALF=N` builds the bench with another TCK half period.
 
-**On the board (not yet tried).** `make bit` builds it (Yosys for the CPU, see
-[Build](#build)). The ML505 is driven from a host with a Xilinx
-cable and `hw_server` (Vivado 2024.2's xsdb and hw_server can scan the chain
+**On the board (2026-12-26).** `make bit` builds it (Yosys for the CPU, see
+[Build](#build)). A bitstream of `df1e3e4f`, loaded with `djtgcfg` through a Digilent
+JTAG-SMT2, passes `host/ml505_ocd_check.tcl` 23 of 23, twice, with the scans carried by
+`host/ejtag_openocd.tcl`: halt, the boot ROM's contents, SRAM, a 256-word FASTDATA write
+(157 ms), registers, step, a hardware breakpoint, and `reset halt`. Between the two runs the
+firmware's DDR2 soak finished six passes of all 256 MB with no errors. The path through
+`hw_server` below has not been tried on the board.
+
+With a Xilinx cable, the ML505 is driven from a host with `hw_server` (Vivado 2024.2's xsdb and hw_server can scan the chain
 but cannot configure a Virtex-5). With `HW_SERVER_URL` set (default
 `TCP:localhost:3121`; the scripts attach to a running hw_server and never start
 one):
@@ -620,8 +627,8 @@ OCD_PORT=44853 openocd -f ../../../iadtm_ip/units/cpu/mips32_1/hvl/ocd/mips32_1.
 firmware's main loop, reads the firmware's own SRAM and DDR2 results (DDR2 also through
 the TLB pairs), and checks halt, SRAM, FASTDATA, registers, step, a hardware breakpoint
 and `reset halt`. It writes only SRAM that the firmware has finished with, and ends by
-restarting the firmware. Let the firmware run for a minute first: its DDR2 soak reads
-nothing back before about 40 s, and until then the script leaves it unchecked. In
+restarting the firmware. Let the firmware run for two minutes first: its DDR2 soak reads
+nothing back before about 90 s (measured 2026-12-26), and until then the script leaves it unchecked. In
 simulation (the CPU with the board's memory map and shortened firmware) every check
 passes, and a wrong ROM word and a stuck DDR2 bit are reported. The core's own `ocd_check.tcl` is for the benches: it expects
 their small ROM. The xsdb scripts tell hw_server
@@ -837,6 +844,10 @@ MEM through the TLB lookup and forwarding into the multiplier's DSP48 slices; 31
 39.9 ns are routing. `make netlist_check` passes on this netlist. It has not been on the
 board.
 
+The build of 2026-12-26 (`df1e3e4f`, `MAP_SEED = 2`) has: it meets every constraint at
+39.67 ns of 40 on the system clock and 6.63 ns of 6.67 on the DDR2 clock, with 22,681 LUTs
+(78%) and 97% of the slices, and `make netlist_check` passes on its netlist.
+
 The placer's seed alone moves that period by 1 to 2 ns, so `MAP_SEED` in the `Makefile`
 sets it (map's `-t`): 2 since 2026-12-24, the best of the seeds tried so far; map's own
 default is 1. Shortest system clock period in ns, on the same logic outside the CPU:
@@ -931,7 +942,7 @@ pair, and the 16 pairs map a 128 KB window at kseg2 `0xC000_0000`, moved every 3
 pages. Two adjacent pages must share one entry: two entries matching the same address
 make the TLB write take a Machine Check. Before, with the R3000-layout TLB, the 16
 single-page entries mapped a 64 KB window. The pair version compiles (2026-12-16, `mips-elf-gcc` 15.3.0 from
-`/NAS/tools/mips-elf`, no warnings) but has not yet run on the board. Each pass
+`/NAS/tools/mips-elf`, no warnings) and has run on the board since 2026-12-26. Each pass
 writes every word, then reads every word back, so each word waits about 40 s on
 refresh alone; the pattern depends on the address and the pass, and odd passes
 write the complement. Mailbox 2 words 7-11 hold passes, errors, progress (the byte
