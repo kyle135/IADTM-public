@@ -2558,13 +2558,22 @@ from a detailed route have 0.18. `asic_top` at `b04fb6e6`, typical, with a power
 |--------|-----------------------------------|----------------------------------|-----------------|
 | Repaired with the library's values | 9.51 ns | 12.99 ns | 12.40 ns |
 | Placed and repaired again with fitted values (times 0.92 after the route) | not run | 10.03 ns | 10.16 ns |
+| The same with long wires led around the memories, and 15 gates enlarged on the extracted wires | not run | 10.02 ns (before the 15 gates) | **9.96 ns** |
 
-- **It misses 10 ns by 0.16 ns,** at about 30 end points: writes into the data cache memories, and registers whose
-  names synthesis dropped. Hold is met at the typical corner; slow and fast are not checked on these wires.
-- **The extracted wires are the detailed router's first pass,** with 493,048 rule violations still to clear.
+- **The last layout meets 10 ns typical, with 0.04 ns to spare.** The slow corner takes 19.2 ns, cache reads
+  9.0 ns typical and 16.2 slow, and hold is met at three corners. The power grid is
+  connected and every net has its wires.
+- **The detailed route has no rule violations left.** 79 nets still break the antenna rule, from
+  1,507 before 2,418 protection diodes went in.
+- **The second layout could not be finished:** its route stuck at about 1,200 violations, most of them on 17 wires that
+  crossed the data cache memories. Their write pins face the die edge; buffers at both ends of each such wire now
+  lead it through the gap beside the memory.
+- **Sizing on extracted wires paid off:** the third layout's first pass took 10.18 ns, and 15 larger gates, most of
+  them two-input NORs, took 0.2 ns off it.
 - **The memories needed a strong buffer beside each output.** Their library lets an output drive 0.028 pF, and
   the repair tool held every buffer along the wire to that: chains of about 20 small buffers.
-- Not done: on-chip variation, proof that the repaired netlist equals the design.
+- Not done: on-chip variation, metal fill, LVS, reset recovery timing, and proof that the repaired netlist equals
+  the design.
 
 ### 9.3 Place and Route (FPGA)
 
