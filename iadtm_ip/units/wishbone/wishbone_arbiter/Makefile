@@ -9,6 +9,8 @@ UNIT_NAME  := wishbone_arbiter
 # wishbone_address_decoder; hdl/wishbone_arbiter.sv keeps the legacy `wishbone_arbiter` wrapper.
 TOP_NAME   := wishbone_arbiter
 LIBRELANE_TOP   := wishbone_address_decoder
+# The default die is too narrow for a met4 power strap
+LIBRELANE_DIE_AREA := 0 0 100 100
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk)
 TOPS              := $(TOP_NAME)

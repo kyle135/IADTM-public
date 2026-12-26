@@ -7,6 +7,8 @@ IP_NAME    := wishbone
 UNIT_NAME  := wishbone_bus_arbiter
 TOP_NAME   := wishbone_bus_arbiter
 LIBRELANE_TOP := $(TOP_NAME)
+# The default die has room for 352 of the 480 pins
+LIBRELANE_DIE_AREA := 0 0 180 180
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk)
 TOPS              := $(TOP_NAME)
