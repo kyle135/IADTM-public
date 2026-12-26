@@ -5,8 +5,8 @@
 > **Repository tracker:** Task status, category, and priority are maintained in the
 > [central issue index](../../../../../ISSUES.md).
 
-This unit computes a combinational fixed-point fused multiply-add in signed or unsigned
-mode. Operand width is parameterized, while the addend and result retain the full product
+This unit computes a fixed-point fused multiply-add in signed or unsigned mode,
+combinationally or, with `PIPELINE = 1`, in three clocks. Operand width is parameterized, while the addend and result retain the full product
 width so no intermediate product truncation occurs.
 
 ---
@@ -27,11 +27,23 @@ width so no intermediate product truncation occurs.
 
 ## 1. Overview
 
-The unit evaluates `multiplicand * multiplier + addend` as one combinational operation.
-It structurally composes the existing fixed-point `multiply` and `add` units. The
+The unit evaluates `multiplicand * multiplier + addend`. By default this is one
+combinational operation. It structurally composes the existing fixed-point `multiply` and `add` units. The
 `D`-bit multiplicands produce a `2*D`-bit product, which feeds a `2*D`-bit adder without
 intermediate narrowing. Signed mode treats all operands as two's-complement values;
 unsigned mode treats all operands as nonnegative binary values.
+
+With `PIPELINE = 1` the unit accepts new operands every clock and gives the result three
+clocks later. The addend is one more row of the multiplier's carry-save tree, so only one
+carry-propagating adder is needed:
+
+| Clock | Work |
+|-------|------|
+| 1 | Partial products and the first half of the tree |
+| 2 | The rest of the tree, down to two rows |
+| 3 | The adder and the overflow |
+
+There is no reset and no valid signal: the user counts the three clocks.
 
 ---
 
@@ -48,6 +60,7 @@ unsigned mode treats all operands as nonnegative binary values.
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `D` | `32` | Width of each multiplicand in bits. |
+| `PIPELINE` | `0` | `1` = three clocks, one operation per clock; `0` = combinational. The LibreLane layout uses `1`. |
 
 Constraint: `D >= 1`; the addend and result widths are `2*D`.
 
@@ -57,6 +70,7 @@ Constraint: `D >= 1`; the addend and result widths are `2*D`.
 
 | Port | Dir | Width | Description |
 |------|-----|-------|-------------|
+| `i_clk` | in | 1 | Clock, used with `PIPELINE = 1` only; tie it to 0 otherwise. |
 | `i_multiplicand` | in | `D` | First multiplication operand. |
 | `i_multiplier` | in | `D` | Second multiplication operand. |
 | `i_addend` | in | `2*D` | Addend represented at the product binary-point scale. |
@@ -75,7 +89,7 @@ $$
 R = (A \times B) + C
 $$
 
-The existing `multiply` unit supplies its full-width behavioral product. The existing
+In the combinational version the existing `multiply` unit supplies its full-width behavioral product. The existing
 `add` unit uses its `ripple_carry_add` architecture because that topology reports either
 unsigned carry or signed overflow according to `i_signed_unsigned`. The datapath does not
 round, saturate, or truncate the product before addition.
@@ -84,8 +98,11 @@ round, saturate, or truncate the product before addition.
 
 ## 6. Verification
 
-The self-checking testbench covers signed and unsigned boundary cases, cancellation,
-overflow, and 2,000 randomized vectors against independently widened reference results.
+The self-checking testbench covers the combinational version at `D = 8`: signed and
+unsigned boundary cases, cancellation, overflow, and 2,000 randomized vectors against
+independently widened reference results. It also gives the pipelined version a new
+operation every clock, 20,000 at each of `D` = 1, 2, 5, 8, 32 and 40, half of them with
+boundary values.
 
 ```bash
 cd iadtm_ip/units/math/fixed_point/fused_multiply_add
@@ -112,4 +129,5 @@ are intentionally outside this unit's contract.
 
 | Date | Revision | Description |
 |------|----------|-------------|
+| 2026-12-26 | 1.1 | Added `PIPELINE` and `i_clk`: three clocks, for 10 ns at sky130's slow corner. |
 | 2026-08-01 | 1.0 | Initial signed/unsigned combinational implementation. |

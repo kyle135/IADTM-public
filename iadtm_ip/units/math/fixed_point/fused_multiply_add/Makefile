@@ -8,6 +8,9 @@ UNIT_NAME               := fixed_point
 SUB_NAME                := fused_multiply_add
 TOP_NAME                := fused_multiply_add
 LIBRELANE_TOP                := $(TOP_NAME)
+# The combinational version misses 10 ns at sky130's slow corner by 20.7 ns
+LIBRELANE_SLANG_OPTS         := -G PIPELINE=1
+LIBRELANE_CLOCK_PORT         := i_clk
 
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/add/inc/add_filelist.mk)

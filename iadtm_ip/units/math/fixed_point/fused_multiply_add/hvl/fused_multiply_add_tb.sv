@@ -2,6 +2,96 @@
 `timescale 1ns/1ps
 `default_nettype none
 
+//---------------------------------------------------------------------------------------
+// One PIPELINE = 1 unit at width D, given a new operation every clock. The expected values
+// are worked out at 2*D+2 bits from the operands three clocks back.
+//---------------------------------------------------------------------------------------
+module fused_multiply_add_pipe_check
+#(  parameter integer D = 8
+)(  input  wire i_clk,
+    output reg  o_done,
+    output int  o_checks,
+    output int  o_errors
+);
+    localparam integer CASES   = 20000;
+    localparam integer LATENCY = 3;
+    localparam integer E       = 2*D + 2;
+
+    typedef struct packed {
+        logic           mode;
+        logic [D-1:0]   a;
+        logic [D-1:0]   b;
+        logic [2*D-1:0] c;
+    } op_t;
+
+    op_t                r_op;
+    op_t                r_sent [0:LATENCY-1];
+    int                 r_count;
+    wire [2*D-1:0]      w_result;
+    wire                w_overflow;
+
+    fused_multiply_add #( .D ( D ), .PIPELINE ( 1'b1 ) ) u_dut
+    (   .i_clk             ( i_clk      ),
+        .i_multiplicand    ( r_op.a     ),
+        .i_multiplier      ( r_op.b     ),
+        .i_addend          ( r_op.c     ),
+        .i_signed_unsigned ( r_op.mode  ),
+        .o_result          ( w_result   ),
+        .o_overflow        ( w_overflow ));
+
+    // Half the operands are a boundary value: 0, 1, all ones, the most negative, the most
+    // positive
+    function automatic logic [2*D-1:0] pick(input int width);
+        logic [2*D-1:0] v, mask;
+        mask = {(2*D){1'b1}} >> (2*D - width);
+        for (int k = 0; k < 2*D; k++) v[k] = 1'($urandom);
+        case ($urandom_range(9))
+            0:       v = '0;
+            1:       v = (2*D)'(1);
+            2:       v = '1;
+            3:       v = (2*D)'(1) << (width-1);
+            4:       v = ~((2*D)'(1) << (width-1));
+            default: ;
+        endcase
+        return v & mask;
+    endfunction
+
+    function automatic logic signed [E-1:0] extend(input logic [2*D-1:0] v, input int width, input logic mode);
+        logic [E-1:0] x;
+        x = E'(v);
+        if (mode && v[width-1]) x |= {E{1'b1}} << width;
+        return x;
+    endfunction
+
+    initial begin
+        o_done = 1'b0; o_checks = 0; o_errors = 0; r_count = 0; r_op = '0;
+    end
+
+    always @(posedge i_clk) if (!o_done) begin
+        if (r_count >= LATENCY) begin
+            op_t                 op;
+            logic signed [E-1:0] sum;
+            logic                overflow;
+            op       = r_sent[LATENCY-1];
+            sum      = extend((2*D)'(op.a), D, op.mode) * extend((2*D)'(op.b), D, op.mode)
+                     + extend(op.c, 2*D, op.mode);
+            overflow = op.mode ? (sum[2*D] ^ sum[2*D-1]) : sum[2*D];
+            o_checks = o_checks + 1;
+            if (w_result !== sum[2*D-1:0] || w_overflow !== overflow) begin
+                o_errors = o_errors + 1;
+                if (o_errors < 5)
+                    $display("D=%0d mode=%0d a=%h b=%h c=%h: got %h/%b expected %h/%b", D, op.mode,
+                             op.a, op.b, op.c, w_result, w_overflow, sum[2*D-1:0], overflow);
+            end
+        end
+        r_sent[0] <= r_op;
+        for (int k = 1; k < LATENCY; k++) r_sent[k] <= r_sent[k-1];
+        r_op    <= '{mode: 1'($urandom), a: D'(pick(D)), b: D'(pick(D)), c: pick(2*D)};
+        r_count <= r_count + 1;
+        if (o_checks == CASES) o_done <= 1'b1;
+    end
+endmodule : fused_multiply_add_pipe_check
+
 module fused_multiply_add_tb;
 
     localparam integer D = 8;
@@ -27,6 +117,7 @@ module fused_multiply_add_tb;
     (   //-----------------------------------------//------------------------------------
         // Operands                                // Descriptions
         //-----------------------------------------//------------------------------------
+        .i_clk              ( 1'b0              ), // Not used by the combinational version
         .i_multiplicand     ( i_multiplicand    ), // Multiplicand
         .i_multiplier       ( i_multiplier      ), // Multiplier
         .i_addend           ( i_addend          ), // Product-scale addend
@@ -36,6 +127,27 @@ module fused_multiply_add_tb;
         //-----------------------------------------//------------------------------------
         .o_result           ( o_result          ), // Fused result
         .o_overflow         ( o_overflow        ));// Overflow indication
+
+    //-----------------------------------------------------------------------------------
+    // PIPELINE = 1: a new operation every clock, at several widths
+    //-----------------------------------------------------------------------------------
+    localparam integer WIDTHS = 6;
+    localparam integer WIDTH [0:WIDTHS-1] = '{1, 2, 5, 8, 32, 40};
+
+    reg                 r_clk = 1'b0;
+    wire [WIDTHS-1:0]   w_done;
+    integer             r_pipe_errors [0:WIDTHS-1];
+    integer             r_pipe_checks [0:WIDTHS-1];
+
+    always #5 r_clk = ~r_clk;
+
+    for (genvar gw = 0; gw < WIDTHS; gw++) begin : gen_width
+        fused_multiply_add_pipe_check #( .D ( WIDTH[gw] ) ) u_check
+        (   .i_clk    ( r_clk             ),
+            .o_done   ( w_done[gw]        ),
+            .o_checks ( r_pipe_checks[gw] ),
+            .o_errors ( r_pipe_errors[gw] ));
+    end
 
     task automatic check_case;
         input reg         mode;
@@ -102,6 +214,14 @@ module fused_multiply_add_tb;
 
         for (r_test_index = 0; r_test_index < 2000; r_test_index = r_test_index + 1) begin
             check_case($urandom, $urandom, $urandom, $urandom);
+        end
+
+        wait (&w_done);
+        for (int k = 0; k < WIDTHS; k++) begin
+            $display("[fused_multiply_add_tb] pipeline, D = %0d: %0d cases, %0d errors",
+                     WIDTH[k], r_pipe_checks[k], r_pipe_errors[k]);
+            r_test_count  = r_test_count  + r_pipe_checks[k];
+            r_error_count = r_error_count + r_pipe_errors[k];
         end
 
         if (r_error_count == 0) begin
