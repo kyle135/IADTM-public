@@ -37,7 +37,9 @@ second reset) it answered as HID `0079:18AE` and sent only its at-rest report; t
 answers as `0079:18AF` ("ZD-T android"), reads a little, leaves the bus about 0.1 s after
 its report descriptor, and comes back about 1.5 s later as an Xbox 360 pad (`045e:028e`),
 which the host then enumerates as XInput. Recorded on the PC with `tcpdump -i usbmon0`
-(2026-12-25).
+(2026-12-25). The longer start does not fit beside the ZedBoard PS1: its rev 1.31 build
+with this host did not route (2026-12-25), so the PS1 keeps the older host and the SNES-style
+controller.
 
 **New to this, or debugging another interface?** [`doc/USB_BRINGUP.md`](doc/USB_BRINGUP.md)
 tells the whole bring-up as an illustrated lesson, with recordings from the board.
