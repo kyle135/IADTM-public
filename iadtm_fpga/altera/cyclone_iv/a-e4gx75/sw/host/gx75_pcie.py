@@ -42,7 +42,11 @@ def rd(m, off):
 
 
 def wr(m, off, v):
-    struct.pack_into('<Q', m, off, v)
+    # One 8-byte store. struct.pack_into is a memcpy, which this host's glibc does as
+    # three stores: the card counted 3 BAR0 writes per call (2026-12-26), so a write
+    # that acts (the mailbox doorbell, toggles) acted up to three times. off must be a
+    # multiple of 8.
+    memoryview(m).cast('Q')[off // 8] = v
 
 
 def info(m):

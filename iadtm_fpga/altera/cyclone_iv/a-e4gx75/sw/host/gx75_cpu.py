@@ -13,6 +13,9 @@
                                        report it; exit status 0 only on a pass
     gx75_cpu.py ipi [file.bin]         IPI ping-pong between the cores through the interrupt
                                        controller (sw/fw/out/ipi.bin); exit 0 only on a pass
+    gx75_cpu.py dbell [n] [file.bin]   ring the mailbox doorbell (word 48, hw_irq[0]) n times
+                                       (default 1000), each after core 0's handler answered
+                                       the last (sw/fw/out/dbell.bin); exit 0 only on a pass
 
 The layout matches sw/fw/src/gx75.h.
 """
@@ -28,6 +31,7 @@ MB_CAL, MB_CAL_SLOTS, MB_CAL_START = 9, 10, 11
 MB_CMD_SEQ, MB_CMD, MB_ARG0, MB_ARG1, MB_ARG2 = 32, 33, 34, 35, 36
 CMD_TEST, CMD_LOAD_GO, CMD_CORE_RUN = 1, 2, 3
 MB_C1_STATE, MB_C1_HEARTBEAT, MB_C1_ENTRY, MB_C1_ARG = 40, 41, 42, 43
+MB_DOORBELL = 48               # a host write rings hw_irq[0]; a CPU write clears it
 C1_STATES = {0: 'held in reset (or firmware before 1.2)', 0x43310003: 'idle (park loop)',
              0x43310005: 'running a function'}
 STATES = {0: 'none', 1: 'boot', 2: 'DDR2 test', 3: 'idle (loader)', 4: 'loading', 5: 'running program'}
@@ -141,6 +145,7 @@ CPU_HZ = 25_000_000
 
 def ipi(path):
     mb_set(MB_APP, 0)                           # clear the last run's "IPI1" first
+    mb_set(MB_APP + 12, 0)                      # N: the default (another program may have left it set)
     load(path)
     t = time.time()
     while mb(MB_APP) != 0x49504931:             # "IPI1"
@@ -156,6 +161,48 @@ def ipi(path):
               f'({w[8] / (w[2] + w[3]) / CPU_HZ * 1e6:.2f} us at 25 MHz) from one IPI to the next')
     print(f'  own loops meanwhile: core 0 {w[9]}, core 1 {w[10]}')
     return w[1] == 1
+
+
+DBL_ERRORS = {1: 'PASS', 3: '60 s with no ring and no stop', 5: 'spurious entries or a ring left pending',
+              6: 'the own loop never ran'}
+
+
+def dbell(n, path):
+    mb_set(MB_APP, 0)                           # clear the last run's "DBL1" first
+    mb_set(MB_APP + 12, 0)                      # the stop word
+    load(path)
+    t = time.time()
+    while mb(MB_APP) != 0x44424C30:             # "DBL0": handler installed
+        if time.time() - t > 10:
+            sys.exit(f'dbell: the program did not start (word 16 {mb(MB_APP):08x})')
+        time.sleep(0.01)
+    lat, lost = [], 0
+    for i in range(1, n + 1):
+        v = 0xDB00_0000 | i
+        t0 = time.perf_counter()
+        mb_set(MB_DOORBELL, v)
+        while mb(MB_APP + 2) != v:              # the handler's echo
+            if time.perf_counter() - t0 > 1.0:
+                lost += 1
+                break
+        lat.append(time.perf_counter() - t0)
+    mb_set(MB_APP + 12, 1)                      # stop
+    t = time.time()
+    while mb(MB_APP) != 0x44424C31:             # "DBL1"
+        if time.time() - t > 10:
+            sys.exit(f'dbell: no result in 10 s (word 16 {mb(MB_APP):08x})')
+        time.sleep(0.01)
+    w = [mb(MB_APP + i) for i in range(7)]
+    mb_set(MB_APP + 12, 0)                      # the stop word back to 0 (ipi reads word 28 as N)
+    ok = w[1] == 1 and w[3] == n and lost == 0
+    print(f"dbell: {'PASS' if ok else 'FAIL'} (firmware: {DBL_ERRORS.get(w[1], f'error {w[1]}')})")
+    print(f'  rings {n}, taken {w[3]}, unanswered within 1 s {lost}; spurious entries {w[4]}, '
+          f'left pending {w[6]}')
+    lat.sort()
+    print(f'  host write to echo seen: median {lat[len(lat) // 2] * 1e6:.1f} us, '
+          f'min {lat[0] * 1e6:.1f}, max {lat[-1] * 1e6:.1f} (includes the host polling BAR0)')
+    print(f'  own loop meanwhile: {w[5]}')
+    return ok
 
 
 def main():
@@ -190,6 +237,11 @@ def main():
     elif c == 'ipi':
         here = os.path.dirname(os.path.abspath(__file__))
         ok = ipi(sys.argv[2] if len(sys.argv) > 2 else os.path.join(here, '../fw/out/ipi.bin'))
+        sys.exit(0 if ok else 1)
+    elif c == 'dbell':
+        here = os.path.dirname(os.path.abspath(__file__))
+        ok = dbell(int(sys.argv[2], 0) if len(sys.argv) > 2 else 1000,
+                   sys.argv[3] if len(sys.argv) > 3 else os.path.join(here, '../fw/out/dbell.bin'))
         sys.exit(0 if ok else 1)
     else:
         sys.exit(__doc__)

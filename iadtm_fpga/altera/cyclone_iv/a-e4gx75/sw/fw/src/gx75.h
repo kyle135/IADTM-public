@@ -60,6 +60,10 @@
 #define MB_C1_ENTRY     42              /* host or core 0: function for core 1 to call */
 #define MB_C1_ARG       43              /*   its argument                            */
 
+/* A host write to word 48 rings the doorbell: hw_irq[0] (Cause.IP2 where the interrupt
+   controller's IRQ_MASK lets it through) until a CPU write to the same word. */
+#define MB_DOORBELL     48
+
 #define GX75_MAGIC      0x47583735u
 
 #define ST_BOOT         1u

@@ -33,9 +33,9 @@ LDCOMMON  := -nostdlib -Wl,--build-id=none -Wl,--orphan-handling=error
 
 ROM_WORDS := 4096
 
-.PHONY: all boot app smp ipi toolcheck clean disasm
+.PHONY: all boot app smp ipi dbell toolcheck clean disasm
 
-all: boot app smp ipi
+all: boot app smp ipi dbell
 
 toolcheck:
 	@CROSS_PREFIX="$(CROSS_PREFIX)" tools/check_toolchain.sh
@@ -84,6 +84,13 @@ ipi: toolcheck
 	$(MAKE) APP=ipi out/ipi.bin
 	$(PYTHON) tools/bin_to_word_hex.py --endian little out/ipi.bin ipi.hex
 	@echo "[fw] ipi: $$(wc -l < ipi.hex) words -> ipi.hex"
+
+# The host doorbell as an interrupt: dbell.hex for the board bench (G5d),
+# sw/host/gx75_cpu.py dbell on the card.
+dbell: toolcheck
+	$(MAKE) APP=dbell out/dbell.bin
+	$(PYTHON) tools/bin_to_word_hex.py --endian little out/dbell.bin dbell.hex
+	@echo "[fw] dbell: $$(wc -l < dbell.hex) words -> dbell.hex"
 
 disasm: out/boot.elf
 	$(OBJDUMP) -d $<

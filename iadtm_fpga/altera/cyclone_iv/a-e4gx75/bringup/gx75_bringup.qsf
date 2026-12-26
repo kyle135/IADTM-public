@@ -15,8 +15,10 @@ set_global_assignment -name MAX_CORE_JUNCTION_TEMP 100
 # Fitter seed. With mips32_1x2 (16-line caches) the default seed, 1, missed the DDR2 PLL's
 # 150 MHz clock by 0.143 ns (Slow 1200mV 100C); seeds 2 and 3 missed by 0.100 and 0.008 ns;
 # seed 4 meets every check (DDR2 clk[0] setup +0.391 ns). The design is close to full
-# (89% of LEs), so a change elsewhere may need another seed.
-set_global_assignment -name SEED 4
+# (89% of LEs), so a change elsewhere may need another seed. With the mailbox doorbell
+# (2026-12-26) seed 4 missed the PCIe core clock by 0.092 ns (paths from BAR0's read
+# address register); seed 5 meets every check (worst setup slack +0.562 ns, DDR2 clk[1]).
+set_global_assignment -name SEED 5
 set_global_assignment -name RESERVE_ALL_UNUSED_PINS_WEAK_PULLUP "AS INPUT TRI-STATED WITH WEAK PULL-UP"
 set_global_assignment -name CYCLONEII_RESERVE_NCEO_AFTER_CONFIGURATION "USE AS REGULAR IO"
 # Configuration flash: 64 Mbit, EPCS64-compatible (silicon ID 0x16; the vendor docs

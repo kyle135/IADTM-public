@@ -77,7 +77,7 @@ EEPROM is not wired to the FPGA (SDA/SCL only have pull-ups).
                                                                                       |
  mips32_1x2 --+-- boot ROM 16 KiB, program RAM 128 KiB (gx75_ahb_ram)                |
  (2 cores,    |   (interrupt controller, IPIs and CORE_RUN inside, 0x1FFE_0000)      |
-              +-- mailbox (gx75_mailbox) <--> BAR0 0x3000                             |
+              +-- mailbox (gx75_mailbox) <--> BAR0 0x3000; word 48 rings hw_irq[0]    |
               +-- gx75_ahb_ddr2 -----------------------------> gx75_ddr2_arb <-------+
                                                                     |
                                                          gx75_ddr2_controller --> SODIMM
@@ -112,7 +112,7 @@ CPU (physical; kseg0/kseg1 add `0x8000_0000`/`0xA000_0000`):
 | --- | --- |
 | `0x0000_0000`-`0x0001_FFFF` | Program RAM, 128 KiB (top 8 KiB: boot firmware data and stack) |
 | `0x0800_0000`-`0x0FFF_FFFF` | DDR2, first 128 MiB |
-| `0x1000_0000`-`0x1000_00FF` | Mailbox |
+| `0x1000_0000`-`0x1000_00FF` | Mailbox; a host write to word 48 rings the doorbell (`hw_irq[0]`), a CPU write there clears it |
 | `0x1001_0000`-`0x1001_00FF` | DDR2 calibration registers (`gx75_ddr2_csr`) |
 | `0x1FC0_0000`-`0x1FC0_3FFF` | Boot ROM (reset vector) |
 | `0x1FFE_0000`-`0x1FFE_00FF` | Inside `mips32_1x2` (`IRQ_CTRL`): per core n at +0x10 n `IRQ_MASK`, `IRQ_STATUS`, `IPI_PENDING`, `IPI_SET`; `START_PC` at +0x80; `CORE_RUN` at +0xC0 (bit 1 lets core 1 run, bit 0 reads 1) |
@@ -650,7 +650,7 @@ sw/host/gx75_cpu.py ipi           # IPI ping-pong (sw/fw/out/ipi.bin)
 
 `mips32_1x2` now has its interrupt controller (`IRQ_CTRL = 1`, CHANGELOG 7.94):
 `mips32_1x4_irq_ctrl` on the complex's shared data bus, answering `0x1FFE_0000`-`0x1FFE_00FF`
-itself. Each core has an `IRQ_MASK` for the six `hw_irq` lines (this top drives none yet)
+itself. Each core has an `IRQ_MASK` for the six `hw_irq` lines (this top drives line 0 from the doorbell, below)
 and eight IPI messages: a write to the other core's `IPI_SET` raises its line 4
 (Cause.IP6) until it clears `IPI_PENDING`. `CORE_RUN` moves from the top into the
 controller at the same address (`CORE_RUN_RESET = 2'b01`), so firmware 1.2 runs unchanged.
@@ -677,10 +677,50 @@ windows of 3 s (48 CPU DDR2 tests per window); one-hour soak
 (1,200 windows of 3 s, CPU DDR2 test and host BAR0 reads, 12:40-13:48): 0 failed, no DDR2
 test errors, and `smp` 5 of 5 and `ipi` pass after it.
 
+### Host doorbell (2026-12-26)
+
+```bash
+make fw                           # also sw/fw/dbell.hex for the board bench
+sw/host/gx75_cpu.py dbell [n]     # n rings (default 1000; sw/fw/out/dbell.bin)
+```
+
+The first `hw_irq` source. A host write to mailbox word 48 (BAR0 `0x3180`) stores the word
+as usual and rings the doorbell: `gx75_mailbox` toggles a flag on the PCIe core clock, the
+CPU side synchronizes it (three flops with no reset, so a CPU reset never makes a ring of its
+own) and holds `hw_irq[0]` high until a CPU write to word 48; a ring in the clock of that
+write wins. The controller's `IRQ_MASK` picks the cores that see it (Cause.IP2). Rings that
+come faster than the CPU clears them merge into one, so the host should wait for an answer.
+
+`sw/fw/src/dbell.c` takes the doorbell on core 0 only (core 1 stays parked), with its own
+vectors as `ipi.c` has. The handler reads word 48, writes the value back (the clear), reads
+it once more so the clear has landed, and only then echoes the value in word 18; the host
+rings the next value once it sees the echo. Board bench G5d rings 8 times: passes, with the
+rest of `make board_check`.
+
+Found on the card: the host scripts' `wr()` (`sw/host/gx75_pcie.py`) wrote with
+`struct.pack_into`, a memcpy that this host's glibc does as three stores, and the card
+counted **3 BAR0 writes per call** (BAR0 `0x1018`). The doorbell then rang three times per
+`mb_set`; usually the three merged, but in one run of 1,000 the handler took 1,001. `wr()`
+now does one 8-byte store through a `memoryview` (1 write per call, counted the same way);
+the BAR0 self-test (`gx75_pcie.py test`) passes. Other BAR0 registers that act on a write
+(the DDR2 doorbell at `0x2020`, the transceiver toggles at `0x2040`) may have seen the extra
+writes too; which byte enables the three carried was not looked at.
+
+Build (Quartus 18.0 Standard): 65,000 LEs (88%), 24,164 registers. Seed 4 missed the PCIe
+core clock by 0.092 ns (paths from BAR0's read address register, logic the doorbell does
+not touch); the qsf now sets `SEED 5`, which meets every check: worst setup slack 0.562 ns (DDR2
+clk[1]), hold 0.083 ns, CPU clock setup slack 3.810 ns.
+
+On the board (over JTAG): `gx75_cpu.py dbell` passes 10 of 10 runs of 1,000 rings and 3 of
+3 runs of 100,000 with the fixed `wr()`, every ring taken once, none spurious or left
+pending; from the host's write until it reads the echo, median 5.3-5.8 us (min 4.6 us, max
+75 us), BAR0 polling included. `ipi` 5 of 5 (442 clocks per IPI, as before), `smp` 21 of
+21, `HW-030` 0 of 10 idle and 0 of 100 test windows. No soak on this image.
+
 ### Next stages
 
-1. Interrupt sources for `hw_irq`: a host doorbell in BAR0 (so the host can interrupt a
-   chosen core through `IRQ_MASK`), then timers or GPIO.
+1. More `hw_irq` sources: timers or GPIO; and the other way, an MSI from the CPU to the
+   host.
 2. `HW-030`: images built from `main` show no errors on the 12 V (2026-12-24,
    including a one-hour soak); next the current image in the flash. If the
    errors come back, scope 3.3 V, 1.2 V and 2.5 V.

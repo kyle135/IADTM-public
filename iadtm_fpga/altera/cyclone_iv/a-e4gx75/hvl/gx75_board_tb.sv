@@ -48,6 +48,10 @@
 //           ping-pong (16 each way) while each core counts in its own loop; every
 //           IPI taken once, with the right message, none spurious or left pending;
 //           the loader idle and core 1 parked again.
+//        G5d the host doorbell (mailbox word 48, hw_irq[0]): sw/fw/dbell.hex, loaded the
+//           same way, takes Cause.IP2 on core 0; 8 rings, each after the handler's echo
+//           of the last; every ring taken once, none spurious or left pending, the
+//           doorbell low again, the loader idle and core 1 parked.
 //        G6 transceiver settings (HW-030): after the core leaves reset the block has
 //           written VOD 4, pre-emphasis 0 (BAR0 0x2040); a host write of other values
 //           and a read-back; a link down restores the generated values and the board
@@ -161,6 +165,9 @@ module gx75_board_tb;
     localparam int MB_APP = 16, MB_ARG2 = 36, MB_C1_STATE = 40;
     localparam logic [31:0] SMP_DONE = 32'h534D_5031, C1_IDLE = 32'h4331_0003;
     localparam logic [31:0] IPI_DONE = 32'h4950_4931;   // "IPI1" (sw/fw/src/ipi.c)
+    localparam logic [31:0] DBL_RUN  = 32'h4442_4C30;   // "DBL0" (sw/fw/src/dbell.c)
+    localparam logic [31:0] DBL_DONE = 32'h4442_4C31;   // "DBL1"
+    localparam int          MB_DOORBELL = 48;
 
     // Wait until a mailbox word has a value (polling every 20 us)
     task automatic mb_wait(input int k, input logic [31:0] want, input int max_us, output logic [31:0] v);
@@ -484,6 +491,55 @@ module gx75_board_tb;
             check(v == C1_IDLE, $sformatf("G5c core 1 back in its park loop (%h)", v));
         end
         note("G5c IPIs done");
+
+        // G5d the host doorbell, from DDR2 offset 16 MiB
+        begin
+            automatic logic [31:0] img [0:4095];
+            automatic int n = 0;
+            automatic logic [31:0] r, c0, c1;
+            for (int i = 0; i < 4096; i++) img[i] = 32'hxxxx_xxxx;
+            $readmemh("../sw/fw/dbell.hex", img);
+            while (n < 4096 && !$isunknown(img[n])) n++;
+            n = (n + 1) & ~1;
+            check(n > 0, $sformatf("G5d dbell.hex read (%0d words)", n));
+            set_page(0);
+            for (int i = 0; i < n; i += 2)
+                b2_wr(28'h100_0000 + 28'(4 * i), {img[i + 1], img[i]}, 8'hFF);
+            b2_drain();
+            mb_wr(MB_APP, 32'd0);
+            mb_wr(MB_APP + 12, 32'd0);          // stop word
+            mb_rd(MB_ACK, seq);
+            mb_wr(MB_ARG0, 32'h0100_0000);
+            mb_wr(MB_ARG1, 32'(4 * n));
+            mb_wr(MB_ARG2, 32'h8000_0000);
+            mb_wr(MB_CMD, CMD_LOAD_GO);
+            mb_wr(MB_CMD_SEQ, seq + 1);
+            mb_wait(MB_APP, DBL_RUN, 20000, v);
+            check(v == DBL_RUN, $sformatf("G5d the program started (word 16 %h)", v));
+            for (int k = 1; k <= 8; k++) begin
+                mb_wr(MB_DOORBELL, 32'hDB00_0000 | 32'(k));
+                mb_wait(MB_APP + 2, 32'hDB00_0000 | 32'(k), 2000, v);
+                check(v == (32'hDB00_0000 | 32'(k)), $sformatf("G5d ring %0d answered (echo %h)", k, v));
+            end
+            mb_wr(MB_APP + 12, 32'd1);          // stop
+            mb_wait(MB_APP, DBL_DONE, 2000, v);
+            check(v == DBL_DONE, $sformatf("G5d the program finished (word 16 %h)", v));
+            mb_rd(MB_APP + 1, r);
+            mb_rd(MB_APP + 3, c0);
+            mb_rd(MB_APP + 4, c1);
+            note($sformatf("G5d result %0d: rings taken %0d, spurious %0d", r, c0, c1));
+            check(r == 32'd1, $sformatf("G5d doorbell check passes (result %0d)", r));
+            check(c0 == 32'd8 && c1 == 32'd0, $sformatf("G5d rings taken %0d (want 8), spurious %0d", c0, c1));
+            mb_rd(MB_APP + 5, c0);
+            mb_rd(MB_APP + 6, c1);
+            check(c0 != 0 && c1 == 0, $sformatf("G5d own loop ran (%0d), left pending %0d", c0, c1));
+            check(!dut.w_doorbell, "G5d the doorbell is low");
+            mb_wait(MB_STATE, ST_IDLE, 2000, v);
+            check(v == ST_IDLE, $sformatf("G5d loader idle again (state %0d)", v));
+            mb_wait(MB_C1_STATE, C1_IDLE, 2000, v);
+            check(v == C1_IDLE, $sformatf("G5d core 1 still in its park loop (%h)", v));
+        end
+        note("G5d doorbell done");
 
         // G6 transceiver settings
         b0_rd(16'h2040, d);

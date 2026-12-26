@@ -17,10 +17,20 @@
 //      stores the whole word.
 //      Host side: read data one cycle after the address (as gx75_bar0_regs expects).
 //
+//      Doorbell (2026-12-25): a host write to word DOORBELL (48) rings it. The write
+//      stores the word as usual and toggles r_h_ring (host clock); the CPU side
+//      synchronizes the toggle (r_ring_s, three flops, no reset, so a CPU reset never
+//      makes a ring of its own) and sets o_doorbell, which stays high until a CPU
+//      write to the same word. A ring in the clock of that write wins. Rings that
+//      come faster than the CPU clears them merge into one; the host waits for the
+//      firmware's answer before ringing again (sw/fw/src/dbell.c).
+//
 //  Date:        2026-11-27
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module gx75_mailbox
+#(  parameter logic [5:0] DOORBELL = 6'd48      // Word whose host writes ring the doorbell
+)
 (   //------------------------------------------//---------------------------------------
     // CPU side (AHB-Lite)                      // Descriptions
     //------------------------------------------//---------------------------------------
@@ -34,6 +44,7 @@ module gx75_mailbox
     input  wire        HREADY,
     output reg  [31:0] HRDATA,              // (driven from the RAM)
     output wire        HREADYOUT,
+    output reg         o_doorbell,              // Rung by the host, cleared by a CPU write
     //------------------------------------------//---------------------------------------
     // Host side                                // Descriptions
     //------------------------------------------//---------------------------------------
@@ -49,6 +60,17 @@ module gx75_mailbox
     wire        w_accept = HREADY & HSEL & HTRANS[1];
     wire [5:0]  w_addr   = r_dw ? r_waddr : r_stall ? r_raddr : HADDR[7:2];
     wire [31:0] w_q_a, w_q_b;
+    reg         r_h_ring = 1'b0;                // Host clock: toggles on each ring
+    reg  [2:0]  r_ring_s = 3'b000;              // CPU clock: r_h_ring synchronized
+    wire        w_ring   = r_ring_s[2] ^ r_ring_s[1];
+    wire        w_clear  = r_dw & (r_waddr == DOORBELL);
+
+    always @(posedge h_clk)
+        if (h_we && h_addr == DOORBELL)
+            r_h_ring <= ~r_h_ring;
+
+    always @(posedge clk)
+        r_ring_s <= {r_ring_s[1:0], r_h_ring};
 
     assign HREADYOUT = ~r_stall;
     always @(*) begin
@@ -94,8 +116,10 @@ module gx75_mailbox
             r_stall <= 1'b0;
             r_waddr <= 6'd0;
             r_raddr <= 6'd0;
+            o_doorbell <= 1'b0;
         end
         else begin
+            o_doorbell <= w_ring | (o_doorbell & ~w_clear);
             r_dw    <= 1'b0;
             r_stall <= 1'b0;
             if (w_accept) begin

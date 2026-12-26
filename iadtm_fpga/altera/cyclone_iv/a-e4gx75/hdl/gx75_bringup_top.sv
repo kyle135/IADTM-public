@@ -25,7 +25,9 @@
 //      CPU physical map (data port; the instruction port sees only the RAMs):
 //          0x0000_0000 - 0x0001_FFFF  128 KiB program RAM (block RAM)
 //          0x0800_0000 - 0x0FFF_FFFF  DDR2, first 128 MiB (kseg1 0xA800_0000)
-//          0x1000_0000 - 0x1000_00FF  mailbox, 64 words (host: BAR0 0x3000)
+//          0x1000_0000 - 0x1000_00FF  mailbox, 64 words (host: BAR0 0x3000); a host
+//                                     write to word 48 rings the doorbell (hw_irq[0],
+//                                     Cause.IP2), a CPU write there clears it
 //          0x1FC0_0000 - 0x1FC0_3FFF  16 KiB boot ROM (sw/fw/boot_rom.hex)
 //          0x1FFE_0000 - 0x1FFE_00FF  inside mips32_1x2: IRQ_MASK, IRQ_STATUS, IPI_PENDING
 //                                     and IPI_SET per core (+0x10 n), START_PC, CORE_RUN
@@ -216,6 +218,7 @@ module gx75_bringup_top
     wire [31:0]   w_rom_i_rdata, w_rom_d_rdata, w_ram_i_rdata, w_ram_d_rdata, w_mb_rdata, w_dd_rdata;
     wire [31:0]   w_csr_rdata;
     wire          w_rom_d_ready, w_ram_d_ready, w_mb_ready, w_dd_ready, w_csr_ready;
+    wire          w_doorbell;                     // Mailbox doorbell: hw_irq[0]
     wire          w_cpu_req, w_cpu_write, w_cpu_ack;
     wire [29:0]   w_cpu_addr;
     wire [63:0]   w_cpu_wdata, w_cpu_rdata;
@@ -517,7 +520,7 @@ module gx75_bringup_top
         .p_HRDATA ( 32'd0 ), .p_HREADY ( 1'b1 ),
         // No interrupt lines, NMI, soft-reset or EJTAG sources in this top (FEAT-051);
         // the cores interrupt each other through the complex's IPI registers
-        .hw_irq   ( 6'b0 ), .nmi ( 2'b0 ), .soft_reset ( 2'b0 ), .dint ( 2'b0 ),
+        .hw_irq   ( {5'b0, w_doorbell} ), .nmi ( 2'b0 ), .soft_reset ( 2'b0 ), .dint ( 2'b0 ),
         .ej_tck(1'b0), .ej_tms(1'b0), .ej_tdi(1'b0), .ej_trst_n(1'b0), // no EJTAG probe (FEAT-086)
         .ej_tdo(), .ej_tdo_oe(), .ej_prrst(), .ej_perrst());
 
@@ -539,6 +542,7 @@ module gx75_bringup_top
     (   .clk ( w_cpu_clk ), .rst_n ( w_cpu_rst_n ),
         .HSEL ( w_d_mb ), .HWRITE ( d_HWRITE ), .HTRANS ( d_HTRANS ), .HADDR ( d_HADDR ),
         .HWDATA ( d_HWDATA ), .HREADY ( d_HREADY ), .HRDATA ( w_mb_rdata ), .HREADYOUT ( w_mb_ready ),
+        .o_doorbell ( w_doorbell ),
         .h_clk ( w_core_clk ), .h_addr ( w_mb_haddr ), .h_we ( w_mb_hwe ), .h_wdata ( w_mb_hwdata ),
         .h_q ( w_mb_hq ));
 
