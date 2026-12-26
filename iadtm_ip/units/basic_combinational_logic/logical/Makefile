@@ -20,6 +20,7 @@ IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME                 := basic_combinational_logic
 UNIT_NAME               := logical
 TOP_NAME                := logical
+LIBRELANE_DIE_AREA      := 0 0 110 110
 FPGA_SYNTH_TOP          := logical_and logical_eq logical_gt logical_gteq logical_lt logical_lteq \
     logical_neq logical_not logical_or
 include $(IADTM_IP_DIRECTORY)/inc/tools.mk

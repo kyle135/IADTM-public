@@ -21,6 +21,7 @@ IP_NAME                 := basic_combinational_logic
 UNIT_NAME               := bit_wise
 TOP_NAME                := bit_wise
 LIBRELANE_TOP           := bit_wise_shift_mux
+LIBRELANE_DIE_AREA      := 0 0 100 100
 FPGA_SYNTH_TOP          := bit_wise_and bit_wise_nand behavioral_bit_wise_nor \
     behavioral_bit_wise_not behavioral_bit_wise_or \
     behavioral_bit_wise_shift_right behavioral_bit_wise_xnor \

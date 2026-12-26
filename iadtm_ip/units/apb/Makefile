@@ -22,6 +22,7 @@ IP_NAME                 := apb
 UNIT_NAME               := apb
 TOP_NAME                := apb
 LIBRELANE_TOP                := apb_memory_interface
+LIBRELANE_DIE_AREA           := 0 0 140 140
 include $(IADTM_IP_DIRECTORY)/inc/tools.mk
 include $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/inc/$(IP_NAME)_filelist.mk
 

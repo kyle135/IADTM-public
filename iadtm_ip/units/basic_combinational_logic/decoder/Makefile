@@ -7,6 +7,7 @@ IP_NAME := basic_combinational_logic
 UNIT_NAME := decoder
 TOP_NAME := decoder
 LIBRELANE_TOP := $(TOP_NAME)
+LIBRELANE_DIE_AREA := 0 0 100 100
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/basic_combinational_logic/decoder/inc/decoder_filelist.mk)
 TOPS := $(TOP_NAME)

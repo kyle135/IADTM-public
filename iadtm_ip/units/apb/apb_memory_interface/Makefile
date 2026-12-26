@@ -24,6 +24,7 @@ IADTM_IP_DIRECTORY := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME := apb
 UNIT_NAME := apb_memory_interface
 TOP_NAME := apb_memory_interface
+LIBRELANE_DIE_AREA := 0 0 140 140
 #------------------------------------------------------------------------------
 # Include necessary files
 #------------------------------------------------------------------------------

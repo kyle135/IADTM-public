@@ -27,6 +27,7 @@ IP_NAME := apb
 UNIT_NAME := apb_io_decoder
 TOP_NAME := apb_io_decoder
 LIBRELANE_TOP := apb_io_decoder
+LIBRELANE_DIE_AREA := 0 0 180 180
 
 #------------------------------------------------------------------------------
 # Include dependencies

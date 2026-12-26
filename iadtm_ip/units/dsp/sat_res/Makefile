@@ -7,6 +7,7 @@ IP_NAME := dsp
 UNIT_NAME := sat_res
 TOP_NAME := sat_res
 LIBRELANE_TOP := $(TOP_NAME)
+LIBRELANE_DIE_AREA := 0 0 100 100
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/dsp/sat_res/inc/sat_res_filelist.mk)
 TOPS := $(TOP_NAME)

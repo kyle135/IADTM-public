@@ -7,6 +7,7 @@ IP_NAME := ahb
 UNIT_NAME := ahb_decoder
 TOP_NAME := ahb_decoder
 LIBRELANE_TOP := $(TOP_NAME)
+LIBRELANE_DIE_AREA := 0 0 160 160
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/ahb/ahb_decoder/inc/ahb_decoder_filelist.mk)
 TOPS := $(TOP_NAME)
