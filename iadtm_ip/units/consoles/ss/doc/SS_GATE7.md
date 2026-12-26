@@ -8,7 +8,7 @@ the CD block waits for the XC7K325T board ([D4](SS_SCOPE.md#3-decisions)). Steps
 simulation (2026-12-24); the DSP is built but off by default (decision 1). Step 6's board
 image meets timing and fits (2026-12-25): 93% of the LUTs, 99.6% of the slices. On the board
 (2026-12-26) the user heard the test tones (scale, A4 panned, chord) and the US BIOS's menu
-sounds; the BIOS's start-up sound was not heard and is open.**
+sounds, and after a power-cycle the BIOS's start-up chime.**
 
 Today `ss_scsp` is a register file: what is written reads back, and the B-bus reaches sound
 RAM, but nothing sounds and the 68000 waits at its first bus cycle. This gate makes the sound
@@ -334,7 +334,7 @@ updated.
 - **Check:** the build meets timing and fits; test tones of our own sound right; the BIOS's
   menu sounds and start-up sound, by ear (the user).
 
-**Result (2026-12-25): the build meets timing and fits; on the board (2026-12-26) the test tones and the BIOS's menu sounds play; the start-up sound is open.**
+**Result (2026-12-25): the build meets timing and fits; on the board (2026-12-26) the test tones, the BIOS's menu sounds and its start-up chime play.**
 
 - **Sound RAM:** `ss_smem_axi` (new) on S_AXI_HP2, 512 KB at the Saturn's DDR base + 4 MB,
   behind an 8 KB two-way cache with 32-byte lines; how it works:
@@ -383,10 +383,11 @@ updated.
   at H'0: stack H'A000, start H'1000), the SMPC's SNDON lets the 68000 run it (two reads of
   sound RAM through the A9, 2 s apart: its stack below H'A000 and a count at H'9800 moved,
   H'8003 to H'8006), and the user heard the menu's sounds with each button press.
-- **Open:** the BIOS's start-up sound: not heard (the first run was reprogrammed
-  without a power-cycle, and the volume may have been low; with no CD block the BIOS may
-  not play it). To be listened for again after a power-cycle. Also open: the two planted
-  bugs above, and the DSP on the board (off by default, decision 1).
+- **The start-up sound:** not heard on the first BIOS run (reprogrammed without a
+  power-cycle, BUG-100, and the volume low at the start); after a power-cycle, with the
+  volume raised at once, the user heard the BIOS's start-up chime.
+- **Open:** the two planted bugs above, and the DSP on the board (off by default,
+  decision 1).
 
 ## Decisions marked VERIFY
 
