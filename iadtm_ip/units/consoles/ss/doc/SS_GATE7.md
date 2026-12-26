@@ -6,8 +6,9 @@ Author: Kyle D. Gilsdorf.
 LUTs, 95% of the slices. The user (2026-12-24): the ZedBoard stays for this gate, and
 the CD block waits for the XC7K325T board ([D4](SS_SCOPE.md#3-decisions)). Steps 2 to 5 pass in
 simulation (2026-12-24); the DSP is built but off by default (decision 1). Step 6's board
-image meets timing and fits (2026-12-25): 93% of the LUTs, 99.6% of the slices; the test
-tones and the BIOS's sounds on the board are open.**
+image meets timing and fits (2026-12-25): 93% of the LUTs, 99.6% of the slices. On the board
+(2026-12-26) the user heard the test tones (scale, A4 panned, chord) and the US BIOS's menu
+sounds; the BIOS's start-up sound was not heard and is open.**
 
 Today `ss_scsp` is a register file: what is written reads back, and the B-bus reaches sound
 RAM, but nothing sounds and the 68000 waits at its first bus cycle. This gate makes the sound
@@ -333,7 +334,7 @@ updated.
 - **Check:** the build meets timing and fits; test tones of our own sound right; the BIOS's
   menu sounds and start-up sound, by ear (the user).
 
-**Result (2026-12-25): the build meets timing and fits; the board run is open.**
+**Result (2026-12-25): the build meets timing and fits; on the board (2026-12-26) the test tones and the BIOS's menu sounds play; the start-up sound is open.**
 
 - **Sound RAM:** `ss_smem_axi` (new) on S_AXI_HP2, 512 KB at the Saturn's DDR base + 4 MB,
   behind an 8 KB two-way cache with 32-byte lines; how it works:
@@ -375,8 +376,17 @@ updated.
   multiply, octave shift and the loop's checks in one clock: the increment is now worked
   out in C0 and kept for C1) and -4.1 ns from the SH-2s into that request register (a
   two-clock path, as for `ss_ddr_arb`: added to the XDC's device list).
-- **Open:** the board: `make program SS_TEST=tone` heard on the line out (the user), then
-  the BIOS's sounds by ear.
+- **The board (2026-12-26):** `make program SS_TEST=tone`: the user heard the C major
+  scale, A4 in the middle, then right, then left, and the chord on the line out, with SW5's
+  volume; over the JTAG STAT_M was 1 (the 68000 started). Then `make program
+  SS_BIOS=<US 1.01a>`: the BIOS loads its sound driver into sound RAM (the 68000's vectors
+  at H'0: stack H'A000, start H'1000), the SMPC's SNDON lets the 68000 run it (two reads of
+  sound RAM through the A9, 2 s apart: its stack below H'A000 and a count at H'9800 moved,
+  H'8003 to H'8006), and the user heard the menu's sounds with each button press.
+- **Open:** the BIOS's start-up sound: not heard (the first run was reprogrammed
+  without a power-cycle, and the volume may have been low; with no CD block the BIOS may
+  not play it). To be listened for again after a power-cycle. Also open: the two planted
+  bugs above, and the DSP on the board (off by default, decision 1).
 
 ## Decisions marked VERIFY
 
