@@ -22,12 +22,12 @@ module common_tb;
     integer checks;
     integer fails;
 
-    ror #(N32) u_ror32 (.x(ror32_x), .y(ror32_y), .ror(ror32_act));
-    ror #(N16) u_ror16 (.x(ror16_x), .y(ror16_y), .ror(ror16_act));
-    shl #(N32) u_shl   (.x(shl_x),   .y(shl_y),   .shl(shl_act));
-    shr #(N32) u_shr   (.x(shr_x),   .y(shr_y),   .shr(shr_act));
-    maj #(N32) u_maj   (.x(maj_x),   .y(maj_y),   .z(maj_z), .maj(maj_act));
-    ch  #(N32) u_ch    (.x(ch_x),    .y(ch_y),    .z(ch_z),  .ch(ch_act));
+    ror #(N32) u_ror32 (.x(ror32_x), .y(ror32_y), .o_ror(ror32_act));
+    ror #(N16) u_ror16 (.x(ror16_x), .y(ror16_y), .o_ror(ror16_act));
+    shl #(N32) u_shl   (.x(shl_x),   .y(shl_y),   .o_shl(shl_act));
+    shr #(N32) u_shr   (.x(shr_x),   .y(shr_y),   .o_shr(shr_act));
+    maj #(N32) u_maj   (.x(maj_x),   .y(maj_y),   .z(maj_z), .o_maj(maj_act));
+    ch  #(N32) u_ch    (.x(ch_x),    .y(ch_y),    .z(ch_z),  .o_ch(ch_act));
 
     task automatic check_equal32;
         input [8*20-1:0] name;

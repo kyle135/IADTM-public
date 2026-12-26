@@ -91,11 +91,18 @@ module dtx2_demo #(
         end
     endfunction
 
+    // Decoded outside the case below: slang turns a function call in one branch of an
+    // always block into a latch on the function's argument.
+    wire [6:0] sw_glyph_l  = hex7(sw2[7:4]);
+    wire [6:0] sw_glyph_r  = hex7(sw2[3:0]);
+    wire [6:0] cnt_glyph_l = hex7(tens);
+    wire [6:0] cnt_glyph_r = hex7(ones);
+
     reg [6:0] glyph_l, glyph_r;          // what the module's left and right digits show
     always @(*) begin
         case (mode)
-            2'd0:    begin glyph_l = hex7(sw2[7:4]); glyph_r = hex7(sw2[3:0]); end
-            2'd1:    begin glyph_l = hex7(tens);     glyph_r = hex7(ones);     end
+            2'd0:    begin glyph_l = sw_glyph_l;    glyph_r = sw_glyph_r;    end
+            2'd1:    begin glyph_l = cnt_glyph_l;   glyph_r = cnt_glyph_r;   end
             2'd2:    begin glyph_l = ~(7'd1 << walk); glyph_r = ~(7'd1 << walk); end
             default: begin glyph_l = 7'h00;          glyph_r = 7'h00;          end
         endcase

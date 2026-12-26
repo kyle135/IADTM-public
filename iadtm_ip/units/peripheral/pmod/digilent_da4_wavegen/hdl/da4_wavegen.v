@@ -188,6 +188,11 @@ module da4_wavegen (
         end
     endfunction
 
+    // Decoded outside the case below: slang turns a function call in one branch of an
+    // always block into a latch on the function's argument.
+    wire [6:0] n_glyph_l = hex7({2'b00, n[5:4]});
+    wire [6:0] n_glyph_r = hex7(n[3:0]);
+
     reg [27:0] word;                         // 4 glyphs, leftmost first
     always @(*) begin
         if (full)      word = {L_F, L_U, L_L, L_L};
@@ -196,7 +201,7 @@ module da4_wavegen (
             2'b00:   word = {L_S, L_i, L_n, L_E};
             2'b01:   word = {L_S, L_h, L_A, L_P};
             2'b10:   word = {L_S, L_t, L_E, L_P};
-            default: word = {L_d, L_C, hex7({2'b00, n[5:4]}), hex7(n[3:0])};
+            default: word = {L_d, L_C, n_glyph_l, n_glyph_r};
         endcase
     end
 
