@@ -14,7 +14,10 @@ ALL_VERILOG_INCLUDE += \
 
 ALL_VERILOG_HDL_FILES += \
     $(TRIGONOMETRIC_HDL_DIRECTORY)/trigonometric_blocks.sv \
-    $(TRIGONOMETRIC_HDL_DIRECTORY)/trigonometric.sv
+    $(TRIGONOMETRIC_HDL_DIRECTORY)/trigonometric.sv \
+    $(abspath $(TRIGONOMETRIC_DIRECTORY)/../fused_multiply_add/hdl)/fused_multiply_add.sv \
+    $(TRIGONOMETRIC_HDL_DIRECTORY)/trigonometric_sequential.sv
 
 ALL_VERILOG_HVL_FILES += \
-    $(TRIGONOMETRIC_HVL_DIRECTORY)/trigonometric_tb.sv
+    $(TRIGONOMETRIC_HVL_DIRECTORY)/trigonometric_tb.sv \
+    $(TRIGONOMETRIC_HVL_DIRECTORY)/trigonometric_sequential_tb.sv

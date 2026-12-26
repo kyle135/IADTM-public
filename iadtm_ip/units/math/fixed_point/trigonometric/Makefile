@@ -6,10 +6,12 @@ IADTM_IP_DIRECTORY := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../../..)
 IP_NAME := fixed_point
 UNIT_NAME := trigonometric
 TOP_NAME := trigonometric
-LIBRELANE_TOP := $(TOP_NAME)
+# The combinational trigonometric needs about 300 ns at sky130's slow corner
+LIBRELANE_TOP := trigonometric_sequential
+LIBRELANE_CLOCK_PORT := i_clk
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/math/fixed_point/trigonometric/inc/trigonometric_filelist.mk)
-TOPS := $(TOP_NAME)
+TOPS := $(TOP_NAME) trigonometric_sequential
 VERILOG_INCLUDE := $(sort $(ALL_VERILOG_INCLUDE))
 # Packages first: math_common_pkg sorts after the sources that import it.
 VERILOG_HDL_FILES := $(filter %_pkg.sv,$(sort $(ALL_VERILOG_HDL_FILES))) \
