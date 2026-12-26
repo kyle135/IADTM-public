@@ -64,7 +64,13 @@ For Sky130 LibreLane builds, the unit Makefile sets the `SKY130_SRAM` define, wh
 `IMPLEMENTATION = "SKY130_SRAM"` the default. The default `D=32`, `N=1024`,
 `REGISTERED=1`, `RESET_RDAT=0`, `MEM_INIT_FILE=""` geometry is then implemented with four
 `sky130_sram_1kbyte_1rw1r_32x256_8` hard macros. The build requires all
-four cells to survive synthesis and fails otherwise. Without the define the default is
+four cells to survive synthesis and fails otherwise. [syn/librelane.json](syn/librelane.json)
+places the macros, and the clock period is 18 ns: they read on the falling edge, so the
+read data has half a period. The layout uses a copy of the macro's timing model, made
+by the Makefile, whose 0.04 ns input transition limit is relaxed to the model's default of
+0.5 ns: the tool cannot buffer the read address that fast. The PDK has only a typical
+timing model for the macro, so the slow-corner check uses slow logic but typical macro
+timing. Without the define the default is
 `"RTL"` (portable inferred memory), and a macro-incompatible parameterization that
 selects `"SKY130_SRAM"` is an elaboration `$error`.
 

@@ -1,0 +1,21 @@
+{
+  "FP_SIZING": "absolute",
+  "DIE_AREA": [0, 0, 1125, 1040],
+  "MACROS": {
+    "sky130_sram_1kbyte_1rw1r_32x256_8": {
+      "gds": ["pdk_dir::libs.ref/sky130_sram_macros/gds/sky130_sram_1kbyte_1rw1r_32x256_8.gds"],
+      "lef": ["pdk_dir::libs.ref/sky130_sram_macros/lef/sky130_sram_1kbyte_1rw1r_32x256_8.lef"],
+      "lib": {"*": ["dir::.librelane_prep/sky130_sram_1kbyte_1rw1r_32x256_8_TT_1p8V_25C.lib"]},
+      "vh": ["dir::hdl/sky130_sram_1kbyte_1rw1r_32x256_8_bb.v"],
+      "instances": {
+        "gen_sky130_sram.gen_bank[0].ram": {"location": [45, 60], "orientation": "N"},
+        "gen_sky130_sram.gen_bank[1].ram": {"location": [600, 60], "orientation": "N"},
+        "gen_sky130_sram.gen_bank[2].ram": {"location": [45, 580], "orientation": "N"},
+        "gen_sky130_sram.gen_bank[3].ram": {"location": [600, 580], "orientation": "N"}
+      }
+    }
+  },
+  "GRT_ALLOW_CONGESTION": true,
+  "PDN_MACRO_CONNECTIONS": ["gen_sky130_sram.* VPWR VGND vccd1 vssd1"],
+  "MAGIC_DRC_MAGLEFS": ["pdk_dir::libs.ref/sky130_sram_macros/maglef/sky130_sram_1kbyte_1rw1r_32x256_8.mag"]
+}
