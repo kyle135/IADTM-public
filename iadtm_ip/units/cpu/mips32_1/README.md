@@ -2550,6 +2550,22 @@ the same steps and clock tree settings, typical / slow:
 - **The slowest path now** runs from a store-conditional's result, through the held stores, into another core's
   load data. Not done: power grid, detailed routing, reset tree, on-chip variation.
 
+**On real wires** (2026-12-26): the placed and routed figures above are about 2.5 ns too fast. They used the
+library's wire capacitance, 0.084 fF/µm, which leaves out the coupling between neighbouring wires; wires extracted
+from a detailed route have 0.18. `asic_top` at `b04fb6e6`, typical, with a power grid and buffered resets:
+
+| Layout | Library wire values, global route | Fitted wire values, global route | Extracted wires |
+|--------|-----------------------------------|----------------------------------|-----------------|
+| Repaired with the library's values | 9.51 ns | 12.99 ns | 12.40 ns |
+| Placed and repaired again with fitted values (times 0.92 after the route) | not run | 10.03 ns | 10.16 ns |
+
+- **It misses 10 ns by 0.16 ns,** at about 30 end points: writes into the data cache memories, and registers whose
+  names synthesis dropped. Hold is met at the typical corner; slow and fast are not checked on these wires.
+- **The extracted wires are the detailed router's first pass,** with 493,048 rule violations still to clear.
+- **The memories needed a strong buffer beside each output.** Their library lets an output drive 0.028 pF, and
+  the repair tool held every buffer along the wire to that: chains of about 20 small buffers.
+- Not done: on-chip variation, proof that the repaired netlist equals the design.
+
 ### 9.3 Place and Route (FPGA)
 
 The core alone, placed and routed on the ZedBoard's XC7Z020-1 with Vivado 2024.2 on 2026-12-24
