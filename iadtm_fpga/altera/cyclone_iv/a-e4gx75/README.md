@@ -715,7 +715,10 @@ On the board (over JTAG): `gx75_cpu.py dbell` passes 10 of 10 runs of 1,000 ring
 3 runs of 100,000 with the fixed `wr()`, every ring taken once, none spurious or left
 pending; from the host's write until it reads the echo, median 5.3-5.8 us (min 4.6 us, max
 75 us), BAR0 polling included. `ipi` 5 of 5 (442 clocks per IPI, as before), `smp` 21 of
-21, `HW-030` 0 of 10 idle and 0 of 100 test windows. No soak on this image.
+21, `HW-030` 0 of 10 idle and 0 of 100 test windows. One-hour soak (1,200 windows of 3 s,
+CPU DDR2 test and host BAR0 reads, 2026-12-26 08:04-09:07): 0 failed, no DDR2 test errors;
+after it `dbell` passes with 1,000 and with 100,000 rings (every ring taken once; median
+7.3 us that time), `ipi` 3 of 3 and `smp` 5 of 5.
 
 ### Next stages
 
