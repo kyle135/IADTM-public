@@ -66,7 +66,7 @@ SOURCES := $(CORE_SOURCES) \
 	$(ZED_ROOT)/hdl/zedboard_ps7_hp0.sv \
 	$(MD_ROOT)/hdl/md_zedboard_top.sv
 
-.PHONY: rom cart sd_image bit program sim sim_check clean FORCE
+.PHONY: rom cart sd_image bit program boot sim sim_check clean FORCE
 
 # The demo cartridge
 rom: $(DEMO_ROM)
@@ -98,6 +98,12 @@ bit:
 program: cart
 	$(XSDB) $(ZED_ROOT)/tcl/ps7_program.tcl $(BIT) $(PS7_INIT) $(HW_SERVER) \
 		$(CART_DIR)/rom.bin@$(CART_BASE) $(CART_DIR)/desc.bin@$(DESC_BASE)
+
+# BOOT.BIN for the board's own SD slot (J12), instead of make program at each power-up: the
+# same bitstream and DDR files, loaded by the FSBL (../boot)
+boot: cart
+	$(MAKE) --no-print-directory -C $(ZED_ROOT)/boot image BIT="$(BIT)" OUT=$(BUILD_DIR)/boot/BOOT.BIN \
+		IMAGES="$(CART_DIR)/rom.bin@$(CART_BASE) $(CART_DIR)/desc.bin@$(DESC_BASE)"
 
 # md_zed_core with the modelled DDR (no MMCM, PS7 or ODDR)
 SIM_DIR := $(BUILD_DIR)/sim

@@ -78,7 +78,7 @@ SOURCES := $(CORE_SOURCES) \
 	$(ZED_ROOT)/hdl/zedboard_ps7_hp0.sv \
 	$(NG_ROOT)/hdl/ng_zedboard_top.sv
 
-.PHONY: demo cart sd_image bit program sim sim_check stress_check banks_check clean FORCE
+.PHONY: demo cart sd_image bit program boot sim sim_check stress_check banks_check clean FORCE
 
 # The demo cartridge
 demo: $(DEMO_DIR)/ng_zed_demo.bin $(DEMO_DIR)/ng_zed_demo_z80.bin $(DEMO_DIR)/demo-c1.c1
@@ -114,6 +114,12 @@ bit:
 program: cart
 	$(XSDB) $(ZED_ROOT)/tcl/ps7_program.tcl $(BIT) $(PS7_INIT) $(HW_SERVER) \
 		$(addprefix $(CART_DIR)/,$(ADDRS))
+
+# BOOT.BIN for the board's own SD slot (J12), instead of make program at each power-up: the
+# same bitstream and DDR files, loaded by the FSBL (../boot)
+boot: cart
+	$(MAKE) --no-print-directory -C $(ZED_ROOT)/boot image BIT="$(BIT)" OUT=$(BUILD_DIR)/boot/BOOT.BIN \
+		IMAGES="$(addprefix $(CART_DIR)/,$(ADDRS))"
 
 # ng_zed_core with the modelled DDR (no MMCM, PS7 or ODDR)
 SIM_DIR := $(BUILD_DIR)/sim

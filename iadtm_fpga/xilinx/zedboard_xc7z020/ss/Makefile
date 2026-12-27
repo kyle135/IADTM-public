@@ -145,6 +145,13 @@ bit:
 program: $(IMAGE_DEPS)
 	$(XSDB) $(ZED_ROOT)/tcl/ps7_program.tcl $(BIT) $(PS7_INIT) $(HW_SERVER) $(IMAGES)
 
+# BOOT.BIN for the board's own SD slot (J12), instead of make program at each power-up: the
+# same bitstream and DDR files, loaded by the FSBL (../boot)
+boot: $(IMAGE_DEPS)
+	$(if $(strip $(SS_BIOS)),mkdir -p $(BUILD_DIR)/boot && cp "$(SS_BIOS)" $(BUILD_DIR)/boot/bios.bin)
+	$(MAKE) --no-print-directory -C $(ZED_ROOT)/boot image BIT="$(BIT)" OUT=$(BUILD_DIR)/boot/BOOT.BIN \
+		IMAGES="$(if $(strip $(SS_BIOS)),$(BUILD_DIR)/boot/bios.bin@$(DDR_BASE),$(IMAGES))"
+
 read:
 	$(XSDB) $(SS_ROOT)/sw/ss_read.tcl $(HW_SERVER) $(SS_TEST)
 
@@ -234,4 +241,4 @@ probe_sim:
 clean:
 	rm -rf $(BUILD_DIR)
 
-.PHONY: bit program read sim sim_check probe_bit probe_program probe_read probe_sim vga_sim clean
+.PHONY: bit program boot read sim sim_check probe_bit probe_program probe_read probe_sim vga_sim clean

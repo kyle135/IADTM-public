@@ -64,7 +64,7 @@ INCLUDES := $(IP_ROOT)/units/cpu/ricoh_5a22/inc $(BUILD_DIR)
 
 BIT := $(BUILD_DIR)/$(TOP)/$(TOP).bit
 
-.PHONY: rom bit program clean sd_check cart_check sys_check check
+.PHONY: rom bit program boot clean sd_check cart_check sys_check check
 VERILATOR_BENCH := $(VERILATOR) --binary --sv --timing -O2 -Wno-fatal -Wno-TIMESCALEMOD -j 8
 
 # The SD loader against a modelled card: an SDHC card with a LoROM image, a v1 card with a
@@ -127,6 +127,11 @@ bit: rom
 # ps7_init first (the cartridge is in the PS DDR), then the bitstream, then ps7_post_config
 program:
 	$(XSDB) $(ZED_ROOT)/tcl/ps7_program.tcl $(BIT) $(PS7_INIT) $(HW_SERVER)
+
+# BOOT.BIN for the board's own SD slot (J12), instead of make program at each power-up: the
+# same bitstream, loaded by the FSBL (../boot)
+boot:
+	$(MAKE) --no-print-directory -C $(ZED_ROOT)/boot image BIT="$(BIT)" OUT=$(BUILD_DIR)/boot/BOOT.BIN
 
 clean:
 	rm -rf $(BUILD_DIR)

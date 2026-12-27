@@ -92,7 +92,7 @@ INCLUDES := $(BUILD_DIR)
 
 BIT := $(BUILD_DIR)/$(TOP)/$(TOP).bit
 
-.PHONY: duo_sd_check rom sd_image bit program clean cart_check sd_check oled_check usb_pad_check check duo_sys_check hucard_sd_check
+.PHONY: duo_sd_check rom sd_image bit program boot clean cart_check sd_check oled_check usb_pad_check check duo_sys_check hucard_sd_check
 
 rom:
 	python3 $(TG16_ROOT)/sw/tg16_rom_image.py $(BUILD_DIR) $(if $(DUO),,$(if $(TG16_ROM),"$(TG16_ROM)"))
@@ -148,6 +148,14 @@ program:
 	@test -n "$(TG16_ROM)" || { echo "usage: make program DUO=1 TG16_ROM=<Super System Card .pce> (SGX=1: a SuperGrafx HuCard)"; exit 2; }
 	python3 $(TG16_ROOT)/sw/tg16_cart_image.py "$(TG16_ROM)" $(BUILD_DIR)/tg16_cart.bin
 	$(XSDB) $(ZED_ROOT)/tcl/ps7_program.tcl $(BIT) $(PS7_INIT) $(HW_SERVER) $(BUILD_DIR)/tg16_cart.bin@$(CART_BASE)
+
+# BOOT.BIN for the board's own SD slot (J12), instead of make program at each power-up: the
+# same bitstream and DDR files, loaded by the FSBL (../boot)
+# TG16_ROM is optional: a card in JA brings its own
+boot:
+	$(if $(TG16_ROM),mkdir -p $(BUILD_DIR) && python3 $(TG16_ROOT)/sw/tg16_cart_image.py "$(TG16_ROM)" $(BUILD_DIR)/tg16_cart.bin)
+	$(MAKE) --no-print-directory -C $(ZED_ROOT)/boot image BIT="$(BIT)" OUT=$(BUILD_DIR)/boot/BOOT.BIN \
+		IMAGES="$(if $(TG16_ROM),$(BUILD_DIR)/tg16_cart.bin@$(CART_BASE))"
 else
 program:
 	cd $(BUILD_DIR)/$(TOP) && $(VIVADO) -source $(IP_ROOT)/tools/run_xilinx_program.tcl \

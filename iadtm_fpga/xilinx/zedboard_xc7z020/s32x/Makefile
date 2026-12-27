@@ -56,7 +56,7 @@ INCLUDES     := $(ALL_VERILOG_INCLUDE) $(S32X_DIRECTORY)/hdl
 CORE_SOURCES := $(ALL_VERILOG_HDL_FILES) $(S32X_HDL) $(BOARD_HDL) $(S32X_ZED)/hdl/s32x_zed_core.sv
 SOURCES      := $(CORE_SOURCES) $(ZED_ROOT)/ps1/hdl/ps1_zedboard_ps7.sv $(S32X_ZED)/hdl/s32x_zedboard_top.sv
 
-.PHONY: cart sd_image bit program read sim sim_sd sim_save sim_btnc sim_button sim_nodesc sim_check clean FORCE
+.PHONY: cart sd_image bit program boot read sim sim_sd sim_save sim_btnc sim_button sim_nodesc sim_check clean FORCE
 
 $(DEMO_ROM): $(addprefix $(S32X_DIRECTORY)/sw/, s32x_demo.s s32x_demo_sh2.c s32x_demo_crt0.S s32x_demo_sh2.ld)
 	$(MAKE) -C $(S32X_DIRECTORY) demo
@@ -92,6 +92,12 @@ bit:
 program: cart
 	$(XSDB) $(ZED_ROOT)/tcl/ps7_program.tcl $(BIT) $(PS7_INIT) $(HW_SERVER) \
 		$(CART_DIR)/rom.bin@$(CART_BASE) $(CART_DIR)/desc.bin@$(DESC_BASE)
+
+# BOOT.BIN for the board's own SD slot (J12), instead of make program at each power-up: the
+# same bitstream and DDR files, loaded by the FSBL (../boot)
+boot: cart
+	$(MAKE) --no-print-directory -C $(ZED_ROOT)/boot image BIT="$(BIT)" OUT=$(BUILD_DIR)/boot/BOOT.BIN \
+		IMAGES="$(CART_DIR)/rom.bin@$(CART_BASE) $(CART_DIR)/desc.bin@$(DESC_BASE)"
 
 read:
 	$(XSDB) $(S32X_ZED)/sw/s32x_read.tcl $(HW_SERVER)

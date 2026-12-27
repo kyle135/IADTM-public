@@ -37,6 +37,7 @@ make demo       # The demo program: build/ps1_zed_demo.bin (and .hex for the ben
 make sim        # The bench: build/sim/frame.png (one VGA frame) and build/sim/audio.wav
 make bit        # Synthesis, place and route, bitstream
 make program    # ps7_init, the demo into the DDR, the bitstream (xsdb over J17)
+make boot       # The same as a BOOT.BIN for the ZedBoard's own SD slot, no PC needed: ../boot/README.md
 
 make disc       # The CD demo's disc: build/ps1_zed_cd.img, written raw to an SD card
 make cd_sim     # The CD demo on the bench, the disc on a modelled SD card

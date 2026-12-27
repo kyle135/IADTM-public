@@ -78,7 +78,7 @@ CD_DEMO := $(BUILD_DIR)/ps1_zed_cd.bios
 DISC    := $(BUILD_DIR)/ps1_zed_cd
 SIM_DIR := $(BUILD_DIR)/sim
 
-.PHONY: demo cd disc sim btnc_sim sim_build cd_sim cd_sd_sim sd_card bit program cd_program bios_program perf_read game_disc clean
+.PHONY: demo cd disc sim btnc_sim sim_build cd_sim cd_sd_sim sd_card bit program boot cd_program bios_program perf_read game_disc clean
 
 # The host's C preprocessor, then the cross assembler and linker (no MIPS gcc needed)
 # $(1): the program's path without its ending, $(2): its source
@@ -181,6 +181,15 @@ cd_program: cd
 bios_program:
 	@test -n "$(BIOS)" && test -f "$(BIOS)" || { echo "BIOS=<a 512 KB BIOS image> needed"; exit 1; }
 	$(XSDB) $(ZED_ROOT)/tcl/ps7_program.tcl $(BIT) $(PS7_INIT) $(HW_SERVER) "$(BIOS)"@$(BIOS_ADDR)
+
+# BOOT.BIN for the board's own SD slot (J12), instead of make program at each power-up: the
+# same bitstream and DDR files, loaded by the FSBL (../boot)
+# The demo, or BIOS=<the user's 512 KB image>, is the BIOS until a card in JA brings one
+boot: demo
+	mkdir -p $(BUILD_DIR)/boot
+	cp "$(or $(BIOS),$(DEMO).bin)" $(BUILD_DIR)/boot/bios.bin
+	$(MAKE) --no-print-directory -C $(ZED_ROOT)/boot image BIT="$(BIT)" OUT=$(BUILD_DIR)/boot/BOOT.BIN \
+		IMAGES=$(BUILD_DIR)/boot/bios.bin@$(BIOS_ADDR)
 
 # The performance counters (FEAT-087) while the PS1 runs: WINDOWS windows of SECS seconds
 SECS    ?= 1
