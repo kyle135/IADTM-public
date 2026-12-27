@@ -24,8 +24,8 @@ inventory, decisions, memory plan, fit budget and risks, and
 | [6](#gate-6-vdp1) | VDP1 and the sprite layer | Steps 1 to 7 of 7: the reference model; registers, frames and the command walk; lines and polygons; sprites; colour calculation; VDP2's sprite layer, in simulation; step 7: the whole console, in simulation and on the ZedBoard (2026-12-22): VDP1's four test pictures and the US BIOS's language screen with VDP1's highlight have the models' CRC-32s ([SS_GATE6.md](SS_GATE6.md)) |
 | [7](#gate-7-scsp-and-the-sound-cpu) | SCSP and the sound CPU | All 6 steps are built ([SS_GATE7.md](SS_GATE7.md)). In simulation every sample, the DSP's included, equals our model's. The board image meets timing (2026-12-25) at 93% of the LUTs and 99.6% of the slices, and on the ZedBoard (2026-12-26) the user heard the test tones, the US BIOS's menu sounds and its start-up chime. Left: the DSP on the board (off by default, since its instruction layout is ours) and the BIOS sound compared with our model sample for sample |
 | [8](#gate-8-vdp2-complete) | VDP2 complete | Not started |
-| [9](#gate-9-smpc-peripherals-and-backup-ram) | SMPC peripherals and backup RAM | The pad part, ahead of Gates 7 and 8: all 3 steps pass: INTBACK's peripheral data and the BIOS's language screen moved by a pad, in simulation; on the board (2026-12-23) every Saturn button from a USB controller in JC, and the US BIOS past its language screen at a press ([SS_GATE9.md](SS_GATE9.md)). Left: a second controller on the board, backup RAM and the port pins (the RTC and SMEM came with Gate 3) |
-| [10](#gate-10-cd-block-and-discs-from-the-sd-card) | CD block and discs from the SD card | Not started |
+| [9](#gate-9-smpc-peripherals-and-backup-ram) | SMPC peripherals and backup RAM | The pad part, ahead of Gates 7 and 8: all 3 steps pass: INTBACK's peripheral data and the BIOS's language screen moved by a pad, in simulation; on the board (2026-12-23) every Saturn button from a USB controller in JC, and the US BIOS past its language screen at a press ([SS_GATE9.md](SS_GATE9.md)). Backup RAM kept on the SD card passes in simulation (2026-12-27). Left: a second controller and backup RAM on the board, and the port pins (the RTC and SMEM came with Gate 3) |
+| [10](#gate-10-cd-block-and-discs-from-the-sd-card) | CD block and discs from the SD card | Plan proposed ([SS_GATE10.md](SS_GATE10.md)); its step 1, disc images, done |
 | [11](#gate-11-board-image) | Board image | Not started (the board runs the gates' test programs and the BIOS) |
 | [12](#gate-12-compatibility) | Compatibility | Not started |
 | [13](#gate-13-timing-accuracy) | Timing accuracy | Not started |
@@ -294,7 +294,8 @@ the RTC, and a value written to backup RAM is read back after a power cycle.
 pass.
 
 **Plan.** [`SS_GATE9.md`](SS_GATE9.md), the pad part in three steps; its two decisions are confirmed (2026-12-23).
-Backup RAM and the port pins are planned when they start.
+Backup RAM on the SD card passes in simulation (2026-12-27), its board run is open. The port pins are planned when a game
+needs them.
 
 <a id="gate-10"></a>
 
@@ -316,6 +317,9 @@ CD-DA tracks (D5).
 
 **Closes when** every command has a directed check, the test disc reads and plays
 exactly, and the BIOS boots it.
+
+**Plan.** [`SS_GATE10.md`](SS_GATE10.md), proposed 2026-12-27, in seven steps. Its decision A, where the packing of the
+commands comes from, is the user's.
 
 <a id="gate-11"></a>
 

@@ -572,7 +572,7 @@ vdp1_scenes:
 	for n in 1 2 3; do grep -hE 'FAIL|check' $(VDP1_OBJ)/run$$n.log; \
 	    grep -h '^PASS' $(VDP1_OBJ)/run$$n.log || rc=1; done; exit $$rc
 
-.PHONY: help sim snd_cpu snd_irq scsp_samples scsp_tone vdp1_ref vdp1_scenes vdp2_ref vdp2_scenes top_lint ss_dual bios_check bios_pad cdb_probe cdb_probe_screen scu_probe ss_smpc ss_devregs scu_dma vdp2_frames vdp2b_frames vdp1_frames vdp1b_frames scu_dsp_ref scu_dsp_trace sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
+.PHONY: help sim disc_test snd_cpu snd_irq scsp_samples scsp_tone vdp1_ref vdp1_scenes vdp2_ref vdp2_scenes top_lint ss_dual bios_check bios_pad cdb_probe cdb_probe_screen scu_probe ss_smpc ss_devregs scu_dma vdp2_frames vdp2b_frames vdp1_frames vdp1b_frames scu_dsp_ref scu_dsp_trace sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
 
 # Gate 3 step 6: the CD block probe (sw/cdb_probe), run on the user's Saturn. cdb_probe
 # builds cdb_probe.bin for H'0600_4000 with sh-elf GCC; cdb_probe_screen checks its
@@ -628,6 +628,7 @@ help:
 	@echo "  ss_devregs           - Gate 3: the device registers from the master, on the whole top"
 	@echo "  scu_dma              - Gate 4: the SCU's DMA from the master, on the whole top"
 	@echo "  scu_dsp_ref          - Gate 4: the SCU DSP's reference model and assembler, checked"
+	@echo "  disc_test            - Gate 10: the disc image tool and our test disc (DISC_REAL=<images>)"
 	@echo "  vdp2_ref             - Gate 5: VDP2's reference model, checked"
 	@echo "  vdp1_ref             - Gate 6: VDP1's reference model, checked"
 	@echo "  vdp1_scenes          - Gate 6: VDP1 on its DDR port against that model"
@@ -667,3 +668,11 @@ clean:
 	-rm -f *.vcd
 	-rm -rf consoles_ss_work
 	-rm -f modelsim.ini transcript consoles_*_vsim.log
+
+#------------------------------------------------------------------------------
+# Gate 10 step 1 (doc/SS_GATE10.md): sw/tools/ss_disc_image.py on our own test disc and
+# on hand-made CUE sheets. DISC_REAL: images made from real discs, to compare their
+# Mode 1 sectors with ours (read in place)
+DISC_REAL ?=
+disc_test:
+	python3 $(SS_DIRECTORY)/sw/tools/ss_disc_test.py $(SS_DIRECTORY)/obj_disc_test $(DISC_REAL)

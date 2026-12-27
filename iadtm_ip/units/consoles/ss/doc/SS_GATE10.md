@@ -1,0 +1,62 @@
+# Saturn Gate 10: CD block and discs from the SD card
+
+`FEAT-082`, Gate 10 of [`SS_GATES.md`](SS_GATES.md#gate-10). Author: Kyle D. Gilsdorf.
+**Status (2026-12-27): plan proposed, step 1 done. Decision A below is the user's; steps 1-4 don't depend on it.**
+
+Today [`ss_cdblock`](../hdl/ss_cdblock.sv) answers as a drive without a disc. This gate replaces it with our own CD block:
+firmware on `mips32_1` (decisions D2 and D4 of [`SS_SCOPE.md`](SS_SCOPE.md#3-decisions)), with sector movement, the
+data port and CD audio in RTL.
+
+## Sources
+
+| Source | Gives | Doesn't give |
+| --- | --- | --- |
+| Sega's *Saturn CD Communication Interface, External Specifications* (ST-38-R1, 60 pages) | The registers and their access; the drive's states and what changes them; play ranges, repeat and a full buffer; the 24 selectors with their filters, partitions and connectors; the sector formats; what each kind of reset clears | How a command and its parameters are packed into CR1-CR4, and the registers' addresses |
+| Sega's *CD Communication Interface User's Manual* (ST-162, 91 pages; also in the *Programmer's Guide* at infochunk.com, `segahtml_en/prgg/sysg/cdif`) | The later version of the same: every function with its parameters, results and errors; more HIRQ bits | The same |
+| Sega's *Disc Format Standard Specifications* (ST-040) | The disc's layout for the images and our test disc | |
+| The user's BIOS, run on our console | Which commands it sends, in what order, and when it goes on | What the fields of a command mean, except where two runs differ in one known value |
+
+Manuals are read, never copied into the repository. No emulator or SDK source ([the evidence rule](SS_GATES.md#evidence)).
+
+## Decision A: where the packing of CR1-CR4 comes from
+
+ST-38 and ST-162 describe Sega's C functions, which pack the commands themselves. Three ways to the packing:
+
+1. **Read the CD routines in the user's BIOS** (proposed). They write and read CR1-CR4 for the functions the manuals
+   describe, so the two together give each format. This widens the evidence rule, which today lets the BIOS be run
+   but not read. Only what the formats are would be written down, never the BIOS's code.
+2. **Watch the BIOS run** and change one value at a time (the disc's TOC, a track's start). The rule allows it now. It is
+   slower and covers only the commands the BIOS uses; games use more.
+3. **Measure on a console** with `sw/cdb_probe`. The user's Saturn doesn't power on.
+
+The no-disc answers of today came from an SDK's register map and an emulator (Gate 3's decisions L and M). Whatever is
+chosen here also replaces those.
+
+## The steps
+
+Each step ends with its own bench passing, the earlier ones still passing, and the docs updated.
+
+| Step | Contents | Check | Needs A |
+| --- | --- | --- | --- |
+| 1 | `sw/ss_disc_image.py`: a CUE/BIN becomes a raw image with a TOC header, placed on the card behind the BIOS and backup RAM; our own test disc (a data track with an ISO 9660 tree, an audio track) | The image read back equals the source, sector for sector; tracks, indexes and frame addresses checked against hand-made cases | |
+| 2 | The disc reader (as `tg16_sd_disc`) sharing the card with the loader and the save writer; the 512 KB sector buffer in the DDR3; sectors at 1x and 2x speed | A bench reads the test disc through a modelled card at both paces, with a save written meanwhile | |
+| 3 | The CD block's logic in C, built for the host first: the drive's states, play ranges and repeat, the 24 selectors, partitions, TOC and sessions. A reference model of our own in `sw/tools`, from the manuals | The C code against the model on hand-made cases and random command sequences, on the host | |
+| 4 | `mips32_1` with its memory and the RTL that moves sectors; step 3's firmware on it; CD audio to the SCSP's EXTS | Step 3's sequences on the RTL; the test disc's audio track sample for sample | |
+| 5 | The host interface: HIRQ and its mask, CR1-CR4, the data port, SCU DMA from it | `ss_cdblock_tb` with a directed check for every command | Yes |
+| 6 | The file commands (directories, file information, reading a file) | The test disc's files compared byte for byte, `make disc_check` | Yes |
+| 7 | The disc check, and the BIOS with a disc; its CD player with an audio-only image (D5). Fit checkpoint 4 | The BIOS starts the test disc and a disc of the user's in simulation; timing met | Yes |
+
+### Step 1: disc images
+
+**Done (2026-12-27).** `ss_disc_image.py GAME.cue OUT.img` writes the TurboDuo's layout with the Saturn's header, so that
+one reader serves both, and adds a table of every index for the subcode. It takes raw 2352-byte tracks and 2048-byte
+data tracks, for which it makes the sync, header, EDC and ECC. `ss_test_disc.py` generates the test disc: an ISO 9660
+volume with 47 files, an audio track that counts, and one with a sine.
+
+`make disc_test`: 519 checks, 0 failures. The error codes are checked by polynomial division and by both syndromes of
+every P and Q word, the volume through a second reader. On 2026-12-27, 1,350 Mode 1 sectors taken at random from six of the user's
+TurboDuo discs equalled ours, byte for byte. Not tried yet: a Saturn disc's CUE/BIN, and placing the image on the card
+behind the BIOS (step 2).
+
+Expected size on the XC7K325T: `mips32_1` 8,912 LUTs, the RTL around it 1,000-2,000, against 137,000 LUTs and 178 block
+RAMs that Gate 8 leaves free.
