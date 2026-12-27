@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | **Checked in QEMU, not yet on the board (2026-12-27).** `FEAT-084` |
+| Status | **On the board (2026-12-27): the PS1 (rev 1.30) starts from a card in J12, with no PC.** The other consoles' files have not been tried on the board. `FEAT-084` |
 | Makes | `BOOT.BIN`: a first-stage boot loader (FSBL), a console's bitstream and its DDR files |
 | Needs | Vivado 2024.2 (`bootgen` and the FSBL's sources), `arm-none-eabi-gcc` with newlib |
 
@@ -71,7 +71,7 @@ Results, 2026-12-27: both pass, `qemu_check` with random files, with the PS1 ima
 
 **QEMU does not show** that the boot ROM accepts the file, that the DDR starts, or that the PL is configured: it loads
 the FSBL itself and models neither the DDR controller nor the PL. For it, the FSBL is built without the two waits
-for the DDR controller, and with `qemu_pcap.c`. Only the board test covers those.
+for the DDR controller, and with `qemu_pcap.c`. Only the board test covers those; the PS1 passed there on 2026-12-27.
 
 ## Board test
 

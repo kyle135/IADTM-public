@@ -262,7 +262,7 @@ starts if it is not running; set `HW_SERVER=host:port` for a remote one), finds 
 `xc7z020` on the chain (the chain also holds the Cortex-A9 DAP), and programs it.
 The load is volatile. The consoles that use the PS DDR can also start from a card in the
 ZedBoard's own SD slot, with no PC: `make boot` in their directories makes the `BOOT.BIN`
-(see [`boot/`](boot/README.md); not yet run on the board).
+(see [`boot/`](boot/README.md); the PS1 has started this way on the board).
 
 ## Revision History
 
