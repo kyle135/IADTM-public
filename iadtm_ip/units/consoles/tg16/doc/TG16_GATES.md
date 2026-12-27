@@ -27,7 +27,7 @@ benches that exist now. All run from this unit: `make verilator_all` runs the 20
 | [P](#gate-p-board) | Running on a board | ZedBoard: Hardware Verified |
 | [TurboDuo 0-7](#turboduo-phases-0-7) | CD-ROM² unit and Super System Card | 0-6 done; 6 Hardware Verified on the ZedBoard; 7 open |
 | [Arcade Card 0-3](#arcade-card-phases-0-3) | The Arcade Card's registers, ports and 2 MB | 0-1 done in simulation; 2 (board) and 3 (games) open |
-| [SuperGrafx 0-4](#supergrafx-phases-0-4) | The second VDC, the HuC6202, 32 KB of work RAM | 0-2 done in simulation; 3 (board) and 4 (games) open |
+| [SuperGrafx 0-4](#supergrafx-phases-0-4) | The second VDC, the HuC6202, 32 KB of work RAM | 0-2 done in simulation; 3 runs on the ZedBoard (2026-12-19); 4 (games) open: `1941` and `Daimakaimura` tried, over JTAG |
 
 ---
 
