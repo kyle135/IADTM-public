@@ -1650,11 +1650,13 @@ continuous TCK on the ML505 bench below, 12 core clocks per TCK loses words, 16 
 **On a board: the ML505.** The ML505 build has `EJTAG = 1`, and its TAP rides on the
 FPGA's own JTAG port: a register on the USER3 instruction carries batches of TCK cycles
 that the FPGA plays onto the core at 25 MHz / 48, and `host/ejtag_bridge.py` turns
-OpenOCD's `remote_bitbang` into those batches through xsdb and hw_server. In simulation
+OpenOCD's `remote_bitbang` into those batches through xsdb and hw_server, or
+through OpenOCD's FTDI driver and a Digilent cable. In simulation
 (`make ejtag_check` in the board directory) the same `ocd_check.tcl` passes 18 of 18.
 XST 14.7 can no longer build this core (`BUG-090`), so on the ML505 Yosys synthesizes
 `mips32_1x1` (without its FPU, to fit) and ngdbuild joins its EDIF netlist to XST's; the
-bitstream meets timing but has not yet run on the board. Yosys's netlist passes the 18
+bitstream meets timing and runs on the board, where `host/ml505_ocd_check.tcl` passes 23 of
+23 through the Digilent cable (2026-12-26; not tried there with hw_server). Yosys's netlist passes the 18
 checks in the same bench, and `make netlist_check` there compares its bus cycles with the
 RTL's. See the
 [ML505 README](../../../../iadtm_fpga/xilinx/ml505_xc5vlx50t/README.md#cpu-ejtag-over-the-fpgas-jtag-port).
