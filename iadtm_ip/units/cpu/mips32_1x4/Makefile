@@ -191,18 +191,21 @@ icache_smc_check:
 
 #----------------------------------------------------------------------------------------
 # Interrupt control checks (Verilator). irq_ctrl_check runs mips32_1x4_irq_ctrl against a
-# reference model; irq_check runs the four real cores through IPIs and external routing.
+# reference model, once for any external port (0) and once with IDLE_READY and a port that is
+# ready when idle (1); irq_check runs the four real cores through IPIs and external routing.
 #----------------------------------------------------------------------------------------
 IRQ_CHECK_WAITS ?= 0 3
 
-irq_ctrl_check:
-	@rm -rf obj_dir_irq_ctrl_tb
-	@CCACHE_DISABLE=1 $(VERILATOR) --binary --timing -Wno-fatal -Wno-lint -Wno-style -sv \
-	    --top-module mips32_1x4_irq_ctrl_tb --Mdir obj_dir_irq_ctrl_tb -o sim \
+irq_ctrl_check: irq_ctrl_check_0 irq_ctrl_check_1
+
+irq_ctrl_check_0 irq_ctrl_check_1: irq_ctrl_check_%:
+	@CCACHE_DISABLE=1 $(VERILATOR) --binary --timing --assert -Wno-fatal -Wno-lint -Wno-style -sv \
+	    --top-module mips32_1x4_irq_ctrl_tb --Mdir obj_dir_irq_ctrl_tb_$* -o sim -GIDLE_READY=$* \
 	    $(MIPS32_1X4_HDL_DIRECTORY)/mips32_1x4_irq_ctrl.sv $(MIPS32_1X4_HVL_DIRECTORY)/mips32_1x4_irq_ctrl_tb.sv \
-	    > obj_dir_irq_ctrl_tb.log 2>&1 || { cat obj_dir_irq_ctrl_tb.log; exit 1; }
-	@./obj_dir_irq_ctrl_tb/sim | tee irq_ctrl_check.log | grep -E '^INFO|^----|^PASS|^FAIL'
-	@grep -q '^PASS: mips32_1x4_irq_ctrl_tb' irq_ctrl_check.log
+	    > obj_dir_irq_ctrl_tb_$*.log 2>&1 || { cat obj_dir_irq_ctrl_tb_$*.log; exit 1; }
+	@./obj_dir_irq_ctrl_tb_$*/sim > irq_ctrl_check_$*.log 2>&1 || { cat irq_ctrl_check_$*.log; exit 1; }
+	@grep -E '^INFO|^----|^PASS|^FAIL' irq_ctrl_check_$*.log
+	@grep -q '^PASS: mips32_1x4_irq_ctrl_tb' irq_ctrl_check_$*.log
 
 # Cache coherency across four cores with D-caches on (FEAT-015 step 5); each mutant must fail.
 COH_CHECK_WAITS ?= 0 3

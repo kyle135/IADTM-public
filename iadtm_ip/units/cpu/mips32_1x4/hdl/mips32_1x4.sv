@@ -71,6 +71,7 @@ module mips32_1x4 #(
     parameter bit DCACHE_HIT_PIPE = 1'b0,// D-cache loads register their tag compare, one clock more
     parameter bit TLB_WRITE_PIPE = 1'b0, // TLB writes register their duplicate check, one clock more
     parameter bit FP_COMPARE_PIPE = 1'b0,// C.cond, ABS and NEG register their operand checks, one clock more
+    parameter bit DATA_IDLE_READY = 1'b0,// d_HREADY is high outside a data phase (irq_ctrl IDLE_READY)
     parameter int TLB_ENTRIES = 16       // Dual TLB entries: 16 or 32
 ) (
     // Global signals
@@ -575,7 +576,8 @@ module mips32_1x4 #(
         .NUM_CORES          ( NUM_CORES         ), // Number of cores
         .ADR_BITS           ( ADDR_BITS         ), // Address bus width in bits
         .DATA_BITS          ( DATA_BITS         ), // Data bus width in bits
-        .CORE_RUN_RESET     ( 8'(CORE_RUN_RESET)  )) // CORE_RUN after reset
+        .CORE_RUN_RESET     ( 8'(CORE_RUN_RESET)  ), // CORE_RUN after reset
+        .IDLE_READY         ( DATA_IDLE_READY   )) // d_HREADY is high outside a data phase
     u_irq_ctrl                                     //------------------------------------
     (   //-----------------------------------------//------------------------------------
         // Clocks and resets                       // Direction, width, description

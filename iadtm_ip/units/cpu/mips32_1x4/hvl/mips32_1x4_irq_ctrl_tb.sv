@@ -18,7 +18,9 @@
 `timescale 1ns/1ps
 `default_nettype none
 
-module mips32_1x4_irq_ctrl_tb;
+module mips32_1x4_irq_ctrl_tb
+#(  parameter bit IDLE_READY = 1'b0  // 1: the external slave is ready when idle, and the DUT relies on it
+);
     localparam logic [31:0] BASE     = 32'h1FFE_0000;
     localparam int          IPI_LINE = 4;
     localparam logic [1:0]  IDLE     = 2'b00;
@@ -48,7 +50,7 @@ module mips32_1x4_irq_ctrl_tb;
     wire [3:0][5:0] core_irq;
     wire [3:0]      core_run;
 
-    mips32_1x4_irq_ctrl u_dut (
+    mips32_1x4_irq_ctrl #(.IDLE_READY(IDLE_READY)) u_dut (
         .i_clk(clk), .i_rst_n(rst_n),
         .i_m_HSEL(m_HSEL), .i_m_HADDR(m_HADDR), .i_m_HWRITE(m_HWRITE), .i_m_HTRANS(m_HTRANS),
         .i_m_HWDATA(m_HWDATA), .o_m_HRDATA(m_HRDATA), .o_m_HREADY(m_HREADY),
@@ -126,7 +128,7 @@ module mips32_1x4_irq_ctrl_tb;
     // the data phase early gets junk.
     assign s_HRDATA = (ext_dp && s_HREADY) ? ~ext_dp_adr : 32'hDEAD_0000;
 
-    always @(negedge clk) s_HREADY = ($urandom_range(99) >= stall_pct);
+    always @(negedge clk) s_HREADY = ($urandom_range(99) >= stall_pct) || (IDLE_READY && !ext_dp);
 
     // Compared just before each rising edge, when everything has settled
     always @(negedge clk) begin
@@ -378,13 +380,14 @@ module mips32_1x4_irq_ctrl_tb;
         end
         stall_pct = 0;
 
-        // A stalled external port with no transfer does not hold up the window
+        // A stalled external port with no transfer does not hold up the window (such a port
+        // is not one for IDLE_READY = 1)
         @(negedge clk);
-        force s_HREADY = 1'b0;
+        if (!IDLE_READY) force s_HREADY = 1'b0;
         rd32(8'h00);
         wr32(8'h2C, 32'h0000_0001);
         wr32(8'h28, 32'h0000_0001);
-        release s_HREADY;
+        if (!IDLE_READY) release s_HREADY;
 
         // Random traffic
         foreach (int_pct[p]) begin

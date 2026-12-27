@@ -126,7 +126,8 @@ module asic_cpu_complex
         .ICACHE_HIT_PIPE        ( 1'b1                       ), // I-cache tag compare in a clock of its own
         .DCACHE_HIT_PIPE        ( 1'b1                       ), // D-cache tag compare too
         .TLB_WRITE_PIPE         ( 1'b1                       ), // and a TLB write's duplicate check
-        .FP_COMPARE_PIPE        ( 1'b1                       )) // and an FP compare's exception
+        .FP_COMPARE_PIPE        ( 1'b1                       ), // and an FP compare's exception
+        .DATA_IDLE_READY        ( 1'b1                       )) // u_decoder is ready when idle
     u_mips32_1x4 (
         .clk                    ( i_clk                      ),
         .rst_n                  ( i_rst_n                    ),

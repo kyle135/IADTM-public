@@ -34,6 +34,11 @@
 //      there. A held core makes no bus requests. With CORE_RUN_RESET all ones, every core
 //      runs from reset, as before run control existed.
 //
+//      IDLE_READY = 1 is for an external port that keeps HREADY high whenever no transfer to
+//      it is in its data phase (ahb_decoder does). o_m_HREADY then doesn't wait for the
+//      decode of the address, a long path in the ASIC, and is the same signal otherwise.
+//      Leave it 0 for a port that can hold off an address phase.
+//
 //  Date:        2026-11-07
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -47,7 +52,8 @@ module mips32_1x4_irq_ctrl
     parameter integer      DATA_BITS = 32,      // Data bus width in bits
     parameter logic [31:0] BASE_ADR  = 32'h1FFE_0000, // Window base; 256-byte aligned
     parameter integer      IPI_LINE  = 4,       // hw_irq line the IPI drives (0 to 5)
-    parameter logic [7:0]  CORE_RUN_RESET = 8'hFF // CORE_RUN after reset (bit n: core n runs)
+    parameter logic [7:0]  CORE_RUN_RESET = 8'hFF, // CORE_RUN after reset (bit n: core n runs)
+    parameter bit          IDLE_READY = 1'b0    // 1: i_s_HREADY is high outside a data phase
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -138,7 +144,7 @@ module mips32_1x4_irq_ctrl
     // The external port can stall both its data phase and an address phase, so a transfer
     // advances only when that port does if it is involved in either. A window data phase
     // that overlaps an external address phase waits with it; its write commits once.
-    assign o_m_HREADY   = (r_ext_dphase | c_ext_req) ? i_s_HREADY : 1'b1;
+    assign o_m_HREADY   = (r_ext_dphase | (c_ext_req & ~IDLE_READY)) ? i_s_HREADY : 1'b1;
     assign o_m_HRDATA   = r_local_dphase ? DATA_BITS'(c_rd_data) : i_s_HRDATA;
     assign c_reg_wr     = r_local_dphase & r_wr & o_m_HREADY;
     assign c_reg_idx    = r_adr[3:2];
@@ -232,6 +238,14 @@ module mips32_1x4_irq_ctrl
                     r_start_pc[core] <= i_m_HWDATA[31:2];
         end
     end : RUN_CONTROL
+
+`ifndef SYNTHESIS
+    // The promise that IDLE_READY = 1 rests on
+    always_ff @(posedge i_clk) begin : IDLE_READY_CHECK
+        if (IDLE_READY && i_rst_n && !r_ext_dphase && !i_s_HREADY)
+            $error("mips32_1x4_irq_ctrl: the external port is not ready outside a data phase");
+    end : IDLE_READY_CHECK
+`endif
 
 endmodule : mips32_1x4_irq_ctrl
 `default_nettype wire
