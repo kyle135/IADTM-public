@@ -2663,11 +2663,13 @@ All known gaps are tracked here. Items are removed when closed and the closure i
 
 The repository-wide list is [`ISSUES.md`](../../../../ISSUES.md); the items for this core:
 
-| ID | Item |
-| -- | ---- |
-| `FEAT-051` | Hardware runs left in the 4KEc map: the ZedBoard PS1 rev 1.8 build and the ML505 TLB-pair firmware (steps 1 to 9 are built) |
+No row there is open for this core alone. Two known limits have none:
 
-The 4KEc map's steps are tracked as one feature row (`FEAT-051`); the map document holds the detail.
+- XST 14.7 cannot build the core (`BUG-090`, closed 2026-12-27); on the ML505 Yosys builds it,
+  without its FPU so that it fits.
+- In the R3000A mode the trace break's timing is our stated choice
+  ([DCIC trace break](#dcic-trace-break)), to be checked against LSI's LR33300 manual (J14028) if a
+  copy turns up (`FEAT-051`, closed 2026-12-27).
 
 Closed items and the changes that resolved them are recorded in
 [§11 Revision History](#11-revision-history).
