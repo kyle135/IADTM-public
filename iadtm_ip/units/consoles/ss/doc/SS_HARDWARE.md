@@ -15,7 +15,7 @@ until the SMPC's SSHON, which arrives with the SMPC at Gate 3.
  hit_sh2 slave  ─┼─ ss_cbus ─ ss_map ─┬─────┤
  ss_scu DMA     ─┘   (arbiter) (decode)│     ├─ ss_smpc
                                        │     ├─ MINIT/SINIT → FRT input capture pins
-                                       │     └─ ss_scu ─┬─ A-bus ─┬─ ss_cdblock (CS2) ─ o_cdmem_*, o_sec_*
+                                       │     └─ ss_scu ─┬─ A-bus ─┬─ ss_cdblock (CS2)
                                        │                │         └─ o_cart_* (CS0, CS1, dummy)
                                        │                └─ B-bus ─┬─ ss_scsp (+ mot_68000) ─ o_smem_*
                                        │                          ├─ ss_vdp1 ─ o_v1mem_*

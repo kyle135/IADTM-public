@@ -51,21 +51,13 @@ module ss_cdblock_tb;
     logic [19:0] ofs = '0;
     logic [3:0]  be = '0;
     logic [31:0] wdat = '0;
-    logic        ready, irq, sec_req, mem_req, mem_we, cdda_ce;
-    logic [31:0] rdat, sec_lba;
-    logic [18:0] mem_adr;
-    logic [1:0]  mem_be;
-    logic [15:0] mem_wdat, cdda_l, cdda_r;
+    logic        ready, irq;
+    logic [31:0] rdat;
 
     ss_cdblock #(.PERIOD(PERIOD), .CMD_CLOCKS(CMD)) dut (
         .i_clk(clk), .i_ce(ce), .i_rst_n(rst_n), .i_cd_on(cd_on),
         .i_req(req), .i_ofs(ofs), .i_we(we), .i_be(be), .i_wdat(wdat),
-        .o_ready(ready), .o_rdat(rdat), .o_irq(irq),
-        .o_sec_req(sec_req), .o_sec_lba(sec_lba), .i_sec_ack(1'b0), .i_sec_valid(1'b0),
-        .i_sec_dat(8'h0), .i_sec_done(1'b0), .i_disc_present(1'b0),
-        .o_mem_req(mem_req), .o_mem_adr(mem_adr), .o_mem_we(mem_we), .o_mem_be(mem_be),
-        .o_mem_wdat(mem_wdat), .i_mem_ready(1'b0), .i_mem_rdat(16'h0),
-        .o_cdda_ce(cdda_ce), .o_cdda_l(cdda_l), .o_cdda_r(cdda_r));
+        .o_ready(ready), .o_rdat(rdat), .o_irq(irq));
 
     int errors = 0;
     task automatic fail(input string s);

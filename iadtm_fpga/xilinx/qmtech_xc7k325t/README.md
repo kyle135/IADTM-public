@@ -261,12 +261,12 @@ DDR3 controller's generation, the rules, the routing and the timing. The result 
 make bit TRIAL=1 IMAGE=ps1
 ```
 
-All of them met timing on 2026-12-27, the worst setup slack 0.988 ns (`ss`: 0.364 ns):
+All of them met timing on 2026-12-27, the worst setup slack 0.988 ns (`ss`: 0.870 ns):
 
 | Image | Hold slack | LUTs | Registers | Block RAMs | DSPs |
 | --- | --- | --- | --- | --- | --- |
 | `ps1` | 0.029 ns | 56,179 | 40,152 | 90.5 | 167 |
-| `ss` (with Gate 9's backup RAM) | 0.050 ns | 64,723 | 33,382 | 275 | 38 |
+| `ss` (with Gate 10's CD processor) | 0.052 ns | 74,286 | 38,570 | 283 | 42 |
 | `tg16` | 0.044 ns | 16,952 | 13,415 | 60.5 | 28 |
 | `sgx` | 0.014 ns | 16,576 | 13,671 | 66 | 23 |
 | The XC7K325T has | | 203,800 | 407,600 | 445 | 840 |

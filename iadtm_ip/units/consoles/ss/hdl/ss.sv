@@ -10,7 +10,8 @@
 //      slave) and the SCU's DMA share the C-bus through ss_cbus; ss_map decodes the
 //      address. The C-bus memories (BIOS, WRAM-L, WRAM-H, backup RAM) leave the core on
 //      one memory port, as do the cartridge (A-bus CS0/CS1/dummy), the VDP1's VRAM and
-//      framebuffers, sound RAM and the CD sector buffer, so a board can put them in DDR.
+//      framebuffers and sound RAM, so a board can put them in DDR. CD audio comes in from
+//      the board, which has the disc and its sector buffer.
 //      The SMPC sits on the C-bus; ss_scu carries every A-bus and B-bus cycle to the
 //      CD block, the cartridge, the SCSP, VDP1 and VDP2. A MINIT or SINIT write pulls
 //      the other CPU's FTI pin (FRT input capture) low for one SH-2 clock: the pin idles
@@ -98,25 +99,11 @@ module ss
     input  wire           i_smem_ready,         // Cycle done
     input  wire  [15:0]   i_smem_rdat,          // Read data
     //------------------------------------------//---------------------------------------
-    // CD sector buffer                         // Descriptions
+    // CD audio, from the CD block's sectors    // Descriptions
     //------------------------------------------//---------------------------------------
-    output logic          o_cdmem_req,          // Cycle request
-    output logic [18:0]   o_cdmem_adr,          // Byte address
-    output logic          o_cdmem_we,           // Write
-    output logic [1:0]    o_cdmem_be,           // Byte enables
-    output logic [15:0]   o_cdmem_wdat,         // Write data
-    input  wire           i_cdmem_ready,        // Cycle done
-    input  wire  [15:0]   i_cdmem_rdat,         // Read data
-    //------------------------------------------//---------------------------------------
-    // Disc image                               // Descriptions
-    //------------------------------------------//---------------------------------------
-    output logic          o_sec_req,            // Read one 2352-byte sector
-    output logic [31:0]   o_sec_lba,            // Sector in the image
-    input  wire           i_sec_ack,            // Request taken
-    input  wire           i_sec_valid,          // One byte of the sector
-    input  wire  [7:0]    i_sec_dat,            // Sector byte
-    input  wire           i_sec_done,           // Sector complete
-    input  wire           i_disc_present,       // An image with a valid header
+    input  wire           i_cdda_ce,            // One stereo sample, 44.1 kHz
+    input  wire  [15:0]   i_cdda_l,             // Left
+    input  wire  [15:0]   i_cdda_r,             // Right
     //------------------------------------------//---------------------------------------
     // Video and audio out                      // Descriptions
     //------------------------------------------//---------------------------------------
@@ -206,8 +193,6 @@ module ss
     logic [8:0]  w_spr_line;
     logic [9:0]  w_spr_x;
     logic [15:0] w_spr_dat;
-    logic        w_cdda_ce;
-    logic [15:0] w_cdda_l, w_cdda_r;
 
     //-----------------------------------------------------------------------------------
     // The SH-2s' inputs other than the bus (which ss_cbus stages), registered on
@@ -483,24 +468,7 @@ module ss
         .i_wdat         ( w_a_wdat       ),
         .o_ready        ( w_cd_ready     ),
         .o_rdat         ( w_cd_rdat      ),
-        .o_irq          ( w_cd_irq       ),
-        .o_sec_req      ( o_sec_req      ),
-        .o_sec_lba      ( o_sec_lba      ),
-        .i_sec_ack      ( i_sec_ack      ),
-        .i_sec_valid    ( i_sec_valid    ),
-        .i_sec_dat      ( i_sec_dat      ),
-        .i_sec_done     ( i_sec_done     ),
-        .i_disc_present ( i_disc_present ),
-        .o_mem_req      ( o_cdmem_req    ),
-        .o_mem_adr      ( o_cdmem_adr    ),
-        .o_mem_we       ( o_cdmem_we     ),
-        .o_mem_be       ( o_cdmem_be     ),
-        .o_mem_wdat     ( o_cdmem_wdat   ),
-        .i_mem_ready    ( i_cdmem_ready  ),
-        .i_mem_rdat     ( i_cdmem_rdat   ),
-        .o_cdda_ce      ( w_cdda_ce      ),
-        .o_cdda_l       ( w_cdda_l       ),
-        .o_cdda_r       ( w_cdda_r       ));
+        .o_irq          ( w_cd_irq       ));
 
     //-----------------------------------------------------------------------------------
     // B-bus: SCSP, VDP1, VDP2
@@ -539,9 +507,9 @@ module ss
         .o_mem_wdat  ( o_smem_wdat ),
         .i_mem_ready ( i_smem_ready ),
         .i_mem_rdat  ( i_smem_rdat ),
-        .i_cdda_ce   ( w_cdda_ce   ),
-        .i_cdda_l    ( w_cdda_l    ),
-        .i_cdda_r    ( w_cdda_r    ),
+        .i_cdda_ce   ( i_cdda_ce   ),
+        .i_cdda_l    ( i_cdda_l    ),
+        .i_cdda_r    ( i_cdda_r    ),
         .o_smp_ce    ( o_smp_ce    ),
         .o_l         ( o_snd_l     ),
         .o_r         ( o_snd_r     ),

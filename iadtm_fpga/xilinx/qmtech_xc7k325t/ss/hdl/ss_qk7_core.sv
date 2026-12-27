@@ -101,6 +101,10 @@ module ss_qk7_core
     //------------------------------------------//---------------------------------------
     output logic [15:0]   o_snd_l,              // The SCSP's samples, one each SCSP_FRAME
     output logic [15:0]   o_snd_r,              // clocks
+    output logic          o_smp_ce,             // One each sample
+    input  wire           i_cdda_ce,            // CD audio: one sample (ss_qk7_cdcpu)
+    input  wire  [15:0]   i_cdda_l,
+    input  wire  [15:0]   i_cdda_r,
     //------------------------------------------//---------------------------------------
     // AXI3 master, 64 bits (to port 0)         // Descriptions
     //------------------------------------------//---------------------------------------
@@ -253,15 +257,15 @@ module ss_qk7_core
     logic [19:0] cmem_ofs;
     logic [3:0]  cmem_be;
     logic [31:0] cmem_wdat, cmem_rdat;
-    logic        cart_req, cart_we, s_req, s_we, cd_req, cd_we, sec_req;
-    logic        pix_ce, hs, vs, de, smp_ce;
+    logic        cart_req, cart_we, s_req, s_we;
+    logic        pix_ce, hs, vs, de;
     logic [4:0]  cart_rgn;
     logic [24:0] cart_ofs;
     logic [3:0]  cart_be;
-    logic [31:0] cart_wdat, sec_lba;
-    logic [18:0] s_adr, cd_adr;
-    logic [1:0]  s_be, cd_be;
-    logic [15:0] s_wdat, cd_wdat;
+    logic [31:0] cart_wdat;
+    logic [18:0] s_adr;
+    logic [1:0]  s_be;
+    logic [15:0] s_wdat;
     logic        s_ready, v1_err, ddr_err, s_err;
     logic [15:0] s_rdat;
     // ss_ddr's port, from ss_ddr_arb
@@ -306,13 +310,9 @@ module ss_qk7_core
         .i_v1mem_rdat(v1_rdat),
         .o_smem_req(s_req), .o_smem_adr(s_adr), .o_smem_we(s_we), .o_smem_be(s_be),
         .o_smem_wdat(s_wdat), .i_smem_ready(s_ready), .i_smem_rdat(s_rdat),
-        .o_cdmem_req(cd_req), .o_cdmem_adr(cd_adr), .o_cdmem_we(cd_we),
-        .o_cdmem_be(cd_be), .o_cdmem_wdat(cd_wdat), .i_cdmem_ready(cd_req),
-        .i_cdmem_rdat(16'h0),
-        .o_sec_req(sec_req), .o_sec_lba(sec_lba), .i_sec_ack(1'b0), .i_sec_valid(1'b0),
-        .i_sec_dat(8'h0), .i_sec_done(1'b0), .i_disc_present(1'b0),
+        .i_cdda_ce(i_cdda_ce), .i_cdda_l(i_cdda_l), .i_cdda_r(i_cdda_r),
         .o_pix_ce(pix_ce), .o_r(r), .o_g(g), .o_b(b), .o_hs(hs), .o_vs(vs), .o_de(de),
-        .o_smp_ce(smp_ce), .o_snd_l(o_snd_l), .o_snd_r(o_snd_r),
+        .o_smp_ce(o_smp_ce), .o_snd_l(o_snd_l), .o_snd_r(o_snd_r),
         .i_pad1(r_pad1), .i_pad2(r_pad2), .i_reset_btn(i_reset_btn),
         .o_m_pc(o_m_pc), .o_s_pc(o_s_pc), .o_bus_owner(o_bus_owner));
 
@@ -430,7 +430,6 @@ module ss_qk7_core
 
     assign o_ddr_err = ddr_err || v1_err || s_err;
 
-    wire unused = &{1'b0, cart_rgn, cart_ofs, cart_we, cart_be, cart_wdat, cd_adr, cd_we, cd_be,
-                    cd_wdat, sec_req, sec_lba, smp_ce};
+    wire unused = &{1'b0, cart_rgn, cart_ofs, cart_we, cart_be, cart_wdat};
 endmodule
 `default_nettype wire

@@ -7,14 +7,13 @@
 //  Module:      ss_cdblock
 //  Description:
 //      CD block (decision D2): the host interface the SH-2s see on A-bus CS2 (HIRQ,
-//      HIRQ mask, CR1-CR4, the data transfer port), driven by our own firmware on
-//      mips32_1, with sector movement from the disc image and CD audio in RTL. The disc
-//      is a raw image on the SD card with a TOC header (as on the TurboDuo); the board
-//      reads sectors for it. The 512 KB sector buffer is outside the module on one memory
-//      port (the board puts it in DDR).
+//      HIRQ mask, CR1-CR4, the data transfer port). The rest of the CD block is the
+//      board's: our own firmware on mips32_1, the disc image on the SD card, the 512 KB
+//      sector buffer and the CD audio (qmtech_xc7k325t/ss, Saturn Gate 10); this module
+//      gets its connection to them with Gate 10 step 5.
 //
 //      Gate 3 step 3 (doc/SS_GATE3.md): the host registers answer as a drive with no
-//      disc, in RTL; mips32_1 and the firmware replace this at Gate 10. The registers,
+//      disc, in RTL; the firmware replaces this at Gate 10 step 5. The registers,
 //      16 bits each at CS2 H'90000 (mirrored through H'9xxxx; the value is on both
 //      halves of the read data):
 //        DTR   H'00  data transfer: reads H'FFFF (there is no data)
@@ -68,33 +67,7 @@ module ss_cdblock
     input  wire  [31:0]   i_wdat,               // Write data
     output logic          o_ready,              // Cycle done
     output logic [31:0]   o_rdat,               // Read data
-    output logic          o_irq,                // A-bus interrupt (HIRQ & mask)
-    //------------------------------------------//---------------------------------------
-    // Disc image (sector reads, board side)    // Descriptions
-    //------------------------------------------//---------------------------------------
-    output logic          o_sec_req,            // Read one 2352-byte sector
-    output logic [31:0]   o_sec_lba,            // Sector in the image
-    input  wire           i_sec_ack,            // Request taken
-    input  wire           i_sec_valid,          // One byte of the sector
-    input  wire  [7:0]    i_sec_dat,            // Sector byte
-    input  wire           i_sec_done,           // Sector complete
-    input  wire           i_disc_present,       // An image with a valid header
-    //------------------------------------------//---------------------------------------
-    // Sector buffer port                       // Descriptions
-    //------------------------------------------//---------------------------------------
-    output logic          o_mem_req,            // Cycle request
-    output logic [18:0]   o_mem_adr,            // Byte address
-    output logic          o_mem_we,             // Write
-    output logic [1:0]    o_mem_be,             // Byte enables (16-bit)
-    output logic [15:0]   o_mem_wdat,           // Write data
-    input  wire           i_mem_ready,          // Cycle done
-    input  wire  [15:0]   i_mem_rdat,           // Read data
-    //------------------------------------------//---------------------------------------
-    // CD audio out (to the SCSP's EXTS)        // Descriptions
-    //------------------------------------------//---------------------------------------
-    output logic          o_cdda_ce,            // One 44.1 kHz stereo sample
-    output logic [15:0]   o_cdda_l,             // Left
-    output logic [15:0]   o_cdda_r              // Right
+    output logic          o_irq                 // A-bus interrupt (HIRQ & mask)
 );
     localparam logic [15:0] CMOK = 16'h0001, DRDY = 16'h0002, ESEL = 16'h0040,
                             EHST = 16'h0080, EFLS = 16'h0200, SCDQ = 16'h0400;
@@ -209,18 +182,7 @@ module ss_cdblock
     assign o_ready    = w_on ? r_ack : i_req;
     assign o_rdat     = w_on ? {r_rd, r_rd} : '0;
     assign o_irq      = w_on && |(r_hirq & r_mask);
-    assign o_sec_req  = 1'b0;
-    assign o_sec_lba  = '0;
-    assign o_mem_req  = 1'b0;
-    assign o_mem_adr  = '0;
-    assign o_mem_we   = 1'b0;
-    assign o_mem_be   = '0;
-    assign o_mem_wdat = '0;
-    assign o_cdda_ce  = 1'b0;
-    assign o_cdda_l   = '0;
-    assign o_cdda_r   = '0;
 
-    wire unused = &{1'b0, i_ofs[15:6], i_ofs[1:0], i_be[1:0], i_sec_ack, i_sec_valid,
-                    i_sec_dat, i_sec_done, i_disc_present, i_mem_ready, i_mem_rdat};
+    wire unused = &{1'b0, i_ofs[15:6], i_ofs[1:0], i_be[1:0]};
 endmodule
 `default_nettype wire

@@ -109,15 +109,15 @@ module ss_scu_sys_tb
     logic [63:0] v1_wdat, v1_rdat;
     logic [7:0]  v1_wstrb;
     logic        clk352, cmem_req, cmem_we, cart_req, cart_we;
-    logic        s_req, s_we, cd_req, cd_we, sec_req, pix_ce, hs, vs, de, smp_ce;
+    logic        s_req, s_we, pix_ce, hs, vs, de, smp_ce;
     logic [4:0]  cmem_rgn, cart_rgn;
     logic [19:0] cmem_ofs;
     logic [24:0] cart_ofs;
     logic [3:0]  cmem_be, cart_be;
-    logic [31:0] cmem_wdat, cart_wdat, sec_lba, m_pc, s_pc;
-    logic [18:0] s_adr, cd_adr;
-    logic [1:0]  s_be, cd_be, owner;
-    logic [15:0] s_wdat, cd_wdat, snd_l, snd_r;
+    logic [31:0] cmem_wdat, cart_wdat, m_pc, s_pc;
+    logic [18:0] s_adr;
+    logic [1:0]  s_be, owner;
+    logic [15:0] s_wdat, snd_l, snd_r;
     logic [7:0]  r, g, b;
     logic        cmem_ready = 1'b0;
     logic [31:0] cmem_rdat = '0;
@@ -185,6 +185,8 @@ module ss_scu_sys_tb
         end
     end
 
+    logic        cd_ce = 1'b0;
+    logic [15:0] cd_l = '0, cd_r = '0;   // CD audio, below
     ss #(.SCSP_DSP(SCSP_DSP)) dut (
         .i_clk(clk), .i_rst_n(rst_n), .i_ce_sys(ce_sys), .i_ce_dot(ce_dot),
         .i_ce_scsp(ce_scsp), .i_ce_68k(ce_68k), .i_ce_smpc(ce_smpc), .o_clk352(clk352),
@@ -200,11 +202,7 @@ module ss_scu_sys_tb
         .i_v1mem_rdat(v1_rdat),
         .o_smem_req(s_req), .o_smem_adr(s_adr), .o_smem_we(s_we), .o_smem_be(s_be),
         .o_smem_wdat(s_wdat), .i_smem_ready(s_ready), .i_smem_rdat(s_rdat),
-        .o_cdmem_req(cd_req), .o_cdmem_adr(cd_adr), .o_cdmem_we(cd_we),
-        .o_cdmem_be(cd_be), .o_cdmem_wdat(cd_wdat), .i_cdmem_ready(cd_req),
-        .i_cdmem_rdat(16'h0),
-        .o_sec_req(sec_req), .o_sec_lba(sec_lba), .i_sec_ack(1'b0), .i_sec_valid(1'b0),
-        .i_sec_dat(8'h0), .i_sec_done(1'b0), .i_disc_present(1'b0),
+        .i_cdda_ce(cd_ce), .i_cdda_l(cd_l), .i_cdda_r(cd_r),
         .o_pix_ce(pix_ce), .o_r(r), .o_g(g), .o_b(b), .o_hs(hs), .o_vs(vs), .o_de(de),
         .o_smp_ce(smp_ce), .o_snd_l(snd_l), .o_snd_r(snd_r),
         .i_pad1(16'h0), .i_pad2(16'h0), .i_reset_btn(1'b0),
@@ -338,8 +336,6 @@ module ss_scu_sys_tb
 
     // +SND=3: the CD's audio for EXTS, a stereo sample about every 1,000 clocks, not in
     // step with the SCSP's samples
-    logic        cd_ce = 1'b0;
-    logic [15:0] cd_l = '0, cd_r = '0;
     int unsigned cd_wait = 0;
     always @(posedge clk) begin
         cd_ce <= 1'b0;
@@ -351,11 +347,6 @@ module ss_scu_sys_tb
                 cd_wait <= $urandom_range(900, 1100);
             end else cd_wait <= cd_wait - 1;
         end
-    end
-    initial begin
-        force dut.w_cdda_ce = cd_ce;
-        force dut.w_cdda_l  = cd_l;
-        force dut.w_cdda_r  = cd_r;
     end
 
     task automatic pcm_dump();

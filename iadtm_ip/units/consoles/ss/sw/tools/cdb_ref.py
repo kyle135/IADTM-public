@@ -471,6 +471,8 @@ class CdBlock:
         rom = c & 0x40 and self.st not in (SEEK, SCAN)
         return self.st, self.rep | (0x80 if rom else 0), c, t, x, self.fad
 
+    def audio(self): return OK, str(self.aud)       # The last sector played
+
     def subq(self):
         _, _, c, t, x, a = self.report()
         rel = 0xFFFFFF
@@ -479,7 +481,7 @@ class CdBlock:
 
     def state(self):
         s, fr, c, t, x, a = self.report()
-        out = f'h{self.h:x} s{s} {fr:02x} {c:02x} {t} {x} {a} free{self.free()} cd{self.cd} last{self.last} err{self.err} size{self.size} aud{self.aud}'
+        out = f'h{self.h:x} s{s} {fr:02x} {c:02x} {t} {x} {a} free{self.free()} cd{self.cd} last{self.last} err{self.err} size{self.size}'
         for i, p in enumerate(self.parts):
             if p: out += f' |{i}:' + ''.join(f'{s.name},' for s in p)
         return out

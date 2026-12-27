@@ -29,6 +29,9 @@
 #   make top_sim                 the whole image, the card, DDR3 controller and DVI included:
 #                                the dual test with SW2 pressed inside bursts, and the first
 #                                of the VDP2 test's pictures (build/sim/top_vdp2.ppm)
+#   make cdfw_sim                the CD block's firmware on its processor and sector buffer
+#   make cdb_fw                  that firmware's program, hdl/ss_qk7_cdfw_pkg.sv (tracked), from
+#                                its source; cdb_fw_check compares the two
 #   make sim_check               sim, then in the 352 mode, with DDR jitter, the probe's and
 #                                the line doubler's benches (probe_sim, vga_sim), and top_sim
 #
@@ -64,6 +67,12 @@ SS_CORE    := $(IP_ROOT)/units/consoles/ss
 CORE_SOURCES := $(call uniq,$(ALL_VERILOG_HDL_FILES)) $(SS_ROOT)/hdl/ss_vga_doubler.sv \
                 $(SS_ROOT)/hdl/ss_qk7_core.sv
 INCLUDES     := $(call uniq,$(ALL_VERILOG_INCLUDE))
+# The CD block's processor
+ALL_VERILOG_HDL_FILES :=
+ALL_VERILOG_INCLUDE :=
+include $(IP_ROOT)/units/cpu/mips32_1/inc/mips32_1_filelist.mk
+MIPS_SOURCES  := $(call uniq,$(ALL_VERILOG_HDL_FILES))
+MIPS_INCLUDES := $(call uniq,$(ALL_VERILOG_INCLUDE))
 
 #----------------------------------------------------------------------------------------
 # The test "BIOS": sw/cpu/$(SS_TEST).S (dual, or scu for Gate 4), and the WRAM-H words
@@ -189,7 +198,7 @@ ifeq ($(SS_TEST),scu_probe)
 	    --check-dsp
 endif
 
-sim_check: sim probe_sim vga_sim card_sim cdbuf_sim top_sim save_sim
+sim_check: sim probe_sim vga_sim card_sim cdbuf_sim cdb_fw_check cdfw_sim top_sim save_sim
 	$(SIM_RUN) $(DDR_ARGS) +DDR_JITTER=$(SS_DDR_JITTER) +CLK352=1
 	$(SIM_RUN) $(DDR_ARGS) +DDR_JITTER=4 +verilator+seed+5
 
@@ -207,7 +216,7 @@ $(TOP_BIN): $(TOP_SOURCES)
 	mkdir -p $(TOP_SIM)
 	$(VERILATOR) --binary --timing -sv -O3 -Wno-fatal -Wno-lint -Wno-TIMESCALEMOD \
 		--timescale-override 1ns/1fs -j $(VERILATOR_BUILD_JOBS) --top-module ss_qk7_tb \
-		$(addprefix -I,$(INCLUDES)) --Mdir $(TOP_SIM)/obj_dir $(TOP_SOURCES) > $(TOP_SIM)/build.log 2>&1 \
+		$(addprefix -I,$(INCLUDES) $(MIPS_INCLUDES)) --Mdir $(TOP_SIM)/obj_dir $(TOP_SOURCES) > $(TOP_SIM)/build.log 2>&1 \
 		|| { grep -m10 -E '%Error' $(TOP_SIM)/build.log; exit 1; }
 
 # The backup RAM run's own build: 2^20 clocks before a save, the card's clock twice as fast
@@ -217,7 +226,7 @@ $(SAVE_BIN): $(TOP_SOURCES)
 	$(VERILATOR) --binary --timing -sv -O3 -Wno-fatal -Wno-lint -Wno-TIMESCALEMOD \
 		--timescale-override 1ns/1fs -j $(VERILATOR_BUILD_JOBS) --top-module ss_qk7_tb \
 		-GSD_HALF=2 -GSAVE_QUIET=20 \
-		$(addprefix -I,$(INCLUDES)) --Mdir $(TOP_SIM)/obj_save $(TOP_SOURCES) > $(TOP_SIM)/build_save.log 2>&1 \
+		$(addprefix -I,$(INCLUDES) $(MIPS_INCLUDES)) --Mdir $(TOP_SIM)/obj_save $(TOP_SOURCES) > $(TOP_SIM)/build_save.log 2>&1 \
 		|| { grep -m10 -E '%Error' $(TOP_SIM)/build_save.log; exit 1; }
 
 # Backup RAM kept on the card (Gate 9, sw/cpu/backup.S)
@@ -266,10 +275,64 @@ cdbuf_sim: $(CARD_SIM)/card.img
 	@cd $(CARD_SIM); rm -f b_hc.log b_v1.log; for v in hc v1; do ./obj_cdbuf/Vss_qk7_cdbuf_tb +SD=card.img +DISC=105 +sd_$$v > b_$$v.log 2>&1 & done; wait; \
 		grep -hE '^(PASS|FAIL|\[FAIL\]|[12]x:|a sector)' b_hc.log b_v1.log; grep -q '^PASS' b_hc.log && grep -q '^PASS' b_v1.log
 
+# The CD block's firmware (Gate 10 step 4), for ss_qk7_cdcpu: 32 KB, and no initialised data,
+# since a reset does not load the memory again
+MIPS_CROSS ?= /NAS/tools/mips-elf/bin/mips-elf-
+CDFW_DIR   := $(SS_CORE)/sw/cdblock
+CDFW_SRC   := $(wildcard $(CDFW_DIR)/*)
+CDFW_PKG   := $(SS_ROOT)/hdl/ss_qk7_cdfw_pkg.sv
+CDFW_SIM   := $(BUILD_DIR)/cdfw_sim
+CDFW_CC     = $(MIPS_CROSS)gcc -EL -std=gnu11 -Wall -Wextra -G0 -mips32r2 -msoft-float -mno-abicalls -fno-pic \
+	-nostartfiles -I$(CDFW_DIR) -Wl,--defsym=RAM_SIZE=$(1),--defsym=ALLOW_DATA=$(2),-T,$(CDFW_DIR)/fw.ld
+$(CDFW_SIM)/fw.sv: $(CDFW_SRC) $(SS_CORE)/sw/tools/mk_cdb_fw.py
+	mkdir -p $(CDFW_SIM)
+	$(call CDFW_CC,32768,0) -Os -o $(CDFW_SIM)/fw.elf $(CDFW_DIR)/fw_start.S $(CDFW_DIR)/fw.c -lc -lgcc
+	$(MIPS_CROSS)objcopy -O binary $(CDFW_SIM)/fw.elf $(CDFW_SIM)/fw.bin
+	$(PYTHON) $(SS_CORE)/sw/tools/mk_cdb_fw.py $(CDFW_SIM)/fw.bin $@
+.PHONY: cdb_fw cdb_fw_check cdfw_sim
+cdb_fw: $(CDFW_SIM)/fw.sv
+	cp $< $(CDFW_PKG)
+cdb_fw_check: $(CDFW_SIM)/fw.sv
+	@tr -d '\r' < $(CDFW_PKG) | cmp $< - && echo "PASS: ss_qk7_cdfw_pkg.sv is fw.c's program"
+
+# On the simulated processor, with 128 KB: the firmware with its test port, against our test disc,
+# without and with jitter; and the step 3 command checks (cdb_test.py), compiled for it
+$(CDFW_SIM)/fwt.hex $(CDFW_SIM)/hostm.hex: $(CDFW_SIM)/%.hex: $(CDFW_SRC)
+	mkdir -p $(CDFW_SIM)
+	$(call CDFW_CC,131072,1) $(if $(filter fwt,$*),-Os -DCDB_TEST -DPERIOD=47040u,-O2) -o $(CDFW_SIM)/$*.elf \
+		$(CDFW_DIR)/fw_start.S $(CDFW_DIR)/$(if $(filter fwt,$*),fw,cdb_host).c -lc -lgcc
+	$(MIPS_CROSS)objcopy -O binary $(CDFW_SIM)/$*.elf $(CDFW_SIM)/$*.bin
+	$(PYTHON) $(IADTM_ROOT)/iadtm_fpga/altera/cyclone_iv/a-e4gx75/sw/fw/tools/bin_to_word_hex.py \
+		--endian little $(CDFW_SIM)/$*.bin $@
+CDFW_SOURCES := $(MIPS_SOURCES) $(CDFW_PKG) \
+	$(addprefix $(SS_ROOT)/hdl/, ss_qk7_cdcpu.sv ss_qk7_cdbuf.sv) $(ZED_ROOT)/hdl/zedboard_ddr_writer.sv \
+	$(SS_CORE)/hvl/ss_axi_hp_model.sv $(SS_ROOT)/hvl/ss_qk7_cdcpu_tb.sv
+CDFW_BIN   := $(CDFW_SIM)/obj_dir/Vss_qk7_cdcpu_tb
+$(CDFW_BIN): $(CDFW_SOURCES)
+	mkdir -p $(CDFW_SIM)
+	$(VERILATOR) --binary --timing -sv -O3 -CFLAGS "-O2 -march=native" -MAKEFLAGS "OPT_FAST=-O2" \
+		-Wno-fatal -Wno-lint -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) $(addprefix -I,$(MIPS_INCLUDES)) \
+		--top-module ss_qk7_cdcpu_tb --Mdir $(CDFW_SIM)/obj_dir $(CDFW_SOURCES) > $(CDFW_SIM)/build.log 2>&1 \
+		|| { grep -m10 -E '%Error' $(CDFW_SIM)/build.log; exit 1; }
+CDFW_TEST   = cd $(CDFW_SIM) && $(PYTHON) $(SS_CORE)/sw/tools/cdb_fw_test.py $(CDFW_BIN) fwt.hex $(CARD_SIM)/disc.img
+.PHONY: cdfw_disc cdfw_jitter cdfw_host
+cdfw_disc cdfw_jitter: $(CDFW_BIN) $(CDFW_SIM)/fwt.hex $(CARD_SIM)/card.img
+	mkdir -p $(CDFW_SIM)/$@
+	@$(CDFW_TEST) $@ $(if $(filter %jitter,$@),+HP_JITTER=6) > $(CDFW_SIM)/$@.log 2>&1; r=$$?; \
+		echo "$@: $$(tail -n 1 $(CDFW_SIM)/$@.log)"; exit $$r
+cdfw_host: $(CDFW_BIN) $(CDFW_SIM)/hostm.hex
+	printf '#!/bin/sh\nexec $(CDFW_BIN) +HEX=$(CDFW_SIM)/hostm.hex\n' > $(CDFW_SIM)/host.sh
+	chmod +x $(CDFW_SIM)/host.sh
+	@cd $(CDFW_SIM) && $(PYTHON) $(SS_CORE)/sw/tools/cdb_test.py ./host.sh --runs 12 > $@.log 2>&1; r=$$?; \
+		echo "$@: $$(tail -n 1 $@.log)"; exit $$r
+# All three side by side
+cdfw_sim: $(CDFW_BIN) $(CDFW_SIM)/fwt.hex $(CDFW_SIM)/hostm.hex $(CARD_SIM)/card.img
+	@$(MAKE) -s --no-print-directory -j 3 cdfw_disc cdfw_jitter cdfw_host
+
 # Both runs at once
-top_sim: $(TOP_BIN)
-	for t in dual vdp2; do $(MAKE) -s --no-print-directory sd_card SS_BIOS= SS_TEST=$$t SAVE=none \
-		SD_IMAGE=$(TOP_SIM)/$$t.img || exit 1; done
+top_sim: $(TOP_BIN) $(CARD_SIM)/card.img
+	$(MAKE) -s --no-print-directory sd_card SS_BIOS= SS_TEST=dual SAVE=none DISC=$(CARD_SIM)/disc.img SD_IMAGE=$(TOP_SIM)/dual.img
+	$(MAKE) -s --no-print-directory sd_card SS_BIOS= SS_TEST=vdp2 SAVE=none DISC= SD_IMAGE=$(TOP_SIM)/vdp2.img
 	@cd $(TOP_SIM); for t in dual vdp2; do ./obj_dir/Vss_qk7_tb +TEST=$$t +SD_IMAGE=$$t.img \
 		+CRC=$(VDP2_CRC) +PPM=top_$$t.ppm > top_$$t.log 2>&1 & done; wait; \
 		grep -hE '^(PASS|FAIL|\[FAIL\])' top_dual.log top_vdp2.log; \

@@ -11,7 +11,8 @@
 //        +TEST=dual  the dual test (both SH-2s) passes; before that SW2 is pressed PRESSES
 //                    times, each while a burst is in flight at one of the ports: no beat or
 //                    answer may come to the console in reset, the card is read whole each
-//                    time, and the test must still pass afterwards
+//                    time, and the test must still pass afterwards. The CD block's processor
+//                    must then have found the disc behind the image
 //        +TEST=vdp2  the first of Gate 5's four pictures: its CRC-32 is the reference model's
 //                    (+CRC), and a frame at the DVI encoders is the console's, stretched to
 //                    640 pixels, with black above and below, and the output stays in step
@@ -165,6 +166,9 @@ module ss_qk7_tb;
               $sformatf("STAT_M %h STAT_S %h SDONE %0d", wh(28'h118), wh(28'h11C), wh(28'h114)));
         check("a stop fell inside an access", n_inside > 0);
         $display("%0d of %0d stops fell inside an access", n_inside, PRESSES + 1);
+        // The CD block's processor, started as often: the disc behind the image, at its start (or still on the way: SEEK)
+        wait (dut.w_cd_status[31:24] != 8'd0);
+        check("the disc is found", (dut.w_cd_status == {8'd1, 24'd150} || dut.w_cd_status == {8'd4, 24'd150}) && dut.c_present, $sformatf("%h", dut.w_cd_status));
         check("nothing came to a console in reset", n_stray == 0, $sformatf("%0d clocks", n_stray));
     endtask
 
@@ -307,7 +311,8 @@ module ss_qk7_tb;
         if (test == "vdp2") vdp2(); else if (test == "backup") backup(); else dual();
         check("64 bit clocks and 1298 clocks an I2S frame", lck_n > 20 && bck_frame == 64 && lck_clks == 1298,
               $sformatf("%0d frames, %0d, %0d", lck_n, bck_frame, lck_clks));
-        check("no error at the DDR3", !dut.w_port_err && !dut.w_ddr_err && !dut.w_wr_err);
+        if (test == "vdp2") check("no disc behind this image", dut.w_cd_status[31:24] == 8'd7, $sformatf("%h", dut.w_cd_status));
+        check("no error at the DDR3", !dut.w_cd_err && !dut.w_port_err && !dut.w_ddr_err && !dut.w_wr_err);
         check("D2 lit, D3 out", !d2_n && d3_n);
         $display("%s: ss_qk7_tb %s, %0d checks, %0d failed (%0d frames, %0d card setups)",
                  n_fail ? "FAIL" : "PASS", test, n_pass + n_fail, n_fail, frames, sd_setups);

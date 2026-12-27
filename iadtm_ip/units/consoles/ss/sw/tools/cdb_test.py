@@ -332,11 +332,19 @@ def sequence(rng, steps):
         elif k == 7: t.do('put', P(), rng.choice([0, 1, 2, 30, 200, 201]), rng.randrange(1000))
         elif k == 8: t.do('calc', P(), N(), many())
         else: t.do('search', P(), N(), rng.randrange(140, 820)); t.do('info', P(), N())
-    def ask(): t.do(rng.choice(['toc', 'subq']))
+    def ask(): t.do(rng.choice(['toc', 'subq', 'audio', 'audio']))
     while len(t.lines) < steps:
         rng.choices([go, drive, lid, read, select, buf, ask], [2, 2, .3, 5, 4, 8, .5])[0]()
         if rng.random() < .1 and t.m.cd == NUL: t.do('setcd', rng.randrange(few))
     return t
+
+
+def hand(a):
+    host, i = a
+    t, err = Run(), None
+    try: HAND[i](t); t.finish(host)
+    except Bad as e: err = str(e)
+    return HAND[i].__name__, getattr(t, 'n', 0), err
 
 
 def job(a):
@@ -362,11 +370,10 @@ def main():
     ap.add_argument('--jobs', type=int, default=min(6, os.cpu_count()))
     o = ap.parse_args()
     host, bad, checks = os.path.abspath(o.host), 0, 0
-    for h in HAND:
-        t = Run()
-        try: h(t); t.finish(host)
-        except Bad as e: bad += 1; print(f'FAIL {h.__name__}: {e}')
-        checks += getattr(t, 'n', 0)
+    with concurrent.futures.ProcessPoolExecutor(o.jobs) as ex:
+        for name, n, err in ex.map(hand, [(host, i) for i in range(len(HAND))]):
+            checks += n
+            if err: bad += 1; print(f'FAIL {name}: {err}')
     print(f'By hand: {len(HAND)} cases, {checks} checks, {bad} failed')
     seen, total, fails = collections.Counter(), 0, 0
     with concurrent.futures.ProcessPoolExecutor(o.jobs) as ex:

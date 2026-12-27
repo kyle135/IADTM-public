@@ -2,7 +2,7 @@
 # Read a running Saturn image (../hdl/ss_qk7_top.sv) over the JTAG cable, through the memory
 # port's GPIO and DDR3 access (../../tcl/jtag_mem.tcl). Run by make read:
 #   vivado -mode batch -source ss_read.tcl -tclargs <hw_server url> [dual|scu|devregs|vdp2|vdp1|pad]
-# Prints the master's and the slave's PCs (twice, 100 ms apart: they change while the
+# Prints the CD block's drive status, the master's and the slave's PCs (twice, 100 ms apart: they change while the
 # CPUs run), the status, i_ce_sys's rate, and the test's result words in WRAM-H:
 # the dual test's at H'0220_0114 (SDONE, STAT_M, STAT_S; pass = 2, 1, 0), or scu.S's
 # (Saturn Gate 4) at H'0220_010C (STAT_M, pass = 1, else H'100 + the check; the step
@@ -57,6 +57,16 @@ if {($st >> 28) & 1} {
 if {$dclk > 0} {
     puts [format "i_ce_sys: %.4f MHz (fabric %.4f MHz measured over the JTAG's second)" \
         [expr {$fab * $dce / $dclk / 1.0e6}] [expr {$dclk / 1.0e6}]]
+}
+lassign [result 4] cdx cd
+array set drive {0 busy 1 pause 2 standby 3 play 4 seek 5 scan 6 open 7 "no disc" 8 retry 9 error}
+set cs [expr {$cd >> 24}]
+if {$cs == 0xEE} {
+    puts [format "CD block: its program stopped, exception %d near %04X" [expr {($cd >> 18) & 0x1F}] [expr {$cd & 0xFFFF}]]
+} else {
+    puts [format "CD block: %s, FAD %d; card %s, memory error %d" \
+        [expr {[info exists drive($cs)] ? $drive($cs) : "status $cs"}] [expr {$cd & 0xFFFFFF}] \
+        [expr {$cdx & 1 ? "set up" : "not set up"}] [expr {($cdx >> 1) & 1}]]
 }
 lassign [result 3] frames crc
 puts [format "picture: frame %u, CRC-32 %08X" $frames $crc]

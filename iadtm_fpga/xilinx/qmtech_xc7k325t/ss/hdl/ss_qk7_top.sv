@@ -8,13 +8,15 @@
 //  Description:
 //      The Saturn (iadtm_ip ss) on the QMTECH XC7K325T board: ss_qk7_core with its three
 //      memory masters in the DDR3 through the memory port (qk7_ddr3_hp: port 0 the C-bus
-//      memories, 1 VDP1's, 2 sound RAM), and
+//      memories, 1 VDP1's, 2 sound RAM and the CD block's sector buffer), and
 //        J11  Sipeed PMOD DVI: 640 x 480
 //        J12  iCESugar PMOD-USBHOST: a controller in either socket, or one for each player
 //        J13  Digilent PmodSD: the card with the BIOS (make sd_card)
 //        JP5  an I2S DAC module that makes its own master clock (as a PCM5102A): pin 5 its
 //             SCK (held low), 7 BCK, 9 DIN, 11 LCK; ground on pin 1, 3.3 V on pin 3
-//      No disc yet: the CD block answers that there is none (Gate 8).
+//      The CD block's processor (ss_qk7_cdcpu) finds a disc behind the card's image, reads it into
+//      the sector buffer (ss_qk7_cdbuf) and has the CD audio's way to the SCSP. The host registers
+//      do not reach it yet: the console is still told that there is no disc (Gate 10 step 5).
 //
 //      Clocks: 57.2327 MHz for the console (50 MHz x 22.75 / 19.875), as on the ZedBoard. A
 //      console line of 3,640 of them is then exactly 2 x 795 pixels of 25 MHz, so
@@ -39,7 +41,7 @@
 //      console's reset button; the Saturn doesn't see these five meanwhile.
 //      LEDs: D2 lit: the console runs. D3 lit while the card is read or written, blinking while there is
 //      nothing to start or after an error of the card or the DDR3. D7 changes every 32 frames.
-//      Over JTAG: make gpio. Written, 1:0 choose what is read (the RESULTS block below), 8
+//      Over JTAG: make gpio. Written, 1:0 choose what is read (the RESULTS block below), 2 the CD block, 8
 //      stops the console and holds it in reset, 9 starts it without the card, 10 puts a pad
 //      in port 1, 27:16 press its buttons (Start Select R L X Y A B Right Left Down Up).
 //  Date:        2026-12-27
@@ -164,7 +166,10 @@ module ss_qk7_top
     logic [3:0]           r_loaded;             // For a few clocks, the last burst answered
     logic                 r_go;                 // The console runs
 
-    // The disc behind the image is not asked for yet (Gate 10: the CD block will)
+    // The disc behind the image is the CD block's (ss_qk7_cdbuf, below)
+    wire                  w_dc_present, w_dc_rst_n, w_dc_req, w_dc_hdr, w_dc_valid, w_dc_busy, w_dc_err;
+    wire  [19:0]          w_dc_lba;
+    wire  [7:0]           w_dc_data;
     ss_qk7_card #( .HALF_FAST ( SD_HALF ), .QUIET ( SAVE_QUIET ) ) u_card
     (   .i_clk ( w_clk ), .i_rst_n ( w_port_rst_n ), .i_run ( r_run ), .i_no_card ( r_no_card ),
         .o_cs ( o_sd_cs ), .o_sclk ( o_sd_sclk ), .o_mosi ( o_sd_mosi ), .i_miso ( i_sd_miso ),
@@ -174,8 +179,9 @@ module ss_qk7_top
         .o_bk_adr ( w_bk_adr ), .o_bk_we ( w_bk_we ), .o_bk_wdat ( w_bk_wdat ), .i_bk_rdat ( w_bk_rdat ),
         .i_bk_dirty ( w_bk_dirty ), .o_bk_clean ( w_bk_clean ), .o_sv_nblk ( w_sv_nblk ),
         .o_sv_pend ( w_sv_pend ), .o_sv_busy ( w_sv_busy ), .o_sv_err ( w_sv_err ), .o_sv_count ( w_sv_count ),
-        .o_disc_present ( ), .i_disc_rst_n ( 1'b1 ), .i_disc_req ( 1'b0 ), .i_disc_hdr ( 1'b0 ), .i_disc_lba ( '0 ),
-        .o_disc_valid ( ), .o_disc_data ( ), .o_disc_busy ( ), .o_disc_err ( ));
+        .o_disc_present ( w_dc_present ), .i_disc_rst_n ( w_dc_rst_n ), .i_disc_req ( w_dc_req ), .i_disc_hdr ( w_dc_hdr ),
+        .i_disc_lba ( w_dc_lba ), .o_disc_valid ( w_dc_valid ), .o_disc_data ( w_dc_data ), .o_disc_busy ( w_dc_busy ),
+        .o_disc_err ( w_dc_err ));
 
     always_ff @(posedge w_clk) begin : START
         if (!r_run) begin r_loaded <= '0; r_go <= 1'b0; end
@@ -231,7 +237,8 @@ module ss_qk7_top
     wire  [23:0]          w_vga_rgb;
     wire  [31:0]          w_m_pc, w_s_pc, w_ce_count, w_crc, w_frames;
     wire  [1:0]           w_owner;
-    wire  [15:0]          w_snd_l, w_snd_r;
+    wire  [15:0]          w_snd_l, w_snd_r, w_cdda_l, w_cdda_r;
+    wire                  w_smp_ce, w_cdda_ce;
 
     ss_qk7_core u_core (
         .i_clk ( w_clk ), .i_rst_n ( r_go ), .i_reset_btn ( w_sw3 && w_usb_p1[11] ),
@@ -243,6 +250,7 @@ module ss_qk7_top
         .o_bus_owner ( w_owner ), .o_ce_count ( w_ce_count ), .o_crc ( w_crc ),
         .o_frames ( w_frames ), .o_vga_rgb ( w_vga_rgb ), .o_vga_de ( w_vga_de ),
         .o_vga_hs ( w_vga_hs ), .o_vga_vs ( w_vga_vs ), .o_snd_l ( w_snd_l ), .o_snd_r ( w_snd_r ),
+        .o_smp_ce ( w_smp_ce ), .i_cdda_ce ( w_cdda_ce ), .i_cdda_l ( w_cdda_l ), .i_cdda_r ( w_cdda_r ),
         .o_araddr ( m0_araddr ), .o_arid ( m0_arid ), .o_arlen ( m0_arlen ),
         .o_arsize ( m0_arsize ), .o_arburst ( m0_arburst ), .o_arvalid ( m0_arvalid ),
         .i_arready ( m0_arready ), .i_rdata ( m0_rdata ), .i_rid ( m0_rid ),
@@ -273,6 +281,87 @@ module ss_qk7_top
         .o_h2_wid ( m2_wid ), .o_h2_wstrb ( m2_wstrb ), .o_h2_wlast ( m2_wlast ),
         .o_h2_wvalid ( m2_wvalid ), .i_h2_wready ( m2_wready ), .i_h2_bid ( m2_bid ),
         .i_h2_bresp ( m2_bresp ), .i_h2_bvalid ( m2_bvalid ), .o_h2_bready ( m2_bready ));
+
+    //-----------------------------------------------------------------------------------
+    // The CD block: its processor, the sector buffer, and its place on sound RAM's memory port
+    // (the merge starts again with the console, when the guards have let every burst end)
+    //-----------------------------------------------------------------------------------
+    wire                  c_rq_valid, c_rq_hdr, c_rq_now, c_rq_ready, c_flush, c_recheck, c_present, c_play, c_fast;
+    wire                  c_dl_valid, c_dl_hdr, c_dl_err, c_late, w_cd_err;
+    wire  [19:0]          c_rq_lba, c_dl_lba;
+    wire  [7:0]           c_rq_slot, c_dl_slot;
+    wire  [4:0]           c_asked, c_read;
+    wire  [1:0]           ch_valid, ch_ready, ch_dvalid, ch_last, ch_dready;
+    wire  [1:0][7:0]      ch_slot;
+    wire  [1:0][11:2]     ch_ofs, ch_len;
+    wire  [1:0][31:0]     ch_data;
+    wire  [31:0]          w_cd_status;
+    wire  [31:0]          b_araddr, b_awaddr, x2_araddr, x2_awaddr;
+    wire  [63:0]          b_wdata, x2_wdata;
+    wire  [7:0]           x2_wstrb;
+    wire  [5:0]           x2_arid, x2_awid;
+    wire  [4:0]           b_arid;
+    wire  [3:0]           b_arlen, b_awlen, x2_arlen, x2_awlen;
+    wire  [1:0]           x2_arsize, x2_arburst, x2_awsize, x2_awburst;
+    wire                  b_arvalid, b_arready, b_rvalid, b_rready, b_awvalid, b_awready, b_wlast, b_wvalid, b_wready,
+                          b_bvalid, b_bready, x2_arvalid, x2_arready, x2_rvalid, x2_rready, x2_awvalid, x2_awready,
+                          x2_wlast, x2_wvalid, x2_wready, x2_bvalid, x2_bready;
+
+    ss_qk7_cdcpu u_cdcpu
+    (   .i_clk ( w_clk ), .i_rst_n ( r_go ),
+        .o_rq_valid ( c_rq_valid ), .o_rq_hdr ( c_rq_hdr ), .o_rq_now ( c_rq_now ), .o_rq_lba ( c_rq_lba ),
+        .o_rq_slot ( c_rq_slot ), .i_rq_ready ( c_rq_ready ), .o_flush ( c_flush ), .o_recheck ( c_recheck ),
+        .i_present ( c_present ), .i_asked ( c_asked ), .i_read ( c_read ), .o_play ( c_play ), .o_fast ( c_fast ),
+        .i_dl_valid ( c_dl_valid ), .i_dl_hdr ( c_dl_hdr ), .i_dl_lba ( c_dl_lba ), .i_dl_slot ( c_dl_slot ),
+        .i_dl_err ( c_dl_err ), .i_late ( c_late ),
+        .o_ch_valid ( ch_valid ), .o_ch_slot ( ch_slot ), .o_ch_ofs ( ch_ofs ), .o_ch_len ( ch_len ),
+        .i_ch_ready ( ch_ready ), .i_ch_valid ( ch_dvalid ), .i_ch_data ( ch_data ), .i_ch_last ( ch_last ),
+        .o_ch_ready ( ch_dready ),
+        .i_smp ( w_smp_ce ), .o_cdda_ce ( w_cdda_ce ), .o_cdda_l ( w_cdda_l ), .o_cdda_r ( w_cdda_r ),
+        .o_status ( w_cd_status ), .i_t_valid ( 1'b0 ), .i_t_data ( 8'h00 ), .o_t_ready ( ), .o_t_valid ( ),
+        .o_t_data ( ), .i_t_ready ( 1'b1 ));
+
+    ss_qk7_cdbuf u_cdbuf
+    (   .i_clk ( w_clk ), .i_rst_n ( r_go ),
+        .i_rq_valid ( c_rq_valid ), .i_rq_hdr ( c_rq_hdr ), .i_rq_now ( c_rq_now ), .i_rq_lba ( c_rq_lba ),
+        .i_rq_slot ( c_rq_slot ), .o_rq_ready ( c_rq_ready ), .i_flush ( c_flush ), .i_recheck ( c_recheck ),
+        .o_present ( c_present ), .o_asked ( c_asked ), .o_read ( c_read ), .i_play ( c_play ), .i_fast ( c_fast ),
+        .o_dl_valid ( c_dl_valid ), .o_dl_hdr ( c_dl_hdr ), .o_dl_lba ( c_dl_lba ), .o_dl_slot ( c_dl_slot ),
+        .o_dl_err ( c_dl_err ), .o_late ( c_late ),
+        .i_ch_valid ( ch_valid ), .i_ch_slot ( ch_slot ), .i_ch_ofs ( ch_ofs ), .i_ch_len ( ch_len ),
+        .o_ch_ready ( ch_ready ), .i_ch_stop ( 2'b00 ), .o_ch_valid ( ch_dvalid ), .o_ch_data ( ch_data ),
+        .o_ch_last ( ch_last ), .i_ch_ready ( ch_dready ), .o_err ( w_cd_err ),
+        .o_disc_req ( w_dc_req ), .o_disc_hdr ( w_dc_hdr ), .o_disc_lba ( w_dc_lba ), .o_disc_rst_n ( w_dc_rst_n ),
+        .i_disc_present ( w_dc_present ), .i_disc_valid ( w_dc_valid ), .i_disc_data ( w_dc_data ),
+        .i_disc_busy ( w_dc_busy ), .i_disc_err ( w_dc_err ),
+        .o_araddr ( b_araddr ), .o_arid ( b_arid ), .o_arlen ( b_arlen ), .o_arvalid ( b_arvalid ),
+        .i_arready ( b_arready ), .i_rdata ( m2_rdata ), .i_rid ( m2_rid[4:0] ), .i_rresp ( m2_rresp ),
+        .i_rlast ( m2_rlast ), .i_rvalid ( b_rvalid ), .o_rready ( b_rready ),
+        .o_awaddr ( b_awaddr ), .o_awlen ( b_awlen ), .o_awvalid ( b_awvalid ), .i_awready ( b_awready ),
+        .o_wdata ( b_wdata ), .o_wlast ( b_wlast ), .o_wvalid ( b_wvalid ), .i_wready ( b_wready ),
+        .i_bresp ( m2_bresp ), .i_bvalid ( b_bvalid ), .o_bready ( b_bready ));
+
+    qk7_axi_merge u_merge
+    (   .i_clk ( w_clk ), .i_rst_n ( r_go ),
+        .i_a_araddr ( m2_araddr ), .i_a_arid ( m2_arid ), .i_a_arlen ( m2_arlen ), .i_a_arsize ( m2_arsize ),
+        .i_a_arburst ( m2_arburst ), .i_a_arvalid ( m2_arvalid ), .o_a_arready ( m2_arready ),
+        .o_a_rvalid ( m2_rvalid ), .i_a_rready ( m2_rready ),
+        .i_a_awaddr ( m2_awaddr ), .i_a_awid ( m2_awid ), .i_a_awlen ( m2_awlen ), .i_a_awsize ( m2_awsize ),
+        .i_a_awburst ( m2_awburst ), .i_a_awvalid ( m2_awvalid ), .o_a_awready ( m2_awready ),
+        .i_a_wdata ( m2_wdata ), .i_a_wstrb ( m2_wstrb ), .i_a_wlast ( m2_wlast ), .i_a_wvalid ( m2_wvalid ),
+        .o_a_wready ( m2_wready ), .o_a_bvalid ( m2_bvalid ), .i_a_bready ( m2_bready ),
+        .i_b_araddr ( b_araddr ), .i_b_arid ( b_arid ), .i_b_arlen ( b_arlen ), .i_b_arvalid ( b_arvalid ),
+        .o_b_arready ( b_arready ), .o_b_rvalid ( b_rvalid ), .i_b_rready ( b_rready ),
+        .i_b_awaddr ( b_awaddr ), .i_b_awlen ( b_awlen ), .i_b_awvalid ( b_awvalid ), .o_b_awready ( b_awready ),
+        .i_b_wdata ( b_wdata ), .i_b_wlast ( b_wlast ), .i_b_wvalid ( b_wvalid ), .o_b_wready ( b_wready ),
+        .o_b_bvalid ( b_bvalid ), .i_b_bready ( b_bready ),
+        .o_araddr ( x2_araddr ), .o_arid ( x2_arid ), .o_arlen ( x2_arlen ), .o_arsize ( x2_arsize ),
+        .o_arburst ( x2_arburst ), .o_arvalid ( x2_arvalid ), .i_arready ( x2_arready ), .i_rid ( m2_rid ),
+        .i_rvalid ( x2_rvalid ), .o_rready ( x2_rready ),
+        .o_awaddr ( x2_awaddr ), .o_awid ( x2_awid ), .o_awlen ( x2_awlen ), .o_awsize ( x2_awsize ),
+        .o_awburst ( x2_awburst ), .o_awvalid ( x2_awvalid ), .i_awready ( x2_awready ),
+        .o_wdata ( x2_wdata ), .o_wstrb ( x2_wstrb ), .o_wlast ( x2_wlast ), .o_wvalid ( x2_wvalid ),
+        .i_wready ( x2_wready ), .i_bid ( m2_bid ), .i_bvalid ( x2_bvalid ), .o_bready ( x2_bready ));
 
     //-----------------------------------------------------------------------------------
     // Memory: port 0's writes are the loader's until the console starts; then the guards,
@@ -334,12 +423,12 @@ module ss_qk7_top
         .i_bvalid ( m1_bvalid ), .i_bready ( m1_bready ));
     qk7_axi_guard u_guard2
     (   .i_clk ( w_clk ), .i_rst_n ( w_port_rst_n ), .i_stop ( w_stop ), .o_quiet ( w_quiet[2] ),
-        .i_arvalid ( m2_arvalid ), .o_arready ( m2_arready ), .i_awvalid ( m2_awvalid ),
-        .o_awready ( m2_awready ), .i_wvalid ( m2_wvalid ), .i_wlast ( m2_wlast ), .o_wready ( m2_wready ),
+        .i_arvalid ( x2_arvalid ), .o_arready ( x2_arready ), .i_awvalid ( x2_awvalid ),
+        .o_awready ( x2_awready ), .i_wvalid ( x2_wvalid ), .i_wlast ( x2_wlast ), .o_wready ( x2_wready ),
         .o_arvalid ( s2_arvalid ), .i_arready ( s2_arready ), .o_awvalid ( s2_awvalid ),
         .i_awready ( s2_awready ), .o_wvalid ( s2_wvalid ), .i_wready ( s2_wready ),
-        .i_rvalid ( m2_rvalid ), .i_rready ( m2_rready ), .i_rlast ( m2_rlast ),
-        .i_bvalid ( m2_bvalid ), .i_bready ( m2_bready ));
+        .i_rvalid ( x2_rvalid ), .i_rready ( x2_rready ), .i_rlast ( m2_rlast ),
+        .i_bvalid ( x2_bvalid ), .i_bready ( x2_bready ));
 
     logic [63:0]          r_res;
     wire                  w_port_err;
@@ -369,18 +458,18 @@ module ss_qk7_top
         .i_hp1_wlast ( m1_wlast ), .i_hp1_wvalid ( s1_wvalid ), .o_hp1_wready ( s1_wready ),
         .o_hp1_bid ( m1_bid ), .o_hp1_bresp ( m1_bresp ), .o_hp1_bvalid ( m1_bvalid ),
         .i_hp1_bready ( m1_bready ),
-        .i_hp2_araddr ( m2_araddr ), .i_hp2_arid ( m2_arid ), .i_hp2_arlen ( m2_arlen ),
-        .i_hp2_arsize ( m2_arsize ), .i_hp2_arburst ( m2_arburst ),
+        .i_hp2_araddr ( x2_araddr ), .i_hp2_arid ( x2_arid ), .i_hp2_arlen ( x2_arlen ),
+        .i_hp2_arsize ( x2_arsize ), .i_hp2_arburst ( x2_arburst ),
         .i_hp2_arvalid ( s2_arvalid ), .o_hp2_arready ( s2_arready ),
         .o_hp2_rdata ( m2_rdata ), .o_hp2_rid ( m2_rid ), .o_hp2_rresp ( m2_rresp ),
-        .o_hp2_rlast ( m2_rlast ), .o_hp2_rvalid ( m2_rvalid ), .i_hp2_rready ( m2_rready ),
-        .i_hp2_awaddr ( m2_awaddr ), .i_hp2_awid ( m2_awid ), .i_hp2_awlen ( m2_awlen ),
-        .i_hp2_awsize ( m2_awsize ), .i_hp2_awburst ( m2_awburst ),
+        .o_hp2_rlast ( m2_rlast ), .o_hp2_rvalid ( x2_rvalid ), .i_hp2_rready ( x2_rready ),
+        .i_hp2_awaddr ( x2_awaddr ), .i_hp2_awid ( x2_awid ), .i_hp2_awlen ( x2_awlen ),
+        .i_hp2_awsize ( x2_awsize ), .i_hp2_awburst ( x2_awburst ),
         .i_hp2_awvalid ( s2_awvalid ), .o_hp2_awready ( s2_awready ),
-        .i_hp2_wdata ( m2_wdata ), .i_hp2_wid ( m2_wid ), .i_hp2_wstrb ( m2_wstrb ),
-        .i_hp2_wlast ( m2_wlast ), .i_hp2_wvalid ( s2_wvalid ), .o_hp2_wready ( s2_wready ),
-        .o_hp2_bid ( m2_bid ), .o_hp2_bresp ( m2_bresp ), .o_hp2_bvalid ( m2_bvalid ),
-        .i_hp2_bready ( m2_bready ),
+        .i_hp2_wdata ( x2_wdata ), .i_hp2_wid ( x2_awid ), .i_hp2_wstrb ( x2_wstrb ),
+        .i_hp2_wlast ( x2_wlast ), .i_hp2_wvalid ( s2_wvalid ), .o_hp2_wready ( s2_wready ),
+        .o_hp2_bid ( m2_bid ), .o_hp2_bresp ( m2_bresp ), .o_hp2_bvalid ( x2_bvalid ),
+        .i_hp2_bready ( x2_bready ),
         .o_fclk_resetn ( w_fclk_resetn ), .i_gpio ( r_res ), .o_gpio ( w_remote ),
         .i_clk_200     ( w_clk_200 ), .i_mig_rst_n ( w_rst25_n ), .o_err ( w_port_err ),
         .ddr3_dq, .ddr3_dqs_p, .ddr3_dqs_n, .ddr3_addr, .ddr3_ba, .ddr3_ras_n, .ddr3_cas_n,
@@ -447,7 +536,7 @@ module ss_qk7_top
     (* ASYNC_REG = "TRUE" *) logic [1:0] r_port_err_s = '0;     // From the controller's clock
     logic [24:0]          r_blink = '0;
     logic [2:0]           r_led   = '0;         // {D7, D3, D2}
-    wire                  w_bad = w_ld_none || w_ld_err || w_sv_err || w_wr_err || w_ddr_err || r_port_err_s[1];
+    wire                  w_bad = w_ld_none || w_ld_err || w_sv_err || w_wr_err || w_ddr_err || w_cd_err || r_port_err_s[1];
     wire  [31:0]          w_status = {w_sv_err, w_sv_busy, w_sv_pend, |w_sv_nblk, w_sv_count, w_ld_err_code, r_no_card, w_ld_busy, w_ld_loaded, w_ld_none, w_ld_wrong,
                                       w_ld_err, w_wr_err, r_port_err_s[1], 1'b0,
                                       1'b0, |w_usb_present, r_run, w_clk352, r_s_ran, r_m_ran, r_go, w_ddr_err};
@@ -463,17 +552,18 @@ module ss_qk7_top
             if (w_m_pc[31:10] != 22'd0) r_m_ran <= 1'b1;
             if (w_s_pc != r_s_pc0)      r_s_ran <= 1'b1;
         end
-        case (w_remote[1:0])
-            2'd0:    r_res <= {w_s_pc, w_m_pc};
-            2'd1:    r_res <= {w_ce_count, w_status};
-            2'd2:    r_res <= {r_clocks, w_status};
-            default: r_res <= {w_frames, w_crc};
+        case (w_remote[2:0])
+            3'd0:    r_res <= {w_s_pc, w_m_pc};
+            3'd1:    r_res <= {w_ce_count, w_status};
+            3'd2:    r_res <= {r_clocks, w_status};
+            3'd3:    r_res <= {w_frames, w_crc};
+            default: r_res <= {30'd0, w_cd_err, c_present, w_cd_status};    // The CD block's
         endcase
         r_led <= {w_frames[5], w_bad ? r_blink[24] : (w_ld_busy || w_sv_busy), r_go};
     end : RESULTS
     assign {o_led_d7_n, o_led_d3_n, o_led_d2_n} = ~r_led;
 
-    wire                  w_unused_ok = &{1'b0, w_owner, w_remote[63:28], w_remote[15:11], w_remote[7:2]};
+    wire                  w_unused_ok = &{1'b0, w_owner, w_remote[63:28], w_remote[15:11], w_remote[7:3], m2_wid};
 
 endmodule : ss_qk7_top
 `default_nettype wire

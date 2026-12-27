@@ -54,7 +54,7 @@ typedef struct {
 /* ---- The hardware's side ---------------------------------------------------------------- */
 void hal_read(u32 fad, u8 slot);                /* Read this sector into the slot, after those asked for */
 void hal_flush(void);                           /* Forget what was asked for and not delivered */
-void hal_pace(int on, int fast);                /* Deliver (once a few are read), at 1x or 2x */
+void hal_pace(int on, int fast);                /* Deliver the sectors asked for, at 1x or 2x */
 void hal_audio(u8 slot);                        /* Play the slot; then cdb_audio_done */
 void hal_header(u8 slot, u8 h[8]);              /* The slot's bytes 12-19: header and subheader */
 

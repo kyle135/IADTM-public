@@ -75,7 +75,7 @@ The board image builds and runs from
 | `ss_vdp2_mem` | VDP2's VRAM and colour RAM in block RAM, with the CPU's access slots |
 | `ss_scsp` | Sound: the SCSP and `mot_68000` as the 68EC000 |
 | `ss_smpc` | System manager at the level of its command interface (decision D3) |
-| `ss_cdblock` | CD block host interface (decision D2: our own firmware on `mips32_1` to come) |
+| `ss_cdblock` | CD block host interface; it answers as a drive without a disc until Gate 10 step 5 connects our firmware, which runs on the board's `ss_qk7_cdcpu` |
 | `ss_regfile` | A device's register area as memory, for the devices not yet built |
 | `ss_b16` | A 32-bit B-bus cycle onto a 16-bit memory (sound RAM) |
 | `ss_ddr`, `ss_ddr_arb` | The C-bus memories in an external DDR over one AXI3 port (and sound RAM, for a board without `ss_smem_axi`) |

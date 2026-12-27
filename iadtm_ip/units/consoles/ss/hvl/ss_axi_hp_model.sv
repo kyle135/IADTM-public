@@ -98,7 +98,7 @@ module ss_axi_hp_model
     endfunction
 
     // Reads: one queue entry a beat
-    typedef struct { logic [31:0] a; logic [63:0] d; logic early; logic last; longint t; } rd_t;
+    typedef struct { logic [31:0] a; logic [63:0] d; logic early; logic last; logic [5:0] id; longint t; } rd_t;
     rd_t rq [$];
     int  n_rq = 0;                              // reads in rq
     // Writes: addresses, beats, and the answers due
@@ -132,6 +132,7 @@ module ss_axi_hp_model
                     e.d     = f_rd(e.a);
                     e.last  = (k == int'(i_arlen));
                     e.t     = t;
+                    e.id    = i_arid;
                     if (!f_in(e.a)) n_bad++;
                     rq.push_back(e);
                 end
@@ -145,6 +146,7 @@ module ss_axi_hp_model
                     o_rvalid <= 1'b1;
                     o_rdata  <= e.early ? e.d : f_rd(e.a);
                     o_rlast  <= e.last;
+                    o_rid    <= e.id;
                     o_rresp  <= f_in(e.a) ? 2'b00 : 2'b10;
                     if (e.last) n_rq--;
                 end
@@ -190,6 +192,6 @@ module ss_axi_hp_model
         end
     end
 
-    wire unused = &{1'b0, i_arid, i_awid, i_wid};
+    wire unused = &{1'b0, i_awid, i_wid};
 endmodule
 `default_nettype wire
