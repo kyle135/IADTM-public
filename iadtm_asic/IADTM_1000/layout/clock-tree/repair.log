@@ -1,0 +1,1494 @@
+[INFO ORD-0030] Using 2 thread(s).
+[WARNING STA-1140] /root/asic/pl/lib/sky130_sram_1kbyte_1rw1r_32x256_8_TT_1p8V_25C.lib line 1, library sky130_sram_1kbyte_1rw1r_32x256_8_TT_1p8V_25C_lib already exists.
+[WARNING STA-1140] /root/asic/pl/lib/sky130_sram_2kbyte_1rw1r_32x512_8_TT_1p8V_25C.lib line 1, library sky130_sram_2kbyte_1rw1r_32x512_8_TT_1p8V_25C_lib already exists.
+STEP start setup slack -1.436 tns -586.7 hold slack -0.014 tns -0.0 | 11:10:36
+[INFO RSZ-0100] Repair move sequence: UnbufferMove SizeUpMove SwapPinsMove BufferMove CloneMove SplitLoadMove 
+[INFO RSZ-0094] Found 3669 endpoints with setup violations.
+[INFO RSZ-0099] Repairing 1 out of 3669 (0.00%) violating endpoints...
+   Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
+          | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
+------------------------------------------------------------------------------------------------------------------------------
+       0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -1.436 |     -586.7 |   3669 | _726034_/D
+      10* |       0 |       9 |        0 |      0 |     0 |    +0.0% |   -0.918 |     -479.6 |   3669 | _726052_/D
+      20* |       0 |      18 |        5 |      0 |     0 |    +0.0% |   -0.671 |     -393.6 |   3669 | _728767_/D
+      30* |       0 |      27 |        5 |      0 |     1 |    +0.0% |   -0.585 |     -377.4 |   3669 | _726054_/D
+      40* |       0 |      35 |        7 |      0 |     2 |    +0.0% |   -0.362 |     -109.2 |   3669 | _726034_/D
+      50* |       0 |      44 |        8 |      0 |     2 |    +0.0% |   -0.286 |      -48.7 |   3669 | _726042_/D
+      60* |       0 |      50 |       12 |      0 |     4 |    +0.0% |   -0.252 |      -47.5 |   3669 | _723331_/D
+      70* |       0 |      58 |       12 |      0 |     6 |    +0.0% |   -0.232 |      -25.6 |   3669 | _726052_/D
+      80* |       0 |      66 |       13 |      0 |     7 |    +0.0% |   -0.030 |       -0.2 |   3669 | _728767_/D
+      90* |       0 |      72 |       20 |      0 |     8 |    +0.0% |   -0.017 |       -0.0 |   3669 | _723321_/D
+     100* |       0 |      80 |       22 |      1 |     8 |    +0.0% |    0.007 |        0.0 |   3669 | _728767_/D
+     110* |       0 |      87 |       26 |      1 |     9 |    +0.0% |    0.037 |        0.0 |   3669 | _726034_/D
+     120* |       0 |      95 |       28 |      1 |     9 |    +0.0% |    0.050 |        0.0 |   3669 | _726045_/D
+     130* |       0 |     101 |       31 |      1 |    11 |    +0.0% |    0.073 |        0.0 |   3669 | _728767_/D
+     140* |       0 |     111 |       31 |      1 |    11 |    +0.0% |    0.194 |        0.0 |   3669 | _728767_/D
+     150* |       0 |     118 |       32 |      1 |    13 |    +0.0% |    0.214 |        0.0 |   3669 | _728767_/D
+     160* |       0 |     124 |       36 |      1 |    14 |    +0.0% |    0.186 |        0.0 |   3669 | _726029_/D
+     161* |       0 |     124 |       38 |      1 |    14 |    +0.0% |    0.252 |        0.0 |   3669 | _723337_/D
+     161* |       0 |     124 |       38 |      1 |    14 |    +0.0% |    0.252 |        0.0 |   3669 | _723337_/D
+    final |       0 |     124 |       38 |      1 |    14 |    +0.0% |    0.252 |        0.0 |     89 | _723337_/D
+------------------------------------------------------------------------------------------------------------------------------
+[INFO RSZ-0040] Inserted 38 buffers.
+[INFO RSZ-0051] Resized 124 instances: 124 up, 0 up match, 0 down, 0 VT
+[INFO RSZ-0043] Swapped pins on 14 instances.
+[INFO RSZ-0049] Cloned 1 instances.
+[WARNING RSZ-0062] Unable to repair all setup violations.
+[INFO RSZ-0505] Runtime: 56.33s
+STEP placerepair setup slack 0.252 tns 0.0 hold slack -0.014 tns -0.0 | 11:11:33
+[INFO DPL-0006] Core area: 18132265.28 um^2
+[INFO DPL-0007] Movable instances area: 4129367.89 um^2
+[INFO DPL-0008] Fixed instances area within core: 7006687.25 um^2
+[INFO DPL-0009] Utilization: 61.4%
+[INFO DPL-0005] Diamond search max displacement: +/- 500 sites horizontally, +/- 100 rows vertically.
+[INFO DPL-1102] Legalizing using negotiation legalizer.
+[INFO DPL-1103] Negotiation base search window: +/-20 sites horizontally, +/-5 rows vertically 
+	Automatic search window extension enabled.
+	Search window extendable up to the max displacement cap of +/-500 sites, +/-100 rows near walls.
+[INFO DPL-1104] NegotiationLegalizer DRC penalty: 5.
+[INFO DPL-0392] Negotiation cell height distribution (3 unique row-count(s)):
+[INFO DPL-0393]   height 1 row(s): 557972 cells
+[INFO DPL-0393]   height 147 row(s): 24 cells
+[INFO DPL-0393]   height 154 row(s): 8 cells
+          |      Total |  Illegal |  Illegal
+Iteration | Violations |    Cells |    Sites
+---------------------------------------------
+        0 |         76 |        22 |        54
+        1 |          0 |         0 |         0
+Negotiation phase 1 converged at iteration 1.
+[INFO DPL-0500] Runtime: 7.25s
+Detailed Placement Analysis
+---------------------------------
+legalizer            negotiation
+total moves                1977
+total displacement        263.4 u
+average displacement        0.0 u
+max displacement           11.3 u
+original HPWL        20210594.5 u
+legalized HPWL       20210669.6 u
+delta HPWL                    0 %
+
+STEP placed setup slack 0.251 tns 0.0 hold slack -0.014 tns -0.0 | 11:12:45
+[INFO GRT-0020] Min routing layer: met1
+[INFO GRT-0021] Max routing layer: met5
+[INFO GRT-0022] Global adjustment: 0%
+[INFO GRT-0023] Grid origin: (0, 0)
+[INFO GRT-0088] Layer li1     Track-Pitch = 0.4600  line-2-Via Pitch: 0.3400
+[INFO GRT-0088] Layer met1    Track-Pitch = 0.3400  line-2-Via Pitch: 0.3400
+[INFO GRT-0088] Layer met2    Track-Pitch = 0.4600  line-2-Via Pitch: 0.3500
+[INFO GRT-0088] Layer met3    Track-Pitch = 0.6800  line-2-Via Pitch: 0.6150
+[INFO GRT-0088] Layer met4    Track-Pitch = 0.9200  line-2-Via Pitch: 1.0400
+[INFO GRT-0088] Layer met5    Track-Pitch = 3.4000  line-2-Via Pitch: 3.1100
+[INFO GRT-0003] Macros: 32
+[INFO GRT-0004] Blockages: 564354
+[INFO GRT-0019] Found 2809 clock nets.
+[WARNING GRT-0281] Net g_axil\[0\].u_axim_to_axil._006_ has a large fanout of 11722 terminals.
+[WARNING GRT-0281] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu._00013_ has a large fanout of 7143 terminals.
+[WARNING GRT-0281] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu._00013_ has a large fanout of 7143 terminals.
+[WARNING GRT-0281] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu._00013_ has a large fanout of 7143 terminals.
+[INFO GRT-0001] Minimum degree: 2
+[INFO GRT-0002] Maximum degree: 11722
+
+[INFO GRT-0053] Routing resources analysis:
+          Routing      Original      Derated      Resource
+Layer     Direction    Resources     Resources    Reduction (%)
+---------------------------------------------------------------
+li1        Vertical            0             0          0.00%
+met1       Horizontal    4131880       3217833          22.12%
+met2       Vertical      3611262       2887478          20.04%
+met3       Horizontal    2452924       1932451          21.22%
+met4       Vertical      1805739       1087031          39.80%
+met5       Horizontal     483327        244985          49.31%
+---------------------------------------------------------------
+
+[INFO GRT-0101] Running extra iterations to remove congestion.
+[INFO GRT-0102] Start extra iteration 1/15
+[INFO GRT-0102] Start extra iteration 2/15
+[INFO GRT-0102] Start extra iteration 3/15
+[INFO GRT-0102] Start extra iteration 4/15
+[INFO GRT-0102] Start extra iteration 5/15
+[INFO GRT-0102] Start extra iteration 6/15
+[INFO GRT-0102] Start extra iteration 7/15
+[INFO GRT-0102] Start extra iteration 8/15
+[INFO GRT-0102] Start extra iteration 9/15
+[INFO GRT-0102] Start extra iteration 10/15
+[INFO GRT-0102] Start extra iteration 11/15
+[INFO GRT-0102] Start extra iteration 12/15
+[INFO GRT-0102] Start extra iteration 13/15
+[INFO GRT-0197] Via related to pin nodes: 2467051
+[INFO GRT-0198] Via related Steiner nodes: 62955
+[INFO GRT-0199] Via filling finished.
+[INFO GRT-0111] Final number of vias: 3233964
+[INFO GRT-0112] Final usage 3D: 13189955
+
+[INFO GRT-0096] Final congestion report:
+Layer         Resource        Demand        Usage (%)    Max H / Max V / Total Congestion
+---------------------------------------------------------------------------------------
+li1                  0             0            0.00%             0 /  0 /  0
+met1           3217833       1332118           41.40%             0 /  0 /  0
+met2           2887478       1464404           50.72%             0 /  0 /  0
+met3           1932451        381040           19.72%             0 /  0 /  0
+met4           1087031        300578           27.65%             0 /  0 /  0
+met5            244985          9923            4.05%             0 /  0 /  0
+---------------------------------------------------------------------------------------
+Total          9369778       3488063           37.23%             0 /  0 /  0
+
+[INFO GRT-0018] Total wirelength: 31913590 um
+[INFO GRT-0014] Routed nets: 434060
+[INFO GRT-0303] Global routing runtime = 00:12:32
+STEP routed setup slack -0.225 tns -5.0 hold slack -0.011 tns -0.0 | 11:26:22
+Iteration |   Area    | Resized | Buffers | Nets repaired | Remaining
+---------------------------------------------------------------------
+        0 |     +0.0% |       0 |       0 |             0 |    439088
+     1000 |     +0.0% |       0 |       0 |             0 |    438088
+     2000 |     +0.0% |       0 |       0 |             0 |    437088
+     3000 |     +0.0% |       0 |       0 |             0 |    436088
+     4000 |     +0.0% |       0 |       0 |             0 |    435088
+     5000 |     +0.0% |       0 |       0 |             0 |    434088
+     6000 |     +0.0% |       0 |       0 |             0 |    433088
+     7000 |     +0.0% |       0 |       0 |             0 |    432088
+     8000 |     +0.0% |       0 |       0 |             0 |    431088
+     9000 |     +0.0% |       0 |       0 |             0 |    430088
+    10000 |     +0.0% |       0 |       0 |             0 |    429088
+    11000 |     +0.0% |       0 |       0 |             0 |    428088
+    12000 |     +0.0% |       0 |       0 |             0 |    427088
+    13000 |     +0.0% |       0 |       0 |             0 |    426088
+    14000 |     +0.0% |       0 |       0 |             0 |    425088
+    15000 |     +0.0% |       0 |       0 |             0 |    424088
+    16000 |     +0.0% |       0 |       0 |             0 |    423088
+    17000 |     +0.0% |       0 |       0 |             0 |    422088
+    18000 |     +0.0% |       0 |       0 |             0 |    421088
+    19000 |     +0.0% |       0 |       0 |             0 |    420088
+    20000 |     +0.0% |       0 |       0 |             0 |    419088
+    21000 |     +0.0% |       0 |       0 |             0 |    418088
+    22000 |     +0.0% |       0 |       0 |             0 |    417088
+    23000 |     +0.0% |       0 |       0 |             0 |    416088
+    24000 |     +0.0% |       0 |       0 |             0 |    415088
+    25000 |     +0.0% |       0 |       0 |             0 |    414088
+    26000 |     +0.0% |       0 |       0 |             0 |    413088
+    27000 |     +0.0% |       0 |       0 |             0 |    412088
+    28000 |     +0.0% |       0 |       0 |             0 |    411088
+    29000 |     +0.0% |       0 |       0 |             0 |    410088
+    30000 |     +0.0% |       0 |       0 |             0 |    409088
+    31000 |     +0.0% |       0 |       0 |             0 |    408088
+    32000 |     +0.0% |       0 |       0 |             0 |    407088
+    33000 |     +0.0% |       0 |       0 |             0 |    406088
+    34000 |     +0.0% |       0 |       0 |             0 |    405088
+    35000 |     +0.0% |       0 |       0 |             0 |    404088
+    36000 |     +0.0% |       0 |       0 |             0 |    403088
+    37000 |     +0.0% |       0 |       0 |             0 |    402088
+    38000 |     +0.0% |       0 |       0 |             0 |    401088
+    39000 |     +0.0% |       0 |       0 |             0 |    400088
+    40000 |     +0.0% |       0 |       0 |             0 |    399088
+    41000 |     +0.0% |       0 |       0 |             0 |    398088
+    42000 |     +0.0% |       0 |       0 |             0 |    397088
+    43000 |     +0.0% |       0 |       0 |             0 |    396088
+    44000 |     +0.0% |       0 |       0 |             0 |    395088
+    45000 |     +0.0% |       0 |       0 |             0 |    394088
+    46000 |     +0.0% |       0 |       0 |             0 |    393088
+    47000 |     +0.0% |       0 |       0 |             0 |    392088
+    48000 |     +0.0% |       0 |       0 |             0 |    391088
+    49000 |     +0.0% |       0 |       0 |             0 |    390088
+    50000 |     +0.0% |       0 |       0 |             0 |    389088
+    51000 |     +0.0% |       0 |       0 |             0 |    388088
+    52000 |     +0.0% |       0 |       0 |             0 |    387088
+    53000 |     +0.0% |       0 |       0 |             0 |    386088
+    54000 |     +0.0% |       0 |       0 |             0 |    385088
+    55000 |     +0.0% |       0 |       0 |             0 |    384088
+    56000 |     +0.0% |       0 |       0 |             0 |    383088
+    57000 |     +0.0% |       0 |       0 |             0 |    382088
+    58000 |     +0.0% |       0 |       0 |             0 |    381088
+    59000 |     +0.0% |       0 |       0 |             0 |    380088
+    60000 |     +0.0% |       0 |       0 |             0 |    379088
+    61000 |     +0.0% |       0 |       0 |             0 |    378088
+    62000 |     +0.0% |       0 |       0 |             0 |    377088
+    63000 |     +0.0% |       0 |       0 |             0 |    376088
+    64000 |     +0.0% |       0 |       0 |             0 |    375088
+    65000 |     +0.0% |       0 |       0 |             0 |    374088
+    66000 |     +0.0% |       0 |       0 |             0 |    373088
+    67000 |     +0.0% |       0 |       0 |             0 |    372088
+    68000 |     +0.0% |       0 |       0 |             0 |    371088
+    69000 |     +0.0% |       0 |       0 |             0 |    370088
+    70000 |     +0.0% |       0 |       0 |             0 |    369088
+    71000 |     +0.0% |       0 |       0 |             0 |    368088
+    72000 |     +0.0% |       0 |       0 |             0 |    367088
+    73000 |     +0.0% |       0 |       0 |             0 |    366088
+    74000 |     +0.0% |       0 |       0 |             0 |    365088
+    75000 |     +0.0% |       0 |       0 |             0 |    364088
+    76000 |     +0.0% |       0 |       0 |             0 |    363088
+    77000 |     +0.0% |       0 |       0 |             0 |    362088
+    78000 |     +0.0% |       0 |       0 |             0 |    361088
+    79000 |     +0.0% |       0 |       0 |             0 |    360088
+    80000 |     +0.0% |       0 |       0 |             0 |    359088
+    81000 |     +0.0% |       0 |       0 |             0 |    358088
+    82000 |     +0.0% |       0 |       0 |             0 |    357088
+    83000 |     +0.0% |       0 |       0 |             0 |    356088
+    84000 |     +0.0% |       0 |       0 |             0 |    355088
+    85000 |     +0.0% |       0 |       0 |             0 |    354088
+    86000 |     +0.0% |       0 |       0 |             0 |    353088
+    87000 |     +0.0% |       0 |       0 |             0 |    352088
+    88000 |     +0.0% |       0 |       0 |             0 |    351088
+    89000 |     +0.0% |       0 |       0 |             0 |    350088
+    90000 |     +0.0% |       0 |       0 |             0 |    349088
+    91000 |     +0.0% |       0 |       0 |             0 |    348088
+    92000 |     +0.0% |       0 |       0 |             0 |    347088
+    93000 |     +0.0% |       0 |       0 |             0 |    346088
+    94000 |     +0.0% |       0 |       0 |             0 |    345088
+    95000 |     +0.0% |       0 |       0 |             0 |    344088
+    96000 |     +0.0% |       0 |       0 |             0 |    343088
+    97000 |     +0.0% |       0 |       0 |             0 |    342088
+    98000 |     +0.0% |       0 |       0 |             0 |    341088
+    99000 |     +0.0% |       0 |       0 |             0 |    340088
+   100000 |     +0.0% |       0 |       0 |             0 |    339088
+   101000 |     +0.0% |       0 |       0 |             0 |    338088
+   102000 |     +0.0% |       0 |       0 |             0 |    337088
+   103000 |     +0.0% |       0 |       0 |             0 |    336088
+   104000 |     +0.0% |       0 |       0 |             0 |    335088
+   105000 |     +0.0% |       0 |       0 |             0 |    334088
+   106000 |     +0.0% |       0 |       0 |             0 |    333088
+   107000 |     +0.0% |       0 |       0 |             0 |    332088
+   108000 |     +0.0% |       0 |       0 |             0 |    331088
+   109000 |     +0.0% |       0 |       0 |             0 |    330088
+   110000 |     +0.0% |       0 |       0 |             0 |    329088
+   111000 |     +0.0% |       0 |       0 |             0 |    328088
+   112000 |     +0.0% |       0 |       0 |             0 |    327088
+   113000 |     +0.0% |       0 |       0 |             0 |    326088
+   114000 |     +0.0% |       0 |       0 |             0 |    325088
+   115000 |     +0.0% |       0 |       0 |             0 |    324088
+   116000 |     +0.0% |       0 |       0 |             0 |    323088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[31] only has one pin. Check if it is intended to be dangling.
+   117000 |     +0.0% |       0 |       0 |             0 |    322088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[31] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[31] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[27] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[31] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[29] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[27] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[27] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[30] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[29] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[27] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[31] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[29] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[31] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[31] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[28] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[25] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[30] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[29] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[30] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[31] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[28] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[25] only has one pin. Check if it is intended to be dangling.
+   118000 |     +0.0% |       0 |       0 |             0 |    321088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[30] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[27] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[28] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[25] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[27] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[27] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[26] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[23] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[26] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[28] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[25] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[29] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[29] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[29] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[27] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[24] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[24] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[23] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[26] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[30] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[26] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[23] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[30] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[29] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[21] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[23] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[28] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[25] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.g_fast_address.u_address_add.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[24] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[30] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[25] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[28] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[25] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[30] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[22] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[22] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[21] only has one pin. Check if it is intended to be dangling.
+   119000 |     +0.0% |       0 |       0 |             0 |    320088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[24] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[26] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[22] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[21] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[28] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[26] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.g_fast_address.u_address_add.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[26] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[28] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[25] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[19] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[22] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[21] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[23] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[23] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[24] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[23] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[20] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[18] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[19] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.g_fast_address.u_address_add.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[24] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[19] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[24] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[26] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[23] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.g_fast_address.u_address_add.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[17] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[16] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[20] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[18] only has one pin. Check if it is intended to be dangling.
+   120000 |     +0.0% |       0 |       0 |             0 |    319088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[19] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[21] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[20] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[18] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[22] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[21] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[22] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[21] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[24] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[17] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[16] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[20] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[18] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[22] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[17] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[16] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[21] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[15] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[17] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[16] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[19] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[20] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[19] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[19] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[22] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[14] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[15] only has one pin. Check if it is intended to be dangling.
+   121000 |     +0.0% |       0 |       0 |             0 |    318088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[20] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[18] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[15] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[18] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[20] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[18] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[19] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[14] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[15] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[17] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[16] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[14] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[17] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[16] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[17] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[16] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[20] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[18] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[13] only has one pin. Check if it is intended to be dangling.
+   122000 |     +0.0% |       0 |       0 |             0 |    317088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[14] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[17] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[16] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[12] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[13] only has one pin. Check if it is intended to be dangling.
+   123000 |     +0.0% |       0 |       0 |             0 |    316088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[15] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[13] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[15] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[15] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[12] only has one pin. Check if it is intended to be dangling.
+   124000 |     +0.0% |       0 |       0 |             0 |    315088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[13] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[14] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[12] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[14] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[14] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[15] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[11] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[10] only has one pin. Check if it is intended to be dangling.
+   125000 |     +0.0% |       0 |       0 |             1 |    314088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[12] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[11] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[14] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[9] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[11] only has one pin. Check if it is intended to be dangling.
+   126000 |     +0.0% |       0 |       0 |             2 |    313088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[10] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[9] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[13] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[13] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[10] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[9] only has one pin. Check if it is intended to be dangling.
+   127000 |     +0.0% |       0 |       0 |             3 |    312088
+   128000 |     +0.0% |       0 |       0 |             9 |    311088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[11] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[10] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[13] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[12] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[12] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[8] only has one pin. Check if it is intended to be dangling.
+   129000 |     +0.0% |       0 |       0 |             9 |    310088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[9] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[11] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[8] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[11] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[12] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[13] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[12] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[7] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[6] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[8] only has one pin. Check if it is intended to be dangling.
+   130000 |     +0.0% |       0 |       0 |             9 |    309088
+   131000 |     +0.0% |       0 |       0 |             9 |    308088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[9] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[10] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[9] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[11] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[10] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[11] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[7] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[6] only has one pin. Check if it is intended to be dangling.
+   132000 |     +0.0% |       0 |       0 |             9 |    307088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[8] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[10] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[7] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[6] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[9] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[10] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[9] only has one pin. Check if it is intended to be dangling.
+   133000 |     +0.0% |       0 |       0 |             9 |    306088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[5] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[4] only has one pin. Check if it is intended to be dangling.
+   134000 |     +0.0% |       0 |       0 |             9 |    305088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[7] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[6] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[8] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[8] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[5] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[4] only has one pin. Check if it is intended to be dangling.
+   135000 |     +0.0% |       0 |       0 |             9 |    304088
+   136000 |     +0.0% |       0 |       0 |             9 |    303088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[5] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[4] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[8] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[8] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[3] only has one pin. Check if it is intended to be dangling.
+   137000 |     +0.0% |       0 |       0 |             9 |    302088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[5] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[4] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[7] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[7] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[7] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[6] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[2] only has one pin. Check if it is intended to be dangling.
+   138000 |     +0.0% |       0 |       0 |             9 |    301088
+   139000 |     +0.0% |       0 |       0 |             9 |    300088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[6] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[6] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[7] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[6] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[1] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[3] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[2] only has one pin. Check if it is intended to be dangling.
+   140000 |     +0.0% |       0 |       0 |             9 |    299088
+   141000 |     +0.0% |       0 |       0 |             9 |    298088
+   142000 |     +0.0% |       0 |       0 |             9 |    297088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[3] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[5] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[4] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[3] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[2] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[5] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[4] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[5] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[4] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_program_counter.g_fast_branch.u_branch_add.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu_divide.g_fast_divide.u_minus_divisor.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[1] only has one pin. Check if it is intended to be dangling.
+   143000 |     +0.0% |       0 |       0 |             9 |    296088
+   144000 |     +0.0% |       0 |       0 |             9 |    295088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_program_counter.g_fast_branch.u_branch_add.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu_divide.g_fast_divide.u_minus_divisor.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu_divide.g_fast_divide.u_minus_dividend.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[2] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[1] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu_divide.g_fast_divide.u_minus_dividend.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[5] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[4] only has one pin. Check if it is intended to be dangling.
+   145000 |     +0.0% |       0 |       0 |             9 |    294088
+   146000 |     +0.0% |       0 |       0 |             9 |    293088
+   147000 |     +0.0% |       0 |       0 |             9 |    292088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[1\].u_next.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[0\].u_next.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[1] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[3] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_program_counter.g_fast_branch.u_branch_add.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu_divide.g_fast_divide.u_minus_divisor.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu_divide.g_fast_divide.u_minus_dividend.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[3] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_program_counter.g_fast_branch.u_branch_add.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu_divide.g_fast_divide.u_minus_divisor.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[3] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu_divide.g_fast_divide.u_minus_dividend.o_carry only has one pin. Check if it is intended to be dangling.
+   148000 |     +0.0% |       0 |       0 |             9 |    291088
+   149000 |     +0.0% |       0 |       0 |             9 |    290088
+   150000 |     +0.0% |       0 |       0 |             9 |    289088
+   151000 |     +0.0% |       0 |       0 |             9 |    288088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[2] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[1\].u_next.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[0\].u_next.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[2] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[0] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[0] only has one pin. Check if it is intended to be dangling.
+   152000 |     +0.0% |       0 |       0 |             9 |    287088
+   153000 |     +0.0% |       0 |       0 |             9 |    286088
+   154000 |     +0.0% |       0 |       0 |             9 |    285088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu_divide.g_fast_divide.u_minus_remainder.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu_divide.g_fast_divide.u_minus_quotient.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[0] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[1] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[1\].u_next.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[0\].u_next.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu_divide.g_fast_divide.u_minus_remainder.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu_divide.g_fast_divide.u_minus_quotient.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[2] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu_divide.g_fast_divide.u_minus_remainder.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu_divide.g_fast_divide.u_minus_quotient.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[1] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[3] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[2] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[1\].u_next.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu_divide.g_fast_divide.u_minus_remainder.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu_divide.g_fast_divide.u_minus_quotient.o_carry only has one pin. Check if it is intended to be dangling.
+   155000 |     +0.0% |       0 |       0 |             9 |    284088
+   156000 |     +0.0% |       0 |       0 |             9 |    283088
+   157000 |     +0.0% |       0 |       0 |             9 |    282088
+   158000 |     +0.0% |       0 |       0 |             9 |    281088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf1_add.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf0_add.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[0] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[1] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf1_add.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf0_add.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf1_add.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf0_add.o_carry only has one pin. Check if it is intended to be dangling.
+   159000 |     +0.0% |       0 |       0 |             9 |    280088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[0\].u_next.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf1_add.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf0_add.o_carry only has one pin. Check if it is intended to be dangling.
+   160000 |     +0.0% |       0 |       0 |             9 |    279088
+   161000 |     +0.0% |       0 |       0 |             9 |    278088
+   162000 |     +0.0% |       0 |       0 |             9 |    277088
+   163000 |     +0.0% |       0 |       0 |             9 |    276088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_alu_divide.g_fast_divide.u_trial.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[0] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_alu_divide.g_fast_divide.u_trial.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[0] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu_divide.g_fast_divide.u_trial.o_carry only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[1] only has one pin. Check if it is intended to be dangling.
+   164000 |     +0.0% |       0 |       0 |             9 |    275088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_alu_divide.g_fast_divide.u_trial.o_carry only has one pin. Check if it is intended to be dangling.
+   165000 |     +0.0% |       0 |       0 |             9 |    274088
+   166000 |     +0.0% |       0 |       0 |             9 |    273088
+   167000 |     +0.0% |       0 |       0 |             9 |    272088
+   168000 |     +0.0% |       0 |       0 |             9 |    271088
+   169000 |     +0.0% |       0 |       0 |             9 |    270088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract.o_sum[0] only has one pin. Check if it is intended to be dangling.
+   170000 |     +0.0% |       0 |       0 |             9 |    269088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.g_fast_trap.u_trap_subtract.o_sum[0] only has one pin. Check if it is intended to be dangling.
+   171000 |     +0.0% |       0 |       0 |             9 |    268088
+   172000 |     +0.0% |       0 |       0 |             9 |    267088
+   173000 |     +0.0% |       0 |       0 |             9 |    266088
+   174000 |     +0.0% |       0 |       0 |             9 |    265088
+   175000 |     +0.0% |       0 |       0 |             9 |    264088
+   176000 |     +0.0% |       0 |       0 |             9 |    263088
+   177000 |     +0.0% |       0 |       0 |             9 |    262088
+   178000 |     +0.0% |       0 |       0 |             9 |    261088
+   179000 |     +0.0% |       0 |       0 |             9 |    260088
+   180000 |     +0.0% |       0 |       0 |             9 |    259088
+   181000 |     +0.0% |       0 |       0 |             9 |    258088
+   182000 |     +0.0% |       0 |       0 |             9 |    257088
+   183000 |     +0.0% |       0 |       0 |             9 |    256088
+   184000 |     +0.0% |       0 |       0 |             9 |    255088
+   185000 |     +0.0% |       0 |       0 |             9 |    254088
+   186000 |     +0.0% |       0 |       0 |             9 |    253088
+   187000 |     +0.0% |       0 |       0 |             9 |    252088
+   188000 |     +0.0% |       0 |       0 |             9 |    251088
+   189000 |     +0.0% |       0 |       0 |             9 |    250088
+   190000 |     +0.0% |       0 |       0 |             9 |    249088
+   191000 |     +0.0% |       0 |       0 |             9 |    248088
+   192000 |     +0.0% |       0 |       0 |             9 |    247088
+   193000 |     +0.0% |       0 |       0 |             9 |    246088
+   194000 |     +0.0% |       0 |       0 |             9 |    245088
+   195000 |     +0.0% |       0 |       0 |             9 |    244088
+   196000 |     +0.0% |       0 |       0 |             9 |    243088
+   197000 |     +0.0% |       0 |       0 |             9 |    242088
+   198000 |     +0.0% |       0 |       0 |             9 |    241088
+   199000 |     +0.0% |       0 |       0 |             9 |    240088
+   200000 |     +0.0% |       0 |       0 |             9 |    239088
+   201000 |     +0.0% |       0 |       0 |             9 |    238088
+   202000 |     +0.0% |       0 |       0 |             9 |    237088
+   203000 |     +0.0% |       0 |       0 |             9 |    236088
+   204000 |     +0.0% |       0 |       0 |             9 |    235088
+   205000 |     +0.0% |       0 |       0 |             9 |    234088
+   206000 |     +0.0% |       0 |       0 |             9 |    233088
+   207000 |     +0.0% |       0 |       0 |             9 |    232088
+   208000 |     +0.0% |       0 |       0 |             9 |    231088
+   209000 |     +0.0% |       0 |       0 |             9 |    230088
+   210000 |     +0.0% |       0 |       0 |             9 |    229088
+   211000 |     +0.0% |       0 |       0 |             9 |    228088
+   212000 |     +0.0% |       0 |       0 |             9 |    227088
+   213000 |     +0.0% |       0 |       0 |             9 |    226088
+   214000 |     +0.0% |       0 |       0 |             9 |    225088
+   215000 |     +0.0% |       0 |       0 |             9 |    224088
+   216000 |     +0.0% |       0 |       0 |             9 |    223088
+   217000 |     +0.0% |       0 |       0 |             9 |    222088
+   218000 |     +0.0% |       0 |       0 |             9 |    221088
+   219000 |     +0.0% |       0 |       0 |             9 |    220088
+   220000 |     +0.0% |       0 |       0 |             9 |    219088
+   221000 |     +0.0% |       0 |       0 |             9 |    218088
+   222000 |     +0.0% |       0 |       0 |             9 |    217088
+   223000 |     +0.0% |       0 |       0 |             9 |    216088
+   224000 |     +0.0% |       0 |       0 |             9 |    215088
+   225000 |     +0.0% |       0 |       0 |             9 |    214088
+   226000 |     +0.0% |       0 |       0 |             9 |    213088
+   227000 |     +0.0% |       0 |       0 |             9 |    212088
+   228000 |     +0.0% |       0 |       0 |             9 |    211088
+   229000 |     +0.0% |       0 |       0 |            13 |    210088
+   230000 |     +0.0% |       0 |       0 |            13 |    209088
+   231000 |     +0.0% |       0 |       0 |            13 |    208088
+   232000 |     +0.0% |       0 |       0 |            13 |    207088
+   233000 |     +0.0% |       0 |       0 |            13 |    206088
+   234000 |     +0.0% |       0 |       0 |            15 |    205088
+   235000 |     +0.0% |       0 |       0 |            15 |    204088
+   236000 |     +0.0% |       0 |       0 |            15 |    203088
+   237000 |     +0.0% |       0 |       0 |            15 |    202088
+   238000 |     +0.0% |       0 |       0 |            15 |    201088
+   239000 |     +0.0% |       0 |       0 |            26 |    200088
+   240000 |     +0.0% |       0 |       0 |            26 |    199088
+   241000 |     +0.0% |       0 |       0 |            26 |    198088
+   242000 |     +0.0% |       0 |       0 |            39 |    197088
+   243000 |     +0.0% |       0 |       0 |            44 |    196088
+   244000 |     +0.0% |       0 |       0 |            44 |    195088
+   245000 |     +0.0% |       0 |       0 |            44 |    194088
+   246000 |     +0.0% |       0 |       0 |            69 |    193088
+   247000 |     +0.0% |       0 |       0 |            71 |    192088
+   248000 |     +0.0% |       0 |       0 |            71 |    191088
+   249000 |     +0.0% |       0 |       0 |            71 |    190088
+   250000 |     +0.0% |       0 |       0 |            82 |    189088
+   251000 |     +0.0% |       0 |       0 |            85 |    188088
+   252000 |     +0.0% |       0 |       0 |            85 |    187088
+   253000 |     +0.0% |       0 |       0 |            85 |    186088
+   254000 |     +0.0% |       0 |       0 |            90 |    185088
+   255000 |     +0.0% |       0 |       0 |            92 |    184088
+   256000 |     +0.0% |       0 |       0 |            92 |    183088
+   257000 |     +0.0% |       0 |       0 |            92 |    182088
+   258000 |     +0.0% |       0 |       0 |            92 |    181088
+   259000 |     +0.0% |       0 |       0 |            94 |    180088
+   260000 |     +0.0% |       0 |       0 |            94 |    179088
+   261000 |     +0.0% |       0 |       0 |            95 |    178088
+   262000 |     +0.0% |       0 |       0 |            95 |    177088
+   263000 |     +0.0% |       0 |       0 |            96 |    176088
+   264000 |     +0.0% |       0 |       0 |            96 |    175088
+   265000 |     +0.0% |       0 |       0 |            96 |    174088
+   266000 |     +0.0% |       0 |       0 |            96 |    173088
+   267000 |     +0.0% |       0 |       0 |            96 |    172088
+   268000 |     +0.0% |       0 |       0 |            96 |    171088
+   269000 |     +0.0% |       0 |       0 |            96 |    170088
+   270000 |     +0.0% |       0 |       0 |            96 |    169088
+   271000 |     +0.0% |       0 |       0 |            96 |    168088
+   272000 |     +0.0% |       0 |       0 |            96 |    167088
+   273000 |     +0.0% |       0 |       0 |            96 |    166088
+   274000 |     +0.0% |       0 |       0 |            96 |    165088
+   275000 |     +0.0% |       0 |       0 |            96 |    164088
+   276000 |     +0.0% |       0 |       0 |            96 |    163088
+   277000 |     +0.0% |       0 |       0 |            96 |    162088
+   278000 |     +0.0% |       0 |       0 |            96 |    161088
+   279000 |     +0.0% |       0 |       0 |            96 |    160088
+   280000 |     +0.0% |       0 |       0 |            99 |    159088
+   281000 |     +0.0% |       0 |       0 |            99 |    158088
+   282000 |     +0.0% |       0 |       0 |            99 |    157088
+   283000 |     +0.0% |       0 |       0 |            99 |    156088
+   284000 |     +0.0% |       0 |       0 |            99 |    155088
+   285000 |     +0.0% |       0 |       0 |            99 |    154088
+   286000 |     +0.0% |       0 |       0 |           117 |    153088
+   287000 |     +0.0% |       0 |       0 |           117 |    152088
+   288000 |     +0.0% |       0 |       0 |           117 |    151088
+   289000 |     +0.0% |       0 |       0 |           117 |    150088
+   290000 |     +0.0% |       0 |       0 |           117 |    149088
+   291000 |     +0.0% |       0 |       0 |           117 |    148088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[1\].u_next.o_sum[3] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[0\].u_next.o_sum[3] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[1\].u_next.o_sum[3] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[0\].u_next.o_sum[3] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[1\].u_next.o_sum[3] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[0\].u_next.o_sum[3] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[1\].u_next.o_sum[3] only has one pin. Check if it is intended to be dangling.
+   292000 |     +0.0% |       0 |       0 |           117 |    147088
+   293000 |     +0.0% |       0 |       0 |           117 |    146088
+   294000 |     +0.0% |       0 |       0 |           127 |    145088
+   295000 |     +0.0% |       0 |       0 |           127 |    144088
+   296000 |     +0.0% |       0 |       0 |           127 |    143088
+   297000 |     +0.0% |       0 |       0 |           127 |    142088
+   298000 |     +0.0% |       0 |       0 |           128 |    141088
+   299000 |     +0.0% |       0 |       0 |           129 |    140088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[1\].u_next.o_sum[2] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[0\].u_next.o_sum[2] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[1\].u_next.o_sum[2] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[0\].u_next.o_sum[2] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[1\].u_next.o_sum[2] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[0\].u_next.o_sum[2] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[1\].u_next.o_sum[2] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[0\].u_next.o_sum[3] only has one pin. Check if it is intended to be dangling.
+   300000 |     +0.0% |       0 |       0 |           130 |    139088
+   301000 |     +0.0% |       0 |       0 |           130 |    138088
+   302000 |     +0.0% |       0 |       0 |           133 |    137088
+   303000 |     +0.0% |       0 |       0 |           133 |    136088
+   304000 |     +0.0% |       0 |       0 |           133 |    135088
+   305000 |     +0.0% |       0 |       0 |           133 |    134088
+   306000 |     +0.0% |       0 |       0 |           133 |    133088
+   307000 |     +0.0% |       0 |       0 |           133 |    132088
+   308000 |     +0.0% |       0 |       0 |           133 |    131088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[1\].u_next.o_sum[1] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[0\].u_next.o_sum[1] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[1\].u_next.o_sum[1] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[0\].u_next.o_sum[1] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[1\].u_next.o_sum[1] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[0\].u_next.o_sum[1] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[1\].u_next.o_sum[1] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[0\].u_next.o_sum[2] only has one pin. Check if it is intended to be dangling.
+   309000 |     +0.0% |       0 |       0 |           133 |    130088
+   310000 |     +0.0% |       0 |       0 |           133 |    129088
+   311000 |     +0.0% |       0 |       0 |           133 |    128088
+   312000 |     +0.0% |       0 |       0 |           133 |    127088
+   313000 |     +0.0% |       0 |       0 |           133 |    126088
+   314000 |     +0.0% |       0 |       0 |           133 |    125088
+   315000 |     +0.0% |       0 |       0 |           133 |    124088
+   316000 |     +0.0% |       0 |       0 |           133 |    123088
+   317000 |     +0.0% |       0 |       0 |           133 |    122088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[1\].u_next.o_sum[0] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[0\].u_next.o_sum[0] only has one pin. Check if it is intended to be dangling.
+   318000 |     +0.0% |       0 |       0 |           133 |    121088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[1\].u_next.o_sum[0] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[0\].u_next.o_sum[0] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[1\].u_next.o_sum[0] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[0\].u_next.o_sum[0] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[1\].u_next.o_sum[0] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[0\].u_next.o_sum[1] only has one pin. Check if it is intended to be dangling.
+   319000 |     +0.0% |       0 |       0 |           133 |    120088
+   320000 |     +0.0% |       0 |       0 |           133 |    119088
+   321000 |     +0.0% |       0 |       0 |           133 |    118088
+   322000 |     +0.0% |       0 |       0 |           133 |    117088
+   323000 |     +0.0% |       0 |       0 |           133 |    116088
+   324000 |     +0.0% |       0 |       0 |           133 |    115088
+   325000 |     +0.0% |       0 |       0 |           133 |    114088
+   326000 |     +0.0% |       0 |       0 |           133 |    113088
+   327000 |     +0.0% |       0 |       0 |           133 |    112088
+   328000 |     +0.0% |       0 |       0 |           133 |    111088
+   329000 |     +0.0% |       0 |       0 |           133 |    110088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_cpu.u_instruction_memory.g_fast_next.g_buffer\[0\].u_next.o_sum[0] only has one pin. Check if it is intended to be dangling.
+   330000 |     +0.0% |       0 |       0 |           134 |    109088
+   331000 |     +0.0% |       0 |       0 |           134 |    108088
+   332000 |     +0.0% |       0 |       0 |           134 |    107088
+   333000 |     +0.0% |       0 |       0 |           134 |    106088
+   334000 |     +0.0% |       0 |       0 |           134 |    105088
+   335000 |     +0.0% |       0 |       0 |           134 |    104088
+   336000 |     +0.0% |       0 |       0 |           134 |    103088
+   337000 |     +0.0% |       0 |       0 |           134 |    102088
+   338000 |     +0.0% |       0 |       0 |           134 |    101088
+   339000 |     +0.0% |       0 |       0 |           134 |    100088
+   340000 |     +0.0% |       0 |       0 |           134 |     99088
+   341000 |     +0.0% |       0 |       0 |           134 |     98088
+   342000 |     +0.0% |       0 |       0 |           134 |     97088
+   343000 |     +0.0% |       0 |       0 |           134 |     96088
+   344000 |     +0.0% |       0 |       0 |           137 |     95088
+   345000 |     +0.0% |       0 |       0 |           137 |     94088
+   346000 |     +0.0% |       0 |       0 |           137 |     93088
+   347000 |     +0.0% |       0 |       0 |           137 |     92088
+   348000 |     +0.0% |       0 |       0 |           137 |     91088
+   349000 |     +0.0% |       0 |       0 |           137 |     90088
+   350000 |     +0.0% |       0 |       0 |           137 |     89088
+   351000 |     +0.0% |       0 |       0 |           137 |     88088
+   352000 |     +0.0% |       0 |       0 |           137 |     87088
+   353000 |     +0.0% |       0 |       0 |           137 |     86088
+   354000 |     +0.0% |       0 |       0 |           137 |     85088
+   355000 |     +0.0% |       0 |       0 |           137 |     84088
+   356000 |     +0.0% |       0 |       0 |           137 |     83088
+   357000 |     +0.0% |       0 |       0 |           137 |     82088
+   358000 |     +0.0% |       0 |       0 |           137 |     81088
+   359000 |     +0.0% |       0 |       0 |           137 |     80088
+   360000 |     +0.0% |       0 |       0 |           171 |     79088
+   361000 |     +0.0% |       0 |       0 |           175 |     78088
+   362000 |     +0.0% |       0 |       0 |           175 |     77088
+   363000 |     +0.0% |       0 |       0 |           175 |     76088
+   364000 |     +0.0% |       0 |       0 |           175 |     75088
+   365000 |     +0.0% |       0 |       0 |           175 |     74088
+[WARNING RSZ-0104] Net u_ddr_arb._0022_ only has one pin. Check if it is intended to be dangling.
+   366000 |     +0.0% |       0 |       0 |           175 |     73088
+   367000 |     +0.0% |       0 |       0 |           175 |     72088
+   368000 |     +0.0% |       0 |       0 |           175 |     71088
+   369000 |     +0.0% |       0 |       0 |           175 |     70088
+   370000 |     +0.0% |       0 |       0 |           175 |     69088
+   371000 |     +0.0% |       0 |       0 |           175 |     68088
+   372000 |     +0.0% |       0 |       0 |           175 |     67088
+   373000 |     +0.0% |       0 |       0 |           175 |     66088
+   374000 |     +0.0% |       0 |       0 |           176 |     65088
+   375000 |     +0.0% |       0 |       0 |           178 |     64088
+   376000 |     +0.0% |       0 |       0 |           179 |     63088
+   377000 |     +0.0% |       0 |       0 |           180 |     62088
+   378000 |     +0.0% |       0 |       0 |           185 |     61088
+   379000 |     +0.0% |       0 |       0 |           185 |     60088
+   380000 |     +0.0% |       0 |       0 |           185 |     59088
+   381000 |     +0.0% |       0 |       0 |           185 |     58088
+   382000 |     +0.0% |       0 |       0 |           185 |     57088
+   383000 |     +0.0% |       0 |       0 |           185 |     56088
+   384000 |     +0.0% |       0 |       0 |           185 |     55088
+   385000 |     +0.0% |       0 |       0 |           185 |     54088
+   386000 |     +0.0% |       0 |       0 |           185 |     53088
+   387000 |     +0.0% |       0 |       0 |           185 |     52088
+   388000 |     +0.0% |       0 |       0 |           185 |     51088
+   389000 |     +0.0% |       0 |       0 |           185 |     50088
+   390000 |     +0.0% |       0 |       0 |           185 |     49088
+   391000 |     +0.0% |       0 |       0 |           185 |     48088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_icache.u_tag_sram.g_256.w_dout\[31\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_icache.u_tag_sram.g_256.w_dout\[30\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_icache.u_tag_sram.g_256.w_dout\[29\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_icache.u_tag_sram.g_256.w_dout\[28\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_icache.u_tag_sram.g_256.w_dout\[27\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_icache.u_tag_sram.g_256.w_dout\[26\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_icache.u_tag_sram.g_256.w_dout\[25\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_icache.u_tag_sram.g_256.w_dout\[24\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_icache.u_tag_sram.g_256.w_dout\[23\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_icache.u_tag_sram.g_256.w_dout\[22\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_icache.u_tag_sram.g_256.w_dout\[21\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_icache.u_tag_sram.g_256.w_dout\[20\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[31\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[30\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[29\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[28\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[27\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[26\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[25\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[24\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[23\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[22\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[21\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[3\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[20\] only has one pin. Check if it is intended to be dangling.
+   392000 |     +0.0% |       0 |       0 |           268 |     47088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_icache.u_tag_sram.g_256.w_dout\[31\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_icache.u_tag_sram.g_256.w_dout\[30\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_icache.u_tag_sram.g_256.w_dout\[29\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_icache.u_tag_sram.g_256.w_dout\[28\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_icache.u_tag_sram.g_256.w_dout\[27\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_icache.u_tag_sram.g_256.w_dout\[26\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_icache.u_tag_sram.g_256.w_dout\[25\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_icache.u_tag_sram.g_256.w_dout\[24\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_icache.u_tag_sram.g_256.w_dout\[23\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_icache.u_tag_sram.g_256.w_dout\[22\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_icache.u_tag_sram.g_256.w_dout\[21\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_icache.u_tag_sram.g_256.w_dout\[20\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[31\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[30\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[29\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[28\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[27\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[26\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[25\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[24\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[23\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[22\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[21\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[2\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[20\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_icache.u_tag_sram.g_256.w_dout\[31\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_icache.u_tag_sram.g_256.w_dout\[30\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_icache.u_tag_sram.g_256.w_dout\[29\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_icache.u_tag_sram.g_256.w_dout\[28\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_icache.u_tag_sram.g_256.w_dout\[27\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_icache.u_tag_sram.g_256.w_dout\[26\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_icache.u_tag_sram.g_256.w_dout\[25\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_icache.u_tag_sram.g_256.w_dout\[24\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_icache.u_tag_sram.g_256.w_dout\[23\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_icache.u_tag_sram.g_256.w_dout\[22\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_icache.u_tag_sram.g_256.w_dout\[21\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_icache.u_tag_sram.g_256.w_dout\[20\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[31\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[30\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[29\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[28\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[27\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[26\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[25\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[24\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[23\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[22\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[21\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[20\] only has one pin. Check if it is intended to be dangling.
+   393000 |     +0.0% |       0 |       0 |           483 |     46088
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_icache.u_tag_sram.g_256.w_dout\[31\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_icache.u_tag_sram.g_256.w_dout\[30\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_icache.u_tag_sram.g_256.w_dout\[29\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_icache.u_tag_sram.g_256.w_dout\[28\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_icache.u_tag_sram.g_256.w_dout\[27\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_icache.u_tag_sram.g_256.w_dout\[26\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_icache.u_tag_sram.g_256.w_dout\[25\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_icache.u_tag_sram.g_256.w_dout\[24\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_icache.u_tag_sram.g_256.w_dout\[23\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_icache.u_tag_sram.g_256.w_dout\[22\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_icache.u_tag_sram.g_256.w_dout\[21\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_icache.u_tag_sram.g_256.w_dout\[20\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[31\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[30\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[29\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[28\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[27\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[26\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[25\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[24\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[23\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[22\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[21\] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_dcache.g_cache.u_tag_sram.g_256.w_dout\[20\] only has one pin. Check if it is intended to be dangling.
+   394000 |     +0.0% |       0 |       0 |           619 |     45088
+   395000 |     +0.0% |       0 |       0 |           619 |     44088
+   396000 |     +0.0% |       0 |       0 |           619 |     43088
+   397000 |     +0.0% |       0 |       0 |           619 |     42088
+   398000 |     +0.0% |       0 |       0 |           619 |     41088
+   399000 |     +0.0% |       0 |       0 |           619 |     40088
+   400000 |     +0.0% |       0 |       0 |           619 |     39088
+   401000 |     +0.0% |       0 |       0 |           619 |     38088
+   402000 |     +0.0% |       0 |       0 |           619 |     37088
+   403000 |     +0.0% |       0 |       0 |           619 |     36088
+   404000 |     +0.0% |       0 |       0 |           619 |     35088
+   405000 |     +0.0% |       0 |       0 |           619 |     34088
+   406000 |     +0.0% |       0 |       0 |           619 |     33088
+   407000 |     +0.0% |       0 |       0 |           619 |     32088
+   408000 |     +0.0% |       0 |       0 |           619 |     31088
+   409000 |     +0.0% |       0 |       0 |           619 |     30088
+   410000 |     +0.0% |       0 |       0 |           619 |     29088
+   411000 |     +0.0% |       0 |       0 |           619 |     28088
+   412000 |     +0.0% |       0 |       0 |           619 |     27088
+   413000 |     +0.0% |       0 |       0 |           619 |     26088
+   414000 |     +0.0% |       0 |       0 |           619 |     25088
+   415000 |     +0.0% |       0 |       0 |           619 |     24088
+   416000 |     +0.0% |       0 |       0 |           619 |     23088
+   417000 |     +0.0% |       0 |       0 |           619 |     22088
+   418000 |     +0.0% |       0 |       0 |           619 |     21088
+   419000 |     +0.0% |       0 |       0 |           619 |     20088
+   420000 |     +0.0% |       0 |       0 |           619 |     19088
+   421000 |     +0.0% |       0 |       0 |           619 |     18088
+   422000 |     +0.0% |       0 |       0 |           619 |     17088
+   423000 |     +0.0% |       0 |       0 |           619 |     16088
+   424000 |     +0.0% |       0 |       0 |           619 |     15088
+   425000 |     +0.0% |       0 |       0 |           619 |     14088
+   426000 |     +0.0% |       0 |       0 |           619 |     13088
+   427000 |     +0.0% |       0 |       0 |           619 |     12088
+   428000 |     +0.0% |       0 |       0 |           619 |     11088
+   429000 |     +0.0% |       0 |       0 |           619 |     10088
+   430000 |     +0.0% |       0 |       0 |           619 |      9088
+   431000 |     +0.0% |       0 |       0 |           619 |      8088
+   432000 |     +0.0% |       0 |       0 |           619 |      7088
+   433000 |     +0.0% |       0 |       0 |           619 |      6088
+   434000 |     +0.0% |       0 |       0 |           619 |      5088
+   435000 |     +0.0% |       0 |       0 |           619 |      4088
+   436000 |     +0.0% |       0 |       0 |           619 |      3088
+   437000 |     +0.0% |       0 |       0 |           619 |      2088
+   438000 |     +0.0% |       0 |       0 |           619 |      1088
+   439000 |     +0.0% |       0 |       0 |           619 |        88
+[WARNING RSZ-0104] Net t_ddr2_dqs_p[3] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dqs_p[2] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dqs_p[1] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dqs_p[0] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dqs_n[3] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dqs_n[2] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dqs_n[1] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dqs_n[0] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dq[9] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dq[8] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dq[7] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dq[6] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dq[5] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dq[4] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dq[3] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dq[31] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dq[30] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dq[2] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dq[29] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dq[28] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dq[27] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dq[26] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dq[25] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dq[24] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dq[23] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dq[22] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dq[21] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dq[20] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dq[1] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dq[19] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dq[18] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dq[17] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dq[16] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dq[15] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dq[14] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dq[13] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dq[12] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dq[11] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dq[10] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net t_ddr2_dq[0] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net i_pcie_rxp[3] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net i_pcie_rxp[2] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net i_pcie_rxp[1] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net i_pcie_rxp[0] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net i_pcie_rxn[3] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net i_pcie_rxn[2] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net i_pcie_rxn[1] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net i_pcie_rxn[0] only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net i_pcie_refclk only has one pin. Check if it is intended to be dangling.
+[WARNING RSZ-0104] Net i_pcie_perst_n only has one pin. Check if it is intended to be dangling.
+    final |     +0.0% |       0 |       0 |           619 |         0
+---------------------------------------------------------------------
+[INFO RSZ-0034] Found 185 slew violations.
+[INFO RSZ-0036] Found 434 capacitance violations.
+[INFO RSZ-0504] Runtime: 64.42s
+[INFO DPL-0006] Core area: 18132265.28 um^2
+[INFO DPL-0007] Movable instances area: 4129367.89 um^2
+[INFO DPL-0008] Fixed instances area within core: 7006687.25 um^2
+[INFO DPL-0009] Utilization: 61.4%
+[INFO DPL-0005] Diamond search max displacement: +/- 500 sites horizontally, +/- 100 rows vertically.
+[INFO DPL-1102] Legalizing using negotiation legalizer.
+[INFO DPL-1103] Negotiation base search window: +/-20 sites horizontally, +/-5 rows vertically 
+	Automatic search window extension enabled.
+	Search window extendable up to the max displacement cap of +/-500 sites, +/-100 rows near walls.
+[INFO DPL-1104] NegotiationLegalizer DRC penalty: 5.
+[INFO DPL-0392] Negotiation cell height distribution (3 unique row-count(s)):
+[INFO DPL-0393]   height 1 row(s): 557972 cells
+[INFO DPL-0393]   height 147 row(s): 24 cells
+[INFO DPL-0393]   height 154 row(s): 8 cells
+[INFO DPL-0500] Runtime: 6.41s
+Detailed Placement Analysis
+---------------------------------
+legalizer            negotiation
+total moves                   0
+total displacement          0.0 u
+average displacement        0.0 u
+max displacement            0.0 u
+original HPWL        20210669.6 u
+legalized HPWL       20210669.6 u
+delta HPWL                    0 %
+
+STEP designrepaired setup slack -0.225 tns -5.0 hold slack -0.011 tns -0.0 | 11:28:34
+[INFO RSZ-0100] Repair move sequence: UnbufferMove SizeUpMove SwapPinsMove BufferMove CloneMove SplitLoadMove 
+[INFO RSZ-0094] Found 296 endpoints with setup violations.
+[INFO RSZ-0099] Repairing 296 out of 296 (100.00%) violating endpoints...
+   Iter   | Removed | Resized | Inserted | Cloned |  Pin  |   Area   |    WNS   |    TNS     |  Viol  |  Worst
+          | Buffers |  Gates  | Buffers  |  Gates | Swaps |          |          |            | Endpts | Endpoint
+------------------------------------------------------------------------------------------------------------------------------
+       0* |       0 |       0 |        0 |      0 |     0 |    +0.0% |   -0.225 |       -5.0 |    296 | _726052_/D
+      10* |       0 |       7 |        3 |      0 |     0 |    +0.0% |   -0.182 |       -7.2 |    296 | _726054_/D
+      20* |       0 |      12 |        5 |      0 |     3 |    +0.0% |   -0.118 |       -5.3 |    296 | _726043_/D
+      30* |       0 |      20 |        6 |      0 |     4 |    +0.0% |   -0.041 |       -0.8 |    296 | _728767_/D
+      40* |       0 |      28 |        7 |      0 |     5 |    +0.0% |   -0.029 |       -0.5 |    296 | _726050_/D
+      50* |       0 |      36 |        7 |      0 |     7 |    +0.0% |   -0.006 |       -0.0 |    296 | _728749_/D
+      54* |       0 |      40 |        7 |      0 |     7 |    +0.0% |    0.002 |        0.0 |    296 | _726052_/D
+      60* |       0 |      42 |       12 |      0 |     7 |    +0.0% |   -0.037 |       -0.0 |    296 | _720603_/D
+      70* |       0 |      46 |       13 |      0 |    12 |    +0.0% |   -0.096 |       -6.9 |    296 | _726052_/D
+      80* |       0 |      53 |       14 |      0 |    14 |    +0.0% |    0.010 |        0.0 |    296 | _720880_/D
+      88* |       0 |      59 |       14 |      0 |    16 |    +0.0% |    0.010 |        0.0 |    296 | _720880_/D
+      89* |       0 |      59 |       14 |      0 |    16 |    +0.0% |    0.010 |        0.0 |    296 | _720880_/D
+      90* |       0 |      59 |       14 |      0 |    16 |    +0.0% |    0.010 |        0.0 |    296 | _720880_/D
+      90* |       0 |      59 |       14 |      0 |    16 |    +0.0% |    0.010 |        0.0 |    296 | _720880_/D
+      91* |       0 |      59 |       14 |      0 |    16 |    +0.0% |    0.010 |        0.0 |    296 | _720880_/D
+      92* |       0 |      59 |       14 |      0 |    16 |    +0.0% |    0.010 |        0.0 |    296 | _720880_/D
+      93* |       0 |      59 |       14 |      0 |    16 |    +0.0% |    0.010 |        0.0 |    296 | _720880_/D
+      94* |       0 |      59 |       14 |      0 |    16 |    +0.0% |    0.010 |        0.0 |    296 | _720880_/D
+      95* |       0 |      59 |       14 |      0 |    16 |    +0.0% |    0.010 |        0.0 |    296 | _720880_/D
+      96* |       0 |      59 |       14 |      0 |    16 |    +0.0% |    0.010 |        0.0 |    296 | _720880_/D
+      97* |       0 |      59 |       14 |      0 |    16 |    +0.0% |    0.010 |        0.0 |    296 | _720880_/D
+      98* |       0 |      59 |       14 |      0 |    16 |    +0.0% |    0.010 |        0.0 |    296 | _720880_/D
+      99* |       0 |      59 |       14 |      0 |    16 |    +0.0% |    0.010 |        0.0 |    296 | _720880_/D
+     100* |       0 |      59 |       14 |      0 |    16 |    +0.0% |    0.010 |        0.0 |    296 | _720880_/D
+     100* |       0 |      59 |       14 |      0 |    16 |    +0.0% |    0.010 |        0.0 |    296 | _720880_/D
+     101* |       0 |      59 |       14 |      0 |    16 |    +0.0% |    0.010 |        0.0 |    296 | _720880_/D
+     102* |       0 |      59 |       14 |      0 |    16 |    +0.0% |    0.010 |        0.0 |    296 | _720880_/D
+     103* |       0 |      59 |       14 |      0 |    16 |    +0.0% |    0.010 |        0.0 |    296 | _720880_/D
+     104* |       0 |      59 |       14 |      0 |    16 |    +0.0% |    0.010 |        0.0 |    296 | _720880_/D
+     105* |       0 |      59 |       14 |      0 |    16 |    +0.0% |    0.010 |        0.0 |    296 | _720880_/D
+     106* |       0 |      59 |       14 |      0 |    16 |    +0.0% |    0.010 |        0.0 |    296 | _720880_/D
+     107* |       0 |      59 |       14 |      0 |    16 |    +0.0% |    0.010 |        0.0 |    296 | _720880_/D
+     108* |       0 |      59 |       14 |      0 |    16 |    +0.0% |    0.010 |        0.0 |    296 | _720880_/D
+     109* |       0 |      59 |       14 |      0 |    16 |    +0.0% |    0.010 |        0.0 |    296 | _720880_/D
+     110* |       0 |      59 |       14 |      0 |    16 |    +0.0% |    0.010 |        0.0 |    296 | _720880_/D
+     110* |       0 |      59 |       14 |      0 |    16 |    +0.0% |    0.010 |        0.0 |    296 | _720880_/D
+     111* |       0 |      59 |       14 |      0 |    16 |    +0.0% |    0.010 |        0.0 |    296 | _720880_/D
+     112* |       0 |      59 |       14 |      0 |    16 |    +0.0% |    0.010 |        0.0 |    296 | _720880_/D
+     113* |       0 |      59 |       14 |      0 |    16 |    +0.0% |    0.010 |        0.0 |    296 | _720880_/D
+     120* |       0 |      65 |       14 |      0 |    16 |    +0.0% |    0.045 |        0.0 |    296 | u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_icache.g_bank\[1\].u_data_sram.g_256.u_sram/addr1[0]
+     120* |       0 |      65 |       14 |      0 |    16 |    +0.0% |    0.045 |        0.0 |    296 | u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_icache.g_bank\[1\].u_data_sram.g_256.u_sram/addr1[0]
+     121* |       0 |      65 |       14 |      0 |    16 |    +0.0% |    0.045 |        0.0 |    296 | u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_icache.g_bank\[1\].u_data_sram.g_256.u_sram/addr1[0]
+     122* |       0 |      65 |       14 |      0 |    16 |    +0.0% |    0.045 |        0.0 |    296 | u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_icache.g_bank\[1\].u_data_sram.g_256.u_sram/addr1[0]
+     123* |       0 |      65 |       14 |      0 |    16 |    +0.0% |    0.045 |        0.0 |    296 | u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_icache.g_bank\[1\].u_data_sram.g_256.u_sram/addr1[0]
+     124* |       0 |      65 |       14 |      0 |    16 |    +0.0% |    0.045 |        0.0 |    296 | u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_icache.g_bank\[1\].u_data_sram.g_256.u_sram/addr1[0]
+     125* |       0 |      65 |       14 |      0 |    16 |    +0.0% |    0.045 |        0.0 |    296 | u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_icache.g_bank\[1\].u_data_sram.g_256.u_sram/addr1[0]
+     126* |       0 |      65 |       14 |      0 |    16 |    +0.0% |    0.045 |        0.0 |    296 | u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_icache.g_bank\[1\].u_data_sram.g_256.u_sram/addr1[0]
+     127* |       0 |      65 |       14 |      0 |    16 |    +0.0% |    0.045 |        0.0 |    296 | u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_icache.g_bank\[1\].u_data_sram.g_256.u_sram/addr1[0]
+     128* |       0 |      65 |       14 |      0 |    16 |    +0.0% |    0.045 |        0.0 |    296 | u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_icache.g_bank\[1\].u_data_sram.g_256.u_sram/addr1[0]
+     129* |       0 |      65 |       14 |      0 |    16 |    +0.0% |    0.045 |        0.0 |    296 | u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_icache.g_bank\[1\].u_data_sram.g_256.u_sram/addr1[0]
+     130* |       0 |      65 |       14 |      0 |    16 |    +0.0% |    0.045 |        0.0 |    296 | u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_icache.g_bank\[1\].u_data_sram.g_256.u_sram/addr1[0]
+     130* |       0 |      65 |       14 |      0 |    16 |    +0.0% |    0.045 |        0.0 |    296 | u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_icache.g_bank\[1\].u_data_sram.g_256.u_sram/addr1[0]
+     131* |       0 |      65 |       14 |      0 |    16 |    +0.0% |    0.045 |        0.0 |    296 | u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_icache.g_bank\[1\].u_data_sram.g_256.u_sram/addr1[0]
+     132* |       0 |      65 |       14 |      0 |    16 |    +0.0% |    0.045 |        0.0 |    296 | u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_icache.g_bank\[1\].u_data_sram.g_256.u_sram/addr1[0]
+     133* |       0 |      65 |       14 |      0 |    16 |    +0.0% |    0.045 |        0.0 |    296 | u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_icache.g_bank\[1\].u_data_sram.g_256.u_sram/addr1[0]
+     134* |       0 |      65 |       14 |      0 |    16 |    +0.0% |    0.045 |        0.0 |    296 | u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_icache.g_bank\[1\].u_data_sram.g_256.u_sram/addr1[0]
+     137* |       0 |      66 |       19 |      0 |    16 |    +0.0% |    0.045 |        0.0 |    296 | u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_icache.g_bank\[1\].u_data_sram.g_256.u_sram/addr1[0]
+     138* |       0 |      66 |       19 |      0 |    16 |    +0.0% |    0.045 |        0.0 |    296 | u_cpu.u_mips32_1x4.CPU_CORES\[1\].u_icache.g_bank\[1\].u_data_sram.g_256.u_sram/addr1[0]
+     140* |       0 |      67 |       19 |      0 |    16 |    +0.0% |    0.055 |        0.0 |    296 | u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_icache.g_bank\[1\].u_data_sram.g_256.u_sram/addr1[6]
+     141* |       0 |      68 |       19 |      0 |    16 |    +0.0% |    0.055 |        0.0 |    296 | u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_icache.g_bank\[1\].u_data_sram.g_256.u_sram/addr1[6]
+     142* |       0 |      68 |       19 |      0 |    16 |    +0.0% |    0.055 |        0.0 |    296 | u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_icache.g_bank\[1\].u_data_sram.g_256.u_sram/addr1[6]
+     143* |       0 |      68 |       19 |      0 |    16 |    +0.0% |    0.055 |        0.0 |    296 | u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_icache.g_bank\[1\].u_data_sram.g_256.u_sram/addr1[6]
+     144* |       0 |      68 |       19 |      0 |    16 |    +0.0% |    0.055 |        0.0 |    296 | u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_icache.g_bank\[1\].u_data_sram.g_256.u_sram/addr1[6]
+     145* |       0 |      68 |       19 |      0 |    16 |    +0.0% |    0.055 |        0.0 |    296 | u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_icache.g_bank\[1\].u_data_sram.g_256.u_sram/addr1[6]
+     146* |       0 |      68 |       19 |      0 |    16 |    +0.0% |    0.055 |        0.0 |    296 | u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_icache.g_bank\[1\].u_data_sram.g_256.u_sram/addr1[6]
+     147* |       0 |      68 |       19 |      0 |    16 |    +0.0% |    0.055 |        0.0 |    296 | u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_icache.g_bank\[1\].u_data_sram.g_256.u_sram/addr1[6]
+     148* |       0 |      68 |       19 |      0 |    16 |    +0.0% |    0.055 |        0.0 |    296 | u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_icache.g_bank\[1\].u_data_sram.g_256.u_sram/addr1[6]
+     149* |       0 |      68 |       19 |      0 |    16 |    +0.0% |    0.055 |        0.0 |    296 | u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_icache.g_bank\[1\].u_data_sram.g_256.u_sram/addr1[6]
+     150* |       0 |      68 |       19 |      0 |    16 |    +0.0% |    0.055 |        0.0 |    296 | u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_icache.g_bank\[1\].u_data_sram.g_256.u_sram/addr1[6]
+     150* |       0 |      68 |       19 |      0 |    16 |    +0.0% |    0.055 |        0.0 |    296 | u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_icache.g_bank\[1\].u_data_sram.g_256.u_sram/addr1[6]
+     151* |       0 |      68 |       19 |      0 |    16 |    +0.0% |    0.055 |        0.0 |    296 | u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_icache.g_bank\[1\].u_data_sram.g_256.u_sram/addr1[6]
+     152* |       0 |      68 |       19 |      0 |    16 |    +0.0% |    0.055 |        0.0 |    296 | u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_icache.g_bank\[1\].u_data_sram.g_256.u_sram/addr1[6]
+     153* |       0 |      68 |       19 |      0 |    16 |    +0.0% |    0.055 |        0.0 |    296 | u_cpu.u_mips32_1x4.CPU_CORES\[0\].u_icache.g_bank\[1\].u_data_sram.g_256.u_sram/addr1[6]
+     156* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     157* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     158* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     159* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     160* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     160* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     161* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     162* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     163* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     164* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     165* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     166* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     167* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     168* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     169* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     170* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     170* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     171* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     172* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     173* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     174* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     175* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     176* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     177* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     178* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     179* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     180* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     180* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     181* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     182* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     183* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     184* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     185* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     186* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     187* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     188* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     189* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     190* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     190* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     191* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     192* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     193* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     194* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     195* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     196* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     197* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     198* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     199* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     200* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     200* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     201* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     202* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     203* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     204* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     205* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     206* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     207* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     208* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     209* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     210* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     210* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     211* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     212* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     213* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     214* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     215* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     216* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     217* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     218* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     219* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     220* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     220* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     221* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     222* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     223* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     224* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     225* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     226* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     227* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     228* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     229* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     230* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     230* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     231* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     232* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     233* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     234* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     235* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     236* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     237* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     238* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     239* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     240* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     240* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     241* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     242* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     243* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     244* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     245* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     246* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     247* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     248* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     249* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     250* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     250* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     251* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     252* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     253* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     254* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     255* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     256* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     257* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     258* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     259* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     260* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     260* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     261* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     262* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     263* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     264* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     265* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     266* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     267* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     268* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     269* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     270* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     270* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     271* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     272* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     273* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     274* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     275* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     276* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     277* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     278* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     279* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     280* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     280* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     281* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     282* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     283* |       0 |      69 |       19 |      0 |    17 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     286* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     287* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     288* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     289* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     290* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     290* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     291* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     292* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     293* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     294* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     295* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     296* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     297* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     298* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     299* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     300* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     300* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     301* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     302* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     303* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     304* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     305* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     306* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     307* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     308* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     309* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     310* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     310* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     311* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     312* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     313* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     314* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     315* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     316* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     317* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     318* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     319* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     320* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     320* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     321* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     322* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     323* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     324* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     325* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     326* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     327* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     328* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     329* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     330* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     330* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     331* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     332* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     333* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     334* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     335* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     336* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     337* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     338* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     339* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     340* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     340* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     341* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     342* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     343* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     344* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     345* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     346* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     347* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     348* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     349* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     350* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     350* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     351* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     352* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     353* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     354* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     355* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     356* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     357* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     358* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     359* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     360* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     360* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     361* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     362* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     363* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     364* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     365* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     366* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     367* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     368* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     369* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     370* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     370* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     371* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     372* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     373* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     374* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     375* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     376* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     377* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     378* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     379* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     380* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     380* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     381* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     382* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     383* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     384* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     385* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     386* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     387* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     388* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     389* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     390* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     390* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     391* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     392* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     393* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     394* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     395* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     396* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+     396* |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |    296 | _726052_/D
+    final |       0 |      70 |       19 |      0 |    18 |    +0.0% |    0.097 |        0.0 |      1 | _726052_/D
+------------------------------------------------------------------------------------------------------------------------------
+[INFO RSZ-0040] Inserted 19 buffers.
+[INFO RSZ-0051] Resized 70 instances: 70 up, 0 up match, 0 down, 0 VT
+[INFO RSZ-0043] Swapped pins on 18 instances.
+[WARNING RSZ-0062] Unable to repair all setup violations.
+[INFO RSZ-0505] Runtime: 55.83s
+STEP setuprepaired setup slack 0.097 tns 0.0 hold slack -0.011 tns -0.0 | 11:29:30
+[INFO RSZ-0046] Found 86 endpoints with hold violations.
+Iteration | Resized | Buffers | Cloned Gates |   Area   |   WNS   |   TNS   | Endpoint
+--------------------------------------------------------------------------------------
+        0 |       0 |       0 |            0 |    +0.0% |  -0.011 |  -0.028 | _719240_/D
+       10 |       0 |       9 |            0 |    +0.0% |   0.010 |   0.000 | _708068_/D
+       20 |       0 |      19 |            0 |    +0.0% |   0.012 |   0.000 | _706264_/D
+       30 |       0 |      29 |            0 |    +0.0% |   0.014 |   0.000 | _703795_/D
+       40 |       0 |      39 |            0 |    +0.0% |   0.016 |   0.000 | _711379_/D
+       50 |       0 |      49 |            0 |    +0.0% |   0.020 |   0.000 | _710197_/D
+       60 |       0 |      59 |            0 |    +0.0% |   0.024 |   0.000 | _709621_/D
+       70 |       0 |      69 |            0 |    +0.0% |   0.027 |   0.000 | _710196_/D
+       80 |       0 |      79 |            0 |    +0.0% |   0.028 |   0.000 | _709573_/D
+    final |       0 |      86 |            0 |    +0.0% |   0.030 |   0.000 | _711692_/D
+--------------------------------------------------------------------------------------
+[INFO RSZ-0032] Inserted 86 hold buffers.
+[INFO RSZ-0506] Runtime: 11.03s
+STEP timingrepaired setup slack 0.097 tns 0.0 hold slack 0.030 tns 0.0 | 11:29:42
+[INFO DPL-0006] Core area: 18132265.28 um^2
+[INFO DPL-0007] Movable instances area: 4129952.20 um^2
+[INFO DPL-0008] Fixed instances area within core: 7006687.25 um^2
+[INFO DPL-0009] Utilization: 61.4%
+[INFO DPL-0005] Diamond search max displacement: +/- 500 sites horizontally, +/- 100 rows vertically.
+[INFO DPL-1102] Legalizing using negotiation legalizer.
+[INFO DPL-1103] Negotiation base search window: +/-20 sites horizontally, +/-5 rows vertically 
+	Automatic search window extension enabled.
+	Search window extendable up to the max displacement cap of +/-500 sites, +/-100 rows near walls.
+[INFO DPL-1104] NegotiationLegalizer DRC penalty: 5.
+[INFO DPL-0392] Negotiation cell height distribution (3 unique row-count(s)):
+[INFO DPL-0393]   height 1 row(s): 558077 cells
+[INFO DPL-0393]   height 147 row(s): 24 cells
+[INFO DPL-0393]   height 154 row(s): 8 cells
+          |      Total |  Illegal |  Illegal
+Iteration | Violations |    Cells |    Sites
+---------------------------------------------
+        0 |        427 |       109 |       318
+        1 |          0 |         0 |         0
+Negotiation phase 1 converged at iteration 1.
+[INFO DPL-0500] Runtime: 13.00s
+Detailed Placement Analysis
+---------------------------------
+legalizer            negotiation
+total moves                3766
+total displacement        417.9 u
+average displacement        0.0 u
+max displacement            8.2 u
+original HPWL        20213809.2 u
+legalized HPWL       20214072.5 u
+delta HPWL                    0 %
+
+STEP final setup slack 0.100 tns 0.0 hold slack 0.030 tns 0.0 | 11:31:50
+FLOWDONE

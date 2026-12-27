@@ -1,0 +1,16 @@
+Warning 198: /root/asic/pl/r32/flat.v line 2663718, module ddr2_controller not found. Creating black box for u_ddr2_controller.
+Warning 198: /root/asic/pl/r32/flat.v line 2663749, module pcie_endpoint not found. Creating black box for u_pcie_endpoint.
+macros: 32
+registers feeding the FPU: 4168
+FP condition registers: 16, FPR bits 4096
+macro read data pins 1024, input pins 1776
+from a macro (read data, half cycle): slack -2.37, shortest period 14.75, u_cpu.u_mips32_1x4.CPU_CORES[1].u_icache.u_tag_sram.g_256.u_sram/dout1[18] (u_cpu.u_mips32_1x4.CPU_CORES[1].u_icache.u_tag_sram.g_256.u_sram) -> _715257_/D (u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_instruction_memory._0106_[202])
+into a macro: slack -7.00, shortest period 17.00, _719962_/Q (u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.ex_mem_write) -> u_cpu.u_mips32_1x4.CPU_CORES[3].u_icache.g_bank[0].u_data_sram.g_256.u_sram/addr1[1] (u_cpu.u_mips32_1x4.CPU_CORES[3].u_icache.g_bank[0].u_data_sram.g_256.u_sram)
+  into addr1: slack -7.00, shortest period 17.00, _719962_/Q (u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.ex_mem_write) -> u_cpu.u_mips32_1x4.CPU_CORES[3].u_icache.g_bank[0].u_data_sram.g_256.u_sram/addr1[1] (u_cpu.u_mips32_1x4.CPU_CORES[3].u_icache.g_bank[0].u_data_sram.g_256.u_sram)
+  into csb1: slack -6.42, shortest period 16.42, _719962_/Q (u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.ex_mem_write) -> u_cpu.u_mips32_1x4.CPU_CORES[3].u_icache.g_bank[0].u_data_sram.g_256.u_sram/csb1 (u_cpu.u_mips32_1x4.CPU_CORES[3].u_icache.g_bank[0].u_data_sram.g_256.u_sram)
+  into addr0: slack -3.59, shortest period 13.59, _725394_/Q (u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.ex_mem_write) -> u_cpu.u_mips32_1x4.CPU_CORES[2].u_dcache.g_cache.u_data_sram.g_512.g_bank[0].u_sram/addr0[0] (u_cpu.u_mips32_1x4.CPU_CORES[2].u_dcache.g_cache.u_data_sram.g_512.g_bank[0].u_sram)
+  into csb0: slack -3.71, shortest period 13.71, _725394_/Q (u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.ex_mem_write) -> u_cpu.u_mips32_1x4.CPU_CORES[2].u_dcache.g_cache.u_data_sram.g_512.g_bank[0].u_sram/csb0 (u_cpu.u_mips32_1x4.CPU_CORES[2].u_dcache.g_cache.u_data_sram.g_512.g_bank[0].u_sram)
+  into din0: slack -4.40, shortest period 14.40, _725394_/Q (u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.ex_mem_write) -> u_cpu.u_mips32_1x4.CPU_CORES[0].u_dcache.g_cache.u_data_sram.g_512.g_bank[0].u_sram/din0[30] (u_cpu.u_mips32_1x4.CPU_CORES[0].u_dcache.g_cache.u_data_sram.g_512.g_bank[0].u_sram)
+  into wmask0: slack -3.35, shortest period 13.35, _725394_/Q (u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.ex_mem_write) -> u_cpu.u_mips32_1x4.CPU_CORES[2].u_dcache.g_cache.u_data_sram.g_512.g_bank[0].u_sram/wmask0[2] (u_cpu.u_mips32_1x4.CPU_CORES[2].u_dcache.g_cache.u_data_sram.g_512.g_bank[0].u_sram)
+all, without FPU and resets: slack -9.54, shortest period 19.54, _719962_/Q (u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.ex_mem_write) -> _718228_/D (u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.ex_c_dat[4])
+all but macro reads: slack -9.54, shortest period 19.54, _719962_/Q (u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.ex_mem_write) -> _718228_/D (u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.ex_c_dat[4])

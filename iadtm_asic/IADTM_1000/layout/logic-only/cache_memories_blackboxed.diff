@@ -1,0 +1,98 @@
+diff --git a/iadtm_asic/IADTM_1000/syn/blackbox_stubs.sv b/iadtm_asic/IADTM_1000/syn/blackbox_stubs.sv
+index 904e23a..6710821 100644
+--- a/iadtm_asic/IADTM_1000/syn/blackbox_stubs.sv
++++ b/iadtm_asic/IADTM_1000/syn/blackbox_stubs.sv
+@@ -117,3 +117,11 @@ module pcie_endpoint (
+ endmodule : pcie_endpoint
+ 
+ `default_nettype wire
++
++`default_nettype none
++(* blackbox *)
++module study_sram_1r1w #(parameter int W = 32, parameter int A = 8)
++( input wire clk, input wire we, input wire [A-1:0] waddr, input wire [W-1:0] wdata,
++  input wire [A-1:0] raddr, output wire [W-1:0] q );
++endmodule
++`default_nettype wire
+diff --git a/iadtm_ip/units/cpu/mips32_1x4/hdl/dcache_4kb.sv b/iadtm_ip/units/cpu/mips32_1x4/hdl/dcache_4kb.sv
+index 971406e..cf000b6 100644
+--- a/iadtm_ip/units/cpu/mips32_1x4/hdl/dcache_4kb.sv
++++ b/iadtm_ip/units/cpu/mips32_1x4/hdl/dcache_4kb.sv
+@@ -132,8 +132,6 @@ end else begin : g_cache
+     //-----------------------------------------------------------------------------------
+     // Block RAMs
+     //-----------------------------------------------------------------------------------
+-    (* ramstyle = "M9K, no_rw_check" *) logic [TAG_BITS-1:0]  tag_mem  [0:NUM_LINES-1];
+-    (* ramstyle = "M9K, no_rw_check" *) logic [DATA_BITS-1:0] data_mem [0:DEPTH_WORDS-1];
+ 
+     logic [TAG_BITS-1:0]  tag_q;     // tag read one cycle ago
+     logic [NUM_LINES-1:0] valid_r;   // valid bit per line (flip-flops)
+@@ -170,10 +168,7 @@ end else begin : g_cache
+     wire [INDEX_BITS-1:0]  rd_index = rd_addr[OFFSET_BITS +: INDEX_BITS];
+     wire [1:0]             rd_word  = rd_addr[3:2];
+ 
+-    always_ff @(posedge clk) begin
+-        tag_q  <= tag_mem[rd_index];
+-        data_q <= data_mem[{rd_index, rd_word}];
+-    end
++
+ 
+     wire [INDEX_BITS-1:0]  r_index = req_addr_r[OFFSET_BITS +: INDEX_BITS];
+     wire [1:0]             r_word  = req_addr_r[3:2];
+@@ -236,10 +231,8 @@ end else begin : g_cache
+     wire [INDEX_BITS+1:0]      data_waddr = fill_wr_c ? {r_index, fill_beat_r} : {r_index, r_word};
+     wire [DATA_BITS-1:0]       data_wdata = fill_wr_c ? o_HRDATA : merged_c;
+ 
+-    always_ff @(posedge clk) begin
+-        if (tag_we)  tag_mem[tag_waddr]   <= tag_wdata;
+-        if (data_we) data_mem[data_waddr] <= data_wdata;
+-    end
++    study_sram_1r1w #(.W(TAG_BITS),.A(INDEX_BITS)) u_tag (.clk(clk),.we(tag_we),.waddr(tag_waddr),.wdata(tag_wdata),.raddr(rd_index),.q(tag_q));
++    study_sram_1r1w #(.W(DATA_BITS),.A(INDEX_BITS+2)) u_data (.clk(clk),.we(data_we),.waddr(data_waddr),.wdata(data_wdata),.raddr({rd_index, rd_word}),.q(data_q));
+ 
+     //-----------------------------------------------------------------------------------
+     // Bus outputs
+diff --git a/iadtm_ip/units/cpu/mips32_1x4/hdl/icache_4kb.sv b/iadtm_ip/units/cpu/mips32_1x4/hdl/icache_4kb.sv
+index 26a757d..0eb30e9 100644
+--- a/iadtm_ip/units/cpu/mips32_1x4/hdl/icache_4kb.sv
++++ b/iadtm_ip/units/cpu/mips32_1x4/hdl/icache_4kb.sv
+@@ -121,7 +121,7 @@ module icache_4kb #(
+     //-----------------------------------------------------------------------------------
+     // Block RAMs
+     //-----------------------------------------------------------------------------------
+-    (* ramstyle = "M9K, no_rw_check" *) logic [TAG_BITS-1:0]  tag_mem  [0:NUM_LINES-1];
++    
+ 
+     logic [TAG_BITS-1:0]  tag_q;     // tag of the line addressed one cycle ago
+     logic [NUM_LINES-1:0] valid_r;   // valid bit per line (flip-flops)
+@@ -141,7 +141,6 @@ module icache_4kb #(
+     wire [INDEX_BITS-1:0] rd_index = i_line_req ? l_index : a_index;
+ 
+     always_ff @(posedge clk) begin
+-        tag_q  <= tag_mem[rd_index];
+         word_q <= a_word;
+     end
+ 
+@@ -240,20 +239,14 @@ module icache_4kb #(
+     wire [INDEX_BITS-1:0] tag_waddr = a_index;
+     wire [TAG_BITS-1:0]   tag_wdata = a_tag;
+ 
+-    always_ff @(posedge clk) begin
+-        if (tag_we)    tag_mem[tag_waddr]   <= tag_wdata;
+-    end
++    study_sram_1r1w #(.W(TAG_BITS),.A(INDEX_BITS)) u_tag (.clk(clk),.we(tag_we),.waddr(tag_waddr),.wdata(tag_wdata),.raddr(rd_index),.q(tag_q));
+ 
+     // Data banks: one per word of a line, written by fills, all read at rd_index
+     // (genvar declared outside and the loop in a generate block for Quartus 18)
+     genvar w;
+     generate for (w = 0; w < WORDS_PER_LINE; w++) begin : g_bank
+-        (* ramstyle = "M9K, no_rw_check" *) logic [DATA_BITS-1:0] mem [0:NUM_LINES-1];
+         logic [DATA_BITS-1:0] q;
+-        always_ff @(posedge clk) begin
+-            if (fill_wr_c && dwr_addr_r[1:0] == 2'(w)) mem[dwr_addr_r[INDEX_BITS+1:2]] <= o_HRDATA;
+-            q <= mem[rd_index];
+-        end
++        study_sram_1r1w #(.W(DATA_BITS),.A(INDEX_BITS)) u_data (.clk(clk),.we(fill_wr_c && dwr_addr_r[1:0] == 2'(w)),.waddr(dwr_addr_r[INDEX_BITS+1:2]),.wdata(o_HRDATA),.raddr(rd_index),.q(q));
+         assign line_q[w] = q;
+     end endgenerate
+ 

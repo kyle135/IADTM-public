@@ -1,0 +1,9 @@
+# The reports and logs here are records of past runs, not build output: keep them,
+# although the repository ignores these file types elsewhere.
+!*.rpt
+!*.log
+# Layout databases and routing guides are too large for the repository.
+*.odb
+*.odb.gz
+route.guide
+route.guide.gz

@@ -1,0 +1,70 @@
+Startpoint: _710778_ (rising edge-triggered flip-flop clocked by core_clk)
+Endpoint: u_cpu.u_mips32_1x4.CPU_CORES[1].u_dcache.g_cache.u_data_sram.g_512.g_bank[0].u_sram
+          (falling edge-triggered flip-flop clocked by core_clk)
+Path Group: core_clk
+Path Type: max
+
+Fanout     Cap    Slew   Delay    Time   Description
+-----------------------------------------------------------------------------
+                  0.00    0.00    0.00   clock core_clk (rise edge)
+                          0.00    0.00   clock network delay (ideal)
+                  0.00    0.00    0.00 ^ _710778_/CLK (sky130_fd_sc_hd__dfstp_2)
+     1    0.00    0.08    1.11    1.11 ^ _710778_/Q (sky130_fd_sc_hd__dfstp_2)
+     5    0.02    0.08    0.11    1.21 v _493850_/Y (sky130_fd_sc_hd__inv_2)
+     2    0.01    0.11    0.58    1.79 v _493861_/X (sky130_fd_sc_hd__mux2_2)
+    10    0.02    0.27    0.35    2.14 v _494129_/X (sky130_fd_sc_hd__buf_1)
+     3    0.01    0.25    0.31    2.45 ^ _494251_/Y (sky130_fd_sc_hd__nor2_2)
+    10    0.03    0.58    0.58    3.03 ^ _494373_/X (sky130_fd_sc_hd__buf_1)
+     1    0.00    0.12    0.22    3.25 v _494384_/Y (sky130_fd_sc_hd__nand2_2)
+     1    0.00    0.06    0.42    3.67 v _494406_/X (sky130_fd_sc_hd__a22o_2)
+     1    0.00    0.19    1.25    4.92 v _494417_/X (sky130_fd_sc_hd__or4_2)
+     1    0.00    0.23    1.36    6.28 v _494428_/X (sky130_fd_sc_hd__or4_2)
+     5    0.01    0.16    0.22    6.50 ^ _494450_/Y (sky130_fd_sc_hd__nand3_2)
+     3    0.01    0.15    0.75    7.25 v _494462_/X (sky130_fd_sc_hd__or2b_2)
+     2    0.01    0.09    0.42    7.67 ^ _494473_/X (sky130_fd_sc_hd__a21bo_2)
+     2    0.01    0.11    0.12    7.79 v _494484_/Y (sky130_fd_sc_hd__nand2_2)
+     4    0.01    0.13    0.15    7.94 ^ _494506_/Y (sky130_fd_sc_hd__nand2_2)
+     3    0.01    0.06    0.11    8.05 v _494517_/Y (sky130_fd_sc_hd__inv_2)
+     4    0.02    0.16    0.15    8.20 ^ _494672_/Y (sky130_fd_sc_hd__nand2_2)
+     2    0.01    0.13    0.17    8.37 v _494872_/Y (sky130_fd_sc_hd__a221oi_2)
+     2    0.01    0.11    0.14    8.51 ^ _494917_/Y (sky130_fd_sc_hd__nand2_2)
+     7    0.02    0.10    0.13    8.63 v _494928_/Y (sky130_fd_sc_hd__nor2_2)
+     3    0.00    0.08    0.40    9.04 v _503650_/X (sky130_fd_sc_hd__a22o_2)
+     2    0.01    0.25    1.60   10.64 v _503695_/X (sky130_fd_sc_hd__or4_2)
+     4    0.01    0.23    1.13   11.77 v _503706_/X (sky130_fd_sc_hd__or3_2)
+     9    0.02    0.21    0.26   12.03 ^ _503717_/Y (sky130_fd_sc_hd__nand2_2)
+    10    0.03    0.57    0.56   12.59 ^ _503728_/X (sky130_fd_sc_hd__buf_1)
+     1    0.00    0.08    0.82   13.41 v _506773_/X (sky130_fd_sc_hd__mux2_2)
+     1    0.00    0.08    0.53   13.94 v _506784_/X (sky130_fd_sc_hd__mux2_2)
+     5    0.01    0.12    0.59   14.53 v _506851_/X (sky130_fd_sc_hd__mux2_2)
+     1    0.00    0.20    1.42   15.94 v _507173_/X (sky130_fd_sc_hd__or4_2)
+     1    0.00    0.15    0.97   16.92 v _507184_/X (sky130_fd_sc_hd__or3_2)
+     2    0.01    0.19    1.09   18.01 v _508328_/X (sky130_fd_sc_hd__or3b_2)
+     2    0.01    0.09    0.15   18.16 ^ _508339_/Y (sky130_fd_sc_hd__nand2_2)
+     4    0.01    0.08    0.10   18.26 v _508351_/Y (sky130_fd_sc_hd__nor2_2)
+     1    0.00    0.08    0.09   18.35 ^ _544539_/Y (sky130_fd_sc_hd__nand2_2)
+    10    0.02    0.16    0.17   18.52 v _544561_/Y (sky130_fd_sc_hd__nand2_2)
+     1    0.00    0.11    0.64   19.16 v _544617_/X (sky130_fd_sc_hd__or2_2)
+     9    0.03    0.30    0.37   19.53 v _544628_/X (sky130_fd_sc_hd__buf_1)
+     8    0.02    0.16    0.57   20.10 v _544661_/X (sky130_fd_sc_hd__o21a_2)
+    10    0.03    0.56    0.50   20.59 ^ _544672_/Y (sky130_fd_sc_hd__nor2_2)
+    10    0.03    0.62    0.70   21.29 ^ _358881_/X (sky130_fd_sc_hd__buf_1)
+     1    0.00    0.09    0.83   22.12 v _418708_/X (sky130_fd_sc_hd__mux2_2)
+     2    0.01    0.17    0.26   22.38 v _418709_/X (sky130_fd_sc_hd__buf_1)
+                  0.22    0.00   22.38 v u_cpu.u_mips32_1x4.CPU_CORES[1].u_dcache.g_cache.u_data_sram.g_512.g_bank[0].u_sram/addr0[0] (sky130_sram_2kbyte_1rw1r_32x512_8)
+                                 22.38   data arrival time
+
+                  0.00   10.00   10.00   clock core_clk (rise edge)
+                          0.00   10.00   clock network delay (ideal)
+                         -0.25    9.75   clock uncertainty
+                          0.00    9.75   clock reconvergence pessimism
+                                  9.75 ^ u_cpu.u_mips32_1x4.CPU_CORES[1].u_dcache.g_cache.u_data_sram.g_512.g_bank[0].u_sram/clk0 (sky130_sram_2kbyte_1rw1r_32x512_8)
+                         -0.10    9.65   library setup time
+                                  9.65   data required time
+-----------------------------------------------------------------------------
+                                  9.65   data required time
+                                -22.38   data arrival time
+-----------------------------------------------------------------------------
+                                -12.73   slack (VIOLATED)
+
+

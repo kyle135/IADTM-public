@@ -1,0 +1,30 @@
+Startpoint: _702784_ (rising edge-triggered flip-flop clocked by core_clk)
+Endpoint: _702783_ (rising edge-triggered flip-flop clocked by core_clk)
+Path Group: core_clk
+Path Type: min
+Corner: tt
+
+Fanout     Cap    Slew   Delay    Time   Description
+-----------------------------------------------------------------------------
+                          0.00    0.00   clock core_clk (rise edge)
+                          2.36    2.36   clock network delay (propagated)
+                  0.09    0.00    2.36 ^ _702784_/CLK (sky130_fd_sc_hd__dfstp_2)
+     1    0.00    0.02    0.37    2.73 v _702784_/Q (sky130_fd_sc_hd__dfstp_2)
+     1    0.00    0.03    0.08    2.81 v hold134559/X (sky130_fd_sc_hd__buf_1)
+                  0.03    0.00    2.81 v _702783_/D (sky130_fd_sc_hd__dfstp_2)
+                                  2.81   data arrival time
+
+                          0.00    0.00   clock core_clk (rise edge)
+                          2.36    2.36   clock network delay (propagated)
+                          0.25    2.61   clock uncertainty
+                          0.00    2.61   clock reconvergence pessimism
+                                  2.61 ^ _702783_/CLK (sky130_fd_sc_hd__dfstp_2)
+                          0.01    2.61   library hold time
+                                  2.61   data required time
+-----------------------------------------------------------------------------
+                                  2.61   data required time
+                                 -2.81   data arrival time
+-----------------------------------------------------------------------------
+                                  0.19   slack (MET)
+
+

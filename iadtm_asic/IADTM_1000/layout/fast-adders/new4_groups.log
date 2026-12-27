@@ -1,0 +1,4 @@
+Warning 198: /root/asic/pl/r7/flat.v line 2583878, module ddr2_controller not found. Creating black box for u_ddr2_controller.
+Warning 198: /root/asic/pl/r7/flat.v line 2583909, module pcie_endpoint not found. Creating black box for u_pcie_endpoint.
+macros: 32
+registers feeding the FPU: 4152

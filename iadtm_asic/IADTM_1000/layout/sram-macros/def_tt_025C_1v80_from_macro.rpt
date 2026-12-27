@@ -1,0 +1,79 @@
+Startpoint: u_cpu.u_mips32_1x4.CPU_CORES[3].u_icache.u_tag_sram.g_256.u_sram
+            (falling edge-triggered flip-flop clocked by core_clk)
+Endpoint: u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0._7381_
+          (rising edge-triggered flip-flop clocked by core_clk)
+Path Group: core_clk
+Path Type: max
+
+Fanout     Cap    Slew   Delay    Time   Description
+-----------------------------------------------------------------------------
+                  0.00    5.00    5.00   clock core_clk (fall edge)
+                          0.00    5.00   clock network delay (ideal)
+                  0.00    0.00    5.00 v u_cpu.u_mips32_1x4.CPU_CORES[3].u_icache.u_tag_sram.g_256.u_sram/clk1 (sky130_sram_1kbyte_1rw1r_32x256_8)
+     4    0.01    0.01    0.41    5.41 v u_cpu.u_mips32_1x4.CPU_CORES[3].u_icache.u_tag_sram.g_256.u_sram/dout1[9] (sky130_sram_1kbyte_1rw1r_32x256_8)
+     2    0.00    0.06    0.28    5.69 v u_cpu.u_mips32_1x4.CPU_CORES[3].u_icache._5256_/X (sky130_fd_sc_hd__or2_2)
+     1    0.00    0.04    0.17    5.86 v u_cpu.u_mips32_1x4.CPU_CORES[3].u_icache._5262_/X (sky130_fd_sc_hd__and4_2)
+     1    0.00    0.04    0.17    6.03 v u_cpu.u_mips32_1x4.CPU_CORES[3].u_icache._5274_/X (sky130_fd_sc_hd__and3_2)
+     2    0.01    0.06    0.07    6.10 ^ u_cpu.u_mips32_1x4.CPU_CORES[3].u_icache._5303_/Y (sky130_fd_sc_hd__nand3_2)
+     2    0.01    0.05    0.06    6.16 v u_cpu.u_mips32_1x4.CPU_CORES[3].u_icache._5357_/Y (sky130_fd_sc_hd__nor2_2)
+     3    0.01    0.14    0.13    6.28 ^ u_cpu.u_mips32_1x4.CPU_CORES[3].u_icache._5376_/Y (sky130_fd_sc_hd__nor2_2)
+     1    0.00    0.05    0.06    6.35 v u_cpu.u_mips32_1x4.CPU_CORES[3].u_icache._5377_/Y (sky130_fd_sc_hd__nand2_2)
+     3    0.01    0.06    0.07    6.41 ^ u_cpu.u_mips32_1x4.CPU_CORES[3].u_icache._5378_/Y (sky130_fd_sc_hd__inv_2)
+     4    0.02    0.05    0.06    6.47 v u_cpu.u_mips32_1x4.u_i_arbiter._514_/Y (sky130_fd_sc_hd__inv_2)
+     4    0.02    0.23    0.24    6.71 ^ u_cpu.u_mips32_1x4.u_i_arbiter._771_/Y (sky130_fd_sc_hd__o2111ai_4)
+     1    0.00    0.05    0.19    6.90 ^ u_cpu.u_mips32_1x4.u_i_arbiter._772_/X (sky130_fd_sc_hd__and2_2)
+     6    0.03    0.08    0.13    7.03 ^ u_cpu.u_mips32_1x4.u_i_arbiter._773_/X (sky130_fd_sc_hd__buf_6)
+     2    0.01    0.06    0.16    7.19 ^ u_cpu.u_mips32_1x4.u_i_arbiter._573_/X (sky130_fd_sc_hd__a31o_2)
+     2    0.01    0.02    0.04    7.23 v u_cpu.u_mips32_1x4.CPU_CORES[2].u_icache._5306_/Y (sky130_fd_sc_hd__inv_2)
+     4    0.02    0.13    0.12    7.34 ^ u_cpu.u_mips32_1x4.CPU_CORES[2].u_icache._5309_/Y (sky130_fd_sc_hd__nand3_2)
+     2    0.01    0.09    0.11    7.45 v u_cpu.u_mips32_1x4.CPU_CORES[2].u_icache._5351_/Y (sky130_fd_sc_hd__nand3_2)
+     7    0.04    0.11    0.12    7.57 ^ u_cpu.u_mips32_1x4.CPU_CORES[2].u_icache._5403_/Y (sky130_fd_sc_hd__inv_4)
+     2    0.01    0.04    0.05    7.62 v u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0._6926_/Y (sky130_fd_sc_hd__inv_2)
+     1    0.00    0.10    0.12    7.74 ^ u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0._6927_/Y (sky130_fd_sc_hd__a21oi_2)
+     1    0.00    0.04    0.06    7.80 v u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0._6928_/Y (sky130_fd_sc_hd__o21ai_2)
+     1    0.00    0.05    0.05    7.86 ^ u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0._6932_/Y (sky130_fd_sc_hd__nand2_2)
+     1    0.00    0.03    0.04    7.90 v u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0._6934_/Y (sky130_fd_sc_hd__nand2_2)
+     1    0.00    0.05    0.05    7.94 ^ u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0._6945_/Y (sky130_fd_sc_hd__nand2_2)
+     2    0.01    0.09    0.09    8.03 v u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0._6963_/Y (sky130_fd_sc_hd__nand3_2)
+     2    0.01    0.09    0.11    8.14 ^ u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0._6964_/Y (sky130_fd_sc_hd__nor2_4)
+     3    0.01    0.11    0.11    8.25 v u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0._6965_/Y (sky130_fd_sc_hd__nand3_2)
+     4    0.02    0.13    0.14    8.40 ^ u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0._6966_/Y (sky130_fd_sc_hd__nor2_4)
+     3    0.01    0.11    0.12    8.52 v u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0._6967_/Y (sky130_fd_sc_hd__nand3_2)
+     4    0.02    0.13    0.15    8.67 ^ u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0._6968_/Y (sky130_fd_sc_hd__nor2_4)
+     3    0.01    0.08    0.10    8.76 v u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0._6970_/Y (sky130_fd_sc_hd__nand3_4)
+     4    0.01    0.11    0.12    8.88 ^ u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0._6971_/Y (sky130_fd_sc_hd__nor2_4)
+     3    0.01    0.11    0.12    9.00 v u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0._6972_/Y (sky130_fd_sc_hd__nand3_2)
+     4    0.01    0.09    0.12    9.12 ^ u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0._6973_/Y (sky130_fd_sc_hd__nor2_4)
+     3    0.01    0.11    0.11    9.23 v u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0._6974_/Y (sky130_fd_sc_hd__nand3_2)
+     4    0.01    0.11    0.13    9.36 ^ u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0._6975_/Y (sky130_fd_sc_hd__nor2_4)
+     3    0.01    0.11    0.12    9.47 v u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0._6976_/Y (sky130_fd_sc_hd__nand3_2)
+     4    0.01    0.11    0.13    9.60 ^ u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0._6977_/Y (sky130_fd_sc_hd__nor2_4)
+     3    0.01    0.11    0.12    9.72 v u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0._6978_/Y (sky130_fd_sc_hd__nand3_2)
+     5    0.02    0.15    0.16    9.87 ^ u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0._6979_/Y (sky130_fd_sc_hd__nor2_4)
+     3    0.01    0.08    0.10    9.98 v u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0._6981_/Y (sky130_fd_sc_hd__nand3_4)
+     5    0.02    0.15    0.15   10.12 ^ u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0._6982_/Y (sky130_fd_sc_hd__nor2_4)
+     4    0.01    0.08    0.10   10.23 v u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0._6983_/Y (sky130_fd_sc_hd__nand3_4)
+     4    0.01    0.16    0.15   10.38 ^ u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0._6984_/Y (sky130_fd_sc_hd__nor2_2)
+     3    0.01    0.11    0.12   10.50 v u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0._6985_/Y (sky130_fd_sc_hd__nand3_2)
+     1    0.01    0.07    0.11   10.61 ^ u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0._6438_/Y (sky130_fd_sc_hd__nand2_2)
+     2    0.00    0.04    0.05   10.66 v u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0._6441_/Y (sky130_fd_sc_hd__o21ai_4)
+     1    0.00    0.06    0.29   10.94 v u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0._6442_/X (sky130_fd_sc_hd__or2b_2)
+     1    0.00    0.05    0.06   11.00 ^ u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0._6479_/Y (sky130_fd_sc_hd__nand2_2)
+     1    0.00    0.01    0.02   11.03 v u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0._6480_/Y (sky130_fd_sc_hd__inv_2)
+                  0.01    0.00   11.03 v u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0._7381_/D (sky130_fd_sc_hd__dfrtp_2)
+                                 11.03   data arrival time
+
+                  0.00   10.00   10.00   clock core_clk (rise edge)
+                          0.00   10.00   clock network delay (ideal)
+                         -0.25    9.75   clock uncertainty
+                          0.00    9.75   clock reconvergence pessimism
+                                  9.75 ^ u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0._7381_/CLK (sky130_fd_sc_hd__dfrtp_2)
+                         -0.11    9.64   library setup time
+                                  9.64   data required time
+-----------------------------------------------------------------------------
+                                  9.64   data required time
+                                -11.03   data arrival time
+-----------------------------------------------------------------------------
+                                 -1.39   slack (VIOLATED)
+
+

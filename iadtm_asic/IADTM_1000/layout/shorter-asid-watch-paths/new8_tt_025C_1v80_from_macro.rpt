@@ -1,0 +1,46 @@
+Startpoint: u_cpu.u_mips32_1x4.CPU_CORES[3].u_icache.u_tag_sram.g_256.u_sram
+            (falling edge-triggered flip-flop clocked by core_clk)
+Endpoint: _698311_ (rising edge-triggered flip-flop clocked by core_clk)
+Path Group: core_clk
+Path Type: max
+
+Fanout     Cap    Slew   Delay    Time   Description
+-----------------------------------------------------------------------------
+                  0.00    5.00    5.00   clock core_clk (fall edge)
+                          0.00    5.00   clock network delay (ideal)
+                  0.00    0.00    5.00 v u_cpu.u_mips32_1x4.CPU_CORES[3].u_icache.u_tag_sram.g_256.u_sram/clk1 (sky130_sram_1kbyte_1rw1r_32x256_8)
+     1    0.00    0.00    0.35    5.35 v u_cpu.u_mips32_1x4.CPU_CORES[3].u_icache.u_tag_sram.g_256.u_sram/dout1[0] (sky130_sram_1kbyte_1rw1r_32x256_8)
+     3    0.02    0.08    0.06    5.42 ^ _661451_/Y (sky130_fd_sc_hd__inv_2)
+     1    0.00    0.03    0.10    5.52 ^ _661453_/X (sky130_fd_sc_hd__or2_2)
+     1    0.00    0.04    0.16    5.68 ^ _661454_/X (sky130_fd_sc_hd__o2111a_2)
+     1    0.00    0.04    0.16    5.84 ^ _661456_/X (sky130_fd_sc_hd__o2111a_2)
+     1    0.00    0.04    0.17    6.01 ^ _661460_/X (sky130_fd_sc_hd__and4_2)
+     5    0.01    0.11    0.27    6.28 ^ _661461_/X (sky130_fd_sc_hd__and4_2)
+     1    0.00    0.05    0.29    6.57 v _661683_/X (sky130_fd_sc_hd__or2b_2)
+     9    0.03    0.18    0.21    6.78 v _661684_/X (sky130_fd_sc_hd__buf_1)
+     8    0.02    0.26    0.27    7.06 ^ _661685_/Y (sky130_fd_sc_hd__nor2_2)
+     9    0.03    0.10    0.13    7.18 v _661686_/Y (sky130_fd_sc_hd__inv_2)
+     4    0.01    0.08    0.11    7.29 ^ _661687_/Y (sky130_fd_sc_hd__nand2_2)
+    10    0.02    0.21    0.21    7.50 ^ _661693_/X (sky130_fd_sc_hd__buf_1)
+    10    0.02    0.20    0.22    7.72 ^ _408908_/X (sky130_fd_sc_hd__buf_1)
+    10    0.05    0.23    0.29    8.01 ^ _408925_/X (sky130_fd_sc_hd__buf_2)
+     1    0.00    0.06    0.07    8.08 v _476979_/Y (sky130_fd_sc_hd__nand2_2)
+     1    0.00    0.13    0.07    8.15 ^ _476980_/Y (sky130_fd_sc_hd__o211ai_2)
+     1    0.00    0.08    0.06    8.21 v _476981_/Y (sky130_fd_sc_hd__o21ai_2)
+                  0.08    0.00    8.21 v _698311_/D (sky130_fd_sc_hd__dfrtp_2)
+                                  8.21   data arrival time
+
+                  0.00   10.00   10.00   clock core_clk (rise edge)
+                          0.00   10.00   clock network delay (ideal)
+                         -0.25    9.75   clock uncertainty
+                          0.00    9.75   clock reconvergence pessimism
+                                  9.75 ^ _698311_/CLK (sky130_fd_sc_hd__dfrtp_2)
+                         -0.14    9.61   library setup time
+                                  9.61   data required time
+-----------------------------------------------------------------------------
+                                  9.61   data required time
+                                 -8.21   data arrival time
+-----------------------------------------------------------------------------
+                                  1.40   slack (MET)
+
+

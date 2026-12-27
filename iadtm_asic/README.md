@@ -341,6 +341,7 @@ This is the current RTL, not a frozen bus map (DEC-02). As a documented MIPS imp
 | DDR arbiter | `iadtm_ip/units/memory/ddr_arb/` |
 | Synthesis manifest and stubs | `iadtm_asic/IADTM_1000/syn/sources.mk`, `blackbox_stubs.sv` (`asic_top.ys` is no longer used by the Makefile) |
 | Testbenches | `iadtm_asic/IADTM_1000/hvl/`: `asic_top_tb.sv`, `asic_top_cores_tb.sv`, `asic_top_axi_tb.sv`, and the black box models in `asic_top_models.sv` |
+| Trial layouts: scripts, reports and results | [`iadtm_asic/IADTM_1000/layout/`](IADTM_1000/layout/README.md) |
 | Tool pins | `iadtm_asic/IADTM_1000/syn/tools.lock`, checked by `tool_manifest.sh` |
 | Build entry point | `iadtm_asic/IADTM_1000/Makefile` |
 | Existing diagram | `iadtm_asic/IADTM_1000/doc/CHIP_DESIGN_REV0.vsdx` |

@@ -1,0 +1,201 @@
+[INFO ORD-0030] Using 3 thread(s).
+clock net type CLOCK pins 37009 donttouch 1
+  sky130_fd_sc_hd__dfstp_2 397
+  sky130_sram_2kbyte_1rw1r_32x512_8 16
+  sky130_sram_1kbyte_1rw1r_32x256_8 48
+  sky130_fd_sc_hd__dfrtp_4 28
+  sky130_fd_sc_hd__dfxtp_2 4454
+  sky130_fd_sc_hd__dfxtp_4 27
+  sky130_fd_sc_hd__dfrtp_2 32039
+MARK a
+MARK b
+MARK c
+STEP ideal setup slack 0.188 tns 0.0 hold slack 0.099 tns 0.0 | 09:56:03
+[INFO CTS-0050] Root buffer is sky130_fd_sc_hd__clkbuf_16.
+[INFO CTS-0051] Sink buffer is sky130_fd_sc_hd__clkbuf_16.
+[INFO CTS-0052] The following clock buffers will be used for CTS:
+                    sky130_fd_sc_hd__clkbuf_4
+                    sky130_fd_sc_hd__clkbuf_8
+                    sky130_fd_sc_hd__clkbuf_16
+[INFO CTS-0049] Characterization buffer is sky130_fd_sc_hd__clkbuf_16.
+[INFO CTS-0007] Net "i_clk" found for clock "core_clk".
+[INFO CTS-0010]  Clock net "i_clk" has 37009 sinks.
+[INFO CTS-0008] TritonCTS found 1 clock nets.
+[INFO CTS-0097] Characterization used 3 buffer(s) types.
+[INFO CTS-0201] 32 blockages from hard placement blockages and placed macros will be used.
+[INFO CTS-0027] Generating H-Tree topology for net i_clk.
+[INFO CTS-0028]  Total number of sinks: 37009.
+[INFO CTS-0029]  Register sinks will be clustered in groups of up to 50 and with maximum cluster diameter of 100.0 um.
+[INFO CTS-0030]  Number of static layers: 0.
+[INFO CTS-0020]  Wire segment unit: 13600  dbu (13 um).
+[INFO CTS-0204] A clustering solution was found from clustering size of 50 and clustering diameter of 100.
+[INFO CTS-0205] Better solution may be possible if either -sink_clustering_size, -sink_clustering_max_diameter, or both options are omitted to enable automatic clustering.
+[INFO CTS-0019]  Total number of sinks after clustering: 2415.
+[INFO CTS-0024]  Normalized sink region: [(3.73529, 4.21176), (311.765, 312.96)].
+[INFO CTS-0025]     Width:  308.0294.
+[INFO CTS-0026]     Height: 308.7482.
+ Level 1
+    Direction: Vertical
+    Sinks per sub-region: 1208
+    Sub-region size: 308.0294 X 154.3741
+[INFO CTS-0034]     Segment length (rounded): 78.
+ Level 2
+    Direction: Horizontal
+    Sinks per sub-region: 604
+    Sub-region size: 154.0147 X 154.3741
+[INFO CTS-0034]     Segment length (rounded): 78.
+ Level 3
+    Direction: Vertical
+    Sinks per sub-region: 302
+    Sub-region size: 154.0147 X 77.1870
+[INFO CTS-0034]     Segment length (rounded): 38.
+ Level 4
+    Direction: Horizontal
+    Sinks per sub-region: 151
+    Sub-region size: 77.0074 X 77.1870
+[INFO CTS-0034]     Segment length (rounded): 38.
+ Level 5
+    Direction: Vertical
+    Sinks per sub-region: 76
+    Sub-region size: 77.0074 X 38.5935
+[INFO CTS-0034]     Segment length (rounded): 20.
+ Level 6
+    Direction: Horizontal
+    Sinks per sub-region: 38
+    Sub-region size: 38.5037 X 38.5935
+[INFO CTS-0034]     Segment length (rounded): 20.
+ Level 7
+    Direction: Vertical
+    Sinks per sub-region: 19
+    Sub-region size: 38.5037 X 19.2968
+[INFO CTS-0034]     Segment length (rounded): 10.
+ Level 8
+    Direction: Horizontal
+    Sinks per sub-region: 10
+    Sub-region size: 19.2518 X 19.2968
+[INFO CTS-0034]     Segment length (rounded): 10.
+[INFO CTS-0038]  Stop criterion found. Sink region hpwl is smaller than max wirelength (4231.503 um) and max number of sinks is 15.
+[INFO CTS-0035]  Number of sinks covered: 2415.
+[INFO CTS-0018]     Created 2808 clock buffers.
+[INFO CTS-0012]     Minimum number of buffers in the clock path: 12.
+[INFO CTS-0013]     Maximum number of buffers in the clock path: 12.
+[INFO CTS-0015]     Created 2808 clock nets.
+[INFO CTS-0016]     Fanout distribution for the current clock = 1:51, 2:68, 3:37, 4:49, 5:44, 6:71, 7:98, 8:101, 9:146, 10:119, 11:119, 12:137, 13:152, 14:131, 15:130, 16:173, 17:141, 18:135, 19:128, 20:91, 21:89, 22:91, 23:72, 24:61, 25:41, 26:41, 27:38, 28:26, 29:26, 30:18, 31:13, 32:4, 33:11, 34:3, 35:4, 36:6, 37:1, 38:1, 39:1, 41:1, 43:1, 46:1..
+[INFO CTS-0017]     Max level of the clock tree: 8.
+[INFO CTS-0098] Clock net "i_clk"
+[INFO CTS-0099]  Sinks 39316
+[INFO CTS-0100]  Leaf buffers 2415
+[INFO CTS-0101]  Average sink wire length 8059.81 um
+[INFO CTS-0102]  Path depth 11 - 12
+[INFO CTS-0207]  Dummy loads inserted 2307
+[INFO CTS-0500] Runtime: 23.97s
+STEP built setup slack 0.142 tns 0.0 hold slack 0.111 tns 0.0 | 09:57:10
+[INFO DPL-0006] Core area: 18132265.28 um^2
+[INFO DPL-0007] Movable instances area: 4077797.18 um^2
+[INFO DPL-0008] Fixed instances area within core: 7006687.25 um^2
+[INFO DPL-0009] Utilization: 61.1%
+[INFO DPL-0005] Diamond search max displacement: +/- 500 sites horizontally, +/- 100 rows vertically.
+[INFO DPL-1102] Legalizing using negotiation legalizer.
+[INFO DPL-1103] Negotiation base search window: +/-20 sites horizontally, +/-5 rows vertically 
+	Automatic search window extension enabled.
+	Search window extendable up to the max displacement cap of +/-500 sites, +/-100 rows near walls.
+[INFO DPL-1104] NegotiationLegalizer DRC penalty: 5.
+[INFO DPL-0392] Negotiation cell height distribution (3 unique row-count(s)):
+[INFO DPL-0393]   height 1 row(s): 550036 cells
+[INFO DPL-0393]   height 147 row(s): 24 cells
+[INFO DPL-0393]   height 154 row(s): 8 cells
+          |      Total |  Illegal |  Illegal
+Iteration | Violations |    Cells |    Sites
+---------------------------------------------
+        0 |      18559 |      2792 |     15536
+        1 |       1686 |       205 |      1418
+        2 |       1013 |        97 |       754
+        3 |        597 |        81 |       460
+        4 |        465 |        65 |       388
+        5 |        332 |        53 |       273
+        6 |        149 |        26 |       114
+        7 |        134 |        20 |        96
+        8 |         96 |        17 |        64
+        9 |         66 |        14 |        52
+       10 |         71 |        13 |        58
+       18 |          0 |         0 |         0
+Negotiation phase 1 converged at iteration 18.
+[INFO DPL-0500] Runtime: 34.24s
+Detailed Placement Analysis
+---------------------------------
+legalizer            negotiation
+total moves              125460
+total displacement      78991.5 u
+average displacement        0.1 u
+max displacement         1524.3 u
+original HPWL        19779261.7 u
+legalized HPWL       19813715.0 u
+delta HPWL                    0 %
+
+STEP placed setup slack 0.123 tns 0.0 hold slack 0.111 tns 0.0 | 09:58:31
+Total number of Clock Roots: 1.
+Total number of Buffers Inserted: 2808.
+Total number of Clock Subnets: 2808.
+Total number of Sinks: 37009.
+Cells used:
+  sky130_fd_sc_hd__clkbuf_16: 2808
+Dummys used:
+  sky130_fd_sc_hd__bufinv_16: 80
+  sky130_fd_sc_hd__clkbuf_4: 63
+  sky130_fd_sc_hd__clkbuf_8: 84
+  sky130_fd_sc_hd__clkbuf_16: 43
+  sky130_fd_sc_hd__clkinv_1: 5
+  sky130_fd_sc_hd__clkinv_2: 71
+  sky130_fd_sc_hd__clkinv_4: 126
+  sky130_fd_sc_hd__clkinv_8: 409
+  sky130_fd_sc_hd__clkinv_16: 247
+  sky130_fd_sc_hd__clkinvlp_4: 99
+  sky130_fd_sc_hd__inv_4: 9
+  sky130_fd_sc_hd__inv_6: 276
+  sky130_fd_sc_hd__inv_8: 247
+  sky130_fd_sc_hd__inv_12: 254
+  sky130_fd_sc_hd__inv_16: 294
+Clock core_clk
+   2.36 source latency _722684_/CLK ^
+  -2.11 target latency u_cpu.u_mips32_1x4.CPU_CORES[1].u_icache.g_bank[1].u_data_sram.g_256.u_sram/clk1 ^
+   0.25 clock uncertainty
+   0.00 CRPR
+--------------
+   0.49 setup skew
+
+Clock core_clk
+   2.16 source latency _713291_/CLK ^
+  -2.44 target latency u_cpu.u_mips32_1x4.CPU_CORES[1].u_icache.g_bank[2].u_data_sram.g_256.u_sram/clk0 ^
+  -0.25 clock uncertainty
+   0.00 CRPR
+--------------
+  -0.53 hold skew
+
+Clock core_clk
+rise -> rise
+    min     max
+   0.00    0.00 source latency
+   2.11         network latency _713969_/CLK
+           2.44 network latency u_cpu.u_mips32_1x4.CPU_CORES[1].u_icache.g_bank[2].u_data_sram.g_256.u_sram/clk0
+---------------
+   2.11    2.44 latency
+           0.32 skew
+
+fall -> fall
+    min     max
+   0.00    0.00 source latency
+   2.24         network latency _713969_/CLK
+           2.48 network latency u_cpu.u_mips32_1x4.CPU_CORES[1].u_icache.g_bank[2].u_data_sram.g_256.u_sram/clk0
+---------------
+   2.24    2.48 latency
+           0.24 skew
+
+
+Design area 11084485 um^2 61% utilization.
+P 0.123205 _718274_/Q _716444_/D
+P 0.154558 _718274_/Q _716452_/D
+P 0.173614 _718454_/Q u_cpu.u_mips32_1x4.CPU_CORES[0].u_icache.g_bank[1].u_data_sram.g_256.u_sram/csb1
+P 0.177585 _718454_/Q u_cpu.u_mips32_1x4.CPU_CORES[0].u_icache.g_bank[1].u_data_sram.g_256.u_sram/addr1[0]
+P 0.191578 _718274_/Q _716445_/D
+CTSDONE
+RC 0

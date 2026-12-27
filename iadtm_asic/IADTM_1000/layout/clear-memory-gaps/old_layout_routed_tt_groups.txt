@@ -1,0 +1,16 @@
+ 10.67     51 C.u_cpu.ex_cp1_adr -> C.u_icache.g_bank.u_data_sram.g_256.u_sram/addr1
+ 10.33      6 u_axim_uart_1.r_oversampling_mode -> u_axim_uart_1.u_AXIM_UART_TimingGenerator.r_gap
+ 10.29     38 C.u_cpu.ex_mem_op_code -> C.u_cpu.u_data_memory.ll_addr_r
+ 10.25     92 C.u_cpu.ex_mem_op_code -> C.u_cpu.u_data_memory.load_data_r
+ 10.21    213 C.u_cpu.ex_cp1_adr -> C.u_cpu.u_instruction_memory._0106_
+ 10.19     63 C.u_cpu.ex_cp1_adr -> C.u_cpu.u_instruction_memory.line_data_r
+ 10.16      2 C.u_cpu.ex_in_delay_slot -> C.u_cpu.g_cp0.u_coprocessor_0.r_cp0
+ 10.16   1007 C.u_cpu.ex_fp_cond -> C.u_cpu.u_coprocessor_1.fpr
+ 10.14     23 C.u_cpu.ex_cp1_adr -> C.u_cpu.im_line_base2
+ 10.12      1 C.u_cpu.ex_cp1_adr -> C.u_icache.u_tag_sram.g_256.u_sram/addr1
+ 10.11      8 C.u_cpu.ex_cp1_adr -> C.u_cpu.im_line_base
+ 10.11      7 C.u_cpu.ex_cp1_adr -> C.u_cpu.ex_c_dat
+ 10.11     13 C.u_cpu.ex_mem_op_code -> C.u_cpu.ex_c_dat
+ 10.06      1 C.u_cpu.ex_cp1_adr -> C.u_cpu.u_instruction_memory.line_cacheable_r
+ 10.06      1 C.u_cpu.ex_mem_op_code -> C.u_icache.g_bank.u_data_sram.g_256.u_sram/addr1
+ 10.04     16 C.u_cpu.ex_mem_op_code -> C.u_dcache.g_cache.valid_r

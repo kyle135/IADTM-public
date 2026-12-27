@@ -1,0 +1,84 @@
+[INFO ORD-0030] Using 4 thread(s).
+[WARNING STA-1140] /root/asic/pl/lib/sky130_sram_1kbyte_1rw1r_32x256_8_TT_1p8V_25C.lib line 1, library sky130_sram_1kbyte_1rw1r_32x256_8_TT_1p8V_25C_lib already exists.
+[WARNING STA-1140] /root/asic/pl/lib/sky130_sram_2kbyte_1rw1r_32x512_8_TT_1p8V_25C.lib line 1, library sky130_sram_2kbyte_1rw1r_32x512_8_TT_1p8V_25C_lib already exists.
+==== cp0_fetch from 1468 to 76
+START u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.g_cp0.u_coprocessor_0.r_cp0[341] END u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.g_mmu.u_immu.vaddr[18] slack 0.162487
+0.45 _493770_/Y n=1 +cp0:341
+0.88 place119053/X n=1 +
+1.49 place119052/X n=1 +
+1.74 max_cap137931/X n=1 +
+1.78 _658408_/Y n=2 +u_cpu.g_mmu.u_immu.tlb_asid
+2.42 _658412_/X n=4 +cp0:339 cp0:340
+3.00 _658413_/X n=6 +cp0:337 cp0:342
+3.30 _658415_/Y n=10 +cp0:335 cp0:336 cp0:338 u_cpu.g_mmu.u_dmmu.tlb_g
+3.50 place108416/X n=10 +
+3.71 place108415/X n=10 +
+4.11 _658475_/X n=24 +u_cpu.g_mmu.u_dmmu.tlb_valid u_cpu.g_mmu.u_dmmu.tlb_vpn2 u_cpu.g_mmu.u_immu._0078_ u_cpu.g_mmu.u_immu._1728_ u_cpu.g_mmu.u_immu._1730_ u_cpu.g_mmu.u_immu._1732_ u_cpu.g_mmu.u_immu._1734_ u_cpu.g_mmu.u_immu._1736_ u_cpu.g_mmu.u_immu._1738_ u_cpu.g_mmu.u_immu._17
+4.32 _658476_/X n=27 +u_cpu.g_mmu.u_immu._0506_ u_cpu.g_mmu.u_immu.tlb_v0 u_cpu.g_mmu.u_immu.tlb_v1
+4.42 _659167_/X n=90 +u_cpu.g_mmu.u_immu._1476_ u_cpu.g_mmu.u_immu._1478_ u_cpu.g_mmu.u_immu._1480_ u_cpu.g_mmu.u_immu._1482_ u_cpu.g_mmu.u_immu._1484_ u_cpu.g_mmu.u_immu._1486_ u_cpu.g_mmu.u_immu._1488_ u_cpu.g_mmu.u_immu._1490_ u_cpu.g_mmu.u_immu._1492_ u_cpu.g_mmu.u_immu._1512_ u
+4.46 _659168_/Y n=162 +u_cpu.g_mmu.u_immu._1458_ u_cpu.g_mmu.u_immu._1460_ u_cpu.g_mmu.u_immu._1462_ u_cpu.g_mmu.u_immu._1464_ u_cpu.g_mmu.u_immu._1466_ u_cpu.g_mmu.u_immu._1468_ u_cpu.g_mmu.u_immu._1470_ u_cpu.g_mmu.u_immu._1472_ u_cpu.g_mmu.u_immu._1474_ u_cpu.g_mmu.u_immu._1494_ u
+4.59 place98760/X n=162 +
+5.26 _340224_/Y n=163 +u_cpu.cp0_status_erl
+5.66 place98710/X n=163 +
+6.14 _341090_/X n=165 +u_cpu.g_mmu.u_immu.tlb_pfn0 u_cpu.g_mmu.u_immu.tlb_pfn1
+6.36 _341091_/Y n=168 +cp0:274 cp0:275 u_cpu.g_cp0.u_coprocessor_0._1547_
+6.63 place97302/X n=168 +
+6.81 _386365_/Y n=171 +u_cpu.im_line_base u_cpu.im_line_base2 u_cpu.u_instruction_memory.fb_r
+7.26 _386381_/X n=174 +u_cpu.g_mmu.u_immu._1378_ u_cpu.u_instruction_memory.line_poison_r u_cpu.u_instruction_memory.state_r
+7.85 _386383_/X n=174 +
+8.31 _386384_/X n=296 +cp0:104 cp0:215 cp0:216 cp0:229 cp0:279 cp0:280 cp0:281 cp0:282 cp0:285 cp0:286 cp0:591 cp0:592 cp0:593 cp0:594 cp0:61 cp0:623 cp0:624 cp0:625 cp0:626 u_cpu._00135_ u_cpu._00186_ u_cpu._00415_ u_cpu._00420_ u_cpu._00634_ u_cpu._00637_ u_cpu._00659_ u_cpu._00663
+8.76 _425168_/X n=305 +cp0:22 cp0:23 cp0:24 u_cpu.g_mmu.u_immu.tlb_c0 u_cpu.g_mmu.u_immu.tlb_c1 u_cpu.u_instruction_memory.line_cacheable_r u_cpu.u_instruction_memory.line_once_r u_cpu.u_instruction_memory.line_single_r u_cpu.u_instruction_memory.line_valid_r
+8.90 _425169_/Y n=305 +
+9.10 place76571/X n=305 +
+9.46 _493771_/X n=318 +cp0:129 cp0:155 cp0:156 cp0:157 cp0:158 cp0:159 cp0:160 cp0:161 cp0:193 cp0:230 u_cpu.ex_ifault_refill u_cpu.g_cp0.u_coprocessor_0._0077_ u_cpu.g_cp0.u_coprocessor_0._1600_
+==== watch_dmem from 128 to 128
+START u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.cp0_watchlo[18] END u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_data_memory.load_data_r[24] slack -0.680825
+0.64 _496703_/X n=2 +u_cpu.cp0_watchlo u_cpu.ex_mem_address
+1.18 _502258_/X n=2 +
+1.60 _503369_/X n=2 +
+2.12 _504480_/X n=14 +cp0:335 cp0:336 cp0:337 cp0:338 cp0:339 cp0:340 cp0:341 cp0:342 u_cpu._00790_ u_cpu.cp0_watchhi u_cpu.ex_mem_read u_cpu.ex_mem_write
+2.33 _577814_/Y n=16 +u_cpu.ex_cpu_unusable u_cpu.ex_pc
+2.44 _578925_/Y n=18 +u_cpu.cp0_status_erl u_cpu.g_cp0.u_coprocessor_0._1547_
+2.67 _582258_/X n=22 +u_cpu.ex_mem_op_code u_cpu.g_mmu.g_address_pipe.r_d_all u_cpu.r_xl_sc u_cpu.r_xl_v
+2.73 _484425_/Y n=24 +u_cpu.u_data_memory.ll_match_r u_cpu.u_data_memory.ll_valid_r
+3.22 _484436_/X n=26 +u_cpu.g_mmu.d_all u_cpu.u_data_memory.holdoff_accept_r
+3.43 _498792_/Y n=27 +u_cpu.u_data_memory.state_r
+3.60 place98159/X n=27 +
+3.67 _498903_/Y n=28 +u_cpu.sb_done_addr
+3.97 _498971_/X n=28 +
+4.11 _498993_/Y n=30 +u_cpu.u_data_memory.cacheable_r u_cpu.u_data_memory.is_write_r
+4.24 _499004_/Y n=31 +u_dcache._0000_
+4.45 place93961/X n=31 +
+4.56 rebuffer139536/X n=31 +
+4.91 _500704_/X n=32 +u_dcache.g_cache.r_tag
+5.29 _500737_/X n=33 +u_cpu.u_mips32_1x4.u_d_arbiter.grant
+5.38 _500748_/Y n=33 +
+5.55 _500759_/X n=33 +
+5.59 _500770_/Y n=33 +
+6.05 _500937_/X n=33 +
+6.61 _504281_/X n=36 +u_cpu.u_mips32_1x4.u_d_arbiter._126_ u_dcache._0081_ u_dcache._0162_
+6.70 _504292_/Y n=36 +
+6.73 _504303_/Y n=36 +
+6.79 _504314_/Y n=36 +
+6.93 _630174_/X n=56 +g_axil.u_axim_to_axil._001_ g_axil.u_axim_to_axil._033_ g_axil.u_axim_to_axil.i_m_axi_rresp g_axil.u_axim_to_axil.i_m_axi_rvalid g_axil.u_axim_to_axil.o_s_axi_bid g_axil.u_axim_to_axil.o_s_axi_bresp g_axil.u_axim_to_axil.o_s_axi_rid u_ahb_to_axim._000_ u_ahb_to
+6.99 _630177_/Y n=57 +u_cpu.u_mips32_1x4.u_irq_ctrl.r_ext_dphase
+7.07 _630178_/Y n=57 +
+7.24 place82492/X n=57 +
+7.44 place82490/X n=57 +
+7.66 max_cap137323/X n=57 +
+7.85 rebuffer139442/X n=57 +
+8.00 rebuffer139520/X n=57 +
+8.07 _385872_/Y n=83 +{} g_axil.u_axim_to_axil.i_m_axi_rdata o_gpio o_gpio_oe u_ahb_to_axim.rdata_q u_cpu.d_HRDATA u_cpu.u_boot_rom.addr_r u_cpu.u_decoder._20_ u_cpu.u_mips32_1x4.u_irq_ctrl.c_reg_idx u_cpu.u_mips32_1x4.u_irq_ctrl.c_start_idx u_cpu.u_mips32_1x4.u_irq_ctrl.r_adr u_cpu
+8.37 place82391/X n=83 +
+9.07 place82390/X n=83 +
+9.27 _479155_/Y n=85 +u_cpu.u_mips32_1x4.u_d_arbiter._314_ u_cpu.u_mips32_1x4.u_d_arbiter.data_owner
+9.41 place82094/X n=85 +
+9.61 _479158_/X n=90 +u_dcache._0010_ u_dcache._0069_ u_dcache.g_cache.fill_word_r u_dcache.g_cache.r_word u_dcache.g_cache.word_r
+9.68 _479165_/Y n=91 +u_cpu.u_mips32_1x4.u_irq_ctrl.r_start_pc
+9.75 _479166_/Y n=91 +
+9.95 _479167_/X n=91 +
+9.99 _479168_/Y n=91 +
+10.09 _479169_/Y n=92 +u_cpu.u_data_memory.op_r
+10.19 _479170_/X n=93 +u_cpu.u_data_memory.reg_data_r
+10.36 _479173_/X n=108 +net134718 net134725 net67336 net67339 net67344 net67348 net67349 net67351 u_cpu.u_data_memory.load_data_r u_cpu.u_mips32_1x4.u_irq_ctrl._031_ u_dcache._0064_ u_dcache._0190_ u_dcache.g_cache.fill_beat_r u_dcache.g_cache.match_r u_dcache.g_cache.valid_r
+TRDONE

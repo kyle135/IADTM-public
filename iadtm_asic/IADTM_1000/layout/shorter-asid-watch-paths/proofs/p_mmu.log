@@ -1,0 +1,1121 @@
+
+ /----------------------------------------------------------------------------\
+ |  yosys -- Yosys Open SYnthesis Suite                                       |
+ |  Copyright (C) 2012 - 2026  Claire Xenia Wolf <claire@yosyshq.com>         |
+ |  Distributed under an ISC-like license, type "license" to see terms        |
+ \----------------------------------------------------------------------------/
+ Yosys 0.72+post (git sha1 v0.72, Release, GNU /nix/store/2kc8y3acq22x2s36q52haxkagvvkj8ag-gcc-wrapper-16.2.0/bin/g++ 16.2.0)
+
+-- Executing script file `p_mmu.ys' --
+
+1. Executing SLANG frontend.
+Top level design units:
+    w_mmu
+
+w_mmu.sv:3: Warning: output port 'paddr' has no connection [-Wunconnected-output-port]
+  memory_management_unit #(.N(16),.SMALL_PAGES(0),.WRITE_PIPE(1),.ASID_PIPE(1)) u(.i_clk(clk),.i_rst_n(rst_n),.vaddr(va),.vaddr_valid(1'b1),.is_store(st),.i_erl(erl),.i_kseg0_cacheable(k0),.i_user(user),.asid(ehi[7:0]),.i_asid_we(awe),.i_asid_d(ehi_d[7:0]),.i_esp(1'b0),.tlb_re(re),.tlb_probe(pr),.tlb_we(twe),.tlb_index(idx),.tlb_entry_hi(ehi),.tlb_entry_lo0(lo0),.tlb_entry_lo1(lo1),.tlb_page_mask(pm),.f_ok(ok));
+                                                                                ^
+w_mmu.sv:3: Warning: output port 'paddr_valid' has no connection [-Wunconnected-output-port]
+  memory_management_unit #(.N(16),.SMALL_PAGES(0),.WRITE_PIPE(1),.ASID_PIPE(1)) u(.i_clk(clk),.i_rst_n(rst_n),.vaddr(va),.vaddr_valid(1'b1),.is_store(st),.i_erl(erl),.i_kseg0_cacheable(k0),.i_user(user),.asid(ehi[7:0]),.i_asid_we(awe),.i_asid_d(ehi_d[7:0]),.i_esp(1'b0),.tlb_re(re),.tlb_probe(pr),.tlb_we(twe),.tlb_index(idx),.tlb_entry_hi(ehi),.tlb_entry_lo0(lo0),.tlb_entry_lo1(lo1),.tlb_page_mask(pm),.f_ok(ok));
+                                                                                ^
+w_mmu.sv:3: Warning: output port 'paddr_cacheable' has no connection [-Wunconnected-output-port]
+  memory_management_unit #(.N(16),.SMALL_PAGES(0),.WRITE_PIPE(1),.ASID_PIPE(1)) u(.i_clk(clk),.i_rst_n(rst_n),.vaddr(va),.vaddr_valid(1'b1),.is_store(st),.i_erl(erl),.i_kseg0_cacheable(k0),.i_user(user),.asid(ehi[7:0]),.i_asid_we(awe),.i_asid_d(ehi_d[7:0]),.i_esp(1'b0),.tlb_re(re),.tlb_probe(pr),.tlb_we(twe),.tlb_index(idx),.tlb_entry_hi(ehi),.tlb_entry_lo0(lo0),.tlb_entry_lo1(lo1),.tlb_page_mask(pm),.f_ok(ok));
+                                                                                ^
+w_mmu.sv:3: Warning: output port 'addr_error' has no connection [-Wunconnected-output-port]
+  memory_management_unit #(.N(16),.SMALL_PAGES(0),.WRITE_PIPE(1),.ASID_PIPE(1)) u(.i_clk(clk),.i_rst_n(rst_n),.vaddr(va),.vaddr_valid(1'b1),.is_store(st),.i_erl(erl),.i_kseg0_cacheable(k0),.i_user(user),.asid(ehi[7:0]),.i_asid_we(awe),.i_asid_d(ehi_d[7:0]),.i_esp(1'b0),.tlb_re(re),.tlb_probe(pr),.tlb_we(twe),.tlb_index(idx),.tlb_entry_hi(ehi),.tlb_entry_lo0(lo0),.tlb_entry_lo1(lo1),.tlb_page_mask(pm),.f_ok(ok));
+                                                                                ^
+w_mmu.sv:3: Warning: output port 'tlb_miss' has no connection [-Wunconnected-output-port]
+  memory_management_unit #(.N(16),.SMALL_PAGES(0),.WRITE_PIPE(1),.ASID_PIPE(1)) u(.i_clk(clk),.i_rst_n(rst_n),.vaddr(va),.vaddr_valid(1'b1),.is_store(st),.i_erl(erl),.i_kseg0_cacheable(k0),.i_user(user),.asid(ehi[7:0]),.i_asid_we(awe),.i_asid_d(ehi_d[7:0]),.i_esp(1'b0),.tlb_re(re),.tlb_probe(pr),.tlb_we(twe),.tlb_index(idx),.tlb_entry_hi(ehi),.tlb_entry_lo0(lo0),.tlb_entry_lo1(lo1),.tlb_page_mask(pm),.f_ok(ok));
+                                                                                ^
+w_mmu.sv:3: Warning: output port 'tlb_invalid' has no connection [-Wunconnected-output-port]
+  memory_management_unit #(.N(16),.SMALL_PAGES(0),.WRITE_PIPE(1),.ASID_PIPE(1)) u(.i_clk(clk),.i_rst_n(rst_n),.vaddr(va),.vaddr_valid(1'b1),.is_store(st),.i_erl(erl),.i_kseg0_cacheable(k0),.i_user(user),.asid(ehi[7:0]),.i_asid_we(awe),.i_asid_d(ehi_d[7:0]),.i_esp(1'b0),.tlb_re(re),.tlb_probe(pr),.tlb_we(twe),.tlb_index(idx),.tlb_entry_hi(ehi),.tlb_entry_lo0(lo0),.tlb_entry_lo1(lo1),.tlb_page_mask(pm),.f_ok(ok));
+                                                                                ^
+w_mmu.sv:3: Warning: output port 'tlb_modified' has no connection [-Wunconnected-output-port]
+  memory_management_unit #(.N(16),.SMALL_PAGES(0),.WRITE_PIPE(1),.ASID_PIPE(1)) u(.i_clk(clk),.i_rst_n(rst_n),.vaddr(va),.vaddr_valid(1'b1),.is_store(st),.i_erl(erl),.i_kseg0_cacheable(k0),.i_user(user),.asid(ehi[7:0]),.i_asid_we(awe),.i_asid_d(ehi_d[7:0]),.i_esp(1'b0),.tlb_re(re),.tlb_probe(pr),.tlb_we(twe),.tlb_index(idx),.tlb_entry_hi(ehi),.tlb_entry_lo0(lo0),.tlb_entry_lo1(lo1),.tlb_page_mask(pm),.f_ok(ok));
+                                                                                ^
+w_mmu.sv:3: Warning: output port 'tlb_read_entry_hi' has no connection [-Wunconnected-output-port]
+  memory_management_unit #(.N(16),.SMALL_PAGES(0),.WRITE_PIPE(1),.ASID_PIPE(1)) u(.i_clk(clk),.i_rst_n(rst_n),.vaddr(va),.vaddr_valid(1'b1),.is_store(st),.i_erl(erl),.i_kseg0_cacheable(k0),.i_user(user),.asid(ehi[7:0]),.i_asid_we(awe),.i_asid_d(ehi_d[7:0]),.i_esp(1'b0),.tlb_re(re),.tlb_probe(pr),.tlb_we(twe),.tlb_index(idx),.tlb_entry_hi(ehi),.tlb_entry_lo0(lo0),.tlb_entry_lo1(lo1),.tlb_page_mask(pm),.f_ok(ok));
+                                                                                ^
+w_mmu.sv:3: Warning: output port 'tlb_read_entry_lo0' has no connection [-Wunconnected-output-port]
+  memory_management_unit #(.N(16),.SMALL_PAGES(0),.WRITE_PIPE(1),.ASID_PIPE(1)) u(.i_clk(clk),.i_rst_n(rst_n),.vaddr(va),.vaddr_valid(1'b1),.is_store(st),.i_erl(erl),.i_kseg0_cacheable(k0),.i_user(user),.asid(ehi[7:0]),.i_asid_we(awe),.i_asid_d(ehi_d[7:0]),.i_esp(1'b0),.tlb_re(re),.tlb_probe(pr),.tlb_we(twe),.tlb_index(idx),.tlb_entry_hi(ehi),.tlb_entry_lo0(lo0),.tlb_entry_lo1(lo1),.tlb_page_mask(pm),.f_ok(ok));
+                                                                                ^
+w_mmu.sv:3: Warning: output port 'tlb_read_entry_lo1' has no connection [-Wunconnected-output-port]
+  memory_management_unit #(.N(16),.SMALL_PAGES(0),.WRITE_PIPE(1),.ASID_PIPE(1)) u(.i_clk(clk),.i_rst_n(rst_n),.vaddr(va),.vaddr_valid(1'b1),.is_store(st),.i_erl(erl),.i_kseg0_cacheable(k0),.i_user(user),.asid(ehi[7:0]),.i_asid_we(awe),.i_asid_d(ehi_d[7:0]),.i_esp(1'b0),.tlb_re(re),.tlb_probe(pr),.tlb_we(twe),.tlb_index(idx),.tlb_entry_hi(ehi),.tlb_entry_lo0(lo0),.tlb_entry_lo1(lo1),.tlb_page_mask(pm),.f_ok(ok));
+                                                                                ^
+w_mmu.sv:3: Warning: output port 'tlb_read_page_mask' has no connection [-Wunconnected-output-port]
+  memory_management_unit #(.N(16),.SMALL_PAGES(0),.WRITE_PIPE(1),.ASID_PIPE(1)) u(.i_clk(clk),.i_rst_n(rst_n),.vaddr(va),.vaddr_valid(1'b1),.is_store(st),.i_erl(erl),.i_kseg0_cacheable(k0),.i_user(user),.asid(ehi[7:0]),.i_asid_we(awe),.i_asid_d(ehi_d[7:0]),.i_esp(1'b0),.tlb_re(re),.tlb_probe(pr),.tlb_we(twe),.tlb_index(idx),.tlb_entry_hi(ehi),.tlb_entry_lo0(lo0),.tlb_entry_lo1(lo1),.tlb_page_mask(pm),.f_ok(ok));
+                                                                                ^
+w_mmu.sv:3: Warning: output port 'tlb_probe_hit' has no connection [-Wunconnected-output-port]
+  memory_management_unit #(.N(16),.SMALL_PAGES(0),.WRITE_PIPE(1),.ASID_PIPE(1)) u(.i_clk(clk),.i_rst_n(rst_n),.vaddr(va),.vaddr_valid(1'b1),.is_store(st),.i_erl(erl),.i_kseg0_cacheable(k0),.i_user(user),.asid(ehi[7:0]),.i_asid_we(awe),.i_asid_d(ehi_d[7:0]),.i_esp(1'b0),.tlb_re(re),.tlb_probe(pr),.tlb_we(twe),.tlb_index(idx),.tlb_entry_hi(ehi),.tlb_entry_lo0(lo0),.tlb_entry_lo1(lo1),.tlb_page_mask(pm),.f_ok(ok));
+                                                                                ^
+w_mmu.sv:3: Warning: output port 'tlb_probe_index' has no connection [-Wunconnected-output-port]
+  memory_management_unit #(.N(16),.SMALL_PAGES(0),.WRITE_PIPE(1),.ASID_PIPE(1)) u(.i_clk(clk),.i_rst_n(rst_n),.vaddr(va),.vaddr_valid(1'b1),.is_store(st),.i_erl(erl),.i_kseg0_cacheable(k0),.i_user(user),.asid(ehi[7:0]),.i_asid_we(awe),.i_asid_d(ehi_d[7:0]),.i_esp(1'b0),.tlb_re(re),.tlb_probe(pr),.tlb_we(twe),.tlb_index(idx),.tlb_entry_hi(ehi),.tlb_entry_lo0(lo0),.tlb_entry_lo1(lo1),.tlb_page_mask(pm),.f_ok(ok));
+                                                                                ^
+w_mmu.sv:3: Warning: output port 'o_tlb_wdup' has no connection [-Wunconnected-output-port]
+  memory_management_unit #(.N(16),.SMALL_PAGES(0),.WRITE_PIPE(1),.ASID_PIPE(1)) u(.i_clk(clk),.i_rst_n(rst_n),.vaddr(va),.vaddr_valid(1'b1),.is_store(st),.i_erl(erl),.i_kseg0_cacheable(k0),.i_user(user),.asid(ehi[7:0]),.i_asid_we(awe),.i_asid_d(ehi_d[7:0]),.i_esp(1'b0),.tlb_re(re),.tlb_probe(pr),.tlb_we(twe),.tlb_index(idx),.tlb_entry_hi(ehi),.tlb_entry_lo0(lo0),.tlb_entry_lo1(lo1),.tlb_page_mask(pm),.f_ok(ok));
+                                                                                ^
+
+Build succeeded: 0 errors, 14 warnings
+
+1.1. Executing PROC_CLEAN pass (remove empty switches from decision trees).
+Found and cleaned up 1 empty switch in `\w_mmu.$1206'.
+Found and cleaned up 1 empty switch in `\w_mmu.$1102'.
+Found and cleaned up 1 empty switch in `\w_mmu.$1020'.
+Removing empty process `w_mmu.$1018'.
+Found and cleaned up 1 empty switch in `\w_mmu.$584'.
+Found and cleaned up 1 empty switch in `\w_mmu.$528'.
+Removing empty process `w_mmu.$526'.
+Removing empty process `w_mmu.$519'.
+Found and cleaned up 1 empty switch in `\w_mmu.$20'.
+Removing empty process `w_mmu.$13'.
+Removing empty process `w_mmu.$11'.
+Found and cleaned up 1 empty switch in `\w_mmu.$0'.
+Cleaned up 7 empty switches.
+<suppressed ~101 debug messages>
+
+1.2. Executing PROC_RMDEAD pass (remove dead branches from decision trees).
+Marked 13 switch rules as full_case in process $528 in module w_mmu.
+Marked 15 switch rules as full_case in process $1020 in module w_mmu.
+Marked 143 switch rules as full_case in process $20 in module w_mmu.
+Marked 47 switch rules as full_case in process $1206 in module w_mmu.
+Marked 32 switch rules as full_case in process $584 in module w_mmu.
+Removed a total of 0 dead cases.
+
+1.3. Executing PROC_PRUNE pass (remove redundant assignments in processes).
+Removed 19 redundant assignments.
+Promoted 0 assignments to connections.
+
+1.4. Executing PROC_INIT pass (extract init attributes).
+
+1.5. Executing PROC_ROM pass (convert switches to ROMs).
+Converted 0 switches.
+<suppressed ~461 debug messages>
+
+1.6. Executing PROC_MUX pass (convert decision trees to multiplexers).
+Creating decoders for process `\w_mmu.$528'.
+     1/43: $u.paddr$563 [31]
+     2/43: $u.paddr_cacheable$544
+     3/43: $u.paddr_valid$543
+     4/43: $u.paddr$542
+     5/43: $u.tlb_modified$550
+     6/43: $u.tlb_invalid$549
+     7/43: $u.paddr_cacheable$548
+     8/43: $u.paddr_valid$547
+     9/43: $u.paddr$546
+    10/43: $u.tlb_modified$556
+    11/43: $u.tlb_invalid$555
+    12/43: $u.tlb_miss$554
+    13/43: $u.paddr_cacheable$553
+    14/43: $u.paddr_valid$552
+    15/43: $u.paddr$551
+    16/43: $u.paddr_valid$558
+    17/43: $u.paddr$557
+    18/43: $u.tlb_modified$562
+    19/43: $u.tlb_invalid$561
+    20/43: $u.tlb_miss$560
+    21/43: $u.paddr_cacheable$559
+    22/43: $u.paddr_valid$564
+    23/43: $u.paddr$563 [30:29]
+    24/43: $u.paddr$563 [28:0]
+    25/43: $u.tlb_modified$568
+    26/43: $u.tlb_invalid$567
+    27/43: $u.tlb_miss$566
+    28/43: $u.paddr_cacheable$565
+    29/43: $u.tlb_modified$545
+    30/43: $u.tlb_modified$575
+    31/43: $u.tlb_invalid$574
+    32/43: $u.tlb_miss$573
+    33/43: $u.addr_error$572
+    34/43: $u.paddr_cacheable$571
+    35/43: $u.paddr_valid$570
+    36/43: $u.paddr$569
+    37/43: $u.tlb_modified$582
+    38/43: $u.tlb_invalid$581
+    39/43: $u.tlb_miss$580
+    40/43: $u.addr_error$579
+    41/43: $u.paddr_cacheable$578
+    42/43: $u.paddr_valid$577
+    43/43: $u.paddr$576
+Creating decoders for process `\w_mmu.$1102'.
+     1/13: $u.tlb_valid$1205
+     2/13: $u.tlb_v1$1204
+     3/13: $u.tlb_d1$1203
+     4/13: $u.tlb_c1$1202
+     5/13: $u.tlb_pfn1$1201
+     6/13: $u.tlb_v0$1200
+     7/13: $u.tlb_d0$1199
+     8/13: $u.tlb_c0$1198
+     9/13: $u.tlb_pfn0$1197
+    10/13: $u.tlb_g$1196
+    11/13: $u.tlb_asid$1195
+    12/13: $u.tlb_mask$1194
+    13/13: $u.tlb_vpn2$1193
+Creating decoders for process `\w_mmu.$1020'.
+     1/16: $u.o_tlb_wdup$1100
+     2/16: $u.o_tlb_wdup$1095
+     3/16: $u.o_tlb_wdup$1090
+     4/16: $u.o_tlb_wdup$1085
+     5/16: $u.o_tlb_wdup$1080
+     6/16: $u.o_tlb_wdup$1075
+     7/16: $u.o_tlb_wdup$1070
+     8/16: $u.o_tlb_wdup$1065
+     9/16: $u.o_tlb_wdup$1060
+    10/16: $u.o_tlb_wdup$1055
+    11/16: $u.o_tlb_wdup$1050
+    12/16: $u.o_tlb_wdup$1045
+    13/16: $u.o_tlb_wdup$1040
+    14/16: $u.o_tlb_wdup$1035
+    15/16: $u.o_tlb_wdup$1030
+    16/16: $u.o_tlb_wdup$1025
+Creating decoders for process `\w_mmu.$20'.
+     1/144: $u.odd_select.odd_select$502
+     2/144: $u.odd_select.odd_select$501
+     3/144: $u.odd_select.odd_select$500
+     4/144: $u.odd_select.odd_select$499
+     5/144: $u.odd_select.odd_select$498
+     6/144: $u.odd_select.odd_select$497
+     7/144: $u.odd_select.odd_select$496
+     8/144: $u.odd_select.odd_select$495
+     9/144: $u.odd_select.odd_select$494
+    10/144: $u.odd_select.odd_select$471
+    11/144: $u.odd_select.odd_select$470
+    12/144: $u.odd_select.odd_select$469
+    13/144: $u.odd_select.odd_select$468
+    14/144: $u.odd_select.odd_select$467
+    15/144: $u.odd_select.odd_select$466
+    16/144: $u.odd_select.odd_select$465
+    17/144: $u.odd_select.odd_select$464
+    18/144: $u.odd_select.odd_select$463
+    19/144: $u.odd_select.odd_select$440
+    20/144: $u.odd_select.odd_select$439
+    21/144: $u.odd_select.odd_select$438
+    22/144: $u.odd_select.odd_select$437
+    23/144: $u.odd_select.odd_select$436
+    24/144: $u.odd_select.odd_select$435
+    25/144: $u.odd_select.odd_select$434
+    26/144: $u.odd_select.odd_select$433
+    27/144: $u.odd_select.odd_select$432
+    28/144: $u.odd_select.odd_select$409
+    29/144: $u.odd_select.odd_select$408
+    30/144: $u.odd_select.odd_select$407
+    31/144: $u.odd_select.odd_select$406
+    32/144: $u.odd_select.odd_select$405
+    33/144: $u.odd_select.odd_select$404
+    34/144: $u.odd_select.odd_select$403
+    35/144: $u.odd_select.odd_select$402
+    36/144: $u.odd_select.odd_select$401
+    37/144: $u.odd_select.odd_select$378
+    38/144: $u.odd_select.odd_select$377
+    39/144: $u.odd_select.odd_select$376
+    40/144: $u.odd_select.odd_select$375
+    41/144: $u.odd_select.odd_select$374
+    42/144: $u.odd_select.odd_select$373
+    43/144: $u.odd_select.odd_select$372
+    44/144: $u.odd_select.odd_select$371
+    45/144: $u.odd_select.odd_select$370
+    46/144: $u.odd_select.odd_select$347
+    47/144: $u.odd_select.odd_select$346
+    48/144: $u.odd_select.odd_select$345
+    49/144: $u.odd_select.odd_select$344
+    50/144: $u.odd_select.odd_select$343
+    51/144: $u.odd_select.odd_select$342
+    52/144: $u.odd_select.odd_select$341
+    53/144: $u.odd_select.odd_select$340
+    54/144: $u.odd_select.odd_select$339
+    55/144: $u.odd_select.odd_select$316
+    56/144: $u.odd_select.odd_select$315
+    57/144: $u.odd_select.odd_select$314
+    58/144: $u.odd_select.odd_select$313
+    59/144: $u.odd_select.odd_select$312
+    60/144: $u.odd_select.odd_select$311
+    61/144: $u.odd_select.odd_select$310
+    62/144: $u.odd_select.odd_select$309
+    63/144: $u.odd_select.odd_select$308
+    64/144: $u.odd_select.odd_select$285
+    65/144: $u.odd_select.odd_select$284
+    66/144: $u.odd_select.odd_select$283
+    67/144: $u.odd_select.odd_select$282
+    68/144: $u.odd_select.odd_select$281
+    69/144: $u.odd_select.odd_select$280
+    70/144: $u.odd_select.odd_select$279
+    71/144: $u.odd_select.odd_select$278
+    72/144: $u.odd_select.odd_select$277
+    73/144: $u.odd_select.odd_select$254
+    74/144: $u.odd_select.odd_select$253
+    75/144: $u.odd_select.odd_select$252
+    76/144: $u.odd_select.odd_select$251
+    77/144: $u.odd_select.odd_select$250
+    78/144: $u.odd_select.odd_select$249
+    79/144: $u.odd_select.odd_select$248
+    80/144: $u.odd_select.odd_select$247
+    81/144: $u.odd_select.odd_select$246
+    82/144: $u.odd_select.odd_select$223
+    83/144: $u.odd_select.odd_select$222
+    84/144: $u.odd_select.odd_select$221
+    85/144: $u.odd_select.odd_select$220
+    86/144: $u.odd_select.odd_select$219
+    87/144: $u.odd_select.odd_select$218
+    88/144: $u.odd_select.odd_select$217
+    89/144: $u.odd_select.odd_select$216
+    90/144: $u.odd_select.odd_select$215
+    91/144: $u.odd_select.odd_select$192
+    92/144: $u.odd_select.odd_select$191
+    93/144: $u.odd_select.odd_select$190
+    94/144: $u.odd_select.odd_select$189
+    95/144: $u.odd_select.odd_select$188
+    96/144: $u.odd_select.odd_select$187
+    97/144: $u.odd_select.odd_select$186
+    98/144: $u.odd_select.odd_select$185
+    99/144: $u.odd_select.odd_select$184
+   100/144: $u.odd_select.odd_select$161
+   101/144: $u.odd_select.odd_select$160
+   102/144: $u.odd_select.odd_select$159
+   103/144: $u.odd_select.odd_select$158
+   104/144: $u.odd_select.odd_select$157
+   105/144: $u.odd_select.odd_select$156
+   106/144: $u.odd_select.odd_select$155
+   107/144: $u.odd_select.odd_select$154
+   108/144: $u.odd_select.odd_select$153
+   109/144: $u.odd_select.odd_select$130
+   110/144: $u.odd_select.odd_select$129
+   111/144: $u.odd_select.odd_select$128
+   112/144: $u.odd_select.odd_select$127
+   113/144: $u.odd_select.odd_select$126
+   114/144: $u.odd_select.odd_select$125
+   115/144: $u.odd_select.odd_select$124
+   116/144: $u.odd_select.odd_select$123
+   117/144: $u.odd_select.odd_select$122
+   118/144: $u.odd_select.odd_select$99
+   119/144: $u.odd_select.odd_select$98
+   120/144: $u.odd_select.odd_select$97
+   121/144: $u.odd_select.odd_select$96
+   122/144: $u.odd_select.odd_select$95
+   123/144: $u.odd_select.odd_select$94
+   124/144: $u.odd_select.odd_select$93
+   125/144: $u.odd_select.odd_select$92
+   126/144: $u.odd_select.odd_select$91
+   127/144: $u.odd_select.odd_select$68
+   128/144: $u.odd_select.odd_select$67
+   129/144: $u.odd_select.odd_select$66
+   130/144: $u.odd_select.odd_select$65
+   131/144: $u.odd_select.odd_select$64
+   132/144: $u.odd_select.odd_select$63
+   133/144: $u.odd_select.odd_select$62
+   134/144: $u.odd_select.odd_select$61
+   135/144: $u.odd_select.odd_select$60
+   136/144: $u.odd_select.odd_select$37
+   137/144: $u.odd_select.odd_select$36
+   138/144: $u.odd_select.odd_select$35
+   139/144: $u.odd_select.odd_select$34
+   140/144: $u.odd_select.odd_select$33
+   141/144: $u.odd_select.odd_select$32
+   142/144: $u.odd_select.odd_select$31
+   143/144: $u.odd_select.odd_select$30
+   144/144: $u.odd_select.odd_select$29
+Creating decoders for process `\w_mmu.$1206'.
+     1/32: $u.g_asid_pipe.r_asid_ok[15]$1367
+     2/32: $u.g_asid_pipe.r_asid_ok[15]$1368
+     3/32: $u.g_asid_pipe.r_asid_ok[14]$1357
+     4/32: $u.g_asid_pipe.r_asid_ok[14]$1358
+     5/32: $u.g_asid_pipe.r_asid_ok[13]$1347
+     6/32: $u.g_asid_pipe.r_asid_ok[13]$1348
+     7/32: $u.g_asid_pipe.r_asid_ok[12]$1337
+     8/32: $u.g_asid_pipe.r_asid_ok[12]$1338
+     9/32: $u.g_asid_pipe.r_asid_ok[11]$1327
+    10/32: $u.g_asid_pipe.r_asid_ok[11]$1328
+    11/32: $u.g_asid_pipe.r_asid_ok[10]$1317
+    12/32: $u.g_asid_pipe.r_asid_ok[10]$1318
+    13/32: $u.g_asid_pipe.r_asid_ok[9]$1307
+    14/32: $u.g_asid_pipe.r_asid_ok[9]$1308
+    15/32: $u.g_asid_pipe.r_asid_ok[8]$1297
+    16/32: $u.g_asid_pipe.r_asid_ok[8]$1298
+    17/32: $u.g_asid_pipe.r_asid_ok[7]$1287
+    18/32: $u.g_asid_pipe.r_asid_ok[7]$1288
+    19/32: $u.g_asid_pipe.r_asid_ok[6]$1277
+    20/32: $u.g_asid_pipe.r_asid_ok[6]$1278
+    21/32: $u.g_asid_pipe.r_asid_ok[5]$1267
+    22/32: $u.g_asid_pipe.r_asid_ok[5]$1268
+    23/32: $u.g_asid_pipe.r_asid_ok[4]$1257
+    24/32: $u.g_asid_pipe.r_asid_ok[4]$1258
+    25/32: $u.g_asid_pipe.r_asid_ok[3]$1247
+    26/32: $u.g_asid_pipe.r_asid_ok[3]$1248
+    27/32: $u.g_asid_pipe.r_asid_ok[2]$1237
+    28/32: $u.g_asid_pipe.r_asid_ok[2]$1238
+    29/32: $u.g_asid_pipe.r_asid_ok[1]$1227
+    30/32: $u.g_asid_pipe.r_asid_ok[1]$1228
+    31/32: $u.g_asid_pipe.r_asid_ok[0]$1217
+    32/32: $u.g_asid_pipe.r_asid_ok[0]$1218
+Creating decoders for process `\w_mmu.$584'.
+     1/52: $u.w_overlap[15]$1016
+     2/52: $u.tlb_probe_index[3:0]$1005
+     3/52: $u.tlb_probe_hit$1004
+     4/52: $u.w_overlap[14]$994
+     5/52: $u.tlb_probe_index[3:0]$983
+     6/52: $u.tlb_probe_hit$982
+     7/52: $u.w_overlap[13]$972
+     8/52: $u.tlb_probe_index[3:0]$961
+     9/52: $u.tlb_probe_hit$960
+    10/52: $u.w_overlap[12]$950
+    11/52: $u.tlb_probe_index[3:0]$939
+    12/52: $u.tlb_probe_hit$938
+    13/52: $u.w_overlap[11]$928
+    14/52: $u.tlb_probe_index[3:0]$917
+    15/52: $u.tlb_probe_hit$916
+    16/52: $u.w_overlap[10]$906
+    17/52: $u.tlb_probe_index[3:0]$895
+    18/52: $u.tlb_probe_hit$894
+    19/52: $u.w_overlap[9]$884
+    20/52: $u.tlb_probe_index[3:0]$873
+    21/52: $u.tlb_probe_hit$872
+    22/52: $u.w_overlap[8]$862
+    23/52: $u.tlb_probe_index[3:0]$851
+    24/52: $u.tlb_probe_hit$850
+    25/52: $u.w_overlap[7]$840
+    26/52: $u.tlb_probe_index[2:0]$829
+    27/52: $u.tlb_probe_hit$828
+    28/52: $u.w_overlap[6]$818
+    29/52: $u.tlb_probe_index[2:0]$807
+    30/52: $u.tlb_probe_hit$806
+    31/52: $u.w_overlap[5]$796
+    32/52: $u.tlb_probe_index[2:0]$785
+    33/52: $u.tlb_probe_hit$784
+    34/52: $u.w_overlap[4]$774
+    35/52: $u.tlb_probe_index[2:0]$763
+    36/52: $u.tlb_probe_hit$762
+    37/52: $u.w_overlap[3]$752
+    38/52: $u.tlb_probe_index[1:0]$741
+    39/52: $u.tlb_probe_hit$740
+    40/52: $u.w_overlap[2]$730
+    41/52: $u.tlb_probe_index[1:0]$719
+    42/52: $u.tlb_probe_hit$718
+    43/52: $u.w_overlap[1]$708
+    44/52: $u.tlb_probe_index[0]$697
+    45/52: $u.tlb_probe_hit$696
+    46/52: $u.w_overlap[0]$686
+    47/52: $u.tlb_probe_hit$675
+    48/52: $u.tlb_read_page_mask[28:11]$665
+    49/52: $u.tlb_read_entry_lo1[27:0]$664
+    50/52: $u.tlb_read_entry_lo0[27:0]$663
+    51/52: $u.tlb_read_entry_hi[31:11]$662
+    52/52: $u.tlb_read_entry_hi[7:0]$661
+Creating decoders for process `\w_mmu.$0'.
+     1/1: $ehi$5
+
+1.7. Executing PROC_CLEAN pass (remove empty switches from decision trees).
+Found and cleaned up 13 empty switches in `\w_mmu.$528'.
+Removing empty process `w_mmu.$528'.
+Found and cleaned up 1 empty switch in `\w_mmu.$1102'.
+Removing empty process `w_mmu.$1102'.
+Found and cleaned up 31 empty switches in `\w_mmu.$1020'.
+Removing empty process `w_mmu.$1020'.
+Found and cleaned up 287 empty switches in `\w_mmu.$20'.
+Removing empty process `w_mmu.$20'.
+Found and cleaned up 63 empty switches in `\w_mmu.$1206'.
+Removing empty process `w_mmu.$1206'.
+Found and cleaned up 65 empty switches in `\w_mmu.$584'.
+Removing empty process `w_mmu.$584'.
+Found and cleaned up 1 empty switch in `\w_mmu.$0'.
+Removing empty process `w_mmu.$0'.
+Cleaned up 461 empty switches.
+
+1.8. Executing OPT_EXPR pass (perform const folding).
+Optimizing module w_mmu.
+<suppressed ~125 debug messages>
+
+2. Executing HIERARCHY pass (managing design hierarchy).
+
+2.1. Analyzing design hierarchy..
+Top module:  \w_mmu
+
+2.2. Analyzing design hierarchy..
+Top module:  \w_mmu
+Removed 0 unused modules.
+
+3. Executing PROC pass (convert processes to netlists).
+
+3.1. Executing PROC_CLEAN pass (remove empty switches from decision trees).
+Cleaned up 0 empty switches.
+
+3.2. Executing PROC_RMDEAD pass (remove dead branches from decision trees).
+Removed a total of 0 dead cases.
+
+3.3. Executing PROC_PRUNE pass (remove redundant assignments in processes).
+Removed 0 redundant assignments.
+Promoted 0 assignments to connections.
+
+3.4. Executing PROC_INIT pass (extract init attributes).
+
+3.5. Executing PROC_ARST pass (detect async resets in processes).
+
+3.6. Executing PROC_ROM pass (convert switches to ROMs).
+Converted 0 switches.
+
+3.7. Executing PROC_MUX pass (convert decision trees to multiplexers).
+
+3.8. Executing PROC_DLATCH pass (convert process syncs to latches).
+
+3.9. Executing PROC_DFF pass (convert process syncs to FFs).
+
+3.10. Executing PROC_MEMWR pass (convert process memory writes to cells).
+
+3.11. Executing PROC_CLEAN pass (remove empty switches from decision trees).
+Cleaned up 0 empty switches.
+
+3.12. Executing OPT_EXPR pass (perform const folding).
+Optimizing module w_mmu.
+
+4. Executing FLATTEN pass (flatten design).
+
+5. Executing OPT pass (performing simple optimizations).
+
+5.1. Executing OPT_EXPR pass (perform const folding).
+Optimizing module w_mmu.
+<suppressed ~979 debug messages>
+
+5.2. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\w_mmu'.
+Computing hashes of 1631 cells of `\w_mmu'.
+Finding duplicate cells in `\w_mmu'.
+Computing hashes of 1482 cells of `\w_mmu'.
+Finding duplicate cells in `\w_mmu'.
+Computing hashes of 1437 cells of `\w_mmu'.
+Finding duplicate cells in `\w_mmu'.
+Computing hashes of 1432 cells of `\w_mmu'.
+Finding duplicate cells in `\w_mmu'.
+<suppressed ~597 debug messages>
+Removed a total of 199 cells.
+
+5.3. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \w_mmu..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~488 debug messages>
+
+5.4. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \w_mmu.
+    New ctrl vector for $pmux cell $procmux$3: $auto$opt_reduce.cc:137:opt_pmux$1921
+    Consolidated identical input bits for $mux cell $1172:
+      Old ports: A=3'000, B=3'111, Y=$1172y
+      New ports: A=1'0, B=1'1, Y=$1172y [0]
+      New connections: $1172y [2:1] = { $1172y [0] $1172y [0] }
+    Consolidated identical input bits for $mux cell $1165:
+      Old ports: A=22'0000000000000000000000, B=22'1111111111111111111111, Y=$1165y
+      New ports: A=1'0, B=1'1, Y=$1165y [0]
+      New connections: $1165y [21:1] = { $1165y [0] $1165y [0] $1165y [0] $1165y [0] $1165y [0] $1165y [0] $1165y [0] $1165y [0] $1165y [0] $1165y [0] $1165y [0] $1165y [0] $1165y [0] $1165y [0] $1165y [0] $1165y [0] $1165y [0] $1165y [0] $1165y [0] $1165y [0] $1165y [0] }
+    Consolidated identical input bits for $mux cell $1145:
+      Old ports: A=3'000, B=3'111, Y=$1145y
+      New ports: A=1'0, B=1'1, Y=$1145y [0]
+      New connections: $1145y [2:1] = { $1145y [0] $1145y [0] }
+    Consolidated identical input bits for $mux cell $1138:
+      Old ports: A=22'0000000000000000000000, B=22'1111111111111111111111, Y=$1138y
+      New ports: A=1'0, B=1'1, Y=$1138y [0]
+      New connections: $1138y [21:1] = { $1138y [0] $1138y [0] $1138y [0] $1138y [0] $1138y [0] $1138y [0] $1138y [0] $1138y [0] $1138y [0] $1138y [0] $1138y [0] $1138y [0] $1138y [0] $1138y [0] $1138y [0] $1138y [0] $1138y [0] $1138y [0] $1138y [0] $1138y [0] $1138y [0] }
+    Consolidated identical input bits for $mux cell $1124:
+      Old ports: A=8'00000000, B=8'11111111, Y=$1124y
+      New ports: A=1'0, B=1'1, Y=$1124y [0]
+      New connections: $1124y [7:1] = { $1124y [0] $1124y [0] $1124y [0] $1124y [0] $1124y [0] $1124y [0] $1124y [0] }
+    Consolidated identical input bits for $mux cell $1117:
+      Old ports: A=9'000000000, B=9'111111111, Y=$1117y
+      New ports: A=1'0, B=1'1, Y=$1117y [0]
+      New connections: $1117y [8:1] = { $1117y [0] $1117y [0] $1117y [0] $1117y [0] $1117y [0] $1117y [0] $1117y [0] $1117y [0] }
+    Consolidated identical input bits for $mux cell $1110:
+      Old ports: A=21'000000000000000000000, B=21'111111111111111111111, Y=$1110y
+      New ports: A=1'0, B=1'1, Y=$1110y [0]
+      New connections: $1110y [20:1] = { $1110y [0] $1110y [0] $1110y [0] $1110y [0] $1110y [0] $1110y [0] $1110y [0] $1110y [0] $1110y [0] $1110y [0] $1110y [0] $1110y [0] $1110y [0] $1110y [0] $1110y [0] $1110y [0] $1110y [0] $1110y [0] $1110y [0] $1110y [0] }
+    New ctrl vector for $pmux cell $procmux$419: $auto$opt_reduce.cc:137:opt_pmux$1923
+    New ctrl vector for $pmux cell $procmux$408: $auto$opt_reduce.cc:137:opt_pmux$1925
+    New ctrl vector for $pmux cell $procmux$397: $auto$opt_reduce.cc:137:opt_pmux$1927
+    New ctrl vector for $pmux cell $procmux$386: $auto$opt_reduce.cc:137:opt_pmux$1929
+    New ctrl vector for $pmux cell $procmux$364: $auto$opt_reduce.cc:137:opt_pmux$1931
+  Optimizing cells in module \w_mmu.
+    Consolidated identical input bits for $demux cell $1173:
+      Old ports: A=$1172y, Y=$1173y
+      New ports: A=$1172y [0], Y={ $1173y [45] $1173y [42] $1173y [39] $1173y [36] $1173y [33] $1173y [30] $1173y [27] $1173y [24] $1173y [21] $1173y [18] $1173y [15] $1173y [12] $1173y [9] $1173y [6] $1173y [3] $1173y [0] }
+      New connections: { $1173y [47] $1173y [44] $1173y [41] $1173y [38] $1173y [35] $1173y [32] $1173y [29] $1173y [26] $1173y [23] $1173y [20] $1173y [17] $1173y [14] $1173y [11] $1173y [8] $1173y [5] $1173y [2] $1173y [46] $1173y [43] $1173y [40] $1173y [37] $1173y [34] $1173y [31] $1173y [28] $1173y [25] $1173y [22] $1173y [19] $1173y [16] $1173y [13] $1173y [10] $1173y [7] $1173y [4] $1173y [1] } = { $1173y [45] $1173y [42] $1173y [39] $1173y [36] $1173y [33] $1173y [30] $1173y [27] $1173y [24] $1173y [21] $1173y [18] $1173y [15] $1173y [12] $1173y [9] $1173y [6] $1173y [3] $1173y [0] $1173y [45] $1173y [42] $1173y [39] $1173y [36] $1173y [33] $1173y [30] $1173y [27] $1173y [24] $1173y [21] $1173y [18] $1173y [15] $1173y [12] $1173y [9] $1173y [6] $1173y [3] $1173y [0] }
+    Consolidated identical input bits for $demux cell $1166:
+      Old ports: A=$1165y, Y=$1166y
+      New ports: A=$1165y [0], Y={ $1166y [330] $1166y [308] $1166y [286] $1166y [264] $1166y [242] $1166y [220] $1166y [198] $1166y [176] $1166y [154] $1166y [132] $1166y [110] $1166y [88] $1166y [66] $1166y [44] $1166y [22] $1166y [0] }
+      New connections: { $1166y [351] $1166y [329] $1166y [307] $1166y [285] $1166y [263] $1166y [241] $1166y [219] $1166y [197] $1166y [175] $1166y [153] $1166y [131] $1166y [109] $1166y [87] $1166y [65] $1166y [43] $1166y [21] $1166y [350] $1166y [328] $1166y [306] $1166y [284] $1166y [262] $1166y [240] $1166y [218] $1166y [196] $1166y [174] $1166y [152] $1166y [130] $1166y [108] $1166y [86] $1166y [64] $1166y [42] $1166y [20] $1166y [349] $1166y [327] $1166y [305] $1166y [283] $1166y [261] $1166y [239] $1166y [217] $1166y [195] $1166y [173] $1166y [151] $1166y [129] $1166y [107] $1166y [85] $1166y [63] $1166y [41] $1166y [19] $1166y [348] $1166y [326] $1166y [304] $1166y [282] $1166y [260] $1166y [238] $1166y [216] $1166y [194] $1166y [172] $1166y [150] $1166y [128] $1166y [106] $1166y [84] $1166y [62] $1166y [40] $1166y [18] $1166y [347] $1166y [325] $1166y [303] $1166y [281] $1166y [259] $1166y [237] $1166y [215] $1166y [193] $1166y [171] $1166y [149] $1166y [127] $1166y [105] $1166y [83] $1166y [61] $1166y [39] $1166y [17] $1166y [346] $1166y [324] $1166y [302] $1166y [280] $1166y [258] $1166y [236] $1166y [214] $1166y [192] $1166y [170] $1166y [148] $1166y [126] $1166y [104] $1166y [82] $1166y [60] $1166y [38] $1166y [16] $1166y [345] $1166y [323] $1166y [301] $1166y [279] $1166y [257] $1166y [235] $1166y [213] $1166y [191] $1166y [169] $1166y [147] $1166y [125] $1166y [103] $1166y [81] $1166y [59] $1166y [37] $1166y [15] $1166y [344] $1166y [322] $1166y [300] $1166y [278] $1166y [256] $1166y [234] $1166y [212] $1166y [190] $1166y [168] $1166y [146] $1166y [124] $1166y [102] $1166y [80] $1166y [58] $1166y [36] $1166y [14] $1166y [343] $1166y [321] $1166y [299] $1166y [277] $1166y [255] $1166y [233] $1166y [211] $1166y [189] $1166y [167] $1166y [145] $1166y [123] $1166y [101] $1166y [79] $1166y [57] $1166y [35] $1166y [13] $1166y [342] $1166y [320] $1166y [298] $1166y [276] $1166y [254] $1166y [232] $1166y [210] $1166y [188] $1166y [166] $1166y [144] $1166y [122] $1166y [100] $1166y [78] $1166y [56] $1166y [34] $1166y [12] $1166y [341] $1166y [319] $1166y [297] $1166y [275] $1166y [253] $1166y [231] $1166y [209] $1166y [187] $1166y [165] $1166y [143] $1166y [121] $1166y [99] $1166y [77] $1166y [55] $1166y [33] $1166y [11] $1166y [340] $1166y [318] $1166y [296] $1166y [274] $1166y [252] $1166y [230] $1166y [208] $1166y [186] $1166y [164] $1166y [142] $1166y [120] $1166y [98] $1166y [76] $1166y [54] $1166y [32] $1166y [10] $1166y [339] $1166y [317] $1166y [295] $1166y [273] $1166y [251] $1166y [229] $1166y [207] $1166y [185] $1166y [163] $1166y [141] $1166y [119] $1166y [97] $1166y [75] $1166y [53] $1166y [31] $1166y [9] $1166y [338] $1166y [316] $1166y [294] $1166y [272] $1166y [250] $1166y [228] $1166y [206] $1166y [184] $1166y [162] $1166y [140] $1166y [118] $1166y [96] $1166y [74] $1166y [52] $1166y [30] $1166y [8] $1166y [337] $1166y [315] $1166y [293] $1166y [271] $1166y [249] $1166y [227] $1166y [205] $1166y [183] $1166y [161] $1166y [139] $1166y [117] $1166y [95] $1166y [73] $1166y [51] $1166y [29] $1166y [7] $1166y [336] $1166y [314] $1166y [292] $1166y [270] $1166y [248] $1166y [226] $1166y [204] $1166y [182] $1166y [160] $1166y [138] $1166y [116] $1166y [94] $1166y [72] $1166y [50] $1166y [28] $1166y [6] $1166y [335] $1166y [313] $1166y [291] $1166y [269] $1166y [247] $1166y [225] $1166y [203] $1166y [181] $1166y [159] $1166y [137] $1166y [115] $1166y [93] $1166y [71] $1166y [49] $1166y [27] $1166y [5] $1166y [334] $1166y [312] $1166y [290] $1166y [268] $1166y [246] $1166y [224] $1166y [202] $1166y [180] $1166y [158] $1166y [136] $1166y [114] $1166y [92] $1166y [70] $1166y [48] $1166y [26] $1166y [4] $1166y [333] $1166y [311] $1166y [289] $1166y [267] $1166y [245] $1166y [223] $1166y [201] $1166y [179] $1166y [157] $1166y [135] $1166y [113] $1166y [91] $1166y [69] $1166y [47] $1166y [25] $1166y [3] $1166y [332] $1166y [310] $1166y [288] $1166y [266] $1166y [244] $1166y [222] $1166y [200] $1166y [178] $1166y [156] $1166y [134] $1166y [112] $1166y [90] $1166y [68] $1166y [46] $1166y [24] $1166y [2] $1166y [331] $1166y [309] $1166y [287] $1166y [265] $1166y [243] $1166y [221] $1166y [199] $1166y [177] $1166y [155] $1166y [133] $1166y [111] $1166y [89] $1166y [67] $1166y [45] $1166y [23] $1166y [1] } = { $1166y [330] $1166y [308] $1166y [286] $1166y [264] $1166y [242] $1166y [220] $1166y [198] $1166y [176] $1166y [154] $1166y [132] $1166y [110] $1166y [88] $1166y [66] $1166y [44] $1166y [22] $1166y [0] $1166y [330] $1166y [308] $1166y [286] $1166y [264] $1166y [242] $1166y [220] $1166y [198] $1166y [176] $1166y [154] $1166y [132] $1166y [110] $1166y [88] $1166y [66] $1166y [44] $1166y [22] $1166y [0] $1166y [330] $1166y [308] $1166y [286] $1166y [264] $1166y [242] $1166y [220] $1166y [198] $1166y [176] $1166y [154] $1166y [132] $1166y [110] $1166y [88] $1166y [66] $1166y [44] $1166y [22] $1166y [0] $1166y [330] $1166y [308] $1166y [286] $1166y [264] $1166y [242] $1166y [220] $1166y [198] $1166y [176] $1166y [154] $1166y [132] $1166y [110] $1166y [88] $1166y [66] $1166y [44] $1166y [22] $1166y [0] $1166y [330] $1166y [308] $1166y [286] $1166y [264] $1166y [242] $1166y [220] $1166y [198] $1166y [176] $1166y [154] $1166y [132] $1166y [110] $1166y [88] $1166y [66] $1166y [44] $1166y [22] $1166y [0] $1166y [330] $1166y [308] $1166y [286] $1166y [264] $1166y [242] $1166y [220] $1166y [198] $1166y [176] $1166y [154] $1166y [132] $1166y [110] $1166y [88] $1166y [66] $1166y [44] $1166y [22] $1166y [0] $1166y [330] $1166y [308] $1166y [286] $1166y [264] $1166y [242] $1166y [220] $1166y [198] $1166y [176] $1166y [154] $1166y [132] $1166y [110] $1166y [88] $1166y [66] $1166y [44] $1166y [22] $1166y [0] $1166y [330] $1166y [308] $1166y [286] $1166y [264] $1166y [242] $1166y [220] $1166y [198] $1166y [176] $1166y [154] $1166y [132] $1166y [110] $1166y [88] $1166y [66] $1166y [44] $1166y [22] $1166y [0] $1166y [330] $1166y [308] $1166y [286] $1166y [264] $1166y [242] $1166y [220] $1166y [198] $1166y [176] $1166y [154] $1166y [132] $1166y [110] $1166y [88] $1166y [66] $1166y [44] $1166y [22] $1166y [0] $1166y [330] $1166y [308] $1166y [286] $1166y [264] $1166y [242] $1166y [220] $1166y [198] $1166y [176] $1166y [154] $1166y [132] $1166y [110] $1166y [88] $1166y [66] $1166y [44] $1166y [22] $1166y [0] $1166y [330] $1166y [308] $1166y [286] $1166y [264] $1166y [242] $1166y [220] $1166y [198] $1166y [176] $1166y [154] $1166y [132] $1166y [110] $1166y [88] $1166y [66] $1166y [44] $1166y [22] $1166y [0] $1166y [330] $1166y [308] $1166y [286] $1166y [264] $1166y [242] $1166y [220] $1166y [198] $1166y [176] $1166y [154] $1166y [132] $1166y [110] $1166y [88] $1166y [66] $1166y [44] $1166y [22] $1166y [0] $1166y [330] $1166y [308] $1166y [286] $1166y [264] $1166y [242] $1166y [220] $1166y [198] $1166y [176] $1166y [154] $1166y [132] $1166y [110] $1166y [88] $1166y [66] $1166y [44] $1166y [22] $1166y [0] $1166y [330] $1166y [308] $1166y [286] $1166y [264] $1166y [242] $1166y [220] $1166y [198] $1166y [176] $1166y [154] $1166y [132] $1166y [110] $1166y [88] $1166y [66] $1166y [44] $1166y [22] $1166y [0] $1166y [330] $1166y [308] $1166y [286] $1166y [264] $1166y [242] $1166y [220] $1166y [198] $1166y [176] $1166y [154] $1166y [132] $1166y [110] $1166y [88] $1166y [66] $1166y [44] $1166y [22] $1166y [0] $1166y [330] $1166y [308] $1166y [286] $1166y [264] $1166y [242] $1166y [220] $1166y [198] $1166y [176] $1166y [154] $1166y [132] $1166y [110] $1166y [88] $1166y [66] $1166y [44] $1166y [22] $1166y [0] $1166y [330] $1166y [308] $1166y [286] $1166y [264] $1166y [242] $1166y [220] $1166y [198] $1166y [176] $1166y [154] $1166y [132] $1166y [110] $1166y [88] $1166y [66] $1166y [44] $1166y [22] $1166y [0] $1166y [330] $1166y [308] $1166y [286] $1166y [264] $1166y [242] $1166y [220] $1166y [198] $1166y [176] $1166y [154] $1166y [132] $1166y [110] $1166y [88] $1166y [66] $1166y [44] $1166y [22] $1166y [0] $1166y [330] $1166y [308] $1166y [286] $1166y [264] $1166y [242] $1166y [220] $1166y [198] $1166y [176] $1166y [154] $1166y [132] $1166y [110] $1166y [88] $1166y [66] $1166y [44] $1166y [22] $1166y [0] $1166y [330] $1166y [308] $1166y [286] $1166y [264] $1166y [242] $1166y [220] $1166y [198] $1166y [176] $1166y [154] $1166y [132] $1166y [110] $1166y [88] $1166y [66] $1166y [44] $1166y [22] $1166y [0] $1166y [330] $1166y [308] $1166y [286] $1166y [264] $1166y [242] $1166y [220] $1166y [198] $1166y [176] $1166y [154] $1166y [132] $1166y [110] $1166y [88] $1166y [66] $1166y [44] $1166y [22] $1166y [0] }
+    Consolidated identical input bits for $demux cell $1146:
+      Old ports: A=$1145y, Y=$1146y
+      New ports: A=$1145y [0], Y={ $1146y [45] $1146y [42] $1146y [39] $1146y [36] $1146y [33] $1146y [30] $1146y [27] $1146y [24] $1146y [21] $1146y [18] $1146y [15] $1146y [12] $1146y [9] $1146y [6] $1146y [3] $1146y [0] }
+      New connections: { $1146y [47] $1146y [44] $1146y [41] $1146y [38] $1146y [35] $1146y [32] $1146y [29] $1146y [26] $1146y [23] $1146y [20] $1146y [17] $1146y [14] $1146y [11] $1146y [8] $1146y [5] $1146y [2] $1146y [46] $1146y [43] $1146y [40] $1146y [37] $1146y [34] $1146y [31] $1146y [28] $1146y [25] $1146y [22] $1146y [19] $1146y [16] $1146y [13] $1146y [10] $1146y [7] $1146y [4] $1146y [1] } = { $1146y [45] $1146y [42] $1146y [39] $1146y [36] $1146y [33] $1146y [30] $1146y [27] $1146y [24] $1146y [21] $1146y [18] $1146y [15] $1146y [12] $1146y [9] $1146y [6] $1146y [3] $1146y [0] $1146y [45] $1146y [42] $1146y [39] $1146y [36] $1146y [33] $1146y [30] $1146y [27] $1146y [24] $1146y [21] $1146y [18] $1146y [15] $1146y [12] $1146y [9] $1146y [6] $1146y [3] $1146y [0] }
+    Consolidated identical input bits for $demux cell $1139:
+      Old ports: A=$1138y, Y=$1139y
+      New ports: A=$1138y [0], Y={ $1139y [330] $1139y [308] $1139y [286] $1139y [264] $1139y [242] $1139y [220] $1139y [198] $1139y [176] $1139y [154] $1139y [132] $1139y [110] $1139y [88] $1139y [66] $1139y [44] $1139y [22] $1139y [0] }
+      New connections: { $1139y [351] $1139y [329] $1139y [307] $1139y [285] $1139y [263] $1139y [241] $1139y [219] $1139y [197] $1139y [175] $1139y [153] $1139y [131] $1139y [109] $1139y [87] $1139y [65] $1139y [43] $1139y [21] $1139y [350] $1139y [328] $1139y [306] $1139y [284] $1139y [262] $1139y [240] $1139y [218] $1139y [196] $1139y [174] $1139y [152] $1139y [130] $1139y [108] $1139y [86] $1139y [64] $1139y [42] $1139y [20] $1139y [349] $1139y [327] $1139y [305] $1139y [283] $1139y [261] $1139y [239] $1139y [217] $1139y [195] $1139y [173] $1139y [151] $1139y [129] $1139y [107] $1139y [85] $1139y [63] $1139y [41] $1139y [19] $1139y [348] $1139y [326] $1139y [304] $1139y [282] $1139y [260] $1139y [238] $1139y [216] $1139y [194] $1139y [172] $1139y [150] $1139y [128] $1139y [106] $1139y [84] $1139y [62] $1139y [40] $1139y [18] $1139y [347] $1139y [325] $1139y [303] $1139y [281] $1139y [259] $1139y [237] $1139y [215] $1139y [193] $1139y [171] $1139y [149] $1139y [127] $1139y [105] $1139y [83] $1139y [61] $1139y [39] $1139y [17] $1139y [346] $1139y [324] $1139y [302] $1139y [280] $1139y [258] $1139y [236] $1139y [214] $1139y [192] $1139y [170] $1139y [148] $1139y [126] $1139y [104] $1139y [82] $1139y [60] $1139y [38] $1139y [16] $1139y [345] $1139y [323] $1139y [301] $1139y [279] $1139y [257] $1139y [235] $1139y [213] $1139y [191] $1139y [169] $1139y [147] $1139y [125] $1139y [103] $1139y [81] $1139y [59] $1139y [37] $1139y [15] $1139y [344] $1139y [322] $1139y [300] $1139y [278] $1139y [256] $1139y [234] $1139y [212] $1139y [190] $1139y [168] $1139y [146] $1139y [124] $1139y [102] $1139y [80] $1139y [58] $1139y [36] $1139y [14] $1139y [343] $1139y [321] $1139y [299] $1139y [277] $1139y [255] $1139y [233] $1139y [211] $1139y [189] $1139y [167] $1139y [145] $1139y [123] $1139y [101] $1139y [79] $1139y [57] $1139y [35] $1139y [13] $1139y [342] $1139y [320] $1139y [298] $1139y [276] $1139y [254] $1139y [232] $1139y [210] $1139y [188] $1139y [166] $1139y [144] $1139y [122] $1139y [100] $1139y [78] $1139y [56] $1139y [34] $1139y [12] $1139y [341] $1139y [319] $1139y [297] $1139y [275] $1139y [253] $1139y [231] $1139y [209] $1139y [187] $1139y [165] $1139y [143] $1139y [121] $1139y [99] $1139y [77] $1139y [55] $1139y [33] $1139y [11] $1139y [340] $1139y [318] $1139y [296] $1139y [274] $1139y [252] $1139y [230] $1139y [208] $1139y [186] $1139y [164] $1139y [142] $1139y [120] $1139y [98] $1139y [76] $1139y [54] $1139y [32] $1139y [10] $1139y [339] $1139y [317] $1139y [295] $1139y [273] $1139y [251] $1139y [229] $1139y [207] $1139y [185] $1139y [163] $1139y [141] $1139y [119] $1139y [97] $1139y [75] $1139y [53] $1139y [31] $1139y [9] $1139y [338] $1139y [316] $1139y [294] $1139y [272] $1139y [250] $1139y [228] $1139y [206] $1139y [184] $1139y [162] $1139y [140] $1139y [118] $1139y [96] $1139y [74] $1139y [52] $1139y [30] $1139y [8] $1139y [337] $1139y [315] $1139y [293] $1139y [271] $1139y [249] $1139y [227] $1139y [205] $1139y [183] $1139y [161] $1139y [139] $1139y [117] $1139y [95] $1139y [73] $1139y [51] $1139y [29] $1139y [7] $1139y [336] $1139y [314] $1139y [292] $1139y [270] $1139y [248] $1139y [226] $1139y [204] $1139y [182] $1139y [160] $1139y [138] $1139y [116] $1139y [94] $1139y [72] $1139y [50] $1139y [28] $1139y [6] $1139y [335] $1139y [313] $1139y [291] $1139y [269] $1139y [247] $1139y [225] $1139y [203] $1139y [181] $1139y [159] $1139y [137] $1139y [115] $1139y [93] $1139y [71] $1139y [49] $1139y [27] $1139y [5] $1139y [334] $1139y [312] $1139y [290] $1139y [268] $1139y [246] $1139y [224] $1139y [202] $1139y [180] $1139y [158] $1139y [136] $1139y [114] $1139y [92] $1139y [70] $1139y [48] $1139y [26] $1139y [4] $1139y [333] $1139y [311] $1139y [289] $1139y [267] $1139y [245] $1139y [223] $1139y [201] $1139y [179] $1139y [157] $1139y [135] $1139y [113] $1139y [91] $1139y [69] $1139y [47] $1139y [25] $1139y [3] $1139y [332] $1139y [310] $1139y [288] $1139y [266] $1139y [244] $1139y [222] $1139y [200] $1139y [178] $1139y [156] $1139y [134] $1139y [112] $1139y [90] $1139y [68] $1139y [46] $1139y [24] $1139y [2] $1139y [331] $1139y [309] $1139y [287] $1139y [265] $1139y [243] $1139y [221] $1139y [199] $1139y [177] $1139y [155] $1139y [133] $1139y [111] $1139y [89] $1139y [67] $1139y [45] $1139y [23] $1139y [1] } = { $1139y [330] $1139y [308] $1139y [286] $1139y [264] $1139y [242] $1139y [220] $1139y [198] $1139y [176] $1139y [154] $1139y [132] $1139y [110] $1139y [88] $1139y [66] $1139y [44] $1139y [22] $1139y [0] $1139y [330] $1139y [308] $1139y [286] $1139y [264] $1139y [242] $1139y [220] $1139y [198] $1139y [176] $1139y [154] $1139y [132] $1139y [110] $1139y [88] $1139y [66] $1139y [44] $1139y [22] $1139y [0] $1139y [330] $1139y [308] $1139y [286] $1139y [264] $1139y [242] $1139y [220] $1139y [198] $1139y [176] $1139y [154] $1139y [132] $1139y [110] $1139y [88] $1139y [66] $1139y [44] $1139y [22] $1139y [0] $1139y [330] $1139y [308] $1139y [286] $1139y [264] $1139y [242] $1139y [220] $1139y [198] $1139y [176] $1139y [154] $1139y [132] $1139y [110] $1139y [88] $1139y [66] $1139y [44] $1139y [22] $1139y [0] $1139y [330] $1139y [308] $1139y [286] $1139y [264] $1139y [242] $1139y [220] $1139y [198] $1139y [176] $1139y [154] $1139y [132] $1139y [110] $1139y [88] $1139y [66] $1139y [44] $1139y [22] $1139y [0] $1139y [330] $1139y [308] $1139y [286] $1139y [264] $1139y [242] $1139y [220] $1139y [198] $1139y [176] $1139y [154] $1139y [132] $1139y [110] $1139y [88] $1139y [66] $1139y [44] $1139y [22] $1139y [0] $1139y [330] $1139y [308] $1139y [286] $1139y [264] $1139y [242] $1139y [220] $1139y [198] $1139y [176] $1139y [154] $1139y [132] $1139y [110] $1139y [88] $1139y [66] $1139y [44] $1139y [22] $1139y [0] $1139y [330] $1139y [308] $1139y [286] $1139y [264] $1139y [242] $1139y [220] $1139y [198] $1139y [176] $1139y [154] $1139y [132] $1139y [110] $1139y [88] $1139y [66] $1139y [44] $1139y [22] $1139y [0] $1139y [330] $1139y [308] $1139y [286] $1139y [264] $1139y [242] $1139y [220] $1139y [198] $1139y [176] $1139y [154] $1139y [132] $1139y [110] $1139y [88] $1139y [66] $1139y [44] $1139y [22] $1139y [0] $1139y [330] $1139y [308] $1139y [286] $1139y [264] $1139y [242] $1139y [220] $1139y [198] $1139y [176] $1139y [154] $1139y [132] $1139y [110] $1139y [88] $1139y [66] $1139y [44] $1139y [22] $1139y [0] $1139y [330] $1139y [308] $1139y [286] $1139y [264] $1139y [242] $1139y [220] $1139y [198] $1139y [176] $1139y [154] $1139y [132] $1139y [110] $1139y [88] $1139y [66] $1139y [44] $1139y [22] $1139y [0] $1139y [330] $1139y [308] $1139y [286] $1139y [264] $1139y [242] $1139y [220] $1139y [198] $1139y [176] $1139y [154] $1139y [132] $1139y [110] $1139y [88] $1139y [66] $1139y [44] $1139y [22] $1139y [0] $1139y [330] $1139y [308] $1139y [286] $1139y [264] $1139y [242] $1139y [220] $1139y [198] $1139y [176] $1139y [154] $1139y [132] $1139y [110] $1139y [88] $1139y [66] $1139y [44] $1139y [22] $1139y [0] $1139y [330] $1139y [308] $1139y [286] $1139y [264] $1139y [242] $1139y [220] $1139y [198] $1139y [176] $1139y [154] $1139y [132] $1139y [110] $1139y [88] $1139y [66] $1139y [44] $1139y [22] $1139y [0] $1139y [330] $1139y [308] $1139y [286] $1139y [264] $1139y [242] $1139y [220] $1139y [198] $1139y [176] $1139y [154] $1139y [132] $1139y [110] $1139y [88] $1139y [66] $1139y [44] $1139y [22] $1139y [0] $1139y [330] $1139y [308] $1139y [286] $1139y [264] $1139y [242] $1139y [220] $1139y [198] $1139y [176] $1139y [154] $1139y [132] $1139y [110] $1139y [88] $1139y [66] $1139y [44] $1139y [22] $1139y [0] $1139y [330] $1139y [308] $1139y [286] $1139y [264] $1139y [242] $1139y [220] $1139y [198] $1139y [176] $1139y [154] $1139y [132] $1139y [110] $1139y [88] $1139y [66] $1139y [44] $1139y [22] $1139y [0] $1139y [330] $1139y [308] $1139y [286] $1139y [264] $1139y [242] $1139y [220] $1139y [198] $1139y [176] $1139y [154] $1139y [132] $1139y [110] $1139y [88] $1139y [66] $1139y [44] $1139y [22] $1139y [0] $1139y [330] $1139y [308] $1139y [286] $1139y [264] $1139y [242] $1139y [220] $1139y [198] $1139y [176] $1139y [154] $1139y [132] $1139y [110] $1139y [88] $1139y [66] $1139y [44] $1139y [22] $1139y [0] $1139y [330] $1139y [308] $1139y [286] $1139y [264] $1139y [242] $1139y [220] $1139y [198] $1139y [176] $1139y [154] $1139y [132] $1139y [110] $1139y [88] $1139y [66] $1139y [44] $1139y [22] $1139y [0] $1139y [330] $1139y [308] $1139y [286] $1139y [264] $1139y [242] $1139y [220] $1139y [198] $1139y [176] $1139y [154] $1139y [132] $1139y [110] $1139y [88] $1139y [66] $1139y [44] $1139y [22] $1139y [0] }
+    Consolidated identical input bits for $demux cell $1125:
+      Old ports: A=$1124y, Y=$1125y
+      New ports: A=$1124y [0], Y={ $1125y [120] $1125y [112] $1125y [104] $1125y [96] $1125y [88] $1125y [80] $1125y [72] $1125y [64] $1125y [56] $1125y [48] $1125y [40] $1125y [32] $1125y [24] $1125y [16] $1125y [8] $1125y [0] }
+      New connections: { $1125y [127] $1125y [119] $1125y [111] $1125y [103] $1125y [95] $1125y [87] $1125y [79] $1125y [71] $1125y [63] $1125y [55] $1125y [47] $1125y [39] $1125y [31] $1125y [23] $1125y [15] $1125y [7] $1125y [126] $1125y [118] $1125y [110] $1125y [102] $1125y [94] $1125y [86] $1125y [78] $1125y [70] $1125y [62] $1125y [54] $1125y [46] $1125y [38] $1125y [30] $1125y [22] $1125y [14] $1125y [6] $1125y [125] $1125y [117] $1125y [109] $1125y [101] $1125y [93] $1125y [85] $1125y [77] $1125y [69] $1125y [61] $1125y [53] $1125y [45] $1125y [37] $1125y [29] $1125y [21] $1125y [13] $1125y [5] $1125y [124] $1125y [116] $1125y [108] $1125y [100] $1125y [92] $1125y [84] $1125y [76] $1125y [68] $1125y [60] $1125y [52] $1125y [44] $1125y [36] $1125y [28] $1125y [20] $1125y [12] $1125y [4] $1125y [123] $1125y [115] $1125y [107] $1125y [99] $1125y [91] $1125y [83] $1125y [75] $1125y [67] $1125y [59] $1125y [51] $1125y [43] $1125y [35] $1125y [27] $1125y [19] $1125y [11] $1125y [3] $1125y [122] $1125y [114] $1125y [106] $1125y [98] $1125y [90] $1125y [82] $1125y [74] $1125y [66] $1125y [58] $1125y [50] $1125y [42] $1125y [34] $1125y [26] $1125y [18] $1125y [10] $1125y [2] $1125y [121] $1125y [113] $1125y [105] $1125y [97] $1125y [89] $1125y [81] $1125y [73] $1125y [65] $1125y [57] $1125y [49] $1125y [41] $1125y [33] $1125y [25] $1125y [17] $1125y [9] $1125y [1] } = { $1125y [120] $1125y [112] $1125y [104] $1125y [96] $1125y [88] $1125y [80] $1125y [72] $1125y [64] $1125y [56] $1125y [48] $1125y [40] $1125y [32] $1125y [24] $1125y [16] $1125y [8] $1125y [0] $1125y [120] $1125y [112] $1125y [104] $1125y [96] $1125y [88] $1125y [80] $1125y [72] $1125y [64] $1125y [56] $1125y [48] $1125y [40] $1125y [32] $1125y [24] $1125y [16] $1125y [8] $1125y [0] $1125y [120] $1125y [112] $1125y [104] $1125y [96] $1125y [88] $1125y [80] $1125y [72] $1125y [64] $1125y [56] $1125y [48] $1125y [40] $1125y [32] $1125y [24] $1125y [16] $1125y [8] $1125y [0] $1125y [120] $1125y [112] $1125y [104] $1125y [96] $1125y [88] $1125y [80] $1125y [72] $1125y [64] $1125y [56] $1125y [48] $1125y [40] $1125y [32] $1125y [24] $1125y [16] $1125y [8] $1125y [0] $1125y [120] $1125y [112] $1125y [104] $1125y [96] $1125y [88] $1125y [80] $1125y [72] $1125y [64] $1125y [56] $1125y [48] $1125y [40] $1125y [32] $1125y [24] $1125y [16] $1125y [8] $1125y [0] $1125y [120] $1125y [112] $1125y [104] $1125y [96] $1125y [88] $1125y [80] $1125y [72] $1125y [64] $1125y [56] $1125y [48] $1125y [40] $1125y [32] $1125y [24] $1125y [16] $1125y [8] $1125y [0] $1125y [120] $1125y [112] $1125y [104] $1125y [96] $1125y [88] $1125y [80] $1125y [72] $1125y [64] $1125y [56] $1125y [48] $1125y [40] $1125y [32] $1125y [24] $1125y [16] $1125y [8] $1125y [0] }
+    Consolidated identical input bits for $demux cell $1118:
+      Old ports: A=$1117y, Y=$1118y
+      New ports: A=$1117y [0], Y={ $1118y [135] $1118y [126] $1118y [117] $1118y [108] $1118y [99] $1118y [90] $1118y [81] $1118y [72] $1118y [63] $1118y [54] $1118y [45] $1118y [36] $1118y [27] $1118y [18] $1118y [9] $1118y [0] }
+      New connections: { $1118y [143] $1118y [134] $1118y [125] $1118y [116] $1118y [107] $1118y [98] $1118y [89] $1118y [80] $1118y [71] $1118y [62] $1118y [53] $1118y [44] $1118y [35] $1118y [26] $1118y [17] $1118y [8] $1118y [142] $1118y [133] $1118y [124] $1118y [115] $1118y [106] $1118y [97] $1118y [88] $1118y [79] $1118y [70] $1118y [61] $1118y [52] $1118y [43] $1118y [34] $1118y [25] $1118y [16] $1118y [7] $1118y [141] $1118y [132] $1118y [123] $1118y [114] $1118y [105] $1118y [96] $1118y [87] $1118y [78] $1118y [69] $1118y [60] $1118y [51] $1118y [42] $1118y [33] $1118y [24] $1118y [15] $1118y [6] $1118y [140] $1118y [131] $1118y [122] $1118y [113] $1118y [104] $1118y [95] $1118y [86] $1118y [77] $1118y [68] $1118y [59] $1118y [50] $1118y [41] $1118y [32] $1118y [23] $1118y [14] $1118y [5] $1118y [139] $1118y [130] $1118y [121] $1118y [112] $1118y [103] $1118y [94] $1118y [85] $1118y [76] $1118y [67] $1118y [58] $1118y [49] $1118y [40] $1118y [31] $1118y [22] $1118y [13] $1118y [4] $1118y [138] $1118y [129] $1118y [120] $1118y [111] $1118y [102] $1118y [93] $1118y [84] $1118y [75] $1118y [66] $1118y [57] $1118y [48] $1118y [39] $1118y [30] $1118y [21] $1118y [12] $1118y [3] $1118y [137] $1118y [128] $1118y [119] $1118y [110] $1118y [101] $1118y [92] $1118y [83] $1118y [74] $1118y [65] $1118y [56] $1118y [47] $1118y [38] $1118y [29] $1118y [20] $1118y [11] $1118y [2] $1118y [136] $1118y [127] $1118y [118] $1118y [109] $1118y [100] $1118y [91] $1118y [82] $1118y [73] $1118y [64] $1118y [55] $1118y [46] $1118y [37] $1118y [28] $1118y [19] $1118y [10] $1118y [1] } = { $1118y [135] $1118y [126] $1118y [117] $1118y [108] $1118y [99] $1118y [90] $1118y [81] $1118y [72] $1118y [63] $1118y [54] $1118y [45] $1118y [36] $1118y [27] $1118y [18] $1118y [9] $1118y [0] $1118y [135] $1118y [126] $1118y [117] $1118y [108] $1118y [99] $1118y [90] $1118y [81] $1118y [72] $1118y [63] $1118y [54] $1118y [45] $1118y [36] $1118y [27] $1118y [18] $1118y [9] $1118y [0] $1118y [135] $1118y [126] $1118y [117] $1118y [108] $1118y [99] $1118y [90] $1118y [81] $1118y [72] $1118y [63] $1118y [54] $1118y [45] $1118y [36] $1118y [27] $1118y [18] $1118y [9] $1118y [0] $1118y [135] $1118y [126] $1118y [117] $1118y [108] $1118y [99] $1118y [90] $1118y [81] $1118y [72] $1118y [63] $1118y [54] $1118y [45] $1118y [36] $1118y [27] $1118y [18] $1118y [9] $1118y [0] $1118y [135] $1118y [126] $1118y [117] $1118y [108] $1118y [99] $1118y [90] $1118y [81] $1118y [72] $1118y [63] $1118y [54] $1118y [45] $1118y [36] $1118y [27] $1118y [18] $1118y [9] $1118y [0] $1118y [135] $1118y [126] $1118y [117] $1118y [108] $1118y [99] $1118y [90] $1118y [81] $1118y [72] $1118y [63] $1118y [54] $1118y [45] $1118y [36] $1118y [27] $1118y [18] $1118y [9] $1118y [0] $1118y [135] $1118y [126] $1118y [117] $1118y [108] $1118y [99] $1118y [90] $1118y [81] $1118y [72] $1118y [63] $1118y [54] $1118y [45] $1118y [36] $1118y [27] $1118y [18] $1118y [9] $1118y [0] $1118y [135] $1118y [126] $1118y [117] $1118y [108] $1118y [99] $1118y [90] $1118y [81] $1118y [72] $1118y [63] $1118y [54] $1118y [45] $1118y [36] $1118y [27] $1118y [18] $1118y [9] $1118y [0] }
+    Consolidated identical input bits for $demux cell $1111:
+      Old ports: A=$1110y, Y=$1111y
+      New ports: A=$1110y [0], Y={ $1111y [315] $1111y [294] $1111y [273] $1111y [252] $1111y [231] $1111y [210] $1111y [189] $1111y [168] $1111y [147] $1111y [126] $1111y [105] $1111y [84] $1111y [63] $1111y [42] $1111y [21] $1111y [0] }
+      New connections: { $1111y [335] $1111y [314] $1111y [293] $1111y [272] $1111y [251] $1111y [230] $1111y [209] $1111y [188] $1111y [167] $1111y [146] $1111y [125] $1111y [104] $1111y [83] $1111y [62] $1111y [41] $1111y [20] $1111y [334] $1111y [313] $1111y [292] $1111y [271] $1111y [250] $1111y [229] $1111y [208] $1111y [187] $1111y [166] $1111y [145] $1111y [124] $1111y [103] $1111y [82] $1111y [61] $1111y [40] $1111y [19] $1111y [333] $1111y [312] $1111y [291] $1111y [270] $1111y [249] $1111y [228] $1111y [207] $1111y [186] $1111y [165] $1111y [144] $1111y [123] $1111y [102] $1111y [81] $1111y [60] $1111y [39] $1111y [18] $1111y [332] $1111y [311] $1111y [290] $1111y [269] $1111y [248] $1111y [227] $1111y [206] $1111y [185] $1111y [164] $1111y [143] $1111y [122] $1111y [101] $1111y [80] $1111y [59] $1111y [38] $1111y [17] $1111y [331] $1111y [310] $1111y [289] $1111y [268] $1111y [247] $1111y [226] $1111y [205] $1111y [184] $1111y [163] $1111y [142] $1111y [121] $1111y [100] $1111y [79] $1111y [58] $1111y [37] $1111y [16] $1111y [330] $1111y [309] $1111y [288] $1111y [267] $1111y [246] $1111y [225] $1111y [204] $1111y [183] $1111y [162] $1111y [141] $1111y [120] $1111y [99] $1111y [78] $1111y [57] $1111y [36] $1111y [15] $1111y [329] $1111y [308] $1111y [287] $1111y [266] $1111y [245] $1111y [224] $1111y [203] $1111y [182] $1111y [161] $1111y [140] $1111y [119] $1111y [98] $1111y [77] $1111y [56] $1111y [35] $1111y [14] $1111y [328] $1111y [307] $1111y [286] $1111y [265] $1111y [244] $1111y [223] $1111y [202] $1111y [181] $1111y [160] $1111y [139] $1111y [118] $1111y [97] $1111y [76] $1111y [55] $1111y [34] $1111y [13] $1111y [327] $1111y [306] $1111y [285] $1111y [264] $1111y [243] $1111y [222] $1111y [201] $1111y [180] $1111y [159] $1111y [138] $1111y [117] $1111y [96] $1111y [75] $1111y [54] $1111y [33] $1111y [12] $1111y [326] $1111y [305] $1111y [284] $1111y [263] $1111y [242] $1111y [221] $1111y [200] $1111y [179] $1111y [158] $1111y [137] $1111y [116] $1111y [95] $1111y [74] $1111y [53] $1111y [32] $1111y [11] $1111y [325] $1111y [304] $1111y [283] $1111y [262] $1111y [241] $1111y [220] $1111y [199] $1111y [178] $1111y [157] $1111y [136] $1111y [115] $1111y [94] $1111y [73] $1111y [52] $1111y [31] $1111y [10] $1111y [324] $1111y [303] $1111y [282] $1111y [261] $1111y [240] $1111y [219] $1111y [198] $1111y [177] $1111y [156] $1111y [135] $1111y [114] $1111y [93] $1111y [72] $1111y [51] $1111y [30] $1111y [9] $1111y [323] $1111y [302] $1111y [281] $1111y [260] $1111y [239] $1111y [218] $1111y [197] $1111y [176] $1111y [155] $1111y [134] $1111y [113] $1111y [92] $1111y [71] $1111y [50] $1111y [29] $1111y [8] $1111y [322] $1111y [301] $1111y [280] $1111y [259] $1111y [238] $1111y [217] $1111y [196] $1111y [175] $1111y [154] $1111y [133] $1111y [112] $1111y [91] $1111y [70] $1111y [49] $1111y [28] $1111y [7] $1111y [321] $1111y [300] $1111y [279] $1111y [258] $1111y [237] $1111y [216] $1111y [195] $1111y [174] $1111y [153] $1111y [132] $1111y [111] $1111y [90] $1111y [69] $1111y [48] $1111y [27] $1111y [6] $1111y [320] $1111y [299] $1111y [278] $1111y [257] $1111y [236] $1111y [215] $1111y [194] $1111y [173] $1111y [152] $1111y [131] $1111y [110] $1111y [89] $1111y [68] $1111y [47] $1111y [26] $1111y [5] $1111y [319] $1111y [298] $1111y [277] $1111y [256] $1111y [235] $1111y [214] $1111y [193] $1111y [172] $1111y [151] $1111y [130] $1111y [109] $1111y [88] $1111y [67] $1111y [46] $1111y [25] $1111y [4] $1111y [318] $1111y [297] $1111y [276] $1111y [255] $1111y [234] $1111y [213] $1111y [192] $1111y [171] $1111y [150] $1111y [129] $1111y [108] $1111y [87] $1111y [66] $1111y [45] $1111y [24] $1111y [3] $1111y [317] $1111y [296] $1111y [275] $1111y [254] $1111y [233] $1111y [212] $1111y [191] $1111y [170] $1111y [149] $1111y [128] $1111y [107] $1111y [86] $1111y [65] $1111y [44] $1111y [23] $1111y [2] $1111y [316] $1111y [295] $1111y [274] $1111y [253] $1111y [232] $1111y [211] $1111y [190] $1111y [169] $1111y [148] $1111y [127] $1111y [106] $1111y [85] $1111y [64] $1111y [43] $1111y [22] $1111y [1] } = { $1111y [315] $1111y [294] $1111y [273] $1111y [252] $1111y [231] $1111y [210] $1111y [189] $1111y [168] $1111y [147] $1111y [126] $1111y [105] $1111y [84] $1111y [63] $1111y [42] $1111y [21] $1111y [0] $1111y [315] $1111y [294] $1111y [273] $1111y [252] $1111y [231] $1111y [210] $1111y [189] $1111y [168] $1111y [147] $1111y [126] $1111y [105] $1111y [84] $1111y [63] $1111y [42] $1111y [21] $1111y [0] $1111y [315] $1111y [294] $1111y [273] $1111y [252] $1111y [231] $1111y [210] $1111y [189] $1111y [168] $1111y [147] $1111y [126] $1111y [105] $1111y [84] $1111y [63] $1111y [42] $1111y [21] $1111y [0] $1111y [315] $1111y [294] $1111y [273] $1111y [252] $1111y [231] $1111y [210] $1111y [189] $1111y [168] $1111y [147] $1111y [126] $1111y [105] $1111y [84] $1111y [63] $1111y [42] $1111y [21] $1111y [0] $1111y [315] $1111y [294] $1111y [273] $1111y [252] $1111y [231] $1111y [210] $1111y [189] $1111y [168] $1111y [147] $1111y [126] $1111y [105] $1111y [84] $1111y [63] $1111y [42] $1111y [21] $1111y [0] $1111y [315] $1111y [294] $1111y [273] $1111y [252] $1111y [231] $1111y [210] $1111y [189] $1111y [168] $1111y [147] $1111y [126] $1111y [105] $1111y [84] $1111y [63] $1111y [42] $1111y [21] $1111y [0] $1111y [315] $1111y [294] $1111y [273] $1111y [252] $1111y [231] $1111y [210] $1111y [189] $1111y [168] $1111y [147] $1111y [126] $1111y [105] $1111y [84] $1111y [63] $1111y [42] $1111y [21] $1111y [0] $1111y [315] $1111y [294] $1111y [273] $1111y [252] $1111y [231] $1111y [210] $1111y [189] $1111y [168] $1111y [147] $1111y [126] $1111y [105] $1111y [84] $1111y [63] $1111y [42] $1111y [21] $1111y [0] $1111y [315] $1111y [294] $1111y [273] $1111y [252] $1111y [231] $1111y [210] $1111y [189] $1111y [168] $1111y [147] $1111y [126] $1111y [105] $1111y [84] $1111y [63] $1111y [42] $1111y [21] $1111y [0] $1111y [315] $1111y [294] $1111y [273] $1111y [252] $1111y [231] $1111y [210] $1111y [189] $1111y [168] $1111y [147] $1111y [126] $1111y [105] $1111y [84] $1111y [63] $1111y [42] $1111y [21] $1111y [0] $1111y [315] $1111y [294] $1111y [273] $1111y [252] $1111y [231] $1111y [210] $1111y [189] $1111y [168] $1111y [147] $1111y [126] $1111y [105] $1111y [84] $1111y [63] $1111y [42] $1111y [21] $1111y [0] $1111y [315] $1111y [294] $1111y [273] $1111y [252] $1111y [231] $1111y [210] $1111y [189] $1111y [168] $1111y [147] $1111y [126] $1111y [105] $1111y [84] $1111y [63] $1111y [42] $1111y [21] $1111y [0] $1111y [315] $1111y [294] $1111y [273] $1111y [252] $1111y [231] $1111y [210] $1111y [189] $1111y [168] $1111y [147] $1111y [126] $1111y [105] $1111y [84] $1111y [63] $1111y [42] $1111y [21] $1111y [0] $1111y [315] $1111y [294] $1111y [273] $1111y [252] $1111y [231] $1111y [210] $1111y [189] $1111y [168] $1111y [147] $1111y [126] $1111y [105] $1111y [84] $1111y [63] $1111y [42] $1111y [21] $1111y [0] $1111y [315] $1111y [294] $1111y [273] $1111y [252] $1111y [231] $1111y [210] $1111y [189] $1111y [168] $1111y [147] $1111y [126] $1111y [105] $1111y [84] $1111y [63] $1111y [42] $1111y [21] $1111y [0] $1111y [315] $1111y [294] $1111y [273] $1111y [252] $1111y [231] $1111y [210] $1111y [189] $1111y [168] $1111y [147] $1111y [126] $1111y [105] $1111y [84] $1111y [63] $1111y [42] $1111y [21] $1111y [0] $1111y [315] $1111y [294] $1111y [273] $1111y [252] $1111y [231] $1111y [210] $1111y [189] $1111y [168] $1111y [147] $1111y [126] $1111y [105] $1111y [84] $1111y [63] $1111y [42] $1111y [21] $1111y [0] $1111y [315] $1111y [294] $1111y [273] $1111y [252] $1111y [231] $1111y [210] $1111y [189] $1111y [168] $1111y [147] $1111y [126] $1111y [105] $1111y [84] $1111y [63] $1111y [42] $1111y [21] $1111y [0] $1111y [315] $1111y [294] $1111y [273] $1111y [252] $1111y [231] $1111y [210] $1111y [189] $1111y [168] $1111y [147] $1111y [126] $1111y [105] $1111y [84] $1111y [63] $1111y [42] $1111y [21] $1111y [0] $1111y [315] $1111y [294] $1111y [273] $1111y [252] $1111y [231] $1111y [210] $1111y [189] $1111y [168] $1111y [147] $1111y [126] $1111y [105] $1111y [84] $1111y [63] $1111y [42] $1111y [21] $1111y [0] }
+  Optimizing cells in module \w_mmu.
+Performed a total of 20 changes.
+
+5.5. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\w_mmu'.
+Computing hashes of 1438 cells of `\w_mmu'.
+Finding duplicate cells in `\w_mmu'.
+Computing hashes of 1412 cells of `\w_mmu'.
+Finding duplicate cells in `\w_mmu'.
+Computing hashes of 1391 cells of `\w_mmu'.
+Finding duplicate cells in `\w_mmu'.
+Computing hashes of 1376 cells of `\w_mmu'.
+Finding duplicate cells in `\w_mmu'.
+<suppressed ~186 debug messages>
+Removed a total of 62 cells.
+
+5.6. Executing OPT_SHARE pass.
+
+5.7. Executing OPT_DFF pass (perform DFF optimizations).
+Changing const-value async load to async reset on $driver$ehi ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_vpn2[0] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_vpn2[1] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_vpn2[2] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_vpn2[3] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_vpn2[4] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_vpn2[5] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_vpn2[6] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_vpn2[7] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_vpn2[8] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_vpn2[9] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_vpn2[10] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_vpn2[11] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_vpn2[12] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_vpn2[13] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_vpn2[14] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_vpn2[15] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_mask[0] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_mask[1] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_mask[2] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_mask[3] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_mask[4] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_mask[5] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_mask[6] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_mask[7] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_mask[8] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_mask[9] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_mask[10] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_mask[11] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_mask[12] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_mask[13] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_mask[14] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_mask[15] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_asid[0] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_asid[1] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_asid[2] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_asid[3] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_asid[4] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_asid[5] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_asid[6] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_asid[7] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_asid[8] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_asid[9] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_asid[10] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_asid[11] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_asid[12] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_asid[13] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_asid[14] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_asid[15] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_g[0] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_g[1] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_g[2] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_g[3] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_g[4] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_g[5] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_g[6] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_g[7] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_g[8] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_g[9] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_g[10] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_g[11] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_g[12] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_g[13] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_g[14] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_g[15] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_pfn0[0] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_pfn0[1] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_pfn0[2] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_pfn0[3] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_pfn0[4] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_pfn0[5] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_pfn0[6] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_pfn0[7] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_pfn0[8] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_pfn0[9] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_pfn0[10] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_pfn0[11] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_pfn0[12] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_pfn0[13] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_pfn0[14] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_pfn0[15] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_c0[0] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_c0[1] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_c0[2] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_c0[3] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_c0[4] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_c0[5] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_c0[6] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_c0[7] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_c0[8] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_c0[9] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_c0[10] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_c0[11] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_c0[12] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_c0[13] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_c0[14] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_c0[15] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_d0[0] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_d0[1] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_d0[2] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_d0[3] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_d0[4] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_d0[5] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_d0[6] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_d0[7] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_d0[8] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_d0[9] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_d0[10] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_d0[11] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_d0[12] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_d0[13] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_d0[14] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_d0[15] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_v0[0] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_v0[1] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_v0[2] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_v0[3] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_v0[4] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_v0[5] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_v0[6] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_v0[7] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_v0[8] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_v0[9] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_v0[10] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_v0[11] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_v0[12] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_v0[13] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_v0[14] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_v0[15] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_pfn1[0] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_pfn1[1] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_pfn1[2] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_pfn1[3] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_pfn1[4] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_pfn1[5] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_pfn1[6] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_pfn1[7] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_pfn1[8] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_pfn1[9] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_pfn1[10] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_pfn1[11] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_pfn1[12] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_pfn1[13] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_pfn1[14] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_pfn1[15] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_c1[0] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_c1[1] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_c1[2] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_c1[3] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_c1[4] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_c1[5] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_c1[6] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_c1[7] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_c1[8] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_c1[9] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_c1[10] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_c1[11] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_c1[12] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_c1[13] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_c1[14] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_c1[15] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_d1[0] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_d1[1] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_d1[2] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_d1[3] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_d1[4] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_d1[5] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_d1[6] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_d1[7] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_d1[8] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_d1[9] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_d1[10] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_d1[11] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_d1[12] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_d1[13] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_d1[14] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_d1[15] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_v1[0] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_v1[1] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_v1[2] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_v1[3] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_v1[4] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_v1[5] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_v1[6] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_v1[7] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_v1[8] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_v1[9] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_v1[10] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_v1[11] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_v1[12] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_v1[13] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_v1[14] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_v1[15] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_valid[0] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_valid[1] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_valid[2] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_valid[3] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_valid[4] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_valid[5] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_valid[6] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_valid[7] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_valid[8] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_valid[9] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_valid[10] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_valid[11] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_valid[12] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_valid[13] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_valid[14] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.tlb_valid[15] ($aldff) from module w_mmu.
+Changing const-value async load to async reset on $driver$u.g_asid_pipe.r_asid_ok ($aldff) from module w_mmu.
+
+5.8. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \w_mmu..
+Removed 1127 unused cells and 2490 unused wires.
+<suppressed ~1209 debug messages>
+
+5.9. Executing OPT_EXPR pass (perform const folding).
+Optimizing module w_mmu.
+<suppressed ~102 debug messages>
+
+5.10. Rerunning OPT passes. (Maybe there is more to do..)
+
+5.11. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \w_mmu..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~57 debug messages>
+
+5.12. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \w_mmu.
+Performed a total of 0 changes.
+
+5.13. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\w_mmu'.
+Computing hashes of 196 cells of `\w_mmu'.
+Finding duplicate cells in `\w_mmu'.
+Computing hashes of 194 cells of `\w_mmu'.
+Finding duplicate cells in `\w_mmu'.
+<suppressed ~6 debug messages>
+Removed a total of 2 cells.
+
+5.14. Executing OPT_SHARE pass.
+
+5.15. Executing OPT_DFF pass (perform DFF optimizations).
+Adding EN signal on $driver$u.tlb_asid[8] ($adff) from module w_mmu (D = $1126y [63:56], Q = \u.tlb_asid [63:56]).
+Adding EN signal on $driver$u.tlb_g[4] ($adff) from module w_mmu (D = $1132y [11], Q = \u.tlb_g [11]).
+Adding EN signal on $driver$u.tlb_g[8] ($adff) from module w_mmu (D = $1132y [7], Q = \u.tlb_g [7]).
+Adding EN signal on $driver$u.tlb_g[13] ($adff) from module w_mmu (D = $1132y [2], Q = \u.tlb_g [2]).
+Adding EN signal on $driver$u.tlb_asid[2] ($adff) from module w_mmu (D = $1126y [111:104], Q = \u.tlb_asid [111:104]).
+Adding EN signal on $driver$ehi ($adff) from module w_mmu (D = { \ehi_d [31:8] $4y }, Q = \ehi).
+Adding EN signal on $driver$u.tlb_asid[4] ($adff) from module w_mmu (D = $1126y [95:88], Q = \u.tlb_asid [95:88]).
+Adding EN signal on $driver$u.tlb_asid[1] ($adff) from module w_mmu (D = $1126y [119:112], Q = \u.tlb_asid [119:112]).
+Adding EN signal on $driver$u.tlb_g[2] ($adff) from module w_mmu (D = $1132y [13], Q = \u.tlb_g [13]).
+Adding EN signal on $driver$u.tlb_asid[7] ($adff) from module w_mmu (D = $1126y [71:64], Q = \u.tlb_asid [71:64]).
+Adding EN signal on $driver$u.tlb_g[1] ($adff) from module w_mmu (D = $1132y [14], Q = \u.tlb_g [14]).
+Adding EN signal on $driver$u.tlb_g[14] ($adff) from module w_mmu (D = $1132y [1], Q = \u.tlb_g [1]).
+Adding EN signal on $driver$u.tlb_asid[13] ($adff) from module w_mmu (D = $1126y [23:16], Q = \u.tlb_asid [23:16]).
+Adding EN signal on $driver$u.tlb_g[7] ($adff) from module w_mmu (D = $1132y [8], Q = \u.tlb_g [8]).
+Adding EN signal on $driver$u.tlb_asid[0] ($adff) from module w_mmu (D = $1126y [127:120], Q = \u.tlb_asid [127:120]).
+Adding EN signal on $driver$u.tlb_g[0] ($adff) from module w_mmu (D = $1132y [15], Q = \u.tlb_g [15]).
+Adding EN signal on $driver$u.g_asid_pipe.r_asid_ok ($adff) from module w_mmu (D = $procmux$1183_Y, Q = \u.g_asid_pipe.r_asid_ok [0]).
+Adding EN signal on $driver$u.g_asid_pipe.r_asid_ok ($adff) from module w_mmu (D = $procmux$1174_Y, Q = \u.g_asid_pipe.r_asid_ok [1]).
+Adding EN signal on $driver$u.g_asid_pipe.r_asid_ok ($adff) from module w_mmu (D = $procmux$1165_Y, Q = \u.g_asid_pipe.r_asid_ok [2]).
+Adding EN signal on $driver$u.g_asid_pipe.r_asid_ok ($adff) from module w_mmu (D = $procmux$1156_Y, Q = \u.g_asid_pipe.r_asid_ok [3]).
+Adding EN signal on $driver$u.g_asid_pipe.r_asid_ok ($adff) from module w_mmu (D = $procmux$1147_Y, Q = \u.g_asid_pipe.r_asid_ok [4]).
+Adding EN signal on $driver$u.g_asid_pipe.r_asid_ok ($adff) from module w_mmu (D = $procmux$1138_Y, Q = \u.g_asid_pipe.r_asid_ok [5]).
+Adding EN signal on $driver$u.g_asid_pipe.r_asid_ok ($adff) from module w_mmu (D = $procmux$1129_Y, Q = \u.g_asid_pipe.r_asid_ok [6]).
+Adding EN signal on $driver$u.g_asid_pipe.r_asid_ok ($adff) from module w_mmu (D = $procmux$1120_Y, Q = \u.g_asid_pipe.r_asid_ok [7]).
+Adding EN signal on $driver$u.g_asid_pipe.r_asid_ok ($adff) from module w_mmu (D = $procmux$1111_Y, Q = \u.g_asid_pipe.r_asid_ok [8]).
+Adding EN signal on $driver$u.g_asid_pipe.r_asid_ok ($adff) from module w_mmu (D = $procmux$1102_Y, Q = \u.g_asid_pipe.r_asid_ok [9]).
+Adding EN signal on $driver$u.g_asid_pipe.r_asid_ok ($adff) from module w_mmu (D = $procmux$1093_Y, Q = \u.g_asid_pipe.r_asid_ok [10]).
+Adding EN signal on $driver$u.g_asid_pipe.r_asid_ok ($adff) from module w_mmu (D = $procmux$1084_Y, Q = \u.g_asid_pipe.r_asid_ok [11]).
+Adding EN signal on $driver$u.g_asid_pipe.r_asid_ok ($adff) from module w_mmu (D = $procmux$1075_Y, Q = \u.g_asid_pipe.r_asid_ok [12]).
+Adding EN signal on $driver$u.g_asid_pipe.r_asid_ok ($adff) from module w_mmu (D = $procmux$1066_Y, Q = \u.g_asid_pipe.r_asid_ok [13]).
+Adding EN signal on $driver$u.g_asid_pipe.r_asid_ok ($adff) from module w_mmu (D = $procmux$1057_Y, Q = \u.g_asid_pipe.r_asid_ok [14]).
+Adding EN signal on $driver$u.g_asid_pipe.r_asid_ok ($adff) from module w_mmu (D = $procmux$1048_Y, Q = \u.g_asid_pipe.r_asid_ok [15]).
+Adding EN signal on $driver$u.tlb_asid[9] ($adff) from module w_mmu (D = $1126y [55:48], Q = \u.tlb_asid [55:48]).
+Adding EN signal on $driver$u.tlb_g[10] ($adff) from module w_mmu (D = $1132y [5], Q = \u.tlb_g [5]).
+Adding EN signal on $driver$u.tlb_g[11] ($adff) from module w_mmu (D = $1132y [4], Q = \u.tlb_g [4]).
+Adding EN signal on $driver$u.tlb_asid[3] ($adff) from module w_mmu (D = $1126y [103:96], Q = \u.tlb_asid [103:96]).
+Adding EN signal on $driver$u.tlb_asid[12] ($adff) from module w_mmu (D = $1126y [31:24], Q = \u.tlb_asid [31:24]).
+Adding EN signal on $driver$u.tlb_asid[15] ($adff) from module w_mmu (D = $1126y [7:0], Q = \u.tlb_asid [7:0]).
+Adding EN signal on $driver$u.tlb_asid[11] ($adff) from module w_mmu (D = $1126y [39:32], Q = \u.tlb_asid [39:32]).
+Adding EN signal on $driver$u.tlb_g[9] ($adff) from module w_mmu (D = $1132y [6], Q = \u.tlb_g [6]).
+Adding EN signal on $driver$u.tlb_g[12] ($adff) from module w_mmu (D = $1132y [3], Q = \u.tlb_g [3]).
+Adding EN signal on $driver$u.tlb_asid[10] ($adff) from module w_mmu (D = $1126y [47:40], Q = \u.tlb_asid [47:40]).
+Adding EN signal on $driver$u.tlb_g[3] ($adff) from module w_mmu (D = $1132y [12], Q = \u.tlb_g [12]).
+Adding EN signal on $driver$u.tlb_asid[5] ($adff) from module w_mmu (D = $1126y [87:80], Q = \u.tlb_asid [87:80]).
+Adding EN signal on $driver$u.tlb_g[5] ($adff) from module w_mmu (D = $1132y [10], Q = \u.tlb_g [10]).
+Adding EN signal on $driver$u.tlb_asid[14] ($adff) from module w_mmu (D = $1126y [15:8], Q = \u.tlb_asid [15:8]).
+Adding EN signal on $driver$u.tlb_g[6] ($adff) from module w_mmu (D = $1132y [9], Q = \u.tlb_g [9]).
+Adding EN signal on $driver$u.tlb_g[15] ($adff) from module w_mmu (D = $1132y [0], Q = \u.tlb_g [0]).
+Adding EN signal on $driver$u.tlb_asid[6] ($adff) from module w_mmu (D = $1126y [79:72], Q = \u.tlb_asid [79:72]).
+
+5.16. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \w_mmu..
+Removed 3 unused cells and 6 unused wires.
+<suppressed ~4 debug messages>
+
+5.17. Executing OPT_EXPR pass (perform const folding).
+Optimizing module w_mmu.
+<suppressed ~32 debug messages>
+
+5.18. Rerunning OPT passes. (Maybe there is more to do..)
+
+5.19. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \w_mmu..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~34 debug messages>
+
+5.20. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \w_mmu.
+Performed a total of 0 changes.
+
+5.21. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\w_mmu'.
+Computing hashes of 206 cells of `\w_mmu'.
+Finding duplicate cells in `\w_mmu'.
+Removed a total of 0 cells.
+
+5.22. Executing OPT_SHARE pass.
+
+5.23. Executing OPT_DFF pass (perform DFF optimizations).
+
+5.24. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \w_mmu..
+Removed 0 unused cells and 16 unused wires.
+<suppressed ~1 debug messages>
+
+5.25. Executing OPT_EXPR pass (perform const folding).
+Optimizing module w_mmu.
+
+5.26. Rerunning OPT passes. (Maybe there is more to do..)
+
+5.27. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \w_mmu..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~34 debug messages>
+
+5.28. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \w_mmu.
+Performed a total of 0 changes.
+
+5.29. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\w_mmu'.
+Computing hashes of 206 cells of `\w_mmu'.
+Finding duplicate cells in `\w_mmu'.
+Removed a total of 0 cells.
+
+5.30. Executing OPT_SHARE pass.
+
+5.31. Executing OPT_DFF pass (perform DFF optimizations).
+
+5.32. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \w_mmu..
+
+5.33. Executing OPT_EXPR pass (perform const folding).
+Optimizing module w_mmu.
+
+5.34. Finished fast OPT passes. (There is nothing left to do.)
+
+6. Executing MEMORY_MAP pass (converting memories to logic and flip-flops).
+
+7. Executing OPT pass (performing simple optimizations).
+
+7.1. Executing OPT_EXPR pass (perform const folding).
+Optimizing module w_mmu.
+
+7.2. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\w_mmu'.
+Computing hashes of 206 cells of `\w_mmu'.
+Finding duplicate cells in `\w_mmu'.
+Removed a total of 0 cells.
+
+7.3. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \w_mmu..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~34 debug messages>
+
+7.4. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \w_mmu.
+Performed a total of 0 changes.
+
+7.5. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\w_mmu'.
+Computing hashes of 206 cells of `\w_mmu'.
+Finding duplicate cells in `\w_mmu'.
+Removed a total of 0 cells.
+
+7.6. Executing OPT_SHARE pass.
+
+7.7. Executing OPT_DFF pass (perform DFF optimizations).
+
+7.8. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \w_mmu..
+
+7.9. Executing OPT_EXPR pass (perform const folding).
+Optimizing module w_mmu.
+
+7.10. Finished fast OPT passes. (There is nothing left to do.)
+
+8. Executing ASYNC2SYNC pass.
+Replacing w_mmu.$auto$ff.cc:337:slice$1963 ($adffe): ARST=\rst_n, D=$procmux$1138_Y, Q=\u.g_asid_pipe.r_asid_ok [5]
+Replacing w_mmu.$auto$ff.cc:337:slice$1960 ($adffe): ARST=\rst_n, D=$procmux$1147_Y, Q=\u.g_asid_pipe.r_asid_ok [4]
+Replacing w_mmu.$auto$ff.cc:337:slice$1957 ($adffe): ARST=\rst_n, D=$procmux$1156_Y, Q=\u.g_asid_pipe.r_asid_ok [3]
+Replacing w_mmu.$auto$ff.cc:337:slice$1954 ($adffe): ARST=\rst_n, D=$procmux$1165_Y, Q=\u.g_asid_pipe.r_asid_ok [2]
+Replacing w_mmu.$auto$ff.cc:337:slice$1951 ($adffe): ARST=\rst_n, D=$procmux$1174_Y, Q=\u.g_asid_pipe.r_asid_ok [1]
+Replacing w_mmu.$auto$ff.cc:337:slice$1948 ($adffe): ARST=\rst_n, D=$procmux$1183_Y, Q=\u.g_asid_pipe.r_asid_ok [0]
+Replacing w_mmu.$auto$ff.cc:337:slice$2012 ($adffe): ARST=\rst_n, D=$1126y [79:72], Q=\u.tlb_asid [79:72]
+Replacing w_mmu.$auto$ff.cc:337:slice$2011 ($adffe): ARST=\rst_n, D=$1132y [0], Q=\u.tlb_g [0]
+Replacing w_mmu.$auto$ff.cc:337:slice$1969 ($adffe): ARST=\rst_n, D=$procmux$1120_Y, Q=\u.g_asid_pipe.r_asid_ok [7]
+Replacing w_mmu.$auto$ff.cc:337:slice$1966 ($adffe): ARST=\rst_n, D=$procmux$1129_Y, Q=\u.g_asid_pipe.r_asid_ok [6]
+Replacing w_mmu.$auto$ff.cc:337:slice$2010 ($adffe): ARST=\rst_n, D=$1132y [9], Q=\u.tlb_g [9]
+Replacing w_mmu.$auto$ff.cc:337:slice$2009 ($adffe): ARST=\rst_n, D=$1126y [15:8], Q=\u.tlb_asid [15:8]
+Replacing w_mmu.$auto$ff.cc:337:slice$2008 ($adffe): ARST=\rst_n, D=$1132y [10], Q=\u.tlb_g [10]
+Replacing w_mmu.$auto$ff.cc:337:slice$2007 ($adffe): ARST=\rst_n, D=$1126y [87:80], Q=\u.tlb_asid [87:80]
+Replacing w_mmu.$auto$ff.cc:337:slice$2006 ($adffe): ARST=\rst_n, D=$1132y [12], Q=\u.tlb_g [12]
+Replacing w_mmu.$auto$ff.cc:337:slice$2005 ($adffe): ARST=\rst_n, D=$1126y [47:40], Q=\u.tlb_asid [47:40]
+Replacing w_mmu.$auto$ff.cc:337:slice$2004 ($adffe): ARST=\rst_n, D=$1132y [3], Q=\u.tlb_g [3]
+Replacing w_mmu.$auto$ff.cc:337:slice$2003 ($adffe): ARST=\rst_n, D=$1132y [6], Q=\u.tlb_g [6]
+Replacing w_mmu.$auto$ff.cc:337:slice$1978 ($adffe): ARST=\rst_n, D=$procmux$1093_Y, Q=\u.g_asid_pipe.r_asid_ok [10]
+Replacing w_mmu.$auto$ff.cc:337:slice$2002 ($adffe): ARST=\rst_n, D=$1126y [39:32], Q=\u.tlb_asid [39:32]
+Replacing w_mmu.$auto$ff.cc:337:slice$2001 ($adffe): ARST=\rst_n, D=$1126y [7:0], Q=\u.tlb_asid [7:0]
+Replacing w_mmu.$auto$ff.cc:337:slice$2000 ($adffe): ARST=\rst_n, D=$1126y [31:24], Q=\u.tlb_asid [31:24]
+Replacing w_mmu.$auto$ff.cc:337:slice$1999 ($adffe): ARST=\rst_n, D=$1126y [103:96], Q=\u.tlb_asid [103:96]
+Replacing w_mmu.$auto$ff.cc:337:slice$1998 ($adffe): ARST=\rst_n, D=$1132y [4], Q=\u.tlb_g [4]
+Replacing w_mmu.$auto$ff.cc:337:slice$1990 ($adffe): ARST=\rst_n, D=$procmux$1057_Y, Q=\u.g_asid_pipe.r_asid_ok [14]
+Replacing w_mmu.$auto$ff.cc:337:slice$1997 ($adffe): ARST=\rst_n, D=$1132y [5], Q=\u.tlb_g [5]
+Replacing w_mmu.$auto$ff.cc:337:slice$1996 ($adffe): ARST=\rst_n, D=$1126y [55:48], Q=\u.tlb_asid [55:48]
+Replacing w_mmu.$auto$ff.cc:337:slice$1993 ($adffe): ARST=\rst_n, D=$procmux$1048_Y, Q=\u.g_asid_pipe.r_asid_ok [15]
+Replacing w_mmu.$auto$ff.cc:337:slice$1947 ($adffe): ARST=\rst_n, D=$1132y [15], Q=\u.tlb_g [15]
+Replacing w_mmu.$auto$ff.cc:337:slice$1946 ($adffe): ARST=\rst_n, D=$1126y [127:120], Q=\u.tlb_asid [127:120]
+Replacing w_mmu.$auto$ff.cc:337:slice$1945 ($adffe): ARST=\rst_n, D=$1132y [8], Q=\u.tlb_g [8]
+Replacing w_mmu.$auto$ff.cc:337:slice$1987 ($adffe): ARST=\rst_n, D=$procmux$1066_Y, Q=\u.g_asid_pipe.r_asid_ok [13]
+Replacing w_mmu.$auto$ff.cc:337:slice$1944 ($adffe): ARST=\rst_n, D=$1126y [23:16], Q=\u.tlb_asid [23:16]
+Replacing w_mmu.$auto$ff.cc:337:slice$1943 ($adffe): ARST=\rst_n, D=$1132y [1], Q=\u.tlb_g [1]
+Replacing w_mmu.$auto$ff.cc:337:slice$1984 ($adffe): ARST=\rst_n, D=$procmux$1075_Y, Q=\u.g_asid_pipe.r_asid_ok [12]
+Replacing w_mmu.$auto$ff.cc:337:slice$1975 ($adffe): ARST=\rst_n, D=$procmux$1102_Y, Q=\u.g_asid_pipe.r_asid_ok [9]
+Replacing w_mmu.$auto$ff.cc:337:slice$1972 ($adffe): ARST=\rst_n, D=$procmux$1111_Y, Q=\u.g_asid_pipe.r_asid_ok [8]
+Replacing w_mmu.$auto$ff.cc:337:slice$1942 ($adffe): ARST=\rst_n, D=$1132y [14], Q=\u.tlb_g [14]
+Replacing w_mmu.$auto$ff.cc:337:slice$1981 ($adffe): ARST=\rst_n, D=$procmux$1084_Y, Q=\u.g_asid_pipe.r_asid_ok [11]
+Replacing w_mmu.$auto$ff.cc:337:slice$1941 ($adffe): ARST=\rst_n, D=$1126y [71:64], Q=\u.tlb_asid [71:64]
+Replacing w_mmu.$auto$ff.cc:337:slice$1940 ($adffe): ARST=\rst_n, D=$1132y [13], Q=\u.tlb_g [13]
+Replacing w_mmu.$auto$ff.cc:337:slice$1939 ($adffe): ARST=\rst_n, D=$1126y [119:112], Q=\u.tlb_asid [119:112]
+Replacing w_mmu.$auto$ff.cc:337:slice$1938 ($adffe): ARST=\rst_n, D=$1126y [95:88], Q=\u.tlb_asid [95:88]
+Replacing w_mmu.$auto$ff.cc:337:slice$1937 ($adffe): ARST=\rst_n, D={ \ehi_d [31:8] $1212y }, Q=\ehi
+Replacing w_mmu.$auto$ff.cc:337:slice$1936 ($adffe): ARST=\rst_n, D=$1126y [111:104], Q=\u.tlb_asid [111:104]
+Replacing w_mmu.$auto$ff.cc:337:slice$1935 ($adffe): ARST=\rst_n, D=$1132y [2], Q=\u.tlb_g [2]
+Replacing w_mmu.$auto$ff.cc:337:slice$1934 ($adffe): ARST=\rst_n, D=$1132y [7], Q=\u.tlb_g [7]
+Replacing w_mmu.$auto$ff.cc:337:slice$1933 ($adffe): ARST=\rst_n, D=$1132y [11], Q=\u.tlb_g [11]
+Replacing w_mmu.$auto$ff.cc:337:slice$1932 ($adffe): ARST=\rst_n, D=$1126y [63:56], Q=\u.tlb_asid [63:56]
+
+9. Executing DFFUNMAP pass (unmap clock enable and synchronous reset from FFs).
+
+10. Printing statistics.
+
+=== w_mmu ===
+
+        +----------Local Count, excluding submodules.
+        | 
+      356 wires
+     2177 wire bits
+       71 public wires
+      975 public wire bits
+       19 ports
+      178 port bits
+      353 cells
+        1   $and
+        2   $bwmux
+        1   $demux
+       49   $dff
+       64   $eq
+        1   $ge
+       17   $logic_and
+        2   $logic_not
+       34   $logic_or
+      164   $mux
+        1   $not
+        1   $reduce_and
+       16   $reduce_bool
+
+11. Executing SAT pass (solving SAT problems in the circuit).
+Using SAT solver `minisat`.
+
+Setting up time step 1:
+Import set-constraint for this timestep: \rst_n = 1'0
+Final constraint equation: \rst_n = 1'0
+Imported 353 cells to SAT database.
+No constraints for initial state found.
+
+
+Setting up time step 1:
+Final constraint equation: { } = { }
+Imported 353 cells to SAT database.
+Import proof-constraint: \ok = 1'1
+Final proof equation: \ok = 1'1
+
+** Trying induction with length 1 **
+
+Setting up time step 2:
+Final constraint equation: { } = { }
+Imported 353 cells to SAT database.
+Import proof-constraint: \ok = 1'1
+Final proof equation: \ok = 1'1
+
+[base case 1] Solving problem with 13978 variables and 37666 clauses..
+Base case for induction length 1 proven.
+
+Setting up time step 2:
+Final constraint equation: { } = { }
+Imported 353 cells to SAT database.
+Import proof-constraint: \ok = 1'1
+Final proof equation: \ok = 1'1
+
+[induction step 1] Solving problem with 13978 variables and 37667 clauses..
+Induction step proven: SUCCESS!
+
+                  /$$$$$$      /$$$$$$$$     /$$$$$$$    
+                 /$$__  $$    | $$_____/    | $$__  $$   
+                | $$  \ $$    | $$          | $$  \ $$   
+                | $$  | $$    | $$$$$       | $$  | $$   
+                | $$  | $$    | $$__/       | $$  | $$   
+                | $$/$$ $$    | $$          | $$  | $$   
+                |  $$$$$$/ /$$| $$$$$$$$ /$$| $$$$$$$//$$
+                 \____ $$$|__/|________/|__/|_______/|__/
+                       \__/                              
+
+Warnings: 14 unique messages, 14 total
+End of script. Logfile hash: b04df6f4a0, time: 16.28s, user: 15.83s, system: 0.05s, MEM: 60.59 MB peak
+Yosys 0.72+post (git sha1 v0.72, Release, GNU /nix/store/2kc8y3acq22x2s36q52haxkagvvkj8ag-gcc-wrapper-16.2.0/bin/g++ 16.2.0)
+Time spent: 97% 1x sat (15 sec), 1% 9x opt_expr (0 sec), ...

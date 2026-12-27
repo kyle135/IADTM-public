@@ -1,0 +1,3 @@
+read_verilog -sv -formal -DSYNTHESIS /tmp/fv/irq.sv /tmp/fv/dec.sv /tmp/fv/h2.sv
+prep -top h; flatten; async2sync; memory_map; opt -full
+sat -tempinduct -prove-asserts -set-assumes -seq 0 -maxsteps 6 h

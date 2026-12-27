@@ -1,0 +1,3445 @@
+199. Printing statistics.
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf0_add ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf0_add': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf1_add ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf1_add': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.g_cp0.u_coprocessor_0.g_fast_vector.u_vector_add ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.g_cp0.u_coprocessor_0.g_fast_vector.u_vector_add': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.g_fast_address.u_address_add ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.g_fast_address.u_address_add': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.g_fast_trap.u_trap_subtract ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.g_fast_trap.u_trap_subtract': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_alu.u_alu_add_subtract.g_fast_add.u_add ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_alu.u_alu_add_subtract.g_fast_add.u_add': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_alu_divide.g_fast_divide.u_minus_dividend ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_alu_divide.g_fast_divide.u_minus_dividend': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_alu_divide.g_fast_divide.u_minus_divisor ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_alu_divide.g_fast_divide.u_minus_divisor': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_alu_divide.g_fast_divide.u_minus_quotient ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_alu_divide.g_fast_divide.u_minus_quotient': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_alu_divide.g_fast_divide.u_minus_remainder ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_alu_divide.g_fast_divide.u_minus_remainder': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_alu_divide.g_fast_divide.u_trial ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      271        - wires
+      367        - wire bits
+       38        - public wires
+      134        - public wire bits
+        5        - ports
+      101        - port bits
+      300 2.35E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+        9   78.826   sky130_fd_sc_hd__a21o_2
+        4   35.034   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        4   35.034   sky130_fd_sc_hd__a31o_2
+       13   97.594   sky130_fd_sc_hd__and2_2
+        2   17.517   sky130_fd_sc_hd__and2_4
+        9   78.826   sky130_fd_sc_hd__and2b_2
+        3   22.522   sky130_fd_sc_hd__and3_2
+        7   26.275   sky130_fd_sc_hd__buf_1
+       33  165.158   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       23   86.333   sky130_fd_sc_hd__inv_2
+        1    6.256   sky130_fd_sc_hd__inv_4
+       73  456.688   sky130_fd_sc_hd__nand2_2
+       14  157.651   sky130_fd_sc_hd__nand2_4
+       12  120.115   sky130_fd_sc_hd__nand3_2
+        2   35.034   sky130_fd_sc_hd__nand3_4
+       34  212.704   sky130_fd_sc_hd__nor2_2
+        1    8.758   sky130_fd_sc_hd__nor2b_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   25.024   sky130_fd_sc_hd__o211ai_2
+        5   43.792   sky130_fd_sc_hd__o21a_2
+        4   35.034   sky130_fd_sc_hd__o21ai_2
+        1   16.266   sky130_fd_sc_hd__o21ai_4
+        1   11.261   sky130_fd_sc_hd__o21bai_2
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       11   68.816   sky130_fd_sc_hd__or2_2
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        8  130.125   sky130_fd_sc_hd__xnor2_2
+        3   82.579   sky130_fd_sc_hd__xnor2_4
+       12  195.187   sky130_fd_sc_hd__xor2_2
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_alu_divide.g_fast_divide.u_trial': 2348.502400
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_instruction_memory.g_fast_next.g_buffer[0].u_next ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_instruction_memory.g_fast_next.g_buffer[0].u_next': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_instruction_memory.g_fast_next.g_buffer[1].u_next ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_instruction_memory.g_fast_next.g_buffer[1].u_next': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_program_counter.g_fast_branch.u_branch_add ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_program_counter.g_fast_branch.u_branch_add': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf0_add ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf0_add': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf1_add ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf1_add': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.g_cp0.u_coprocessor_0.g_fast_vector.u_vector_add ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.g_cp0.u_coprocessor_0.g_fast_vector.u_vector_add': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.g_fast_address.u_address_add ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.g_fast_address.u_address_add': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.g_fast_trap.u_trap_subtract ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.g_fast_trap.u_trap_subtract': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_alu.u_alu_add_subtract.g_fast_add.u_add ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_alu.u_alu_add_subtract.g_fast_add.u_add': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_alu_divide.g_fast_divide.u_minus_dividend ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_alu_divide.g_fast_divide.u_minus_dividend': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_alu_divide.g_fast_divide.u_minus_divisor ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_alu_divide.g_fast_divide.u_minus_divisor': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_alu_divide.g_fast_divide.u_minus_quotient ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_alu_divide.g_fast_divide.u_minus_quotient': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_alu_divide.g_fast_divide.u_minus_remainder ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_alu_divide.g_fast_divide.u_minus_remainder': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_alu_divide.g_fast_divide.u_trial ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      271        - wires
+      367        - wire bits
+       38        - public wires
+      134        - public wire bits
+        5        - ports
+      101        - port bits
+      300 2.35E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+        9   78.826   sky130_fd_sc_hd__a21o_2
+        4   35.034   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        4   35.034   sky130_fd_sc_hd__a31o_2
+       13   97.594   sky130_fd_sc_hd__and2_2
+        2   17.517   sky130_fd_sc_hd__and2_4
+        9   78.826   sky130_fd_sc_hd__and2b_2
+        3   22.522   sky130_fd_sc_hd__and3_2
+        7   26.275   sky130_fd_sc_hd__buf_1
+       33  165.158   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       23   86.333   sky130_fd_sc_hd__inv_2
+        1    6.256   sky130_fd_sc_hd__inv_4
+       73  456.688   sky130_fd_sc_hd__nand2_2
+       14  157.651   sky130_fd_sc_hd__nand2_4
+       12  120.115   sky130_fd_sc_hd__nand3_2
+        2   35.034   sky130_fd_sc_hd__nand3_4
+       34  212.704   sky130_fd_sc_hd__nor2_2
+        1    8.758   sky130_fd_sc_hd__nor2b_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   25.024   sky130_fd_sc_hd__o211ai_2
+        5   43.792   sky130_fd_sc_hd__o21a_2
+        4   35.034   sky130_fd_sc_hd__o21ai_2
+        1   16.266   sky130_fd_sc_hd__o21ai_4
+        1   11.261   sky130_fd_sc_hd__o21bai_2
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       11   68.816   sky130_fd_sc_hd__or2_2
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        8  130.125   sky130_fd_sc_hd__xnor2_2
+        3   82.579   sky130_fd_sc_hd__xnor2_4
+       12  195.187   sky130_fd_sc_hd__xor2_2
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_alu_divide.g_fast_divide.u_trial': 2348.502400
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_instruction_memory.g_fast_next.g_buffer[0].u_next ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_instruction_memory.g_fast_next.g_buffer[0].u_next': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_instruction_memory.g_fast_next.g_buffer[1].u_next ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_instruction_memory.g_fast_next.g_buffer[1].u_next': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_program_counter.g_fast_branch.u_branch_add ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_program_counter.g_fast_branch.u_branch_add': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf0_add ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf0_add': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf1_add ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf1_add': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0.g_fast_vector.u_vector_add ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0.g_fast_vector.u_vector_add': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_fast_address.u_address_add ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_fast_address.u_address_add': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_fast_trap.u_trap_subtract ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_fast_trap.u_trap_subtract': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_alu.u_alu_add_subtract.g_fast_add.u_add ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_alu.u_alu_add_subtract.g_fast_add.u_add': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_alu_divide.g_fast_divide.u_minus_dividend ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_alu_divide.g_fast_divide.u_minus_dividend': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_alu_divide.g_fast_divide.u_minus_divisor ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_alu_divide.g_fast_divide.u_minus_divisor': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_alu_divide.g_fast_divide.u_minus_quotient ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_alu_divide.g_fast_divide.u_minus_quotient': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_alu_divide.g_fast_divide.u_minus_remainder ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_alu_divide.g_fast_divide.u_minus_remainder': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_alu_divide.g_fast_divide.u_trial ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      271        - wires
+      367        - wire bits
+       38        - public wires
+      134        - public wire bits
+        5        - ports
+      101        - port bits
+      300 2.35E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+        9   78.826   sky130_fd_sc_hd__a21o_2
+        4   35.034   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        4   35.034   sky130_fd_sc_hd__a31o_2
+       13   97.594   sky130_fd_sc_hd__and2_2
+        2   17.517   sky130_fd_sc_hd__and2_4
+        9   78.826   sky130_fd_sc_hd__and2b_2
+        3   22.522   sky130_fd_sc_hd__and3_2
+        7   26.275   sky130_fd_sc_hd__buf_1
+       33  165.158   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       23   86.333   sky130_fd_sc_hd__inv_2
+        1    6.256   sky130_fd_sc_hd__inv_4
+       73  456.688   sky130_fd_sc_hd__nand2_2
+       14  157.651   sky130_fd_sc_hd__nand2_4
+       12  120.115   sky130_fd_sc_hd__nand3_2
+        2   35.034   sky130_fd_sc_hd__nand3_4
+       34  212.704   sky130_fd_sc_hd__nor2_2
+        1    8.758   sky130_fd_sc_hd__nor2b_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   25.024   sky130_fd_sc_hd__o211ai_2
+        5   43.792   sky130_fd_sc_hd__o21a_2
+        4   35.034   sky130_fd_sc_hd__o21ai_2
+        1   16.266   sky130_fd_sc_hd__o21ai_4
+        1   11.261   sky130_fd_sc_hd__o21bai_2
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       11   68.816   sky130_fd_sc_hd__or2_2
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        8  130.125   sky130_fd_sc_hd__xnor2_2
+        3   82.579   sky130_fd_sc_hd__xnor2_4
+       12  195.187   sky130_fd_sc_hd__xor2_2
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_alu_divide.g_fast_divide.u_trial': 2348.502400
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_instruction_memory.g_fast_next.g_buffer[0].u_next ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_instruction_memory.g_fast_next.g_buffer[0].u_next': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_instruction_memory.g_fast_next.g_buffer[1].u_next ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_instruction_memory.g_fast_next.g_buffer[1].u_next': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_program_counter.g_fast_branch.u_branch_add ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_program_counter.g_fast_branch.u_branch_add': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf0_add ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf0_add': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf1_add ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf1_add': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.g_cp0.u_coprocessor_0.g_fast_vector.u_vector_add ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.g_cp0.u_coprocessor_0.g_fast_vector.u_vector_add': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.g_fast_address.u_address_add ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.g_fast_address.u_address_add': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.g_fast_trap.u_trap_subtract ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.g_fast_trap.u_trap_subtract': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_alu.u_alu_add_subtract.g_fast_add.u_add ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_alu.u_alu_add_subtract.g_fast_add.u_add': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_alu_divide.g_fast_divide.u_minus_dividend ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_alu_divide.g_fast_divide.u_minus_dividend': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_alu_divide.g_fast_divide.u_minus_divisor ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_alu_divide.g_fast_divide.u_minus_divisor': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_alu_divide.g_fast_divide.u_minus_quotient ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_alu_divide.g_fast_divide.u_minus_quotient': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_alu_divide.g_fast_divide.u_minus_remainder ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_alu_divide.g_fast_divide.u_minus_remainder': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_alu_divide.g_fast_divide.u_trial ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      271        - wires
+      367        - wire bits
+       38        - public wires
+      134        - public wire bits
+        5        - ports
+      101        - port bits
+      300 2.35E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+        9   78.826   sky130_fd_sc_hd__a21o_2
+        4   35.034   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        4   35.034   sky130_fd_sc_hd__a31o_2
+       13   97.594   sky130_fd_sc_hd__and2_2
+        2   17.517   sky130_fd_sc_hd__and2_4
+        9   78.826   sky130_fd_sc_hd__and2b_2
+        3   22.522   sky130_fd_sc_hd__and3_2
+        7   26.275   sky130_fd_sc_hd__buf_1
+       33  165.158   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       23   86.333   sky130_fd_sc_hd__inv_2
+        1    6.256   sky130_fd_sc_hd__inv_4
+       73  456.688   sky130_fd_sc_hd__nand2_2
+       14  157.651   sky130_fd_sc_hd__nand2_4
+       12  120.115   sky130_fd_sc_hd__nand3_2
+        2   35.034   sky130_fd_sc_hd__nand3_4
+       34  212.704   sky130_fd_sc_hd__nor2_2
+        1    8.758   sky130_fd_sc_hd__nor2b_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   25.024   sky130_fd_sc_hd__o211ai_2
+        5   43.792   sky130_fd_sc_hd__o21a_2
+        4   35.034   sky130_fd_sc_hd__o21ai_2
+        1   16.266   sky130_fd_sc_hd__o21ai_4
+        1   11.261   sky130_fd_sc_hd__o21bai_2
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       11   68.816   sky130_fd_sc_hd__or2_2
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        8  130.125   sky130_fd_sc_hd__xnor2_2
+        3   82.579   sky130_fd_sc_hd__xnor2_4
+       12  195.187   sky130_fd_sc_hd__xor2_2
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_alu_divide.g_fast_divide.u_trial': 2348.502400
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_instruction_memory.g_fast_next.g_buffer[0].u_next ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_instruction_memory.g_fast_next.g_buffer[0].u_next': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_instruction_memory.g_fast_next.g_buffer[1].u_next ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_instruction_memory.g_fast_next.g_buffer[1].u_next': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_program_counter.g_fast_branch.u_branch_add ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+      300        - wires
+      393        - wire bits
+       37        - public wires
+      130        - public wire bits
+        5        - ports
+       98        - port bits
+      328 2.34E+03 cells
+        1    10.01   sky130_fd_sc_hd__a21bo_2
+       10   87.584   sky130_fd_sc_hd__a21o_2
+        2   17.517   sky130_fd_sc_hd__a21oi_2
+        1   16.266   sky130_fd_sc_hd__a21oi_4
+        1   11.261   sky130_fd_sc_hd__a221o_2
+        1    10.01   sky130_fd_sc_hd__a22o_2
+        1    8.758   sky130_fd_sc_hd__a31o_2
+        1   17.517   sky130_fd_sc_hd__a31o_4
+       20  150.144   sky130_fd_sc_hd__and2_2
+        3   26.275   sky130_fd_sc_hd__and2_4
+        5   43.792   sky130_fd_sc_hd__and2b_2
+        1    7.507   sky130_fd_sc_hd__and3_2
+       11    41.29   sky130_fd_sc_hd__buf_1
+       34  170.163   sky130_fd_sc_hd__buf_2
+        2   22.522   sky130_fd_sc_hd__buf_6
+       38  142.637   sky130_fd_sc_hd__inv_2
+        2   12.512   sky130_fd_sc_hd__inv_4
+       94  588.064   sky130_fd_sc_hd__nand2_2
+       11  123.869   sky130_fd_sc_hd__nand2_4
+       15  150.144   sky130_fd_sc_hd__nand3_2
+        1   17.517   sky130_fd_sc_hd__nand3_4
+       35   218.96   sky130_fd_sc_hd__nor2_2
+        1   13.763   sky130_fd_sc_hd__nor2b_4
+        2   17.517   sky130_fd_sc_hd__o21a_2
+        2   17.517   sky130_fd_sc_hd__o21ai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+        1   11.261   sky130_fd_sc_hd__o221a_2
+       12   75.072   sky130_fd_sc_hd__or2_2
+        1    8.758   sky130_fd_sc_hd__or2_4
+        3   26.275   sky130_fd_sc_hd__or2b_2
+        5   81.328   sky130_fd_sc_hd__xnor2_2
+        9   146.39   sky130_fd_sc_hd__xor2_2
+        1   27.526   sky130_fd_sc_hd__xor2_4
+
+   Chip area for module '\alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_program_counter.g_fast_branch.u_branch_add': 2338.492800
+     of which used for sequential elements: 0.000000 (0.00%)
+
+=== asic_top ===
+
+        +----------Local Count, excluding submodules.
+        |        +-Local Area, excluding submodules.
+        |        | 
+   385505        - wires
+   385701        - wire bits
+    46199        - public wires
+    46395        - public wire bits
+       39        - ports
+      235        - port bits
+   382565 3.68E+06 cells
+        1        -   ddr2_controller
+        1        -   pcie_endpoint
+      438 5.48E+03   sky130_fd_sc_hd__a2111o_2
+      163 2.45E+03   sky130_fd_sc_hd__a2111oi_2
+        2   55.053   sky130_fd_sc_hd__a2111oi_4
+     6554 6.56E+04   sky130_fd_sc_hd__a211o_2
+        1   17.517   sky130_fd_sc_hd__a211o_4
+      523 6.54E+03   sky130_fd_sc_hd__a211oi_2
+     1785 1.79E+04   sky130_fd_sc_hd__a21bo_2
+        4   65.062   sky130_fd_sc_hd__a21bo_4
+      541 6.09E+03   sky130_fd_sc_hd__a21boi_2
+       16  300.288   sky130_fd_sc_hd__a21boi_4
+     6123 5.36E+04   sky130_fd_sc_hd__a21o_2
+       73  1.1E+03   sky130_fd_sc_hd__a21o_4
+     4835 4.23E+04   sky130_fd_sc_hd__a21oi_2
+       49  797.014   sky130_fd_sc_hd__a21oi_4
+     5601 6.31E+04   sky130_fd_sc_hd__a221o_2
+       68 1.45E+03   sky130_fd_sc_hd__a221o_4
+      486  7.3E+03   sky130_fd_sc_hd__a221oi_2
+     9432 9.44E+04   sky130_fd_sc_hd__a22o_2
+        7  122.618   sky130_fd_sc_hd__a22o_4
+      313 3.92E+03   sky130_fd_sc_hd__a22oi_2
+        1    21.27   sky130_fd_sc_hd__a22oi_4
+      695 7.83E+03   sky130_fd_sc_hd__a2bb2o_2
+        3   60.058   sky130_fd_sc_hd__a2bb2o_4
+       14  210.202   sky130_fd_sc_hd__a2bb2oi_2
+     2212 2.49E+04   sky130_fd_sc_hd__a311o_2
+        1   20.019   sky130_fd_sc_hd__a311o_4
+      136 2.04E+03   sky130_fd_sc_hd__a311oi_2
+     5803 5.08E+04   sky130_fd_sc_hd__a31o_2
+       87 1.52E+03   sky130_fd_sc_hd__a31o_4
+      349 4.37E+03   sky130_fd_sc_hd__a31oi_2
+        6  127.622   sky130_fd_sc_hd__a31oi_4
+     1209 1.36E+04   sky130_fd_sc_hd__a32o_2
+        8  130.125   sky130_fd_sc_hd__a32oi_2
+     1238 1.39E+04   sky130_fd_sc_hd__a41o_2
+       31  504.234   sky130_fd_sc_hd__a41oi_2
+     4819 3.62E+04   sky130_fd_sc_hd__and2_2
+      171  1.5E+03   sky130_fd_sc_hd__and2_4
+      546 4.78E+03   sky130_fd_sc_hd__and2b_2
+        1    10.01   sky130_fd_sc_hd__and2b_4
+     3612 2.71E+04   sky130_fd_sc_hd__and3_2
+      171 1.93E+03   sky130_fd_sc_hd__and3_4
+      201  2011.93   sky130_fd_sc_hd__and3b_2
+        3   37.536   sky130_fd_sc_hd__and3b_4
+      957 9.58E+03   sky130_fd_sc_hd__and4_2
+        3   33.782   sky130_fd_sc_hd__and4_4
+      147 1.66E+03   sky130_fd_sc_hd__and4b_2
+    37193  1.4E+05   sky130_fd_sc_hd__buf_1
+      922 1.85E+04   sky130_fd_sc_hd__buf_12
+     1349 6.75E+03   sky130_fd_sc_hd__buf_2
+      397 2.98E+03   sky130_fd_sc_hd__buf_4
+     1907 2.15E+04   sky130_fd_sc_hd__buf_6
+     2355 3.54E+04   sky130_fd_sc_hd__buf_8
+       11  357.843   sky130_fd_sc_hd__bufbuf_16
+      483 9.06E+03   sky130_fd_sc_hd__bufbuf_8
+        1   30.029   sky130_fd_sc_hd__bufinv_16
+     1157 2.03E+04   sky130_fd_sc_hd__bufinv_8
+     1471 5.52E+03   sky130_fd_sc_hd__conb_1
+    31887 8.38E+05   sky130_fd_sc_hd__dfrtp_2
+      397 1.04E+04   sky130_fd_sc_hd__dfstp_2
+     4469 9.51E+04   sky130_fd_sc_hd__dfxtp_2
+       16  180.173   sky130_fd_sc_hd__ebufn_2
+      659 1.07E+04   sky130_fd_sc_hd__inv_12
+        1   20.019   sky130_fd_sc_hd__inv_16
+    25159 9.44E+04   sky130_fd_sc_hd__inv_2
+      391 2.45E+03   sky130_fd_sc_hd__inv_4
+      146 1.28E+03   sky130_fd_sc_hd__inv_6
+       71  799.517   sky130_fd_sc_hd__inv_8
+    14870 1.67E+05   sky130_fd_sc_hd__mux2_1
+    13890 1.56E+05   sky130_fd_sc_hd__mux2_2
+      120  1.8E+03   sky130_fd_sc_hd__mux2_4
+    69113 4.32E+05   sky130_fd_sc_hd__nand2_2
+     1540 1.73E+04   sky130_fd_sc_hd__nand2_4
+      118 2.36E+03   sky130_fd_sc_hd__nand2_8
+      371 3.25E+03   sky130_fd_sc_hd__nand2b_2
+       14  192.685   sky130_fd_sc_hd__nand2b_4
+    18674 1.87E+05   sky130_fd_sc_hd__nand3_2
+     1792 3.14E+04   sky130_fd_sc_hd__nand3_4
+      270 3.04E+03   sky130_fd_sc_hd__nand3b_2
+       13   260.25   sky130_fd_sc_hd__nand3b_4
+    16866 1.06E+05   sky130_fd_sc_hd__nor2_2
+      274 3.09E+03   sky130_fd_sc_hd__nor2_4
+       98 1.96E+03   sky130_fd_sc_hd__nor2_8
+       48  420.403   sky130_fd_sc_hd__nor2b_2
+        3    41.29   sky130_fd_sc_hd__nor2b_4
+      281 2.81E+03   sky130_fd_sc_hd__nor3_2
+       19  309.046   sky130_fd_sc_hd__nor3_4
+       22  275.264   sky130_fd_sc_hd__nor3b_2
+      536 6.71E+03   sky130_fd_sc_hd__o2111a_2
+        1   20.019   sky130_fd_sc_hd__o2111a_4
+      197 2.96E+03   sky130_fd_sc_hd__o2111ai_2
+     7300 7.31E+04   sky130_fd_sc_hd__o211a_2
+       11  192.685   sky130_fd_sc_hd__o211a_4
+     1205 1.51E+04   sky130_fd_sc_hd__o211ai_2
+        7  148.893   sky130_fd_sc_hd__o211ai_4
+     6106 5.35E+04   sky130_fd_sc_hd__o21a_2
+       27  405.389   sky130_fd_sc_hd__o21a_4
+    14790  1.3E+05   sky130_fd_sc_hd__o21ai_2
+       76 1.24E+03   sky130_fd_sc_hd__o21ai_4
+      157 1.57E+03   sky130_fd_sc_hd__o21ba_2
+      129 1.45E+03   sky130_fd_sc_hd__o21bai_2
+        1   18.768   sky130_fd_sc_hd__o21bai_4
+     1397 1.57E+04   sky130_fd_sc_hd__o221a_2
+       13   260.25   sky130_fd_sc_hd__o221a_4
+      192 2.88E+03   sky130_fd_sc_hd__o221ai_2
+     1935 1.94E+04   sky130_fd_sc_hd__o22a_2
+      234 2.93E+03   sky130_fd_sc_hd__o22ai_2
+       15  300.288   sky130_fd_sc_hd__o22ai_4
+      268 3.02E+03   sky130_fd_sc_hd__o2bb2a_2
+        3   60.058   sky130_fd_sc_hd__o2bb2a_4
+       60  900.864   sky130_fd_sc_hd__o2bb2ai_2
+       28  770.739   sky130_fd_sc_hd__o2bb2ai_4
+     1583 1.78E+04   sky130_fd_sc_hd__o311a_2
+       55  894.608   sky130_fd_sc_hd__o311ai_2
+      345 3.45E+03   sky130_fd_sc_hd__o31a_2
+      232  2.9E+03   sky130_fd_sc_hd__o31ai_2
+      114 1.28E+03   sky130_fd_sc_hd__o32a_2
+      121 1.51E+03   sky130_fd_sc_hd__o41a_2
+        3   48.797   sky130_fd_sc_hd__o41ai_2
+    23969  1.5E+05   sky130_fd_sc_hd__or2_2
+     1335 1.17E+04   sky130_fd_sc_hd__or2_4
+     1008 8.83E+03   sky130_fd_sc_hd__or2b_2
+       64  720.691   sky130_fd_sc_hd__or2b_4
+     1816 1.36E+04   sky130_fd_sc_hd__or3_2
+       56  630.605   sky130_fd_sc_hd__or3_4
+      607 5.32E+03   sky130_fd_sc_hd__or3b_2
+      119 1.34E+03   sky130_fd_sc_hd__or3b_4
+     1120 9.81E+03   sky130_fd_sc_hd__or4_2
+       11  123.869   sky130_fd_sc_hd__or4_4
+      133 1.33E+03   sky130_fd_sc_hd__or4b_2
+        3    41.29   sky130_fd_sc_hd__or4b_4
+     2995 4.87E+04   sky130_fd_sc_hd__xnor2_2
+        1   27.526   sky130_fd_sc_hd__xnor2_4
+     3877 6.31E+04   sky130_fd_sc_hd__xor2_2
+       24        -   sky130_sram_1kbyte_1rw1r_32x256_8
+        8        -   sky130_sram_2kbyte_1rw1r_32x512_8
+       60        - submodules
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf0_add
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf1_add
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.g_cp0.u_coprocessor_0.g_fast_vector.u_vector_add
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.g_fast_address.u_address_add
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.g_fast_trap.u_trap_subtract
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_alu.u_alu_add_subtract.g_fast_add.u_add
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_alu_divide.g_fast_divide.u_minus_dividend
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_alu_divide.g_fast_divide.u_minus_divisor
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_alu_divide.g_fast_divide.u_minus_quotient
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_alu_divide.g_fast_divide.u_minus_remainder
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_alu_divide.g_fast_divide.u_trial
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_instruction_memory.g_fast_next.g_buffer[0].u_next
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_instruction_memory.g_fast_next.g_buffer[1].u_next
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_program_counter.g_fast_branch.u_branch_add
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf0_add
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf1_add
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.g_cp0.u_coprocessor_0.g_fast_vector.u_vector_add
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.g_fast_address.u_address_add
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.g_fast_trap.u_trap_subtract
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_alu.u_alu_add_subtract.g_fast_add.u_add
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_alu_divide.g_fast_divide.u_minus_dividend
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_alu_divide.g_fast_divide.u_minus_divisor
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_alu_divide.g_fast_divide.u_minus_quotient
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_alu_divide.g_fast_divide.u_minus_remainder
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_alu_divide.g_fast_divide.u_trial
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_instruction_memory.g_fast_next.g_buffer[0].u_next
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_instruction_memory.g_fast_next.g_buffer[1].u_next
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_program_counter.g_fast_branch.u_branch_add
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf0_add
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf1_add
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0.g_fast_vector.u_vector_add
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_fast_address.u_address_add
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_fast_trap.u_trap_subtract
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_alu.u_alu_add_subtract.g_fast_add.u_add
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_alu_divide.g_fast_divide.u_minus_dividend
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_alu_divide.g_fast_divide.u_minus_divisor
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_alu_divide.g_fast_divide.u_minus_quotient
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_alu_divide.g_fast_divide.u_minus_remainder
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_alu_divide.g_fast_divide.u_trial
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_instruction_memory.g_fast_next.g_buffer[0].u_next
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_instruction_memory.g_fast_next.g_buffer[1].u_next
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_program_counter.g_fast_branch.u_branch_add
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf0_add
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf1_add
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.g_cp0.u_coprocessor_0.g_fast_vector.u_vector_add
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.g_fast_address.u_address_add
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.g_fast_trap.u_trap_subtract
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_alu.u_alu_add_subtract.g_fast_add.u_add
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_alu_divide.g_fast_divide.u_minus_dividend
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_alu_divide.g_fast_divide.u_minus_divisor
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_alu_divide.g_fast_divide.u_minus_quotient
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_alu_divide.g_fast_divide.u_minus_remainder
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_alu_divide.g_fast_divide.u_trial
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_instruction_memory.g_fast_next.g_buffer[0].u_next
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_instruction_memory.g_fast_next.g_buffer[1].u_next
+        1        -   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_program_counter.g_fast_branch.u_branch_add
+
+   Area for cell type \ddr2_controller is unknown!
+   Area for cell type \pcie_endpoint is unknown!
+   Area for cell type \sky130_sram_1kbyte_1rw1r_32x256_8 is unknown!
+   Area for cell type \sky130_sram_2kbyte_1rw1r_32x512_8 is unknown!
+
+   Chip area for module '\asic_top': 3683077.363199
+     of which used for sequential elements: 943325.974400 (25.61%)
+
+=== design hierarchy ===
+
+        +----------Count including submodules.
+        |        +-Area including submodules.
+        |        | 
+   402133 3.82E+06 asic_top
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf0_add
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf1_add
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.g_cp0.u_coprocessor_0.g_fast_vector.u_vector_add
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.g_fast_address.u_address_add
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.g_fast_trap.u_trap_subtract
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_alu.u_alu_add_subtract.g_fast_add.u_add
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_alu_divide.g_fast_divide.u_minus_dividend
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_alu_divide.g_fast_divide.u_minus_divisor
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_alu_divide.g_fast_divide.u_minus_quotient
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_alu_divide.g_fast_divide.u_minus_remainder
+      300 2.35E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_alu_divide.g_fast_divide.u_trial
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_instruction_memory.g_fast_next.g_buffer[0].u_next
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_instruction_memory.g_fast_next.g_buffer[1].u_next
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_program_counter.g_fast_branch.u_branch_add
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf0_add
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf1_add
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.g_cp0.u_coprocessor_0.g_fast_vector.u_vector_add
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.g_fast_address.u_address_add
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.g_fast_trap.u_trap_subtract
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_alu.u_alu_add_subtract.g_fast_add.u_add
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_alu_divide.g_fast_divide.u_minus_dividend
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_alu_divide.g_fast_divide.u_minus_divisor
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_alu_divide.g_fast_divide.u_minus_quotient
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_alu_divide.g_fast_divide.u_minus_remainder
+      300 2.35E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_alu_divide.g_fast_divide.u_trial
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_instruction_memory.g_fast_next.g_buffer[0].u_next
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_instruction_memory.g_fast_next.g_buffer[1].u_next
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_program_counter.g_fast_branch.u_branch_add
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf0_add
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf1_add
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0.g_fast_vector.u_vector_add
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_fast_address.u_address_add
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_fast_trap.u_trap_subtract
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_alu.u_alu_add_subtract.g_fast_add.u_add
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_alu_divide.g_fast_divide.u_minus_dividend
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_alu_divide.g_fast_divide.u_minus_divisor
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_alu_divide.g_fast_divide.u_minus_quotient
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_alu_divide.g_fast_divide.u_minus_remainder
+      300 2.35E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_alu_divide.g_fast_divide.u_trial
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_instruction_memory.g_fast_next.g_buffer[0].u_next
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_instruction_memory.g_fast_next.g_buffer[1].u_next
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_program_counter.g_fast_branch.u_branch_add
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf0_add
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf1_add
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.g_cp0.u_coprocessor_0.g_fast_vector.u_vector_add
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.g_fast_address.u_address_add
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.g_fast_trap.u_trap_subtract
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_alu.u_alu_add_subtract.g_fast_add.u_add
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_alu_divide.g_fast_divide.u_minus_dividend
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_alu_divide.g_fast_divide.u_minus_divisor
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_alu_divide.g_fast_divide.u_minus_quotient
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_alu_divide.g_fast_divide.u_minus_remainder
+      300 2.35E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_alu_divide.g_fast_divide.u_trial
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_instruction_memory.g_fast_next.g_buffer[0].u_next
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_instruction_memory.g_fast_next.g_buffer[1].u_next
+      328 2.34E+03 alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_program_counter.g_fast_branch.u_branch_add
+
+        +----------Count including submodules.
+        |        +-Area including submodules.
+        |        | 
+   403389        - wires
+   409177        - wire bits
+    48423        - public wires
+    54211        - public wire bits
+      339        - ports
+     6127        - port bits
+        -        - memories
+        -        - memory bits
+        -        - processes
+   402133 3.82E+06 cells
+        1        -   ddr2_controller
+        1        -   pcie_endpoint
+      438 5.48E+03   sky130_fd_sc_hd__a2111o_2
+      163 2.45E+03   sky130_fd_sc_hd__a2111oi_2
+        2   55.053   sky130_fd_sc_hd__a2111oi_4
+     6554 6.56E+04   sky130_fd_sc_hd__a211o_2
+        1   17.517   sky130_fd_sc_hd__a211o_4
+      523 6.54E+03   sky130_fd_sc_hd__a211oi_2
+     1845 1.85E+04   sky130_fd_sc_hd__a21bo_2
+        4   65.062   sky130_fd_sc_hd__a21bo_4
+      541 6.09E+03   sky130_fd_sc_hd__a21boi_2
+       16  300.288   sky130_fd_sc_hd__a21boi_4
+     6719 5.88E+04   sky130_fd_sc_hd__a21o_2
+       73  1.1E+03   sky130_fd_sc_hd__a21o_4
+     4963 4.35E+04   sky130_fd_sc_hd__a21oi_2
+      109  1772.95   sky130_fd_sc_hd__a21oi_4
+     5657 6.37E+04   sky130_fd_sc_hd__a221o_2
+       68 1.45E+03   sky130_fd_sc_hd__a221o_4
+      486  7.3E+03   sky130_fd_sc_hd__a221oi_2
+     9488  9.5E+04   sky130_fd_sc_hd__a22o_2
+        7  122.618   sky130_fd_sc_hd__a22o_4
+      313 3.92E+03   sky130_fd_sc_hd__a22oi_2
+        1    21.27   sky130_fd_sc_hd__a22oi_4
+      695 7.83E+03   sky130_fd_sc_hd__a2bb2o_2
+        3   60.058   sky130_fd_sc_hd__a2bb2o_4
+       14  210.202   sky130_fd_sc_hd__a2bb2oi_2
+     2212 2.49E+04   sky130_fd_sc_hd__a311o_2
+        1   20.019   sky130_fd_sc_hd__a311o_4
+      136 2.04E+03   sky130_fd_sc_hd__a311oi_2
+     5875  51455.6   sky130_fd_sc_hd__a31o_2
+      143  2.5E+03   sky130_fd_sc_hd__a31o_4
+      349 4.37E+03   sky130_fd_sc_hd__a31oi_2
+        6  127.622   sky130_fd_sc_hd__a31oi_4
+     1209 1.36E+04   sky130_fd_sc_hd__a32o_2
+        8  130.125   sky130_fd_sc_hd__a32oi_2
+     1238 1.39E+04   sky130_fd_sc_hd__a41o_2
+       31  504.234   sky130_fd_sc_hd__a41oi_2
+     5991  4.5E+04   sky130_fd_sc_hd__and2_2
+      347 3.04E+03   sky130_fd_sc_hd__and2_4
+      862 7.55E+03   sky130_fd_sc_hd__and2b_2
+        1    10.01   sky130_fd_sc_hd__and2b_4
+     3680 2.76E+04   sky130_fd_sc_hd__and3_2
+      171 1.93E+03   sky130_fd_sc_hd__and3_4
+      201  2011.93   sky130_fd_sc_hd__and3b_2
+        3   37.536   sky130_fd_sc_hd__and3b_4
+      957 9.58E+03   sky130_fd_sc_hd__and4_2
+        3   33.782   sky130_fd_sc_hd__and4_4
+      147 1.66E+03   sky130_fd_sc_hd__and4b_2
+    37837 1.42E+05   sky130_fd_sc_hd__buf_1
+      922 1.85E+04   sky130_fd_sc_hd__buf_12
+     3385 1.69E+04   sky130_fd_sc_hd__buf_2
+      397 2.98E+03   sky130_fd_sc_hd__buf_4
+     2027 2.28E+04   sky130_fd_sc_hd__buf_6
+     2355 3.54E+04   sky130_fd_sc_hd__buf_8
+       11  357.843   sky130_fd_sc_hd__bufbuf_16
+      483 9.06E+03   sky130_fd_sc_hd__bufbuf_8
+        1   30.029   sky130_fd_sc_hd__bufinv_16
+     1157 2.03E+04   sky130_fd_sc_hd__bufinv_8
+     1471 5.52E+03   sky130_fd_sc_hd__conb_1
+    31887 8.38E+05   sky130_fd_sc_hd__dfrtp_2
+      397 1.04E+04   sky130_fd_sc_hd__dfstp_2
+     4469 9.51E+04   sky130_fd_sc_hd__dfxtp_2
+       16  180.173   sky130_fd_sc_hd__ebufn_2
+      659 1.07E+04   sky130_fd_sc_hd__inv_12
+        1   20.019   sky130_fd_sc_hd__inv_16
+    27379 1.03E+05   sky130_fd_sc_hd__inv_2
+      507 3.17E+03   sky130_fd_sc_hd__inv_4
+      146 1.28E+03   sky130_fd_sc_hd__inv_6
+       71  799.517   sky130_fd_sc_hd__inv_8
+    14870 1.67E+05   sky130_fd_sc_hd__mux2_1
+    13890 1.56E+05   sky130_fd_sc_hd__mux2_2
+      120  1.8E+03   sky130_fd_sc_hd__mux2_4
+    74669 4.67E+05   sky130_fd_sc_hd__nand2_2
+     2212 2.49E+04   sky130_fd_sc_hd__nand2_4
+      118 2.36E+03   sky130_fd_sc_hd__nand2_8
+      371 3.25E+03   sky130_fd_sc_hd__nand2b_2
+       14  192.685   sky130_fd_sc_hd__nand2b_4
+    19562 1.96E+05   sky130_fd_sc_hd__nand3_2
+     1856 3.25E+04   sky130_fd_sc_hd__nand3_4
+      270 3.04E+03   sky130_fd_sc_hd__nand3b_2
+       13   260.25   sky130_fd_sc_hd__nand3b_4
+    18962 1.19E+05   sky130_fd_sc_hd__nor2_2
+      274 3.09E+03   sky130_fd_sc_hd__nor2_4
+       98 1.96E+03   sky130_fd_sc_hd__nor2_8
+       52  455.437   sky130_fd_sc_hd__nor2b_2
+       63  867.082   sky130_fd_sc_hd__nor2b_4
+      281 2.81E+03   sky130_fd_sc_hd__nor3_2
+       19  309.046   sky130_fd_sc_hd__nor3_4
+       22  275.264   sky130_fd_sc_hd__nor3b_2
+      536 6.71E+03   sky130_fd_sc_hd__o2111a_2
+        1   20.019   sky130_fd_sc_hd__o2111a_4
+      197 2.96E+03   sky130_fd_sc_hd__o2111ai_2
+     7300 7.31E+04   sky130_fd_sc_hd__o211a_2
+       11  192.685   sky130_fd_sc_hd__o211a_4
+     1213 1.52E+04   sky130_fd_sc_hd__o211ai_2
+        7  148.893   sky130_fd_sc_hd__o211ai_4
+     6238 5.46E+04   sky130_fd_sc_hd__o21a_2
+       27  405.389   sky130_fd_sc_hd__o21a_4
+    14918 1.31E+05   sky130_fd_sc_hd__o21ai_2
+       80  1.3E+03   sky130_fd_sc_hd__o21ai_4
+      157 1.57E+03   sky130_fd_sc_hd__o21ba_2
+      133  1.5E+03   sky130_fd_sc_hd__o21bai_2
+       57 1.07E+03   sky130_fd_sc_hd__o21bai_4
+     1457 1.64E+04   sky130_fd_sc_hd__o221a_2
+       13   260.25   sky130_fd_sc_hd__o221a_4
+      192 2.88E+03   sky130_fd_sc_hd__o221ai_2
+     1935 1.94E+04   sky130_fd_sc_hd__o22a_2
+      234 2.93E+03   sky130_fd_sc_hd__o22ai_2
+       15  300.288   sky130_fd_sc_hd__o22ai_4
+      268 3.02E+03   sky130_fd_sc_hd__o2bb2a_2
+        3   60.058   sky130_fd_sc_hd__o2bb2a_4
+       60  900.864   sky130_fd_sc_hd__o2bb2ai_2
+       28  770.739   sky130_fd_sc_hd__o2bb2ai_4
+     1583 1.78E+04   sky130_fd_sc_hd__o311a_2
+       55  894.608   sky130_fd_sc_hd__o311ai_2
+      345 3.45E+03   sky130_fd_sc_hd__o31a_2
+      232  2.9E+03   sky130_fd_sc_hd__o31ai_2
+      114 1.28E+03   sky130_fd_sc_hd__o32a_2
+      121 1.51E+03   sky130_fd_sc_hd__o41a_2
+        3   48.797   sky130_fd_sc_hd__o41ai_2
+    24685 1.54E+05   sky130_fd_sc_hd__or2_2
+     1391 1.22E+04   sky130_fd_sc_hd__or2_4
+     1188 1.04E+04   sky130_fd_sc_hd__or2b_2
+       64  720.691   sky130_fd_sc_hd__or2b_4
+     1816 1.36E+04   sky130_fd_sc_hd__or3_2
+       56  630.605   sky130_fd_sc_hd__or3_4
+      607 5.32E+03   sky130_fd_sc_hd__or3b_2
+      119 1.34E+03   sky130_fd_sc_hd__or3b_4
+     1120 9.81E+03   sky130_fd_sc_hd__or4_2
+       11  123.869   sky130_fd_sc_hd__or4_4
+      133 1.33E+03   sky130_fd_sc_hd__or4b_2
+        3    41.29   sky130_fd_sc_hd__or4b_4
+     3307 5.38E+04   sky130_fd_sc_hd__xnor2_2
+       13  357.843   sky130_fd_sc_hd__xnor2_4
+     4429  7.2E+04   sky130_fd_sc_hd__xor2_2
+       56 1.54E+03   sky130_fd_sc_hd__xor2_4
+       24        -   sky130_sram_1kbyte_1rw1r_32x256_8
+        8        -   sky130_sram_2kbyte_1rw1r_32x512_8
+       60  1.4E+05 submodules
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf0_add
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf1_add
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.g_cp0.u_coprocessor_0.g_fast_vector.u_vector_add
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.g_fast_address.u_address_add
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.g_fast_trap.u_trap_subtract
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_alu.u_alu_add_subtract.g_fast_add.u_add
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_alu_divide.g_fast_divide.u_minus_dividend
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_alu_divide.g_fast_divide.u_minus_divisor
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_alu_divide.g_fast_divide.u_minus_quotient
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_alu_divide.g_fast_divide.u_minus_remainder
+        1 2.35E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_alu_divide.g_fast_divide.u_trial
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_instruction_memory.g_fast_next.g_buffer[0].u_next
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_instruction_memory.g_fast_next.g_buffer[1].u_next
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[0].u_cpu.u_program_counter.g_fast_branch.u_branch_add
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf0_add
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf1_add
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.g_cp0.u_coprocessor_0.g_fast_vector.u_vector_add
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.g_fast_address.u_address_add
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.g_fast_trap.u_trap_subtract
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_alu.u_alu_add_subtract.g_fast_add.u_add
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_alu_divide.g_fast_divide.u_minus_dividend
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_alu_divide.g_fast_divide.u_minus_divisor
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_alu_divide.g_fast_divide.u_minus_quotient
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_alu_divide.g_fast_divide.u_minus_remainder
+        1 2.35E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_alu_divide.g_fast_divide.u_trial
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_instruction_memory.g_fast_next.g_buffer[0].u_next
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_instruction_memory.g_fast_next.g_buffer[1].u_next
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[1].u_cpu.u_program_counter.g_fast_branch.u_branch_add
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf0_add
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf1_add
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_cp0.u_coprocessor_0.g_fast_vector.u_vector_add
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_fast_address.u_address_add
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.g_fast_trap.u_trap_subtract
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_alu.u_alu_add_subtract.g_fast_add.u_add
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_alu_divide.g_fast_divide.u_minus_dividend
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_alu_divide.g_fast_divide.u_minus_divisor
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_alu_divide.g_fast_divide.u_minus_quotient
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_alu_divide.g_fast_divide.u_minus_remainder
+        1 2.35E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_alu_divide.g_fast_divide.u_trial
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_instruction_memory.g_fast_next.g_buffer[0].u_next
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_instruction_memory.g_fast_next.g_buffer[1].u_next
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[2].u_cpu.u_program_counter.g_fast_branch.u_branch_add
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf0_add
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.g_cp0.u_coprocessor_0.g_fast_perf.u_perf1_add
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.g_cp0.u_coprocessor_0.g_fast_vector.u_vector_add
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.g_fast_address.u_address_add
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.g_fast_trap.u_trap_subtract
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_alu.u_alu_add_subtract.g_fast_add.u_add
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_alu.u_alu_compare.g_fast_compare.u_subtract
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_alu_divide.g_fast_divide.u_minus_dividend
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_alu_divide.g_fast_divide.u_minus_divisor
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_alu_divide.g_fast_divide.u_minus_quotient
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_alu_divide.g_fast_divide.u_minus_remainder
+        1 2.35E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_alu_divide.g_fast_divide.u_trial
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_instruction_memory.g_fast_next.g_buffer[0].u_next
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_instruction_memory.g_fast_next.g_buffer[1].u_next
+        1 2.34E+03   alu_fast_add$asic_top.u_cpu.u_mips32_1x4.CPU_CORES[3].u_cpu.u_program_counter.g_fast_branch.u_branch_add
+
+   Area for cell type \ddr2_controller is unknown!
+   Area for cell type \pcie_endpoint is unknown!
+   Area for cell type \sky130_sram_1kbyte_1rw1r_32x256_8 is unknown!
+   Area for cell type \sky130_sram_2kbyte_1rw1r_32x512_8 is unknown!
+
+   Chip area for top module '\asic_top': 3823426.969603
+     of which used for sequential elements: 943325.974400 (24.67%)
+

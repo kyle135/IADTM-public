@@ -1,0 +1,15 @@
+_372211_ sky130_fd_sc_hd__nor2_8
+_500291_ sky130_fd_sc_hd__a311o_4
+_371506_ sky130_fd_sc_hd__nor2_8
+place131351 sky130_fd_sc_hd__buf_4
+_369848_ sky130_fd_sc_hd__nor2_8
+_371502_ sky130_fd_sc_hd__nor2_8
+_369854_ sky130_fd_sc_hd__nor2_8
+_390550_ sky130_fd_sc_hd__nor2_8
+_409243_ sky130_fd_sc_hd__nor2_8
+_372212_ sky130_fd_sc_hd__mux2_8
+_390561_ sky130_fd_sc_hd__nor2_8
+_414879_ sky130_fd_sc_hd__and3b_4
+_499692_ sky130_fd_sc_hd__or2_4
+_556798_ sky130_fd_sc_hd__o211a_4
+_371507_ sky130_fd_sc_hd__mux2_8

@@ -1,0 +1,6 @@
+read_slang --top coprocessor_0 -DSYNTHESIS --allow-use-before-declare  /root/asic/new7/iadtm_ip/units/math/hdl/math_common_pkg.sv /root/asic/new7/iadtm_ip/units/cpu/mips32_1/hdl/mips32_1_hdl_pkg.sv /root/asic/new7/iadtm_ip/units/cpu/mips32_1/coprocessor_0/hdl/coprocessor_0_hdl_pkg.sv /root/asic/new7/iadtm_ip/units/cpu/mips32_1/coprocessor_0/hdl/coprocessor_0.sv
+hierarchy -top coprocessor_0; proc; setattr -mod -unset keep_hierarchy *; flatten; opt -full; memory_map; opt -full; async2sync; dffunmap; clean; rename coprocessor_0 gold; design -stash gold
+read_slang --top coprocessor_0 -DSYNTHESIS --allow-use-before-declare  /root/asic/new8/iadtm_ip/units/math/hdl/math_common_pkg.sv /root/asic/new8/iadtm_ip/units/cpu/mips32_1/hdl/mips32_1_hdl_pkg.sv /root/asic/new8/iadtm_ip/units/cpu/mips32_1/coprocessor_0/hdl/coprocessor_0_hdl_pkg.sv cp0_g.sv
+hierarchy -top coprocessor_0; proc; setattr -mod -unset keep_hierarchy *; flatten; opt -full; memory_map; opt -full; async2sync; dffunmap; clean; rename coprocessor_0 gate; design -stash gate
+design -copy-from gold gold; design -copy-from gate gate
+equiv_make gold gate equiv; hierarchy -top equiv; opt_clean; equiv_struct; equiv_simple -short; equiv_induct -seq 2; equiv_status

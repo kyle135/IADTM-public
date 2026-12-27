@@ -1,0 +1,4 @@
+
+End of script. Logfile hash: ea14a52088, time: 44.44s, user: 44.15s, system: 0.20s, MEM: 367.62 MB peak
+Yosys 0.72+post (git sha1 v0.72, Release, GNU /nix/store/2kc8y3acq22x2s36q52haxkagvvkj8ag-gcc-wrapper-16.2.0/bin/g++ 16.2.0)
+Time spent: 64% 1x equiv_induct (28 sec), 33% 1x equiv_simple (14 sec), ...

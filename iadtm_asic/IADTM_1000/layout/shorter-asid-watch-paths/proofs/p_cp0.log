@@ -1,0 +1,1044 @@
+
+ /----------------------------------------------------------------------------\
+ |  yosys -- Yosys Open SYnthesis Suite                                       |
+ |  Copyright (C) 2012 - 2026  Claire Xenia Wolf <claire@yosyshq.com>         |
+ |  Distributed under an ISC-like license, type "license" to see terms        |
+ \----------------------------------------------------------------------------/
+ Yosys 0.72+post (git sha1 v0.72, Release, GNU /nix/store/2kc8y3acq22x2s36q52haxkagvvkj8ag-gcc-wrapper-16.2.0/bin/g++ 16.2.0)
+
+-- Executing script file `p_cp0.ys' --
+
+1. Executing SLANG frontend.
+Top level design units:
+    coprocessor_0
+
+
+Build succeeded: 0 errors, 0 warnings
+
+1.1. Executing PROC_CLEAN pass (remove empty switches from decision trees).
+Found and cleaned up 1 empty switch in `\coprocessor_0.$445'.
+Found and cleaned up 1 empty switch in `\coprocessor_0.$416'.
+Found and cleaned up 2 empty switches in `\coprocessor_0.$363'.
+Found and cleaned up 1 empty switch in `\coprocessor_0.$356'.
+Removing empty process `coprocessor_0.$353'.
+Found and cleaned up 2 empty switches in `\coprocessor_0.$276'.
+Found and cleaned up 2 empty switches in `\coprocessor_0.$272'.
+Found and cleaned up 2 empty switches in `\coprocessor_0.$143'.
+Found and cleaned up 1 empty switch in `\coprocessor_0.$129'.
+Found and cleaned up 1 empty switch in `\coprocessor_0.$120'.
+Removing empty process `coprocessor_0.$95'.
+Found and cleaned up 1 empty switch in `\coprocessor_0.$51'.
+Found and cleaned up 1 empty switch in `\coprocessor_0.$41'.
+Found and cleaned up 1 empty switch in `\coprocessor_0.$5'.
+Cleaned up 16 empty switches.
+<suppressed ~154 debug messages>
+
+1.2. Executing PROC_RMDEAD pass (remove dead branches from decision trees).
+Marked 29 switch rules as full_case in process $363 in module coprocessor_0.
+Marked 16 switch rules as full_case in process $276 in module coprocessor_0.
+Marked 1 switch rules as full_case in process $272 in module coprocessor_0.
+Marked 30 switch rules as full_case in process $143 in module coprocessor_0.
+Marked 5 switch rules as full_case in process $129 in module coprocessor_0.
+Marked 5 switch rules as full_case in process $120 in module coprocessor_0.
+Marked 1 switch rules as full_case in process $416 in module coprocessor_0.
+Removed a total of 0 dead cases.
+
+1.3. Executing PROC_PRUNE pass (remove redundant assignments in processes).
+Removed 27 redundant assignments.
+Promoted 0 assignments to connections.
+
+1.4. Executing PROC_INIT pass (extract init attributes).
+
+1.5. Executing PROC_ROM pass (convert switches to ROMs).
+Converted 0 switches.
+<suppressed ~120 debug messages>
+
+1.6. Executing PROC_MUX pass (convert decision trees to multiplexers).
+Creating decoders for process `\coprocessor_0.$363'.
+     1/19: $exception_vector$408
+     2/19: $exception_vector$409
+     3/19: $exception_vector$410
+     4/19: $exception_vector$411
+     5/19: $exception_vector$412
+     6/19: $w_exc_base$404
+     7/19: $w_srs_new$402
+     8/19: $w_srs_new$403
+     9/19: $w_exc_offset$392
+    10/19: $w_exc_offset$393
+    11/19: $w_exc_offset$394
+    12/19: $w_vec_num$385
+    13/19: $w_vec_num[2:0]$384
+    14/19: $w_vec_num[2:0]$383
+    15/19: $w_vec_num[2:0]$382
+    16/19: $w_vec_num[2:0]$381
+    17/19: $w_vec_num[1:0]$380
+    18/19: $w_vec_num[1:0]$379
+    19/19: $w_vec_num[0]$378
+Creating decoders for process `\coprocessor_0.$356'.
+     1/2: $r_eic_ss$360
+     2/2: $r_eic_ripl$359
+Creating decoders for process `\coprocessor_0.$445'.
+     1/1: $f_sh$448
+Creating decoders for process `\coprocessor_0.$276'.
+     1/12: $cp0_rdata_next$351
+     2/12: $cp0_rdata_next$349
+     3/12: $cp0_rdata_next$347
+     4/12: $cp0_rdata_next$345
+     5/12: $cp0_rdata_next$331
+     6/12: $cp0_rdata_next$332
+     7/12: $cp0_rdata_next$333
+     8/12: $cp0_rdata_next$334
+     9/12: $cp0_rdata_next$335
+    10/12: $cp0_rdata_next$336
+    11/12: $cp0_rdata_next$337
+    12/12: $cp0_rdata_next$313
+Creating decoders for process `\coprocessor_0.$272'.
+     1/1: $cp0_rdata_comb$274
+Creating decoders for process `\coprocessor_0.$143'.
+     1/134: $r_cp0[229]$271
+     2/134: $r_cp0[237]$269
+     3/134: $r_cp0[237]$270
+     4/134: $r_cp0[398:367]$267
+     5/134: $r_cp0[590:238]$259 [352:56]
+     6/134: $r_cp0[590:238]$259 [51:36]
+     7/134: $r_cp0[590:238]$259 [34:0]
+     8/134: $r_cp0[142:100]$255 [3:0]
+     9/134: $r_cp0[67:57]$254 [3:0]
+    10/134: $r_cp0[590:238]$243 [260:193]
+    11/134: $r_cp0[590:238]$243 [160:129]
+    12/134: $r_cp0[590:238]$243 [107:55]
+    13/134: $r_cp0[590:238]$243 [53:35]
+    14/134: $r_cp0[590:238]$243 [33:1]
+    15/134: $r_cp0[216:175]$241 [33:32]
+    16/134: $r_cp0[590:238]$226 [33:0]
+    17/134: $r_cp0[654:623]$205
+    18/134: $r_cp0[590:527]$204
+    19/134: $r_cp0[494:463]$203
+    20/134: $r_cp0[366:335]$202
+    21/134: $r_cp0[654:623]$209
+    22/134: $r_cp0[590:527]$208
+    23/134: $r_cp0[494:463]$207
+    24/134: $r_cp0[366:335]$206
+    25/134: $r_cp0[654:623]$218
+    26/134: $r_cp0[590:238]$217 [352:289]
+    27/134: $r_cp0[590:238]$217 [288:257]
+    28/134: $r_cp0[590:238]$217 [256:225]
+    29/134: $r_cp0[590:238]$217 [224:129]
+    30/134: $r_cp0[590:238]$217 [128:97]
+    31/134: $r_cp0[590:238]$217 [96:0]
+    32/134: $r_cp0[142:100]$191 [10:0]
+    33/134: $r_cp0[216:175]$193 [31:0]
+    34/134: $r_cp0[24:18]$189 [3:0]
+    35/134: $r_cp0[590:238]$195 [0]
+    36/134: $r_cp0[590:238]$195 [64:33]
+    37/134: $r_cp0[590:238]$195 [96:65]
+    38/134: $r_cp0[590:238]$195 [128:97]
+    39/134: $r_cp0[590:238]$195 [160:129]
+    40/134: $r_cp0[590:238]$195 [192:161]
+    41/134: $r_cp0[590:238]$195 [224:193]
+    42/134: $r_cp0[590:238]$195 [256:225]
+    43/134: $r_cp0[590:238]$195 [288:257]
+    44/134: $r_cp0[590:238]$195 [320:289]
+    45/134: $r_cp0[590:238]$195 [352:321]
+    46/134: $r_cp0[654:623]$196
+    47/134: $r_cp0[236:223]$194
+    48/134: $r_cp0[24:18]$189 [6:4]
+    49/134: $r_cp0[172:155]$192
+    50/134: $r_cp0[216:175]$193 [41:32]
+    51/134: $r_cp0[67:57]$190
+    52/134: $r_cp0[590:238]$195 [32:1]
+    53/134: $r_cp0[15:0]$188
+    54/134: $r_cp0[142:100]$191 [42:11]
+    55/134: $r_cp0[236:223]$216
+    56/134: $r_cp0[216:175]$215
+    57/134: $r_cp0[172:155]$214
+    58/134: $r_cp0[142:100]$213
+    59/134: $r_cp0[67:57]$212
+    60/134: $r_cp0[24:18]$211
+    61/134: $r_cp0[15:0]$210
+    62/134: $r_cp0[590:238]$226 [35:34]
+    63/134: $r_cp0[273:272]$161 [1]
+    64/134: $r_cp0[273:272]$161 [0]
+    65/134: $r_cp0[654:623]$227
+    66/134: $r_cp0[654:623]$201
+    67/134: $r_cp0[236:223]$225
+    68/134: $r_cp0[216:175]$224
+    69/134: $r_cp0[172:155]$223
+    70/134: $r_cp0[142:100]$222
+    71/134: $r_cp0[67:57]$221
+    72/134: $r_cp0[24:18]$220
+    73/134: $r_cp0[15:0]$219
+    74/134: $r_cp0[654:623]$236
+    75/134: $r_cp0[590:238]$235
+    76/134: $r_cp0[236:223]$234
+    77/134: $r_cp0[216:175]$233
+    78/134: $r_cp0[172:155]$232
+    79/134: $r_cp0[142:100]$231
+    80/134: $r_cp0[67:57]$230
+    81/134: $r_cp0[24:18]$229
+    82/134: $r_cp0[15:0]$228
+    83/134: $r_cp0[590:238]$243 [279:261]
+    84/134: $r_cp0[590:238]$243 [192:161]
+    85/134: $r_cp0[590:238]$243 [128:108]
+    86/134: $r_cp0[590:238]$243 [54]
+    87/134: $r_cp0[590:238]$243 [34]
+    88/134: $r_cp0[236:223]$242 [13:12]
+    89/134: $r_cp0[236:223]$242 [11:0]
+    90/134: $r_cp0[216:175]$241 [38:34]
+    91/134: $r_cp0[24:0]$237 [24:20]
+    92/134: $r_cp0[590:238]$226 [352:36]
+    93/134: $r_cp0[24:0]$237 [19:18]
+    94/134: $r_cp0[24:0]$237 [17:16]
+    95/134: $r_cp0[24:0]$237 [15:0]
+    96/134: $r_cp0[347:346]$156
+    97/134: $r_cp0[517:499]$158
+    98/134: $r_cp0[366:346]$157
+    99/134: $r_cp0[430:399]$155
+   100/134: $r_cp0[19:16]$154
+   101/134: $r_cp0[238]$153
+   102/134: $r_cp0[206:175]$152
+   103/134: $r_cp0[654:623]$244
+   104/134: $r_cp0[590:238]$243 [0]
+   105/134: $r_cp0[216:175]$241 [41:39]
+   106/134: $r_cp0[216:175]$241 [31:0]
+   107/134: $r_cp0[172:155]$240
+   108/134: $r_cp0[142:100]$239
+   109/134: $r_cp0[67:57]$238
+   110/134: $r_cp0[292]$160
+   111/134: $r_cp0[654:623]$252
+   112/134: $r_cp0[590:238]$251
+   113/134: $r_cp0[236:223]$250
+   114/134: $r_cp0[216:175]$249
+   115/134: $r_cp0[172:155]$248
+   116/134: $r_cp0[142:100]$247
+   117/134: $r_cp0[67:57]$246
+   118/134: $r_cp0[24:0]$245
+   119/134: $r_cp0[590:238]$259 [55:52]
+   120/134: $r_cp0[590:238]$259 [35]
+   121/134: $r_cp0[142:100]$255 [10:5]
+   122/134: $r_cp0[142:100]$255 [4]
+   123/134: $r_cp0[67:57]$254 [4]
+   124/134: $r_cp0[24:0]$253
+   125/134: $r_cp0[104]$150
+   126/134: $r_cp0[61]$149
+   127/134: $r_cp0[24:0]$148
+   128/134: $r_cp0[654:623]$260
+   129/134: $r_cp0[142:100]$255 [42:11]
+   130/134: $r_cp0[236:223]$258
+   131/134: $r_cp0[216:175]$257
+   132/134: $r_cp0[172:155]$256
+   133/134: $r_cp0[67:57]$254 [10:5]
+   134/134: $r_cp0[590:238]$243 [352:280]
+Creating decoders for process `\coprocessor_0.$129'.
+     1/3: $perf_count_en.mode$122
+     2/3: $perf_count_en.mode$123
+     3/3: $perf_count_en.mode$124
+Creating decoders for process `\coprocessor_0.$120'.
+     1/3: $perf_count_en.mode$113
+     2/3: $perf_count_en.mode$114
+     3/3: $perf_count_en.mode$115
+Creating decoders for process `\coprocessor_0.$416'.
+     1/1: $tlb_index$443
+Creating decoders for process `\coprocessor_0.$51'.
+     1/1: $r_watchlo$56
+Creating decoders for process `\coprocessor_0.$41'.
+     1/1: $r_hwrena$46
+Creating decoders for process `\coprocessor_0.$5'.
+     1/1: $r_esp$8
+
+1.7. Executing PROC_CLEAN pass (remove empty switches from decision trees).
+Found and cleaned up 37 empty switches in `\coprocessor_0.$363'.
+Removing empty process `coprocessor_0.$363'.
+Found and cleaned up 1 empty switch in `\coprocessor_0.$356'.
+Removing empty process `coprocessor_0.$356'.
+Found and cleaned up 1 empty switch in `\coprocessor_0.$445'.
+Removing empty process `coprocessor_0.$445'.
+Found and cleaned up 23 empty switches in `\coprocessor_0.$276'.
+Removing empty process `coprocessor_0.$276'.
+Found and cleaned up 1 empty switch in `\coprocessor_0.$272'.
+Removing empty process `coprocessor_0.$272'.
+Found and cleaned up 43 empty switches in `\coprocessor_0.$143'.
+Removing empty process `coprocessor_0.$143'.
+Found and cleaned up 5 empty switches in `\coprocessor_0.$129'.
+Removing empty process `coprocessor_0.$129'.
+Found and cleaned up 5 empty switches in `\coprocessor_0.$120'.
+Removing empty process `coprocessor_0.$120'.
+Found and cleaned up 1 empty switch in `\coprocessor_0.$416'.
+Removing empty process `coprocessor_0.$416'.
+Found and cleaned up 1 empty switch in `\coprocessor_0.$51'.
+Removing empty process `coprocessor_0.$51'.
+Found and cleaned up 1 empty switch in `\coprocessor_0.$41'.
+Removing empty process `coprocessor_0.$41'.
+Found and cleaned up 1 empty switch in `\coprocessor_0.$5'.
+Removing empty process `coprocessor_0.$5'.
+Cleaned up 120 empty switches.
+
+1.8. Executing OPT_EXPR pass (perform const folding).
+Optimizing module coprocessor_0.
+Couldn't topologically sort cells, optimizing module coprocessor_0 may take a longer time.
+Couldn't topologically sort cells, optimizing module coprocessor_0 may take a longer time.
+<suppressed ~59 debug messages>
+
+2. Executing HIERARCHY pass (managing design hierarchy).
+
+2.1. Analyzing design hierarchy..
+Top module:  \coprocessor_0
+
+2.2. Analyzing design hierarchy..
+Top module:  \coprocessor_0
+Removed 0 unused modules.
+
+3. Executing PROC pass (convert processes to netlists).
+
+3.1. Executing PROC_CLEAN pass (remove empty switches from decision trees).
+Cleaned up 0 empty switches.
+
+3.2. Executing PROC_RMDEAD pass (remove dead branches from decision trees).
+Removed a total of 0 dead cases.
+
+3.3. Executing PROC_PRUNE pass (remove redundant assignments in processes).
+Removed 0 redundant assignments.
+Promoted 0 assignments to connections.
+
+3.4. Executing PROC_INIT pass (extract init attributes).
+
+3.5. Executing PROC_ARST pass (detect async resets in processes).
+
+3.6. Executing PROC_ROM pass (convert switches to ROMs).
+Converted 0 switches.
+
+3.7. Executing PROC_MUX pass (convert decision trees to multiplexers).
+
+3.8. Executing PROC_DLATCH pass (convert process syncs to latches).
+
+3.9. Executing PROC_DFF pass (convert process syncs to FFs).
+
+3.10. Executing PROC_MEMWR pass (convert process memory writes to cells).
+
+3.11. Executing PROC_CLEAN pass (remove empty switches from decision trees).
+Cleaned up 0 empty switches.
+
+3.12. Executing OPT_EXPR pass (perform const folding).
+Optimizing module coprocessor_0.
+Couldn't topologically sort cells, optimizing module coprocessor_0 may take a longer time.
+
+4. Executing FLATTEN pass (flatten design).
+
+5. Executing OPT pass (performing simple optimizations).
+
+5.1. Executing OPT_EXPR pass (perform const folding).
+Optimizing module coprocessor_0.
+Couldn't topologically sort cells, optimizing module coprocessor_0 may take a longer time.
+Couldn't topologically sort cells, optimizing module coprocessor_0 may take a longer time.
+Couldn't topologically sort cells, optimizing module coprocessor_0 may take a longer time.
+Couldn't topologically sort cells, optimizing module coprocessor_0 may take a longer time.
+Couldn't topologically sort cells, optimizing module coprocessor_0 may take a longer time.
+Couldn't topologically sort cells, optimizing module coprocessor_0 may take a longer time.
+<suppressed ~617 debug messages>
+
+5.2. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\coprocessor_0'.
+Computing hashes of 569 cells of `\coprocessor_0'.
+Finding duplicate cells in `\coprocessor_0'.
+Computing hashes of 469 cells of `\coprocessor_0'.
+Finding duplicate cells in `\coprocessor_0'.
+Computing hashes of 460 cells of `\coprocessor_0'.
+Finding duplicate cells in `\coprocessor_0'.
+Computing hashes of 459 cells of `\coprocessor_0'.
+Finding duplicate cells in `\coprocessor_0'.
+<suppressed ~330 debug messages>
+Removed a total of 110 cells.
+
+5.3. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \coprocessor_0..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+      Replacing known input bits on port A of cell $procmux$1531: \r_cp0 [273] -> 1'0
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~334 debug messages>
+
+5.4. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \coprocessor_0.
+    New ctrl vector for $pmux cell $procmux$209: { $procmux$210_CMP $procmux$1237_CMP $procmux$1283_CMP $procmux$695_CMP $procmux$1190_CMP $procmux$215_CMP $procmux$216_CMP $auto$opt_reduce.cc:137:opt_pmux$2350 $auto$opt_reduce.cc:137:opt_pmux$2348 $auto$opt_reduce.cc:137:opt_pmux$2346 $procmux$1006_CMP $procmux$222_CMP $procmux$223_CTRL $procmux$224_CMP $procmux$226_CMP $procmux$227_CMP $procmux$228_CMP }
+    Consolidated identical input bits for $mux cell $procmux$64:
+      Old ports: A=16'0000000110000000, B=16'0000001000000000, Y=$procmux$64_Y
+      New ports: A=2'01, B=2'10, Y={ $procmux$64_Y [9] $procmux$64_Y [7] }
+      New connections: { $procmux$64_Y [15:10] $procmux$64_Y [8] $procmux$64_Y [6:0] } = { 6'000000 $procmux$64_Y [7] 7'0000000 }
+    Consolidated identical input bits for $mux cell $procmux$51:
+      Old ports: A={ 2'10 \w_ebase_sw 12'000000000000 }, B=32'10111111110000000000001000000000, Y=$procmux$51_Y
+      New ports: A={ \w_ebase_sw 1'0 }, B=19'1111111100000000001, Y={ $procmux$51_Y [29:12] $procmux$51_Y [9] }
+      New connections: { $procmux$51_Y [31:30] $procmux$51_Y [11:10] $procmux$51_Y [8:0] } = 13'1000000000000
+    Consolidated identical input bits for $mux cell $406:
+      Old ports: A=32'10111111110000000000010010000000, B=32'11111111001000000000001000000000, Y=$406y
+      New ports: A=2'01, B=2'10, Y={ $406y [9] $406y [7] }
+      New connections: { $406y [31:10] $406y [8] $406y [6:0] } = { 1'1 $406y [9] 6'111111 $406y [7] $406y [7] $406y [9] 10'0000000000 $406y [7] 8'00000000 }
+    Consolidated identical input bits for $mux cell $procmux$1531:
+      Old ports: A=1'0, B=1'0, Y=$procmux$1531_Y
+      New connections: $procmux$1531_Y = 1'0
+    New input vector for $reduce_or cell $auto$opt_reduce.cc:131:opt_pmux$2349: { $procmux$934_CMP $procmux$835_CMP $procmux$720_CMP $procmux$229_CMP [4] $procmux$229_CMP [1] $procmux$217_CMP }
+  Optimizing cells in module \coprocessor_0.
+    Consolidated identical input bits for $mux cell $procmux$74:
+      Old ports: A=$w_exc_offset$392, B=$391y, Y=$procmux$74_Y
+      New ports: A={ 6'000000 $procmux$64_Y [9] $procmux$64_Y [7] $procmux$64_Y [7] 2'00 }, B={ $391y [15:9] $390y [8:5] }, Y=$procmux$74_Y [15:5]
+      New connections: $procmux$74_Y [4:0] = 5'00000
+  Optimizing cells in module \coprocessor_0.
+    Consolidated identical input bits for $mux cell $procmux$81:
+      Old ports: A=$w_exc_offset$393, B=16'0000000000000000, Y=$procmux$81_Y
+      New ports: A=$procmux$74_Y [15:5], B=11'00000000000, Y=$procmux$81_Y [15:5]
+      New connections: $procmux$81_Y [4:0] = 5'00000
+  Optimizing cells in module \coprocessor_0.
+Performed a total of 8 changes.
+
+5.5. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\coprocessor_0'.
+Computing hashes of 461 cells of `\coprocessor_0'.
+Finding duplicate cells in `\coprocessor_0'.
+Removed a total of 0 cells.
+
+5.6. Executing OPT_SHARE pass.
+
+5.7. Executing OPT_DFF pass (perform DFF optimizations).
+Changing const-value async load to async reset on $driver$r_esp ($aldff) from module coprocessor_0.
+Changing const-value async load to async reset on $driver$r_hwrena ($aldff) from module coprocessor_0.
+Changing const-value async load to async reset on $driver$r_watchlo ($aldff) from module coprocessor_0.
+Changing const-value async load to async reset on $driver$r_watchhi ($aldff) from module coprocessor_0.
+Changing const-value async load to async reset on $driver$r_dbg_dbd ($aldff) from module coprocessor_0.
+Handling D = Q on $driver$r_dbg_dbd ($aldff) from module coprocessor_0 (removing D path).
+Changing const-value async load to async reset on $driver$r_dbg_dm ($aldff) from module coprocessor_0.
+Handling D = Q on $driver$r_dbg_dm ($aldff) from module coprocessor_0 (removing D path).
+Changing const-value async load to async reset on $driver$r_dbg_countdm ($aldff) from module coprocessor_0.
+Handling D = Q on $driver$r_dbg_countdm ($aldff) from module coprocessor_0 (removing D path).
+Changing const-value async load to async reset on $driver$r_dbg_sst ($aldff) from module coprocessor_0.
+Handling D = Q on $driver$r_dbg_sst ($aldff) from module coprocessor_0 (removing D path).
+Changing const-value async load to async reset on $driver$r_dbg_lsnm ($aldff) from module coprocessor_0.
+Handling D = Q on $driver$r_dbg_lsnm ($aldff) from module coprocessor_0 (removing D path).
+Changing const-value async load to async reset on $driver$r_dbg_cause ($aldff) from module coprocessor_0.
+Handling D = Q on $driver$r_dbg_cause ($aldff) from module coprocessor_0 (removing D path).
+Changing const-value async load to async reset on $driver$r_dbg_dexccode ($aldff) from module coprocessor_0.
+Handling D = Q on $driver$r_dbg_dexccode ($aldff) from module coprocessor_0 (removing D path).
+Changing const-value async load to async reset on $driver$r_depc ($aldff) from module coprocessor_0.
+Handling D = Q on $driver$r_depc ($aldff) from module coprocessor_0 (removing D path).
+Changing const-value async load to async reset on $driver$r_desave ($aldff) from module coprocessor_0.
+Handling D = Q on $driver$r_desave ($aldff) from module coprocessor_0 (removing D path).
+Changing const-value async load to async reset on $driver$cp0_usable ($aldff) from module coprocessor_0.
+Changing const-value async load to async reset on $driver$r_cp0.r_index ($aldff) from module coprocessor_0.
+Changing const-value async load to async reset on $driver$r_cp0.r_random ($aldff) from module coprocessor_0.
+Adding EN signal on $driver$r_cp0.r_random ($aldff) from module coprocessor_0 (D = \r_cp0 [622:595], Q = \r_cp0 [622:595]).
+Handling D = Q on $auto$ff.cc:337:slice$2351 ($adffe) from module coprocessor_0 (removing D path).
+Changing const-value async load to async reset on $driver$r_cp0.r_entrylo0 ($aldff) from module coprocessor_0.
+Changing const-value async load to async reset on $driver$r_cp0.r_entrylo1 ($aldff) from module coprocessor_0.
+Changing const-value async load to async reset on $driver$r_cp0.r_context ($aldff) from module coprocessor_0.
+Changing const-value async load to async reset on $driver$r_cp0.r_pagemask ($aldff) from module coprocessor_0.
+Changing const-value async load to async reset on $driver$r_cp0.r_wired ($aldff) from module coprocessor_0.
+Changing const-value async load to async reset on $driver$r_cp0.r_badvaddr ($aldff) from module coprocessor_0.
+Changing const-value async load to async reset on $driver$r_cp0.r_count ($aldff) from module coprocessor_0.
+Changing const-value async load to async reset on $driver$r_cp0.r_entryhi ($aldff) from module coprocessor_0.
+Changing const-value async load to async reset on $driver$r_cp0.r_compare ($aldff) from module coprocessor_0.
+Changing const-value async load to async reset on $driver$r_cp0.r_status ($aldff) from module coprocessor_0.
+Changing const-value async load to async reset on $driver$r_cp0.r_intctl ($aldff) from module coprocessor_0.
+Changing const-value async load to async reset on $driver$r_cp0.r_cause ($aldff) from module coprocessor_0.
+Adding EN signal on $driver$r_cp0.r_cause ($aldff) from module coprocessor_0 (D = \r_cp0 [222:217], Q = \r_cp0 [222:217]).
+Handling D = Q on $auto$ff.cc:337:slice$2355 ($adffe) from module coprocessor_0 (removing D path).
+Changing const-value async load to async reset on $driver$r_cp0.r_epc ($aldff) from module coprocessor_0.
+Changing const-value async load to async reset on $driver$r_cp0.r_ebase ($aldff) from module coprocessor_0.
+Adding EN signal on $driver$r_cp0.r_ebase ($aldff) from module coprocessor_0 (D = { \r_cp0 [174:173] \r_cp0 [154:143] }, Q = { \r_cp0 [174:173] \r_cp0 [154:143] }).
+Handling D = Q on $auto$ff.cc:337:slice$2359 ($adffe) from module coprocessor_0 (removing D path).
+Changing const-value async load to async reset on $driver$r_cp0.r_errorepc ($aldff) from module coprocessor_0.
+Changing const-value async load to async reset on $driver$r_cp0.r_perfctl0 ($aldff) from module coprocessor_0.
+Changing const-value async load to async reset on $driver$r_cp0.r_perfcnt0 ($aldff) from module coprocessor_0.
+Changing const-value async load to async reset on $driver$r_cp0.r_perfctl1 ($aldff) from module coprocessor_0.
+Changing const-value async load to async reset on $driver$r_cp0.r_perfcnt1 ($aldff) from module coprocessor_0.
+Changing const-value async load to async reset on $driver$r_cp0.r_config_k0 ($aldff) from module coprocessor_0.
+Changing const-value async load to async reset on $driver$r_cp0.r_srs_ess ($aldff) from module coprocessor_0.
+Changing const-value async load to async reset on $driver$r_cp0.r_srs_pss ($aldff) from module coprocessor_0.
+Changing const-value async load to async reset on $driver$r_cp0.r_srs_css ($aldff) from module coprocessor_0.
+Changing const-value async load to async reset on $driver$r_cp0.r_srsmap ($aldff) from module coprocessor_0.
+Changing const-value async load to async reset on $driver$cp0_rdata_q ($aldff) from module coprocessor_0.
+Changing const-value async load to async reset on $driver$r_eic_ripl ($aldff) from module coprocessor_0.
+Changing const-value async load to async reset on $driver$r_eic_ss ($aldff) from module coprocessor_0.
+Changing const-value async load to async reset on $driver$f_sh ($aldff) from module coprocessor_0.
+Setting constant 0-bit at position 0 on $auto$ff.cc:337:slice$2359 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 1 on $auto$ff.cc:337:slice$2359 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 2 on $auto$ff.cc:337:slice$2359 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 3 on $auto$ff.cc:337:slice$2359 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 4 on $auto$ff.cc:337:slice$2359 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 5 on $auto$ff.cc:337:slice$2359 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 6 on $auto$ff.cc:337:slice$2359 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 7 on $auto$ff.cc:337:slice$2359 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 8 on $auto$ff.cc:337:slice$2359 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 9 on $auto$ff.cc:337:slice$2359 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 10 on $auto$ff.cc:337:slice$2359 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 11 on $auto$ff.cc:337:slice$2359 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 12 on $auto$ff.cc:337:slice$2359 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 13 on $auto$ff.cc:337:slice$2359 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 0 on $auto$ff.cc:337:slice$2355 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 1 on $auto$ff.cc:337:slice$2355 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 2 on $auto$ff.cc:337:slice$2355 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 3 on $auto$ff.cc:337:slice$2355 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 4 on $auto$ff.cc:337:slice$2355 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 5 on $auto$ff.cc:337:slice$2355 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 0 on $auto$ff.cc:337:slice$2351 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 1 on $auto$ff.cc:337:slice$2351 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 2 on $auto$ff.cc:337:slice$2351 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 3 on $auto$ff.cc:337:slice$2351 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 4 on $auto$ff.cc:337:slice$2351 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 5 on $auto$ff.cc:337:slice$2351 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 6 on $auto$ff.cc:337:slice$2351 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 7 on $auto$ff.cc:337:slice$2351 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 8 on $auto$ff.cc:337:slice$2351 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 9 on $auto$ff.cc:337:slice$2351 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 10 on $auto$ff.cc:337:slice$2351 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 11 on $auto$ff.cc:337:slice$2351 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 12 on $auto$ff.cc:337:slice$2351 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 13 on $auto$ff.cc:337:slice$2351 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 14 on $auto$ff.cc:337:slice$2351 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 15 on $auto$ff.cc:337:slice$2351 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 16 on $auto$ff.cc:337:slice$2351 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 17 on $auto$ff.cc:337:slice$2351 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 18 on $auto$ff.cc:337:slice$2351 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 19 on $auto$ff.cc:337:slice$2351 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 20 on $auto$ff.cc:337:slice$2351 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 21 on $auto$ff.cc:337:slice$2351 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 22 on $auto$ff.cc:337:slice$2351 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 23 on $auto$ff.cc:337:slice$2351 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 24 on $auto$ff.cc:337:slice$2351 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 25 on $auto$ff.cc:337:slice$2351 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 26 on $auto$ff.cc:337:slice$2351 ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 27 on $auto$ff.cc:337:slice$2351 ($dlatch) from module coprocessor_0.
+Setting constant 1-bit at position 0 on $driver$cp0_usable ($adff) from module coprocessor_0.
+Setting constant 0-bit at position 0 on $driver$r_desave ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 1 on $driver$r_desave ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 2 on $driver$r_desave ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 3 on $driver$r_desave ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 4 on $driver$r_desave ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 5 on $driver$r_desave ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 6 on $driver$r_desave ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 7 on $driver$r_desave ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 8 on $driver$r_desave ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 9 on $driver$r_desave ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 10 on $driver$r_desave ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 11 on $driver$r_desave ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 12 on $driver$r_desave ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 13 on $driver$r_desave ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 14 on $driver$r_desave ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 15 on $driver$r_desave ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 16 on $driver$r_desave ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 17 on $driver$r_desave ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 18 on $driver$r_desave ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 19 on $driver$r_desave ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 20 on $driver$r_desave ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 21 on $driver$r_desave ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 22 on $driver$r_desave ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 23 on $driver$r_desave ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 24 on $driver$r_desave ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 25 on $driver$r_desave ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 26 on $driver$r_desave ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 27 on $driver$r_desave ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 28 on $driver$r_desave ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 29 on $driver$r_desave ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 30 on $driver$r_desave ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 31 on $driver$r_desave ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 0 on $driver$r_depc ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 1 on $driver$r_depc ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 2 on $driver$r_depc ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 3 on $driver$r_depc ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 4 on $driver$r_depc ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 5 on $driver$r_depc ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 6 on $driver$r_depc ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 7 on $driver$r_depc ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 8 on $driver$r_depc ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 9 on $driver$r_depc ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 10 on $driver$r_depc ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 11 on $driver$r_depc ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 12 on $driver$r_depc ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 13 on $driver$r_depc ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 14 on $driver$r_depc ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 15 on $driver$r_depc ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 16 on $driver$r_depc ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 17 on $driver$r_depc ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 18 on $driver$r_depc ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 19 on $driver$r_depc ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 20 on $driver$r_depc ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 21 on $driver$r_depc ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 22 on $driver$r_depc ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 23 on $driver$r_depc ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 24 on $driver$r_depc ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 25 on $driver$r_depc ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 26 on $driver$r_depc ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 27 on $driver$r_depc ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 28 on $driver$r_depc ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 29 on $driver$r_depc ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 30 on $driver$r_depc ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 31 on $driver$r_depc ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 0 on $driver$r_dbg_dexccode ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 1 on $driver$r_dbg_dexccode ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 2 on $driver$r_dbg_dexccode ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 3 on $driver$r_dbg_dexccode ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 4 on $driver$r_dbg_dexccode ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 0 on $driver$r_dbg_cause ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 1 on $driver$r_dbg_cause ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 2 on $driver$r_dbg_cause ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 3 on $driver$r_dbg_cause ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 4 on $driver$r_dbg_cause ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 5 on $driver$r_dbg_cause ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 0 on $driver$r_dbg_lsnm ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 0 on $driver$r_dbg_sst ($dlatch) from module coprocessor_0.
+Setting constant 1-bit at position 0 on $driver$r_dbg_countdm ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 0 on $driver$r_dbg_dm ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 0 on $driver$r_dbg_dbd ($dlatch) from module coprocessor_0.
+
+5.8. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \coprocessor_0..
+Removed 37 unused cells and 1474 unused wires.
+<suppressed ~83 debug messages>
+
+5.9. Executing OPT_EXPR pass (perform const folding).
+Optimizing module coprocessor_0.
+<suppressed ~47 debug messages>
+
+5.10. Rerunning OPT passes. (Maybe there is more to do..)
+
+5.11. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \coprocessor_0..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+    dead port 1/2 on $mux $406.
+    dead port 2/2 on $mux $406.
+    dead port 1/2 on $mux $procmux$54.
+    dead port 2/2 on $mux $procmux$54.
+Removed 4 multiplexer ports.
+<suppressed ~550 debug messages>
+
+5.12. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \coprocessor_0.
+    New ctrl vector for $pmux cell $procmux$233: { $350y $procmux$235_CMP $348y $procmux$237_CMP $procmux$238_CMP $procmux$239_CMP $procmux$240_CMP $procmux$241_CMP $procmux$242_CMP $procmux$243_CMP $procmux$244_CMP $procmux$245_CMP $procmux$246_CMP $procmux$247_CMP $procmux$248_CMP $procmux$249_CMP $procmux$250_CMP $procmux$251_CMP $326y $338y $procmux$254_CMP $procmux$255_CMP $procmux$256_CMP $procmux$257_CMP $procmux$258_CMP $procmux$259_CMP $323y $procmux$262_CMP $320y $317y $346y $329y }
+    Consolidated identical input bits for $mux cell $procmux$2008:
+      Old ports: A=\r_cp0 [366:346], B={ \exc_bad_vaddr [31:13] $procmux$1980_Y }, Y=$procmux$2008_Y
+      New ports: A=\r_cp0 [366:348], B=\exc_bad_vaddr [31:13], Y=$procmux$2008_Y [20:2]
+      New connections: $procmux$2008_Y [1:0] = \r_cp0 [347:346]
+  Optimizing cells in module \coprocessor_0.
+Performed a total of 2 changes.
+
+5.13. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\coprocessor_0'.
+Computing hashes of 329 cells of `\coprocessor_0'.
+Finding duplicate cells in `\coprocessor_0'.
+Computing hashes of 303 cells of `\coprocessor_0'.
+Finding duplicate cells in `\coprocessor_0'.
+<suppressed ~78 debug messages>
+Removed a total of 26 cells.
+
+5.14. Executing OPT_SHARE pass.
+
+5.15. Executing OPT_DFF pass (perform DFF optimizations).
+Adding EN signal on $driver$r_hwrena ($adff) from module coprocessor_0 (D = \cp0_wdata [3:0], Q = \r_hwrena).
+Adding EN signal on $driver$r_watchlo ($adff) from module coprocessor_0 (D = \cp0_wdata, Q = \r_watchlo).
+Adding EN signal on $driver$r_watchhi ($adff) from module coprocessor_0 (D = { 1'0 \cp0_wdata [30] 6'000000 \cp0_wdata [23:16] 4'0000 \cp0_wdata [11:3] }, Q = \r_watchhi [31:3]).
+Adding EN signal on $driver$f_sh ($adff) from module coprocessor_0 (D = \o_asid_d, Q = \f_sh).
+Adding EN signal on $driver$r_cp0.r_epc ($adff) from module coprocessor_0 (D = $procmux$2171_Y [31:0], Q = \r_cp0 [206:175]).
+Adding EN signal on $driver$r_cp0.r_intctl ($adff) from module coprocessor_0 (D = $procmux$2157_Y [32:1], Q = \r_cp0 [270:239]).
+Adding EN signal on $driver$r_cp0.r_index ($adff) from module coprocessor_0 (D = $procmux$2150_Y, Q = \r_cp0 [654:623]).
+Adding EN signal on $driver$r_cp0.r_entrylo0 ($adff) from module coprocessor_0 (D = $procmux$2157_Y [352:321], Q = \r_cp0 [590:559]).
+Adding EN signal on $driver$r_cp0.r_entrylo1 ($adff) from module coprocessor_0 (D = $procmux$2157_Y [320:289], Q = \r_cp0 [558:527]).
+Adding EN signal on $driver$r_cp0.r_context ($adff) from module coprocessor_0 (D = $procmux$2157_Y [288:257], Q = \r_cp0 [526:495]).
+Adding EN signal on $driver$r_cp0.r_pagemask ($adff) from module coprocessor_0 (D = $procmux$2157_Y [256:225], Q = \r_cp0 [494:463]).
+Adding EN signal on $driver$r_cp0.r_wired ($adff) from module coprocessor_0 (D = $procmux$2157_Y [224:193], Q = \r_cp0 [462:431]).
+Adding EN signal on $driver$r_cp0.r_badvaddr ($adff) from module coprocessor_0 (D = $procmux$2157_Y [192:161], Q = \r_cp0 [430:399]).
+Adding EN signal on $driver$r_cp0.r_count ($adff) from module coprocessor_0 (D = $procmux$280_Y, Q = \r_cp0 [398:367]).
+Adding EN signal on $driver$r_cp0.r_entryhi ($adff) from module coprocessor_0 (D = $procmux$2157_Y [128:97], Q = \r_cp0 [366:335]).
+Adding EN signal on $driver$r_cp0.r_compare ($adff) from module coprocessor_0 (D = $procmux$2157_Y [96:65], Q = \r_cp0 [334:303]).
+Adding EN signal on $driver$r_cp0.r_status ($adff) from module coprocessor_0 (D = { $procmux$2157_Y [64:56] $procmux$2157_Y [51:36] $procmux$2157_Y [34:33] }, Q = { \r_cp0 [302:294] \r_cp0 [289:274] \r_cp0 [272:271] }).
+Adding EN signal on $driver$r_cp0.r_status ($adff) from module coprocessor_0 (D = $procmux$2207_Y [2], Q = \r_cp0 [292]).
+Adding EN signal on $driver$r_cp0.r_status ($adff) from module coprocessor_0 (D = { $procmux$2207_Y [3] $procmux$2207_Y [1:0] }, Q = { \r_cp0 [293] \r_cp0 [291:290] }).
+Adding EN signal on $auto$ff.cc:337:slice$2358 ($adff) from module coprocessor_0 (D = { $procmux$2157_Y [0] $procmux$2164_Y [13:7] $procmux$2164_Y [5:0] $procmux$2171_Y [41:32] }, Q = { \r_cp0 [238] \r_cp0 [236:230] \r_cp0 [228:223] \r_cp0 [216:207] }).
+Adding EN signal on $auto$ff.cc:337:slice$2362 ($adff) from module coprocessor_0 (D = $procmux$2178_Y, Q = \r_cp0 [172:155]).
+Adding EN signal on $driver$r_cp0.r_errorepc ($adff) from module coprocessor_0 (D = $procmux$2255_Y, Q = \r_cp0 [142:111]).
+Adding EN signal on $driver$r_cp0.r_perfctl0 ($adff) from module coprocessor_0 (D = { $procmux$2185_Y [10:5] $procmux$2185_Y [3:0] }, Q = { \r_cp0 [110:105] \r_cp0 [103:100] }).
+Adding EN signal on $driver$r_cp0.r_perfctl0 ($adff) from module coprocessor_0 (D = $procmux$2221_Y, Q = \r_cp0 [104]).
+Adding EN signal on $driver$r_cp0.r_perfctl1 ($adff) from module coprocessor_0 (D = { $procmux$2192_Y [10:5] $procmux$2192_Y [3:0] }, Q = { \r_cp0 [67:62] \r_cp0 [60:57] }).
+Adding EN signal on $driver$r_cp0.r_perfctl1 ($adff) from module coprocessor_0 (D = $procmux$2226_Y, Q = \r_cp0 [61]).
+Adding EN signal on $driver$r_cp0.r_config_k0 ($adff) from module coprocessor_0 (D = $procmux$2231_Y [24:22], Q = \r_cp0 [24:22]).
+Adding EN signal on $driver$r_cp0.r_srs_ess ($adff) from module coprocessor_0 (D = $procmux$2231_Y [21:20], Q = \r_cp0 [21:20]).
+Adding EN signal on $driver$r_cp0.r_srs_pss ($adff) from module coprocessor_0 (D = $procmux$2231_Y [19:18], Q = \r_cp0 [19:18]).
+Adding EN signal on $driver$r_cp0.r_srs_css ($adff) from module coprocessor_0 (D = $procmux$2231_Y [17:16], Q = \r_cp0 [17:16]).
+Adding EN signal on $driver$r_cp0.r_srsmap ($adff) from module coprocessor_0 (D = $procmux$2231_Y [15:0], Q = \r_cp0 [15:0]).
+Setting constant 0-bit at position 9 on $auto$ff.cc:337:slice$2378 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 10 on $auto$ff.cc:337:slice$2378 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 11 on $auto$ff.cc:337:slice$2378 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 12 on $auto$ff.cc:337:slice$2378 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 21 on $auto$ff.cc:337:slice$2378 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 22 on $auto$ff.cc:337:slice$2378 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 23 on $auto$ff.cc:337:slice$2378 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 24 on $auto$ff.cc:337:slice$2378 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 25 on $auto$ff.cc:337:slice$2378 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 26 on $auto$ff.cc:337:slice$2378 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 28 on $auto$ff.cc:337:slice$2378 ($adffe) from module coprocessor_0.
+
+5.16. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \coprocessor_0..
+Removed 19 unused cells and 97 unused wires.
+<suppressed ~22 debug messages>
+
+5.17. Executing OPT_EXPR pass (perform const folding).
+Optimizing module coprocessor_0.
+<suppressed ~36 debug messages>
+
+5.18. Rerunning OPT passes. (Maybe there is more to do..)
+
+5.19. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \coprocessor_0..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~422 debug messages>
+
+5.20. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \coprocessor_0.
+    Consolidated identical input bits for $mux cell $procmux$2231:
+      Old ports: A={ $procmux$1924_Y $procmux$1951_Y 2'x $procmux$1971_Y }, B=25'0110000000000000000000000, Y=$procmux$2231_Y
+      New ports: A={ \cp0_wdata [2:0] 1'x }, B=4'0110, Y={ $procmux$2231_Y [24:22] $procmux$2231_Y [16] }
+      New connections: { $procmux$2231_Y [21:17] $procmux$2231_Y [15:0] } = { 4'0000 $procmux$2231_Y [16] 16'0000000000000000 }
+    Consolidated identical input bits for $mux cell $61:
+      Old ports: A={ 1'0 \r_watchhi [30] 6'000000 \r_watchhi [23:16] 4'0000 \r_watchhi [11:0] }, B={ 1'0 \cp0_wdata [30] 6'000000 \cp0_wdata [23:16] 4'0000 \cp0_wdata [11:3] $310y }, Y=$61y
+      New ports: A={ \r_watchhi [30] \r_watchhi [23:16] \r_watchhi [11:0] }, B={ \cp0_wdata [30] \cp0_wdata [23:16] \cp0_wdata [11:3] $310y }, Y={ $61y [30] $61y [23:16] $61y [11:0] }
+      New connections: { $61y [31] $61y [29:24] $61y [15:12] } = 11'00000000000
+  Optimizing cells in module \coprocessor_0.
+Performed a total of 2 changes.
+
+5.21. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\coprocessor_0'.
+Computing hashes of 332 cells of `\coprocessor_0'.
+Finding duplicate cells in `\coprocessor_0'.
+Computing hashes of 305 cells of `\coprocessor_0'.
+Finding duplicate cells in `\coprocessor_0'.
+Computing hashes of 304 cells of `\coprocessor_0'.
+Finding duplicate cells in `\coprocessor_0'.
+Computing hashes of 303 cells of `\coprocessor_0'.
+Finding duplicate cells in `\coprocessor_0'.
+<suppressed ~87 debug messages>
+Removed a total of 29 cells.
+
+5.22. Executing OPT_SHARE pass.
+
+5.23. Executing OPT_DFF pass (perform DFF optimizations).
+Adding EN signal on $auto$ff.cc:337:slice$2405 ($adffe) from module coprocessor_0 (D = { \cp0_wdata [18:3] \cp0_wdata [0] }, Q = { \r_cp0 [289:274] \r_cp0 [271] }).
+Adding EN signal on $auto$ff.cc:337:slice$2381 ($adffe) from module coprocessor_0 (D = $procmux$2098_Y, Q = \r_cp0 [206:175]).
+Adding EN signal on $auto$ff.cc:337:slice$2382 ($adffe) from module coprocessor_0 (D = { 22'0000000000000000000000 \cp0_wdata [9:5] 5'00000 }, Q = \r_cp0 [270:239]).
+Adding EN signal on $auto$ff.cc:337:slice$2383 ($adffe) from module coprocessor_0 (D = $procmux$558_Y, Q = \r_cp0 [654:623]).
+Adding EN signal on $auto$ff.cc:337:slice$2441 ($adffe) from module coprocessor_0 (D = { \cp0_wdata [10:5] \cp0_wdata [3:0] }, Q = { \r_cp0 [110:105] \r_cp0 [103:100] }).
+Adding EN signal on $auto$ff.cc:337:slice$2427 ($adffe) from module coprocessor_0 (D = { \cp0_wdata [9:7] \cp0_wdata [1:0] }, Q = { \r_cp0 [216:214] \r_cp0 [208:207] }).
+Adding EN signal on $auto$ff.cc:337:slice$2427 ($adffe) from module coprocessor_0 (D = $procmux$1914_Y, Q = \r_cp0 [213:209]).
+Adding EN signal on $auto$ff.cc:337:slice$2427 ($adffe) from module coprocessor_0 (D = $procmux$2077_Y, Q = \r_cp0 [238]).
+Adding EN signal on $auto$ff.cc:337:slice$2429 ($adffe) from module coprocessor_0 (D = \cp0_wdata [29:12], Q = \r_cp0 [172:155]).
+Adding EN signal on $auto$ff.cc:337:slice$2455 ($adffe) from module coprocessor_0 (D = { \cp0_wdata [10:5] \cp0_wdata [3:0] }, Q = { \r_cp0 [67:62] \r_cp0 [60:57] }).
+Handling D = Q on $driver$r_eic_ss ($adff) from module coprocessor_0 (removing D path).
+Setting constant 0-bit at position 0 on $driver$r_eic_ss ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 1 on $driver$r_eic_ss ($dlatch) from module coprocessor_0.
+Setting constant 0-bit at position 0 on $auto$ff.cc:337:slice$2515 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 1 on $auto$ff.cc:337:slice$2515 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 2 on $auto$ff.cc:337:slice$2515 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 3 on $auto$ff.cc:337:slice$2515 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 4 on $auto$ff.cc:337:slice$2515 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 5 on $auto$ff.cc:337:slice$2515 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 6 on $auto$ff.cc:337:slice$2515 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 7 on $auto$ff.cc:337:slice$2515 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 8 on $auto$ff.cc:337:slice$2515 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 9 on $auto$ff.cc:337:slice$2515 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 10 on $auto$ff.cc:337:slice$2515 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 11 on $auto$ff.cc:337:slice$2515 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 12 on $auto$ff.cc:337:slice$2515 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 13 on $auto$ff.cc:337:slice$2515 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 14 on $auto$ff.cc:337:slice$2515 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 15 on $auto$ff.cc:337:slice$2515 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 0 on $auto$ff.cc:337:slice$2495 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 1 on $auto$ff.cc:337:slice$2495 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 0 on $auto$ff.cc:337:slice$2552 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 1 on $auto$ff.cc:337:slice$2552 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 2 on $auto$ff.cc:337:slice$2552 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 3 on $auto$ff.cc:337:slice$2552 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 4 on $auto$ff.cc:337:slice$2552 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 10 on $auto$ff.cc:337:slice$2552 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 11 on $auto$ff.cc:337:slice$2552 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 12 on $auto$ff.cc:337:slice$2552 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 13 on $auto$ff.cc:337:slice$2552 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 14 on $auto$ff.cc:337:slice$2552 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 15 on $auto$ff.cc:337:slice$2552 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 16 on $auto$ff.cc:337:slice$2552 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 17 on $auto$ff.cc:337:slice$2552 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 18 on $auto$ff.cc:337:slice$2552 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 19 on $auto$ff.cc:337:slice$2552 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 20 on $auto$ff.cc:337:slice$2552 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 21 on $auto$ff.cc:337:slice$2552 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 22 on $auto$ff.cc:337:slice$2552 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 23 on $auto$ff.cc:337:slice$2552 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 24 on $auto$ff.cc:337:slice$2552 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 25 on $auto$ff.cc:337:slice$2552 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 26 on $auto$ff.cc:337:slice$2552 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 27 on $auto$ff.cc:337:slice$2552 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 28 on $auto$ff.cc:337:slice$2552 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 29 on $auto$ff.cc:337:slice$2552 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 30 on $auto$ff.cc:337:slice$2552 ($adffe) from module coprocessor_0.
+Setting constant 0-bit at position 31 on $auto$ff.cc:337:slice$2552 ($adffe) from module coprocessor_0.
+
+5.24. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \coprocessor_0..
+Removed 13 unused cells and 57 unused wires.
+<suppressed ~14 debug messages>
+
+5.25. Executing OPT_EXPR pass (perform const folding).
+Optimizing module coprocessor_0.
+<suppressed ~16 debug messages>
+
+5.26. Rerunning OPT passes. (Maybe there is more to do..)
+
+5.27. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \coprocessor_0..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~373 debug messages>
+
+5.28. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \coprocessor_0.
+    Consolidated identical input bits for $mux cell $procmux$1311:
+      Old ports: A={ 22'0000000000000000000000 \r_cp0 [248:244] 5'00000 }, B={ 22'0000000000000000000000 \cp0_wdata [9:5] 5'00000 }, Y=$procmux$1311_Y
+      New ports: A=\r_cp0 [248:244], B=\cp0_wdata [9:5], Y=$procmux$1311_Y [9:5]
+      New connections: { $procmux$1311_Y [31:10] $procmux$1311_Y [4:0] } = 27'000000000000000000000000000
+    New ctrl vector for $pmux cell $procmux$233: { $329y $346y $317y $320y $procmux$1044_CMP $323y $38y $44y $procmux$257_CMP $54y $48y $procmux$229_CMP [0] $15y $326y $21y $procmux$228_CMP $procmux$1312_CMP $procmux$226_CMP $procmux$1190_CMP $procmux$229_CMP [3] $procmux$244_CMP $procmux$1237_CMP $procmux$1213_CMP $procmux$241_CMP $procmux$240_CMP $procmux$239_CMP $procmux$1361_CMP $procmux$213_CMP $104y $procmux$1283_CMP $110y }
+  Optimizing cells in module \coprocessor_0.
+    Consolidated identical input bits for $mux cell $procmux$675:
+      Old ports: A={ \r_cp0 [334:294] 4'x \r_cp0 [289:271] 22'0000000000000000000000 \r_cp0 [248:244] 6'00000x }, B={ $procmux$834_Y $procmux$803_Y $procmux$1311_Y $procmux$773_Y }, Y=$procmux$675_Y
+      New ports: A={ \r_cp0 [334:294] 4'x \r_cp0 [289:271] \r_cp0 [248:244] 1'x }, B={ $procmux$834_Y $procmux$803_Y $procmux$1311_Y [9:5] \cp0_wdata [31] }, Y={ $procmux$675_Y [96:33] $procmux$675_Y [10:6] $procmux$675_Y [0] }
+      New connections: { $procmux$675_Y [32:11] $procmux$675_Y [5:1] } = 27'000000000000000000000000000
+  Optimizing cells in module \coprocessor_0.
+    Consolidated identical input bits for $mux cell $procmux$364:
+      Old ports: A=$procmux$675_Y [33:0], B={ \r_cp0 [271] 22'0000000000000000000000 \r_cp0 [248:244] 6'00000x }, Y=$procmux$1733_Y [33:0]
+      New ports: A={ $procmux$675_Y [33] $procmux$675_Y [10:6] $procmux$675_Y [0] }, B={ \r_cp0 [271] \r_cp0 [248:244] 1'x }, Y={ $procmux$1733_Y [33] $procmux$1733_Y [10:6] $procmux$1733_Y [0] }
+      New connections: { $procmux$1733_Y [32:11] $procmux$1733_Y [5:1] } = 27'000000000000000000000000000
+  Optimizing cells in module \coprocessor_0.
+Performed a total of 4 changes.
+
+5.29. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\coprocessor_0'.
+Computing hashes of 332 cells of `\coprocessor_0'.
+Finding duplicate cells in `\coprocessor_0'.
+Computing hashes of 305 cells of `\coprocessor_0'.
+Finding duplicate cells in `\coprocessor_0'.
+<suppressed ~81 debug messages>
+Removed a total of 27 cells.
+
+5.30. Executing OPT_SHARE pass.
+
+5.31. Executing OPT_DFF pass (perform DFF optimizations).
+
+5.32. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \coprocessor_0..
+Removed 1 unused cells and 36 unused wires.
+<suppressed ~2 debug messages>
+
+5.33. Executing OPT_EXPR pass (perform const folding).
+Optimizing module coprocessor_0.
+
+5.34. Rerunning OPT passes. (Maybe there is more to do..)
+
+5.35. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \coprocessor_0..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~373 debug messages>
+
+5.36. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \coprocessor_0.
+Performed a total of 0 changes.
+
+5.37. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\coprocessor_0'.
+Computing hashes of 304 cells of `\coprocessor_0'.
+Finding duplicate cells in `\coprocessor_0'.
+Removed a total of 0 cells.
+
+5.38. Executing OPT_SHARE pass.
+
+5.39. Executing OPT_DFF pass (perform DFF optimizations).
+
+5.40. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \coprocessor_0..
+
+5.41. Executing OPT_EXPR pass (perform const folding).
+Optimizing module coprocessor_0.
+
+5.42. Finished fast OPT passes. (There is nothing left to do.)
+
+6. Executing MEMORY_MAP pass (converting memories to logic and flip-flops).
+
+7. Executing OPT pass (performing simple optimizations).
+
+7.1. Executing OPT_EXPR pass (perform const folding).
+Optimizing module coprocessor_0.
+
+7.2. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\coprocessor_0'.
+Computing hashes of 304 cells of `\coprocessor_0'.
+Finding duplicate cells in `\coprocessor_0'.
+Removed a total of 0 cells.
+
+7.3. Executing OPT_MUXTREE pass (detect dead branches in mux trees).
+Running muxtree optimizer on module \coprocessor_0..
+  Creating internal representation of mux trees.
+  Evaluating internal representation of mux trees.
+  Analyzing evaluation results.
+Removed 0 multiplexer ports.
+<suppressed ~373 debug messages>
+
+7.4. Executing OPT_REDUCE pass (consolidate $*mux and $reduce_* inputs).
+  Optimizing cells in module \coprocessor_0.
+Performed a total of 0 changes.
+
+7.5. Executing OPT_MERGE pass (detect identical cells).
+Finding identical cells in module `\coprocessor_0'.
+Computing hashes of 304 cells of `\coprocessor_0'.
+Finding duplicate cells in `\coprocessor_0'.
+Removed a total of 0 cells.
+
+7.6. Executing OPT_SHARE pass.
+
+7.7. Executing OPT_DFF pass (perform DFF optimizations).
+
+7.8. Executing OPT_CLEAN pass (remove unused cells and wires).
+Finding unused cells or wires in module \coprocessor_0..
+
+7.9. Executing OPT_EXPR pass (perform const folding).
+Optimizing module coprocessor_0.
+
+7.10. Finished fast OPT passes. (There is nothing left to do.)
+
+8. Executing ASYNC2SYNC pass.
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2528 ($adffe): ARST=\i_rst_n, D={ \cp0_wdata [30] \cp0_wdata [23:16] \cp0_wdata [11:3] }, Q={ \r_watchhi [30] \r_watchhi [23:16] \r_watchhi [11:3] }
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2428 ($adff): ARST=\i_rst_n, D={ $procmux$277_Y $procmux$268_Y }, Q={ \r_cp0 [237] \r_cp0 [229] }
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2426 ($adff): ARST=\i_rst_n, D=$procmux$2212_Y, Q=\r_cp0 [273]
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2630 ($adffe): ARST=\i_rst_n, D={ \cp0_wdata [10:5] \cp0_wdata [3:0] }, Q={ \r_cp0 [67:62] \r_cp0 [60:57] }
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2508 ($adffe): ARST=\i_rst_n, D={ $procmux$2231_Y [16] $procmux$2231_Y [16] }, Q=\r_cp0 [17:16]
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2639 ($adffe): ARST=\i_rst_n, D=\cp0_wdata [9:5], Q=\r_cp0 [248:244]
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2379 ($adff): ARST=\i_rst_n, D=$62y [2:0], Q=\r_watchhi [2:0]
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2469 ($adffe): ARST=\i_rst_n, D=$procmux$2231_Y [24:22], Q=\r_cp0 [24:22]
+Replacing coprocessor_0.$driver$r_cp0.r_perfcnt1 ($adff): ARST=\i_rst_n, D=\w_perfcnt1_next, Q=\r_cp0 [56:25]
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2456 ($adffe): ARST=\i_rst_n, D=$procmux$2226_Y, Q=\r_cp0 [61]
+Replacing coprocessor_0.$driver$r_cp0.r_perfcnt0 ($adff): ARST=\i_rst_n, D=\w_perfcnt0_next, Q=\r_cp0 [99:68]
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2442 ($adffe): ARST=\i_rst_n, D=$procmux$2221_Y, Q=\r_cp0 [104]
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2430 ($adffe): ARST=\i_rst_n, D=$procmux$2255_Y, Q=\r_cp0 [142:111]
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2621 ($adffe): ARST=\i_rst_n, D=\cp0_wdata [29:12], Q=\r_cp0 [172:155]
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2607 ($adffe): ARST=\i_rst_n, D=$procmux$2077_Y, Q=\r_cp0 [238]
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2415 ($adffe): ARST=\i_rst_n, D={ $procmux$2207_Y [3] $procmux$2207_Y [1:0] }, Q={ \r_cp0 [293] \r_cp0 [291:290] }
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2404 ($adffe): ARST=\i_rst_n, D=$procmux$2157_Y [96:65], Q=\r_cp0 [334:303]
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2403 ($adffe): ARST=\i_rst_n, D={ $procmux$1860_Y $procmux$2157_Y [107:97] }, Q=\r_cp0 [366:335]
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2390 ($adffe): ARST=\i_rst_n, D=$procmux$280_Y, Q=\r_cp0 [398:367]
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2389 ($adffe): ARST=\i_rst_n, D=$procmux$1849_Y, Q=\r_cp0 [430:399]
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2388 ($adffe): ARST=\i_rst_n, D=$procmux$2157_Y [224:193], Q=\r_cp0 [462:431]
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2387 ($adffe): ARST=\i_rst_n, D=$procmux$2157_Y [256:225], Q=\r_cp0 [494:463]
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2386 ($adffe): ARST=\i_rst_n, D={ $procmux$2157_Y [288:280] $procmux$1838_Y $procmux$2157_Y [260:257] }, Q=\r_cp0 [526:495]
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2385 ($adffe): ARST=\i_rst_n, D=$procmux$2157_Y [320:289], Q=\r_cp0 [558:527]
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2384 ($adffe): ARST=\i_rst_n, D=$procmux$2157_Y [352:321], Q=\r_cp0 [590:559]
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2354 ($adff): ARST=\i_rst_n, D=\random_next, Q=\r_cp0 [594:591]
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2578 ($adffe): ARST=\i_rst_n, D={ \cp0_wdata [10:5] \cp0_wdata [3:0] }, Q={ \r_cp0 [110:105] \r_cp0 [103:100] }
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2406 ($adffe): ARST=\i_rst_n, D=$procmux$2207_Y [2], Q=\r_cp0 [292]
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2561 ($adffe): ARST=\i_rst_n, D=$procmux$558_Y, Q=\r_cp0 [654:623]
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2539 ($adffe): ARST=\i_rst_n, D=$procmux$2098_Y, Q=\r_cp0 [206:175]
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2380 ($adffe): ARST=\i_rst_n, D=\o_asid_d, Q=\f_sh
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2596 ($adffe): ARST=\i_rst_n, D=$procmux$1914_Y, Q=\r_cp0 [213:209]
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2620 ($adffe): ARST=\i_rst_n, D={ $procmux$1893_Y $procmux$1903_Y [11:7] $procmux$1903_Y [5:0] }, Q={ \r_cp0 [236:230] \r_cp0 [228:223] }
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2377 ($adffe): ARST=\i_rst_n, D=\cp0_wdata, Q=\r_watchlo
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2376 ($adffe): ARST=\i_rst_n, D=\cp0_wdata [3:0], Q=\r_hwrena
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2538 ($adffe): ARST=\i_rst_n, D={ $procmux$2157_Y [64:56] $procmux$1882_Y }, Q={ \r_cp0 [302:294] \r_cp0 [272] }
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2529 ($adffe): ARST=\i_rst_n, D={ \cp0_wdata [18:3] \cp0_wdata [0] }, Q={ \r_cp0 [289:274] \r_cp0 [271] }
+Replacing coprocessor_0.$auto$ff.cc:337:slice$2587 ($adffe): ARST=\i_rst_n, D={ \cp0_wdata [9:7] \cp0_wdata [1:0] }, Q={ \r_cp0 [216:214] \r_cp0 [208:207] }
+
+9. Executing DFFUNMAP pass (unmap clock enable and synchronous reset from FFs).
+
+10. Printing statistics.
+
+=== coprocessor_0 ===
+
+        +----------Local Count, excluding submodules.
+        | 
+      479 wires
+     7156 wire bits
+      148 public wires
+     2273 public wire bits
+       69 ports
+      640 port bits
+      412 cells
+        5   $add
+        7   $and
+        2   $bmux
+       38   $dff
+       42   $eq
+        1   $le
+       32   $logic_and
+       14   $logic_not
+        6   $logic_or
+        1   $mul
+      198   $mux
+       14   $ne
+        4   $not
+       12   $or
+        3   $pmux
+       18   $reduce_and
+       13   $reduce_bool
+        1   $reduce_or
+        1   $sub
+
+11. Executing SAT pass (solving SAT problems in the circuit).
+Using SAT solver `minisat`.
+
+Setting up time step 1:
+Import set-constraint for this timestep: \i_rst_n = 1'0
+Final constraint equation: \i_rst_n = 1'0
+Imported 412 cells to SAT database.
+No constraints for initial state found.
+
+
+Setting up time step 1:
+Final constraint equation: { } = { }
+Imported 412 cells to SAT database.
+Import proof-constraint: \f_ok = 1'1
+Final proof equation: \f_ok = 1'1
+
+** Trying induction with length 1 **
+
+Setting up time step 2:
+Final constraint equation: { } = { }
+Imported 412 cells to SAT database.
+Import proof-constraint: \f_ok = 1'1
+Final proof equation: \f_ok = 1'1
+
+[base case 1] Solving problem with 73407 variables and 196378 clauses..
+Base case for induction length 1 proven.
+
+Setting up time step 2:
+Final constraint equation: { } = { }
+Imported 412 cells to SAT database.
+Import proof-constraint: \f_ok = 1'1
+Final proof equation: \f_ok = 1'1
+
+[induction step 1] Solving problem with 73407 variables and 196379 clauses..
+Induction step proven: SUCCESS!
+
+                  /$$$$$$      /$$$$$$$$     /$$$$$$$    
+                 /$$__  $$    | $$_____/    | $$__  $$   
+                | $$  \ $$    | $$          | $$  \ $$   
+                | $$  | $$    | $$$$$       | $$  | $$   
+                | $$  | $$    | $$__/       | $$  | $$   
+                | $$/$$ $$    | $$          | $$  | $$   
+                |  $$$$$$/ /$$| $$$$$$$$ /$$| $$$$$$$//$$
+                 \____ $$$|__/|________/|__/|_______/|__/
+                       \__/                              
+
+End of script. Logfile hash: 5456f22e4b, time: 1.20s, user: 1.15s, system: 0.06s, MEM: 139.29 MB peak
+Yosys 0.72+post (git sha1 v0.72, Release, GNU /nix/store/2kc8y3acq22x2s36q52haxkagvvkj8ag-gcc-wrapper-16.2.0/bin/g++ 16.2.0)
+Time spent: 75% 1x sat (0 sec), 6% 10x opt_expr (0 sec), ...

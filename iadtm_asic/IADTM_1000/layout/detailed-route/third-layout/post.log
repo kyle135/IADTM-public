@@ -1,0 +1,42 @@
+[INFO ORD-0030] Using 2 thread(s).
+[WARNING STA-1140] /root/asic/pl/lib/sky130_sram_1kbyte_1rw1r_32x256_8_TT_1p8V_25C.lib line 1, library sky130_sram_1kbyte_1rw1r_32x256_8_TT_1p8V_25C_lib already exists.
+[WARNING STA-1140] /root/asic/pl/lib/sky130_sram_1kbyte_1rw1r_32x256_8_TT_1p8V_25C.lib line 1, library sky130_sram_1kbyte_1rw1r_32x256_8_TT_1p8V_25C_lib already exists.
+[WARNING STA-1140] /root/asic/pl/lib/sky130_sram_2kbyte_1rw1r_32x512_8_TT_1p8V_25C.lib line 1, library sky130_sram_2kbyte_1rw1r_32x512_8_TT_1p8V_25C_lib already exists.
+[WARNING STA-1140] /root/asic/pl/lib/sky130_sram_2kbyte_1rw1r_32x512_8_TT_1p8V_25C.lib line 1, library sky130_sram_2kbyte_1rw1r_32x512_8_TT_1p8V_25C_lib already exists.
+Found 5266 unannotated drivers.
+Found 0 partially unannotated drivers.
+SPEF read 17:38:20
+HOLD tt failing 0 worst 9
+HOLD ss failing 0 worst 9
+HOLD ff failing 0 worst 9
+Clock core_clk
+   5.79 source latency _720233_/CLK ^
+  -5.03 target latency _702047_/CLK ^
+   0.25 clock uncertainty
+   0.00 CRPR
+--------------
+   1.01 setup skew
+
+Clock core_clk
+rise -> rise
+    min     max
+   0.00    0.00 source latency
+   1.95         network latency _718474_/CLK
+           5.80 network latency _722200_/CLK
+---------------
+   1.95    5.80 latency
+           3.85 skew
+
+fall -> fall
+    min     max
+   0.00    0.00 source latency
+   2.05         network latency _718474_/CLK
+           5.47 network latency _722200_/CLK
+---------------
+   2.05    5.47 latency
+           3.42 skew
+
+
+READ tt period 8.991726
+READ ss period 16.212622
+DONE

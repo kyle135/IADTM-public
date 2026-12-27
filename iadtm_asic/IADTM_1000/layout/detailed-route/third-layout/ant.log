@@ -1,0 +1,5 @@
+[WARNING ANT-0011] -report_violating_nets is deprecated.
+[INFO ANT-0002] Found 79 net violations.
+[INFO ANT-0001] Found 92 pin violations.
+ANTENNA nets 79
+ANTDONE

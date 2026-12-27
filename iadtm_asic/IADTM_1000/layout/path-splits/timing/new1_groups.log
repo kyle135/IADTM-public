@@ -1,0 +1,4 @@
+Warning 198: /root/asic/new1/iadtm_asic/IADTM_1000/runs/asic_top_native/02-yosys-synthesis/asic_top.nl.v line 2474138, module ddr2_controller not found. Creating black box for u_ddr2_controller.
+Warning 198: /root/asic/new1/iadtm_asic/IADTM_1000/runs/asic_top_native/02-yosys-synthesis/asic_top.nl.v line 2474169, module pcie_endpoint not found. Creating black box for u_pcie_endpoint.
+macros: 32
+registers feeding the FPU: 4152

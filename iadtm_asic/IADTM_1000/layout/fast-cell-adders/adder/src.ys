@@ -1,0 +1,2 @@
+read_verilog -sv -DSYNTHESIS /home/user/iadtm-public/iadtm_ip/units/math/fixed_point/add/hdl/kogge_stone_add.sv /home/user/iadtm-public/iadtm_ip/units/cpu/mips32_1/alu/hdl/alu_fast_add.sv
+hierarchy -top alu_fast_add; proc; flatten; rename alu_fast_add add; opt -full
