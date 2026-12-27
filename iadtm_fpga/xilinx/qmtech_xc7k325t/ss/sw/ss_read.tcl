@@ -43,13 +43,17 @@ lassign [result 1] ce1 st
 set fab [expr {50.0e6 * 22.75 / 19.875}]
 set dclk [expr {($clk1 - $clk0) & 0xFFFFFFFF}]
 set dce  [expr {($ce1 - $ce0) & 0xFFFFFFFF}]
-puts [format "status %05X: DDR error %d, running %d, master left the vector %d, slave ran %d, 352 mode %d" \
+puts [format "status %08X: DDR error %d, running %d, master left the vector %d, slave ran %d, 352 mode %d" \
     $st [expr {$st & 1}] [expr {($st >> 1) & 1}] [expr {($st >> 2) & 1}] \
     [expr {($st >> 3) & 1}] [expr {($st >> 4) & 1}]]
 puts [format "card: %s; memory port error %d, write error %d" \
     [expr {($st >> 16) & 1 ? "not read, started over JTAG" : ($st >> 15) & 1 ? "being read" : \
            ($st >> 14) & 1 ? "loaded" : ($st >> 12) & 1 ? "for another console" : ($st >> 13) & 1 ? "no image" : \
            "error [expr {($st >> 17) & 7}]"}] [expr {($st >> 9) & 1}] [expr {($st >> 10) & 1}]]
+if {($st >> 28) & 1} {
+    puts [format "backup RAM: on the card, %d saves written%s%s" [expr {($st >> 20) & 255}] \
+        [expr {($st >> 29) & 3 ? ", one under way" : ""}] [expr {($st >> 31) & 1 ? ", the last one failed" : ""}]]
+} else { puts "backup RAM: no file on the card, nothing is saved" }
 if {$dclk > 0} {
     puts [format "i_ce_sys: %.4f MHz (fabric %.4f MHz measured over the JTAG's second)" \
         [expr {$fab * $dce / $dclk / 1.0e6}] [expr {$dclk / 1.0e6}]]

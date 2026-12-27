@@ -81,6 +81,15 @@ module ss_qk7_core
     output logic [31:0]   o_crc,                // The last frame's CRC-32
     output logic [31:0]   o_frames,             // Frames since reset
     //------------------------------------------//---------------------------------------
+    // Backup RAM's second port (ss_backup)     // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire  [13:0]   i_bk_adr,             // Word address
+    input  wire           i_bk_we,              // Write
+    input  wire  [15:0]   i_bk_wdat,            // Write data
+    output logic [15:0]   o_bk_rdat,            // Read data, one clock after i_bk_adr
+    output logic          o_bk_dirty,           // The console wrote it
+    input  wire           i_bk_clean,           // Clear o_bk_dirty
+    //------------------------------------------//---------------------------------------
     // VGA                                      // Descriptions
     //------------------------------------------//---------------------------------------
     output logic [23:0]   o_vga_rgb,            // {R, G, B}
@@ -349,11 +358,24 @@ module ss_qk7_core
         end
     end
 
+    `include "ss_defs.svh"
+    // Backup RAM is in block RAM, the C-bus's other memories in the DDR
+    wire         w_bk = (cmem_rgn == SS_RGN_BACKUP);
+    wire         w_bk_ready, w_ddr_ready;
+    wire  [31:0] w_bk_rdat, w_ddr_rdat;
+    assign cmem_ready = w_bk ? w_bk_ready : w_ddr_ready;
+    assign cmem_rdat  = w_bk ? w_bk_rdat  : w_ddr_rdat;
+    ss_backup u_backup (
+        .i_clk(i_clk), .i_rst_n(i_rst_n), .i_req(cmem_req && w_bk), .i_ofs(cmem_ofs[15:2]),
+        .i_we(cmem_we), .i_be(cmem_be), .i_wdat(cmem_wdat), .o_ready(w_bk_ready), .o_rdat(w_bk_rdat),
+        .i_b_adr(i_bk_adr), .i_b_we(i_bk_we), .i_b_wdat(i_bk_wdat), .o_b_rdat(o_bk_rdat),
+        .o_dirty(o_bk_dirty), .i_clean(i_bk_clean));
+
     ss_ddr_arb u_arb (
         .i_clk(i_clk), .i_rst_n(i_rst_n),
-        .i_c_req(cmem_req), .i_c_rgn(cmem_rgn), .i_c_ofs(cmem_ofs), .i_c_we(cmem_we),
+        .i_c_req(cmem_req && !w_bk), .i_c_rgn(cmem_rgn), .i_c_ofs(cmem_ofs), .i_c_we(cmem_we),
         .i_c_be(cmem_be), .i_c_wdat(cmem_wdat), .i_c_burst(cmem_burst),
-        .o_c_ready(cmem_ready), .o_c_rdat(cmem_rdat),
+        .o_c_ready(w_ddr_ready), .o_c_rdat(w_ddr_rdat),
         .i_s_req(1'b0), .i_s_adr('0), .i_s_we(1'b0), .i_s_be('0),       // on HP2
         .i_s_wdat('0), .o_s_ready(), .o_s_rdat(),
         .i_v_req(1'b0), .i_v_adr('0), .i_v_we(1'b0), .i_v_be('0), .i_v_wdat('0),    // on HP1

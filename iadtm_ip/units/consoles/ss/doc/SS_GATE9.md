@@ -6,7 +6,8 @@ Author: Kyle D. Gilsdorf.
 before Gates 7 and 8, at the user's request. Steps 1 (INTBACK's peripheral data) and 2 (the BIOS with a pad) pass in simulation. Step 3, the
 board, passes too (2026-12-23): every Saturn button reads right from a USB controller in JC, and
 the US BIOS goes on past its language screen at a press. Open: the VERIFY items below, a second
-controller on port 2 on the board, backup RAM and the port pins.**
+controller on port 2 on the board, and the port pins. Backup RAM on the SD card passes in simulation (2026-12-27);
+its board run is open.**
 
 Today the SMPC answers INTBACK with its status (OREG0-15) only, and the ZedBoard has no pad.
 This part of Gate 9 gives INTBACK the peripheral data of two standard pads, and puts the
@@ -144,6 +145,31 @@ Results so far (2026-12-23):
   master runs at H'0601_2F48 instead of the menu loop, no DDR error.
 - Not checked on the board: a second controller (port 2; the bench covers it), and the highlight
   moving between languages (the simulation covers it, `make bios_pad`).
+
+## Backup RAM
+
+32 KB on the odd bytes of `0x0018_0000`-`0x0018_FFFF`, kept on the SD card since the board has no battery. Taken on
+2026-12-27, after Gate 8, for the [XC7K325T image](../../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/ss/README.md).
+
+- **`ss_backup`:** the memory in block RAM, on `ss`'s C-bus memory port instead of the DDR3. Its second port belongs to
+  the board. It tells the board when the console has written (`o_dirty`), and the console's reset does not clear it.
+- **On the card:** the image's file at `0230_0000h`, 64 blocks. `zedboard_sd_save`, which the ZedBoard's 32X uses for
+  cartridge saves, takes the file out of the loader's stream into the memory, and writes it back 0.6 s after the
+  console's last write. If SW2 is pressed before that, the save is written first and then the card is read again. It writes only
+  the file's blocks, and only on a card that loaded whole with such a file. D3 is lit while it writes.
+- **`make sd_card`** adds a blank file, or `SAVE=<file>`, one read back from a card; it prints the command for reading
+  it. Writing a new image to a card replaces the save on it.
+- **A console started over JTAG** (`make load`) saves nothing.
+
+| Check | Result (2026-12-27) |
+| --- | --- |
+| `ss_backup_tb`, in `make verilator_all` | 68,914 checks: random accesses of every size, both ports at once, `o_dirty`. 10 planted faults, all caught |
+| `make save_sim` (the board's `ss/Makefile`): the whole image, `sw/cpu/backup.S`, a modelled card that can be written | 27 checks: four starts, each finding all 32 KB as the last one left them; the memory is overwritten between them, so the data comes from the card. SW2 with a save waiting, no block written outside the file, no save after a start over JTAG |
+
+Decisions marked VERIFY: the even bytes read H'FF, and writes to them do nothing.
+
+Open: the board run (a save read back after a power cycle); what the BIOS does with a blank memory, which is expected to be
+its own set-up; power lost during a write, which can leave a file of old and new blocks.
 
 ## Decisions marked VERIFY
 

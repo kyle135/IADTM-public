@@ -15,6 +15,13 @@
 //        +TEST=vdp2  the first of Gate 5's four pictures: its CRC-32 is the reference model's
 //                    (+CRC), and a frame at the DVI encoders is the console's, stretched to
 //                    640 pixels, with black above and below, and the output stays in step
+//        +TEST=backup  backup RAM on the card (+SD, a card that can be written; sw/cpu/backup.S,
+//                    built with a short SAVE_QUIET and a fast card clock): each start checks
+//                    the 32 KB the one before left, then fills them anew. Start 1 finds a blank
+//                    file; its save must reach the card, only in the file's blocks. Between
+//                    starts the memory is overwritten, so start 2 has the data from the card.
+//                    SW2 then comes before start 2's save: it must be written before the card
+//                    is read for start 3. Last, a start over JTAG, which must save nothing
 //      Both: the I2S has 64 bits a frame and 1298 clocks, no error at the memory port.
 //      +PPM=<file> writes the frame that goes to DVI.
 //  Date:        2026-12-27
@@ -22,6 +29,7 @@
 `timescale 1ns/1ps
 `default_nettype none
 module ss_qk7_tb;
+    parameter int SD_HALF = 4, SAVE_QUIET = 25;
     localparam int PRESSES = 6;
     logic clk_50 = 1'b0, sw2_n = 1'b1, sw3_n = 1'b1;
     always #10 clk_50 = ~clk_50;
@@ -30,9 +38,13 @@ module ss_qk7_tb;
     wire [2:0] tdp, tdn;
     wire dp1, dn1, dp2, dn2;
     assign (weak1, weak0) dp1 = 1'b0, dn1 = 1'b0, dp2 = 1'b0, dn2 = 1'b0;
+    logic miso_r, miso_w;
+    bit   writable = 1'b0;                      // zedboard_sd_card_model's turn
+    assign miso = writable ? miso_w : miso_r;
+    int  sv_reads, sv_bad, sv_writes;
     int  sd_reads, sd_bad, sd_setups, sd_cuts;
 
-    ss_qk7_top dut (
+    ss_qk7_top #(.SD_HALF(SD_HALF), .SAVE_QUIET(SAVE_QUIET)) dut (
         .i_clk_50(clk_50), .i_sw2_n(sw2_n), .i_sw3_n(sw3_n),
         .o_led_d2_n(d2_n), .o_led_d3_n(d3_n), .o_led_d7_n(d7_n),
         .o_tmds_clk_p(tcp), .o_tmds_clk_n(tcn), .o_tmds_d_p(tdp), .o_tmds_d_n(tdn),
@@ -42,8 +54,11 @@ module ss_qk7_tb;
         .ddr3_dq(), .ddr3_dqs_p(), .ddr3_dqs_n(), .ddr3_addr(), .ddr3_ba(), .ddr3_ras_n(),
         .ddr3_cas_n(), .ddr3_we_n(), .ddr3_reset_n(), .ddr3_ck_p(), .ddr3_ck_n(), .ddr3_cke(),
         .ddr3_dm(), .ddr3_odt());
-    tg16_sd_card_model u_card (.cs(cs), .sclk(sclk), .mosi(mosi), .miso(miso), .i_replug(1'b0),
+    tg16_sd_card_model u_card (.cs(cs || writable), .sclk(sclk), .mosi(mosi), .miso(miso_r), .i_replug(1'b0),
         .o_reads(sd_reads), .o_bad_adr(sd_bad), .o_setups(sd_setups), .o_cuts(sd_cuts));
+
+    zedboard_sd_card_model u_card_w (.i_cs(cs || !writable), .i_sclk(sclk), .i_mosi(mosi), .o_miso(miso_w),
+        .o_reads(sv_reads), .o_bad_adr(sv_bad), .o_writes(sv_writes));
 
     int n_pass = 0, n_fail = 0;
     task automatic check(string what, bit ok, string detail = "");
@@ -201,12 +216,95 @@ module ss_qk7_tb;
         end
     endtask
 
+    // The card's file of backup RAM: the image's file at 0230_0000h
+    int sv_blk = 0, n_outside = 0;
+    always @(sv_writes) if (writable && sv_writes > 0 &&
+        (u_card_w.wr_blk < sv_blk || u_card_w.wr_blk >= sv_blk + 64)) n_outside++;
+    function automatic int file_diff();
+        file_diff = 0;
+        for (int i = 0; i < 16384; i++)
+            if ({u_card_w.img[sv_blk * 512 + 2 * i], u_card_w.img[sv_blk * 512 + 2 * i + 1]} !== dut.u_core.u_backup.r_mem[i])
+                file_diff++;
+    endfunction
+    function automatic logic [31:0] entry(input int at);
+        for (int i = 0; i < 4; i++) entry[8 * i +: 8] = u_card_w.img[at + i];
+    endfunction
+    task automatic start_done(input int n);
+        while (!(wh(28'h110) == n && wh(28'h10C) == 1) && !(wh(28'h10C) > 1)) #20us;
+        check($sformatf("start %0d", n), wh(28'h110) == n && wh(28'h10C) == 1,
+              $sformatf("STAT_M %h, number %0d, at %h read %h, due %h", wh(28'h10C), wh(28'h110), wh(28'h114), wh(28'h118), wh(28'h11C)));
+        $display("start %0d done at %0t ns, %0d blocks written", n, $time, sv_writes);
+    endtask
+    task automatic sw2();
+        sw2_n = 1'b0; #1us; sw2_n = 1'b1;
+        #1us check("SW2 stops the console", !dut.r_go);
+    endtask
+    task automatic spoil();
+        for (int i = 0; i < 16384; i++) dut.u_core.u_backup.r_mem[i] = 16'h5A5A;
+    endtask
+    task automatic backup();
+        automatic int w0;
+        for (int f = 0; f < 30; f++)
+            if (entry(32 + 16 * f - 8 * 0) == 32'h0230_0000) sv_blk = entry(32 + 16 * f + 8);
+        check("the image has the file", sv_blk > 0);
+        for (int w = 1; w <= 2; w++) begin
+            wait (dut.r_go);
+            check("the file's 64 blocks", dut.w_sv_nblk == 64, $sformatf("%0d", dut.w_sv_nblk));
+            check("the memory is the card's", file_diff() == 0, $sformatf("%0d words", file_diff()));
+            start_done(w);
+            if (w == 1) begin
+                check("no save before the memory is quiet", sv_writes == 0);
+                wait (dut.w_sv_count == 1 && !dut.w_sv_busy);
+                check("one save of 64 blocks", sv_writes == 64, $sformatf("%0d", sv_writes));
+                check("the card has the memory", file_diff() == 0, $sformatf("%0d words", file_diff()));
+                #100us check("nothing more to save", !dut.w_sv_pend && !dut.w_sv_busy);
+                sw2_n = 1'b0; #1us; spoil(); sw2_n = 1'b1;      // As a power cycle
+                wait (dut.r_go == 1'b0);
+            end
+        end
+        // SW2 with start 2's save still waiting
+        check("start 2's save waits", dut.w_sv_pend && sv_writes == 64);
+        w0 = sv_reads;
+        sw2();
+        wait (dut.w_sv_busy);
+        wait (!dut.w_sv_busy);
+        check("SW2 lets the save end before the card is read", sv_writes == 128 && sv_reads == w0,
+              $sformatf("%0d written, %0d read", sv_writes, sv_reads - w0));
+        check("the card has start 2's memory", file_diff() == 0);
+        spoil();
+        wait (dut.r_go);
+        start_done(3);
+        wait (dut.w_sv_count == 3 && !dut.w_sv_busy);
+        check("three saves", sv_writes == 192 && !dut.w_sv_err);
+        check("only the file's blocks were written", n_outside == 0, $sformatf("%0d outside", n_outside));
+        check("the card's status", dut.w_status[31:20] == {4'b0001, 8'd3}, $sformatf("%h", dut.w_status));
+        // Started over JTAG: what the DDR3 and the memory have, and no save
+        force dut.w_remote = 64'h300;
+        #2us force dut.w_remote = 64'h200;
+        wait (dut.r_go);
+        start_done(4);
+        #(20ns * (2 ** SAVE_QUIET));
+        check("a start over JTAG saves nothing", sv_writes == 192 && !dut.w_sv_pend);
+        check("D3 is out with no card to read", d3_n);
+        sw2_n = 1'b0; #2us;                     // The loader, in reset, must not hold this up
+        check("SW2 stops a console started over JTAG", !dut.r_run);
+        sw2_n = 1'b1;
+        wait (dut.r_go);
+        #1us;
+    endtask
+
     string test = "dual";
+    initial if ($test$plusargs("PROGRESS")) forever begin
+        #500us $display("%0t: go %b, M %h, STAT_M %h, start %0d, blocks read %0d %0d written %0d, saves %0d pend %b busy %b", $time,
+                      dut.r_go, dut.w_m_pc, wh(28'h10C), wh(28'h110), sd_reads, sv_reads, sv_writes, dut.w_sv_count, dut.w_sv_pend, dut.w_sv_busy);
+        $fflush;
+    end
     initial begin
         void'($value$plusargs("TEST=%s", test));
+        writable = (test == "backup");
         #1us;
         check("D2 is out while the console waits", d2_n);
-        if (test == "vdp2") vdp2(); else dual();
+        if (test == "vdp2") vdp2(); else if (test == "backup") backup(); else dual();
         check("64 bit clocks and 1298 clocks an I2S frame", lck_n > 20 && bck_frame == 64 && lck_clks == 1298,
               $sformatf("%0d frames, %0d, %0d", lck_n, bck_frame, lck_clks));
         check("no error at the DDR3", !dut.w_port_err && !dut.w_ddr_err && !dut.w_wr_err);

@@ -39,12 +39,12 @@ user's own and is never stored in the repository; `build/` is not committed.
 | --- | --- |
 | J11, Sipeed PMOD DVI | Picture: 640 x 480 at 60 Hz, 8 bits a colour. The console's 320 or 352 dots are stretched over the 640; 240 lines fill the height, 224 leave a black band above and below |
 | J12, iCESugar PMOD-USBHOST | A controller in either socket, or one for each player ([buttons](doc/SS_ZEDBOARD.md#the-pads)) |
-| J13, Digilent PmodSD | The card with the BIOS (tag `SATURN`) |
+| J13, Digilent PmodSD | The card with the BIOS and backup RAM's file (tag `SATURN`). Leave it in while playing: saves go to it |
 | JP5, an I2S DAC module | Sound, 44.093 kHz: [wiring](../README.md#sound-the-i2s-dac-on-jp5) |
 | SW2 | Everything starts again, and the card is read again |
 | SW3 held | Player 1's Up and Down set the volume, Left and Right the scanlines, Start is the console's reset button |
 | LED D2 | The console runs |
-| LED D3 | On while the card is read; blinking with nothing to start (no card for the Saturn) or after an error |
+| LED D3 | On while the card is read or written: don't switch off then; blinking with nothing to start (no card for the Saturn) or after an error |
 | LED D7 | Changes every 32 frames |
 
 ## How it works
@@ -56,6 +56,10 @@ user's own and is never stored in the repository; `build/` is not committed.
   on each port lets the started bursts finish before the console is reset, so none of their data reaches the next start.
 - **Start.** The DDR3 calibrates, the card's files are written into it, then the console starts. A card without a Saturn
   image leaves it waiting (D3 blinks) until `make load`.
+- **Backup RAM.** Its 32 KB are in block RAM (`ss_backup`), read from the card's file at the start and written back 0.6 s
+  after the console's last write (`zedboard_sd_save`; [Gate 9](../../../../iadtm_ip/units/consoles/ss/doc/SS_GATE9.md#backup-ram)).
+  A new image written to the card has a blank one: read the old one back first with the command `make sd_card` prints, and
+  give it with `SAVE=<file>`. A console started by `make load` saves nothing.
 - **Picture without a frame buffer.** [`ss_vga_doubler`](hdl/ss_vga_doubler.sv) shows each line twice, and
   [`qk7_line_scaler`](../hdl/qk7_line_scaler.sv) moves it to DVI's 25 MHz clock: a doubled line is exactly 795 pixels.
 
@@ -66,7 +70,8 @@ user's own and is never stored in the repository; `build/` is not committed.
 | `make sim [SS_TEST=...]` | [`ss_qk7_core_tb`](hvl/ss_qk7_core_tb.sv): the core on a modelled memory runs the test program; the AXI rules on every port; the enables' rates |
 | `make top_sim` | [`ss_qk7_tb`](hvl/ss_qk7_tb.sv), the whole image with the card, the memory port and the DVI encoders: the dual test with SW2 pressed inside bursts; and the VDP2 test's first picture, by its CRC and then as decoded from DVI |
 | `make vga_sim`, `probe_sim` | The line doubler; the [latency probe](doc/SS_ZEDBOARD.md#the-hp0-latency-probe), which is now the board's image `IMAGE=probe` |
-| `make sim_check` | `sim`, `top_sim`, `vga_sim`, `probe_sim`, then `dual` in the 352 mode and with a jittering memory |
+| `make save_sim` | Backup RAM on a modelled card: four starts of the whole image (`sw/cpu/backup.S`), each checking what the last one left; SW2 with a save waiting; no save after a start over JTAG |
+| `make sim_check` | `sim`, `top_sim`, `save_sim`, `vga_sim`, `probe_sim`, then `dual` in the 352 mode and with a jittering memory |
 
 ## Board test (not run yet)
 

@@ -137,6 +137,7 @@ module ss_qk7_core_tb;
     ss_qk7_core dut (
         .i_clk(clk), .i_rst_n(rst_n), .i_reset_btn(1'b0),
         .i_usb_p1(usb_p1), .i_usb_p2(usb_p2), .i_usb_on(usb_on),
+        .i_bk_adr('0), .i_bk_we(1'b0), .i_bk_wdat('0), .o_bk_rdat(), .o_bk_dirty(), .i_bk_clean(1'b0),
         .o_ddr_err(ddr_err), .o_clk352(clk352), .o_m_pc(m_pc), .o_s_pc(s_pc),
         .o_bus_owner(owner), .o_ce_count(ce_count), .o_snd_l(snd_l), .o_snd_r(snd_r),
         .o_araddr(araddr), .o_arid(arid), .o_arlen(arlen), .o_arsize(arsize),

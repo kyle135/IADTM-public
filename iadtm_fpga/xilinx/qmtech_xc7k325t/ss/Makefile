@@ -122,9 +122,21 @@ endif
 # The board
 #----------------------------------------------------------------------------------------
 SD_IMAGE   := $(BUILD_DIR)/ss_sd.img
-sd_card: $(IMAGE_DEPS)
+# Backup RAM's file, 32 KB, on the card at the image's end: SAVE=<file> gives one read back from a
+# card, else it is blank; SAVE=none leaves it out, nothing is saved then
+SAVE       ?=
+SAVE_ADR   := 0x02300000
+SAVE_BLANK := $(BUILD_DIR)/backup_blank.bin
+SAVE_FILE  := $(if $(filter none,$(SAVE)),,$(if $(SAVE),$(SAVE),$(SAVE_BLANK)))
+$(SAVE_BLANK):
 	mkdir -p $(BUILD_DIR)
-	$(PYTHON) $(ZED_ROOT)/sw/zedboard_sd_image.py $(SD_IMAGE) SATURN $(IMAGES)
+	head -c 32768 /dev/zero > $@
+sd_card: $(IMAGE_DEPS) $(SAVE_FILE)
+	mkdir -p $(BUILD_DIR)
+	@[ -z "$(SAVE_FILE)" ] || [ "$$(stat -c %s "$(SAVE_FILE)")" = 32768 ] || { echo "$(SAVE_FILE): not 32768 bytes"; exit 1; }
+	$(PYTHON) $(ZED_ROOT)/sw/zedboard_sd_image.py $(SD_IMAGE) SATURN $(IMAGES) $(if $(SAVE_FILE),"$(SAVE_FILE)@$(SAVE_ADR)")
+	@[ -z "$(SAVE_FILE)" ] || { n=$$(( $$(stat -c %s $(SD_IMAGE)) / 512 - 64 )); \
+		echo "Backup RAM: 64 blocks from block $$n. Off the card: sudo dd if=/dev/sdX of=backup.bin bs=512 skip=$$n count=64"; }
 
 # Hold the console, load, let it go without the card
 load: $(IMAGE_DEPS)
@@ -170,7 +182,7 @@ ifeq ($(SS_TEST),scu_probe)
 	    --check-dsp
 endif
 
-sim_check: sim probe_sim vga_sim top_sim
+sim_check: sim probe_sim vga_sim top_sim save_sim
 	$(SIM_RUN) $(DDR_ARGS) +DDR_JITTER=$(SS_DDR_JITTER) +CLK352=1
 	$(SIM_RUN) $(DDR_ARGS) +DDR_JITTER=4 +verilator+seed+5
 
@@ -181,7 +193,7 @@ TOP_SIM    := $(BUILD_DIR)/top_sim
 TOP_BIN    := $(TOP_SIM)/obj_dir/Vss_qk7_tb
 TOP_SOURCES := $(shell $(MAKE) -s --no-print-directory -C $(BOARD_ROOT) print_sources IMAGE=ss) \
 	$(addprefix $(BOARD_ROOT)/hvl/, bscane2_model.sv qk7_ui_model.sv ddr3_mig_timed_model.sv) \
-	$(BOARD_ROOT)/tg16/hvl/tg16_sd_card_model.sv $(SS_ROOT)/hvl/ss_qk7_tb.sv
+	$(BOARD_ROOT)/tg16/hvl/tg16_sd_card_model.sv $(ZED_ROOT)/hvl/zedboard_sd_card_model.sv $(SS_ROOT)/hvl/ss_qk7_tb.sv
 VDP2_CRC   := A3E362F2
 
 $(TOP_BIN): $(TOP_SOURCES)
@@ -191,9 +203,26 @@ $(TOP_BIN): $(TOP_SOURCES)
 		$(addprefix -I,$(INCLUDES)) --Mdir $(TOP_SIM)/obj_dir $(TOP_SOURCES) > $(TOP_SIM)/build.log 2>&1 \
 		|| { grep -m10 -E '%Error' $(TOP_SIM)/build.log; exit 1; }
 
+# The backup RAM run's own build: 2^20 clocks before a save, the card's clock twice as fast
+SAVE_BIN   := $(TOP_SIM)/obj_save/Vss_qk7_tb
+$(SAVE_BIN): $(TOP_SOURCES)
+	mkdir -p $(TOP_SIM)
+	$(VERILATOR) --binary --timing -sv -O3 -Wno-fatal -Wno-lint -Wno-TIMESCALEMOD \
+		--timescale-override 1ns/1fs -j $(VERILATOR_BUILD_JOBS) --top-module ss_qk7_tb \
+		-GSD_HALF=2 -GSAVE_QUIET=20 \
+		$(addprefix -I,$(INCLUDES)) --Mdir $(TOP_SIM)/obj_save $(TOP_SOURCES) > $(TOP_SIM)/build_save.log 2>&1 \
+		|| { grep -m10 -E '%Error' $(TOP_SIM)/build_save.log; exit 1; }
+
+# Backup RAM kept on the card (Gate 9, sw/cpu/backup.S)
+.PHONY: save_sim
+save_sim: $(SAVE_BIN)
+	$(MAKE) -s --no-print-directory sd_card SS_BIOS= SS_TEST=backup SAVE= SD_IMAGE=$(TOP_SIM)/backup.img
+	@cd $(TOP_SIM); ./obj_save/Vss_qk7_tb +TEST=backup +SD=backup.img > top_backup.log 2>&1; \
+		grep -hE '^(PASS|FAIL|\[FAIL\]|start)' top_backup.log; grep -q '^PASS' top_backup.log
+
 # Both runs at once
 top_sim: $(TOP_BIN)
-	for t in dual vdp2; do $(MAKE) -s --no-print-directory sd_card SS_BIOS= SS_TEST=$$t \
+	for t in dual vdp2; do $(MAKE) -s --no-print-directory sd_card SS_BIOS= SS_TEST=$$t SAVE=none \
 		SD_IMAGE=$(TOP_SIM)/$$t.img || exit 1; done
 	@cd $(TOP_SIM); for t in dual vdp2; do ./obj_dir/Vss_qk7_tb +TEST=$$t +SD_IMAGE=$$t.img \
 		+CRC=$(VDP2_CRC) +PPM=top_$$t.ppm > top_$$t.log 2>&1 & done; wait; \

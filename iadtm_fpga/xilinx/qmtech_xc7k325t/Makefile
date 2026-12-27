@@ -82,6 +82,7 @@ CONSOLE_SOURCES := $(BOARD_ROOT)/hdl/qk7_clk_rst.sv $(PORT_SOURCES) \
 	$(addprefix $(IP_ROOT)/units/peripheral/pmod/iCESugar_usbhost/hdl/, usbh_phy.sv usbh_xact.sv usbh_hid_host.sv) \
 	$(addprefix $(ZED_HDL)/, zedboard_usb_pad.sv zedboard_volume.sv zedboard_scanlines.sv \
 		zedboard_sd_loader.sv zedboard_ddr_writer.sv)
+SAVE_SOURCES  := $(addprefix $(ZED_HDL)/, zedboard_sd_saver.sv zedboard_sd_save.sv)
 TG16_ROOT     := $(BOARD_ROOT)/tg16
 TG16_BOARD    := $(addprefix $(TG16_ROOT)/hdl/, tg16_ddr_cart.sv tg16_sd_disc.sv tg16_duo_board.sv)
 TG16_CORE     := $(addprefix $(IP_ROOT)/units/cpu/huc_6280/hdl/, huc_6280_regs.sv huc_6280_inst.sv \
@@ -103,7 +104,7 @@ INCLUDES_ps1  := $(ALL_VERILOG_INCLUDE)
 endif
 ifeq ($(IMAGE),ss)
 include $(IP_ROOT)/units/consoles/ss/inc/ss_filelist.mk
-SOURCES_ss    := $(CONSOLE_SOURCES) $(ALL_VERILOG_HDL_FILES) $(BOARD_ROOT)/hdl/qk7_axi_guard.sv \
+SOURCES_ss    := $(CONSOLE_SOURCES) $(SAVE_SOURCES) $(ALL_VERILOG_HDL_FILES) $(BOARD_ROOT)/hdl/qk7_axi_guard.sv \
 	$(addprefix $(BOARD_ROOT)/ss/hdl/, ss_vga_doubler.sv ss_qk7_core.sv ss_qk7_top.sv)
 INCLUDES_ss   := $(ALL_VERILOG_INCLUDE)
 endif

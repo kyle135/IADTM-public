@@ -20,7 +20,7 @@ memory plan, fit budget and risks.
 | --- | --- |
 | **Maturity** | Gates 1 and 2 done: the SH-2 runs the whole instruction set with the manual's cycle counts, and its on-chip modules and cache. Gate 3 has one item open. The ZedBoard runs both SH-2s on the C-bus with the memories in the PS DDR (the dual test, 2026-12-16), and the user's US BIOS starts on it (2026-12-17), with its picture (Gates 5 and 6), a USB controller as the pad (Gate 9) and its sound (Gate 7) |
 | **Works** | `hit_sh2` (318 of 318 programs match the reference interpreter); master and slave on the C-bus; the SMPC's commands; the register files of the SCU, VDP1, VDP2 and SCSP with VDP2's display timing; the SCU's interrupt controller, registers, timers, DMA and DSP; VDP2's VRAM, colour RAM and scroll planes; VDP1's drawing and the sprite layer; the sound CPU and the SCSP (its DSP in simulation only, off by default); the pads through INTBACK; a no-disc CD block; the C-bus memories, sound RAM and VDP1 memory in the DDR |
-| **Missing** | The rest of VDP2 (Gate 8: the exclusive monitor modes; its windows, shadows, special functions, mosaic, vertical cell scroll, extended colour calculation, RBG0 and RBG1, high resolution, interlace and VDP1's rotated framebuffer pass in simulation, not yet on a board), backup RAM kept across power cycles and the port pins (Gate 9), and discs (Gate 10); the no-disc CD block checked against Sega's documents (Gate 3) |
+| **Missing** | The rest of VDP2 (Gate 8: the exclusive monitor modes; its windows, shadows, special functions, mosaic, vertical cell scroll, extended colour calculation, RBG0 and RBG1, high resolution, interlace and VDP1's rotated framebuffer pass in simulation, not yet on a board), the port pins (Gate 9; backup RAM on the SD card passes in simulation, not yet on a board), and discs (Gate 10); the no-disc CD block checked against Sega's documents (Gate 3) |
 | **Boards** | QMTECH XC7K325T ([`iadtm_fpga/xilinx/qmtech_xc7k325t/ss`](../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/ss/README.md)) since 2026-12-27, simulated so far; before it the ZedBoard ([record](../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/ss/doc/SS_ZEDBOARD.md)) |
 | **Biggest risk** | The fit: the estimate is 63,800-84,800 LUTs against the XC7Z020's 53,200 (the CD block, 10,200-11,200 of them, waits for the XC7K325T's 203,800). The image with Gate 7 already takes 49,457 LUTs and 99.6% of the slices, and VDP2's VRAM takes 128 of its 140 block RAM tiles ([fit checkpoints](doc/SS_SCOPE.md#fit-checkpoints)) |
 | **Open issues** | `FEAT-082` |
@@ -79,6 +79,7 @@ The board image builds and runs from
 | `ss_regfile` | A device's register area as memory, for the devices not yet built |
 | `ss_b16` | A 32-bit B-bus cycle onto a 16-bit memory (sound RAM) |
 | `ss_ddr`, `ss_ddr_arb` | The C-bus memories in an external DDR over one AXI3 port (and sound RAM, for a board without `ss_smem_axi`) |
+| `ss_backup` | Backup RAM: 32 KB in block RAM on the C-bus memory port, with a second port for the board to keep it on the SD card (Gate 9) |
 | `ss_smem_axi` | Sound RAM in an external DDR over an AXI3 port of its own, behind an 8 KB two-way cache (the ZedBoard's S_AXI_HP2, Gate 7 step 6) |
 
 ## Memory Map and Clocking
@@ -113,7 +114,7 @@ part's clocks (decision D7).
 | `make top_lint` | Verilator `-Wall` over the whole design |
 | `make sh2_trace`, `make sh2_trace_ce` | `hit_sh2` against `sh2_ref.py`, trace for trace (318 programs; the second with idle clocks between `i_ce` pulses) |
 | `make sh2_timing` | The same programs' cycle counts against `sh2_timing.py` |
-| `make verilator_all` | Unit benches: `ss_map_tb` (235,513 addresses), `ss_cbus_tb`, `ss_tb`, `ss_smpc_tb`, `ss_cdblock_tb`, `ss_ddr_tb`, `ss_ddr_arb_tb`, `ss_smem_axi_tb`, `ss_b16_tb`, `ss_scu_tb`, `ss_scu_timer_tb`, `ss_scu_dma_tb`, `ss_vdp2_mem_tb` |
+| `make verilator_all` | Unit benches: `ss_map_tb` (235,513 addresses), `ss_cbus_tb`, `ss_tb`, `ss_smpc_tb`, `ss_cdblock_tb`, `ss_ddr_tb`, `ss_ddr_arb_tb`, `ss_smem_axi_tb`, `ss_backup_tb`, `ss_b16_tb`, `ss_scu_tb`, `ss_scu_timer_tb`, `ss_scu_dma_tb`, `ss_vdp2_mem_tb` |
 | `make ss_dual`, `make ss_smpc`, `make ss_devregs` | Gate 3 programs on the whole top |
 | `make scu_dma` | Gate 4: the SCU's DMA from the master (`sw/cpu/scu.S`) on the whole top |
 | `make scu_dsp_ref` | Gate 4: the SCU DSP's reference model and assembler (`sw/tools/scu_dsp_ref.py`, `scu_dsp_asm.py`) against the manual's samples and directed checks |
@@ -121,6 +122,7 @@ part's clocks (decision D7).
 | `make vdp2_ref` | Gate 5: VDP2's reference model (`sw/tools/vdp2_ref.py`) against pictures worked out by hand from the manual |
 | `make vdp1_ref` | Gate 6: VDP1's reference model (`sw/tools/vdp1_ref.py`) against the manual's figures and command lists worked out by hand |
 | `make vdp1_scenes` | Gate 6: `ss_vdp1` on its DDR port (`hvl/ss_vdp1_tb.sv`): 300 random command tables, 60 erases and 149 drawings against `vdp1_ref.py`, and the frame control, at three memory speeds |
+| `make disc_test` | Gate 10 step 1: `sw/tools/ss_disc_image.py` (a CUE/BIN into an image for the SD card) on our own generated test disc and hand-made CUE sheets, 519 checks; `DISC_REAL=<images>` adds real discs' sectors |
 | `make vdp2_scenes` | Gate 5: whole frames of `ss_vdp2` (`hvl/ss_vdp2_tb.sv`) against `vdp2_ref.py`, dot for dot: 1,101 hand-made and 120 random states; `VDP2_STATE=<file>` adds a saved one |
 | `make vdp2_frames` | Gate 5: four pictures that `sw/cpu/vdp2.S` sets up on the whole top, against `vdp2_ref.py` |
 | `make vdp2b_frames` | Gate 8: six more pictures (`sw/cpu/vdp2b.S`): windows and mosaic, special functions and cell scroll, RBG0, RBG0 with RBG1, 640 dots interlaced, 704 dots |
