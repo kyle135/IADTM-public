@@ -21,8 +21,9 @@
 //
 //      Arguments: +DIR=<folder> (with list.txt), +PART=k +PARTS=n (every n-th scene
 //      from k; default all), +DUMP=<file> (every dot of the picture, three bytes each),
-//      +STOP (end at the first wrong scene).
+//      +STOP (end at the first wrong scene), +NO_FIELDS (leave v2_fields out).
 //      Checks: v2_frame   every dot of every frame
+//              v2_fields  two fields in four screen modes: lines, TVSTAT's ODD, HCNT, VCNT
 //              v2_video   the number of dots and lines in the picture, one vertical sync
 //                         a frame, one horizontal sync a line, black outside the picture
 //      Failures accumulate; a nonzero count ends with $fatal.
@@ -47,26 +48,42 @@ module ss_vdp2_tb;
     logic        req = 1'b0, we = 1'b0, ready;
     logic [18:0] ofs = '0;
     logic [3:0]  be = '0;
-    logic [31:0] wdat = '0;
+    logic [31:0] wdat = '0, rdat;
     logic        vblank, pix_ce, hs, vs, de;
     logic [7:0]  r, g, b;
 
     // VDP1's framebuffer on display and the line buffer
     logic [7:0]  fb [262144];
     int          tvm = -1;
-    logic        spr_load, spr_half, spr_b8;
-    logic [8:0]  spr_line, spr_x;
+    logic        spr_load, spr_half, spr_b8, spr_turn;
+    logic [1:0][19:0] spr_beg;                  // TVM 2 and 3: the rotated line's X and Y
+    logic [1:0][11:0] spr_stp;
+    logic [8:0]  spr_named;                     // the line last asked for
+    logic [8:0]  spr_line;
+    logic [9:0]  spr_x;                         // in half dots
+    logic        dut_fine;                      // high resolution
+    int          spr_i;
+    assign spr_i = (dut_fine && tvm == 1) ? int'(spr_x) : int'(spr_x[9:1]);
     logic [15:0] spr_dat = '0, spr_q = '0;
-    logic [15:0] lbuf [2][352];
+    logic [15:0] lbuf [2][704];
     assign spr_b8 = (tvm >= 0) && tvm[0];
     always @(posedge clk) begin
-        if (spr_load)
+        if (spr_load) spr_named <= spr_line;
+        if (spr_turn && (tvm == 2 || tvm == 3))
             for (int x = 0; x < 352; x++) begin
-                automatic int a = int'(spr_line) * ((tvm == 3) ? 512 : 1024);
-                lbuf[spr_line[0]][x] = (tvm < 0) ? 16'd0 : tvm[0] ? {8'd0, fb[a + x]}
+                automatic int tx = (int'($signed(spr_beg[0])) + x * int'($signed(spr_stp[0]))) >>> 9;
+                automatic int ty = (int'($signed(spr_beg[1])) + x * int'($signed(spr_stp[1]))) >>> 9;
+                automatic int a = ty * ((tvm == 3) ? 512 : 1024);
+                lbuf[spr_named[0]][x] <= (tx < 0 || tx > 511 || ty < 0 || ty > (tvm == 3 ? 511 : 255)) ? 16'd0
+                                         : (tvm == 3) ? {8'd0, fb[a + tx]} : {fb[a + 2 * tx], fb[a + 2 * tx + 1]};
+            end
+        if (spr_load && tvm != 2 && tvm != 3)
+            for (int x = 0; x < (tvm == 1 ? 704 : 352); x++) begin
+                automatic int a = int'(spr_line) * 1024;
+                lbuf[spr_line[0]][x] <= (tvm < 0) ? 16'd0 : tvm[0] ? {8'd0, fb[a + x]}
                                      : {fb[a + 2 * x], fb[a + 2 * x + 1]};
             end
-        spr_q   <= (spr_x < 352) ? lbuf[spr_half][spr_x] : 16'hDEAD;
+        spr_q   <= (spr_i < (tvm == 1 ? 704 : 352)) ? lbuf[spr_half][spr_i] : 16'hDEAD;
         spr_dat <= spr_q;
     end
 
@@ -74,8 +91,9 @@ module ss_vdp2_tb;
     ss_vdp2 dut (
         .i_clk(clk), .i_ce_dot(ce_dot), .i_rst_n(rst_n),
         .i_b_req(req), .i_b_sel(2'd2), .i_b_ofs(ofs), .i_b_we(we), .i_b_be(be),
-        .i_b_wdat(wdat), .o_b_ready(ready), .o_b_rdat(),
-        .o_spr_load(spr_load), .o_spr_line(spr_line), .o_spr_half(spr_half), .o_spr_x(spr_x),
+        .i_b_wdat(wdat), .o_b_ready(ready), .o_b_rdat(rdat),
+        .o_spr_load(spr_load), .o_spr_line(spr_line),
+        .o_spr_turn(spr_turn), .o_spr_beg(spr_beg), .o_spr_stp(spr_stp), .o_spr_half(spr_half), .o_spr_x(spr_x), .o_spr_fine(dut_fine),
         .i_spr_dat(spr_dat), .i_spr_b8(spr_b8),
         .o_vblank_in(), .o_vblank_out(), .o_hblank_in(), .o_vblank(vblank), .o_hres352(),
         .o_pix_ce(pix_ce), .o_r(r), .o_g(g), .o_b(b), .o_hs(hs), .o_vs(vs), .o_de(de));
@@ -90,10 +108,79 @@ module ss_vdp2_tb;
         @(posedge clk);
     endtask
 
+    localparam logic [15:0] MODES [4] = '{16'h8000, 16'h8002, 16'h8081, 16'h80C3};
+
+    task automatic get(input int a, output logic [31:0] d);     // two registers
+        @(posedge clk);
+        req <= 1'b1; we <= 1'b0; ofs <= 19'(a & ~3); be <= 4'b1111;
+        do @(posedge clk); while (!ready);
+        d = rdat;
+        req <= 1'b0;
+        @(posedge clk);
+    endtask
+
+    // Two fields in one screen mode: their lines, TVSTAT's ODD, and the counters as
+    // EXTEN's read latches them (tables 2.3 and 2.4)
+    task automatic fields(input logic [15:0] tvmd);
+        logic lace, both, wide;
+        logic [31:0] d;
+        int   odd [2], len [2];
+        lace = tvmd[7]; both = &tvmd[7:6]; wide = tvmd[1];
+        while (!vs) @(posedge clk);
+        put(0, tvmd);
+        while (vs) @(posedge clk);
+        while (vblank) @(posedge clk);          // a field starts
+        for (int f = 0; f < 2; f++) begin
+            automatic int halves = 0;
+            repeat (20000) @(posedge clk);
+            get(4, d);
+            odd[f] = int'(d[17]);
+            for (int n = 0; n < 12; n++) begin
+                automatic int line, dot;
+                automatic logic [15:0] h, v;
+                get(0, d);                      // the latch
+                line = int'(dut.r_line); dot = int'(dut.r_dot);
+                get(8, d);
+                h = d[31:16]; v = d[15:0];
+                halves |= 1 << h[0];
+                if (int'(v) != (both ? 2 * line + 1 - odd[f] : line)) begin
+                    errors++; $display("FAIL v2_fields: TVMD %h: VCNT %0d on line %0d", tvmd, v, line);
+                end
+                if (int'(h[15:1]) > dot || int'(h[15:1]) + 2 < dot) begin
+                    errors++; $display("FAIL v2_fields: TVMD %h: HCNT %h at dot %0d", tvmd, h, dot);
+                end
+                repeat (101 + n) @(posedge clk);
+            end
+            if (halves != (wide ? 3 : 1)) begin
+                errors++; $display("FAIL v2_fields: TVMD %h: HCNT's lowest bit", tvmd);
+            end
+            while (!vs) @(posedge clk);         // from sync to sync is a field
+            while (vs) @(posedge clk);
+            while (vblank) @(posedge clk);
+        end
+        // the lines: r_line's highest value in each of two fields
+        for (int f = 0; f < 2; f++) begin
+            automatic int top = 0;
+            while (!vblank) @(posedge clk);
+            get(4, d);
+            while (vblank) begin
+                if (int'(dut.r_line) > top) top = int'(dut.r_line);
+                @(posedge clk);
+            end
+            len[f] = top + 1;
+            if (len[f] != ((lace && !d[17]) ? 262 : 263)) begin
+                errors++; $display("FAIL v2_fields: TVMD %h: a field of %0d lines", tvmd, len[f]);
+            end
+        end
+        if (lace ? odd[0] + odd[1] != 1 : odd[0] + odd[1] != 2) begin
+            errors++; $display("FAIL v2_fields: TVMD %h: ODD is %0d, then %0d", tvmd, odd[0], odd[1]);
+        end
+    endtask
+
     // The scene and its picture
     localparam int FIXED = 512 + 4096 + 524288;
     logic [7:0] st [FIXED + 6 * 1024];
-    logic [7:0] want [352 * 240 * 3];
+    logic [7:0] want [704 * 240 * 3];
     int    width, height, n_wr, bad, x, y, vs_n, hs_n;
     string name;
     logic  run = 1'b0, vs_q = 1'b0, hs_q = 1'b0;
@@ -131,7 +218,7 @@ module ss_vdp2_tb;
     endfunction
 
     string dir = ".", path, dpath;
-    int    fl, fd, part = 0, parts = 1, k = 0, scenes = 0, dots = 0, got, next_tvm;
+    int    fl, fd, part = 0, parts = 1, k = 0, scenes = 0, dots = 0, got, next_tvm, even;
     initial begin
         void'($value$plusargs("DIR=%s", dir));
         void'($value$plusargs("PART=%d", part));
@@ -143,7 +230,7 @@ module ss_vdp2_tb;
         fl = $fopen({dir, "/list.txt"}, "r");
         if (fl == 0) $fatal(1, "no %s/list.txt", dir);
         while (!($test$plusargs("STOP") && errors != 0) &&
-               $fscanf(fl, "%d %d %d %s %d", width, height, n_wr, name, next_tvm) == 5) begin
+               $fscanf(fl, "%d %d %d %s %d %d", width, height, n_wr, name, next_tvm, even) == 6) begin
             k++;
             if ((k - 1) % parts != part) continue;
             path = {dir, "/", name, ".st"};
@@ -171,6 +258,7 @@ module ss_vdp2_tb;
             end
             for (int a = 'h0E; a < 'h120; a += 2) put(a, {st[a], st[a + 1]});
             put(0, {st[0], st[1]});
+            dut.r_even = !even[0];              // of an interlaced picture this field is next
             bad = 0; x = 0; y = 0;
             while (vblank) @(posedge clk);
             run = 1'b1; vs_n = 0; hs_n = 0;
@@ -199,6 +287,13 @@ module ss_vdp2_tb;
         while (!vs) @(posedge clk);
         while (vs) @(posedge clk);
         if (vs_n != 1) begin errors++; $display("FAIL v2_video: %0d frame syncs in a frame", vs_n); end
+        // the screen modes are shared out between the parts, like the scenes
+        if (!$test$plusargs("NO_FIELDS"))
+            for (int m = 0; m < 4; m++)
+                if (m % parts == part) begin
+                    fields(MODES[m]);
+                    $display("check v2_fields: TVMD %h", MODES[m]);
+                end
         $display("check v2_frame: %0d scenes, %0d dots", scenes, dots);
         if (scenes == 0) errors++;
         if (errors != 0) $fatal(1, "ss_vdp2_tb: FAIL (%0d errors)", errors);

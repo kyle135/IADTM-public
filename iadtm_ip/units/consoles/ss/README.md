@@ -20,7 +20,7 @@ memory plan, fit budget and risks.
 | --- | --- |
 | **Maturity** | Gates 1 and 2 done: the SH-2 runs the whole instruction set with the manual's cycle counts, and its on-chip modules and cache. Gate 3 has one item open. The ZedBoard runs both SH-2s on the C-bus with the memories in the PS DDR (the dual test, 2026-12-16), and the user's US BIOS starts on it (2026-12-17), with its picture (Gates 5 and 6), a USB controller as the pad (Gate 9) and its sound (Gate 7) |
 | **Works** | `hit_sh2` (318 of 318 programs match the reference interpreter); master and slave on the C-bus; the SMPC's commands; the register files of the SCU, VDP1, VDP2 and SCSP with VDP2's display timing; the SCU's interrupt controller, registers, timers, DMA and DSP; VDP2's VRAM, colour RAM and scroll planes; VDP1's drawing and the sprite layer; the sound CPU and the SCSP (its DSP in simulation only, off by default); the pads through INTBACK; a no-disc CD block; the C-bus memories, sound RAM and VDP1 memory in the DDR |
-| **Missing** | The rest of VDP2 (Gate 8: coefficient tables, RBG1, high resolution and interlace; its windows, shadows, special functions, mosaic, vertical cell scroll, extended colour calculation and RBG0 pass in simulation, not yet built for a board), backup RAM kept across power cycles and the port pins (Gate 9), and discs (Gate 10); the no-disc CD block checked against Sega's documents (Gate 3) |
+| **Missing** | The rest of VDP2 (Gate 8: the exclusive monitor modes; its windows, shadows, special functions, mosaic, vertical cell scroll, extended colour calculation, RBG0 and RBG1, high resolution, interlace and VDP1's rotated framebuffer pass in simulation, not yet on a board), backup RAM kept across power cycles and the port pins (Gate 9), and discs (Gate 10); the no-disc CD block checked against Sega's documents (Gate 3) |
 | **Boards** | QMTECH XC7K325T ([`iadtm_fpga/xilinx/qmtech_xc7k325t/ss`](../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/ss/README.md)) since 2026-12-27, simulated so far; before it the ZedBoard ([record](../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/ss/doc/SS_ZEDBOARD.md)) |
 | **Biggest risk** | The fit: the estimate is 63,800-84,800 LUTs against the XC7Z020's 53,200 (the CD block, 10,200-11,200 of them, waits for the XC7K325T's 203,800). The image with Gate 7 already takes 49,457 LUTs and 99.6% of the slices, and VDP2's VRAM takes 128 of its 140 block RAM tiles ([fit checkpoints](doc/SS_SCOPE.md#fit-checkpoints)) |
 | **Open issues** | `FEAT-082` |
@@ -65,10 +65,12 @@ The board image builds and runs from
 | `ss_vdp1_draw`, `ss_vdp1_line`, `ss_vdp1_plot` | VDP1's drawing: a command's corners and edges, the dots of a line, clipping and the framebuffer writes |
 | `ss_vdp1_tex`, `ss_vdp1_pick` | VDP1's sprite patterns: cache, end codes and colours; which dot of the pattern each drawn one takes |
 | `ss_vdp1_ramp` | VDP1's Gouraud shades, stepped down a quad's edges and along each line |
-| `ss_vdp1_disp` | VDP1's framebuffer on display, fetched a line ahead into a line buffer for VDP2's sprite layer |
+| `ss_vdp1_disp` | VDP1's framebuffer on display, fetched a line ahead into a line buffer for VDP2's sprite layer, or turned by VDP2's rotation parameters |
+| `ss_vdp1_fbram` | A copy of VDP1's framebuffers in block RAM, for the rotated framebuffer |
 | `ss_vdp1_mem`, `ss_v1_axi` | VDP1's memory port, shared by its parts and the CPU; its AXI3 master onto the DDR |
 | `ss_vdp2_scroll` | VDP2's picture: the scroll planes' fetch by the VRAM cycle patterns, the sprite layer, priority, colours |
-| `ss_vdp2_rot` | VDP2's rotated plane RBG0: the rotation parameter tables, the line's products, the dots |
+| `ss_vdp2_rot` | VDP2's rotated planes RBG0 and RBG1, before each line: the rotation parameter tables and the line's products |
+| `ss_vdp2_rdot` | One rotated plane's dots: coefficient, coordinates, pattern name, character |
 | `ss_vdp2_pkg` | What VDP2's planes share: a plane's settings, a pattern name's fields, a dot |
 | `ss_vdp2_mem` | VDP2's VRAM and colour RAM in block RAM, with the CPU's access slots |
 | `ss_scsp` | Sound: the SCSP and `mot_68000` as the 68EC000 |
@@ -119,9 +121,11 @@ part's clocks (decision D7).
 | `make vdp2_ref` | Gate 5: VDP2's reference model (`sw/tools/vdp2_ref.py`) against pictures worked out by hand from the manual |
 | `make vdp1_ref` | Gate 6: VDP1's reference model (`sw/tools/vdp1_ref.py`) against the manual's figures and command lists worked out by hand |
 | `make vdp1_scenes` | Gate 6: `ss_vdp1` on its DDR port (`hvl/ss_vdp1_tb.sv`): 300 random command tables, 60 erases and 149 drawings against `vdp1_ref.py`, and the frame control, at three memory speeds |
-| `make vdp2_scenes` | Gate 5: whole frames of `ss_vdp2` (`hvl/ss_vdp2_tb.sv`) against `vdp2_ref.py`, dot for dot: 218 hand-made and 120 random states; `VDP2_STATE=<file>` adds a saved one |
+| `make vdp2_scenes` | Gate 5: whole frames of `ss_vdp2` (`hvl/ss_vdp2_tb.sv`) against `vdp2_ref.py`, dot for dot: 1,101 hand-made and 120 random states; `VDP2_STATE=<file>` adds a saved one |
 | `make vdp2_frames` | Gate 5: four pictures that `sw/cpu/vdp2.S` sets up on the whole top, against `vdp2_ref.py` |
+| `make vdp2b_frames` | Gate 8: six more pictures (`sw/cpu/vdp2b.S`): windows and mosaic, special functions and cell scroll, RBG0, RBG0 with RBG1, 640 dots interlaced, 704 dots |
 | `make vdp1_frames` | Gate 6: four pictures that VDP1 draws for `sw/cpu/vdp1.S` on the whole top, against `vdp1_ref.py` and `vdp2_ref.py` |
+| `make vdp1b_frames` | Gate 8: four more pictures (`sw/cpu/vdp1b.S`): shadows, the rotated framebuffer in 16 and 8 bits, 704 dots |
 | `make snd_cpu` | Gate 7: the 68000 runs its own test from sound RAM (`sw/snd/snd_test.s`), loaded and started by the master (`sw/cpu/snd.S`), SNDOFF and SNDON again, sound RAM at once and with latency |
 | `make scsp_samples` | Gate 7 steps 3-5: the 32 slots, the LFO, FM, noise, the mixer and the DSP (our test programs from `sw/tools/scsp_dsp_prog.py`) played by `sw/snd/snd_pcm.s`, every output sample against our model `sw/tools/scsp_ref.py`, and the DSP's sound RAM reads, writes and buffers; sound RAM at once, with latency, and as on the ZedBoard (through `ss_smem_axi` to a DDR model at the board's latency, a sample every 1,298 clocks; every read checked) |
 | `make scsp_tone` | Gate 7 step 6: the board's test tones (`sw/snd/snd_tone.s`) as on the ZedBoard: the scale's eight notes, every sample against our model and each note's pitch (`sw/tools/scsp_tone_check.py`) |

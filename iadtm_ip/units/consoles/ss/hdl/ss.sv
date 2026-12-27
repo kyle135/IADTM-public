@@ -200,7 +200,11 @@ module ss
     logic        w_v1_ready, w_v2_ready, w_sc_ready, w_cd_ready;
     logic [31:0] w_v1_rdat, w_v2_rdat, w_sc_rdat, w_cd_rdat;
     logic        w_spr_load, w_spr_half, w_spr_b8;
-    logic [8:0]  w_spr_line, w_spr_x;
+    logic        w_spr_fine, w_spr_turn;
+    logic [1:0][19:0] w_spr_beg;
+    logic [1:0][11:0] w_spr_stp;
+    logic [8:0]  w_spr_line;
+    logic [9:0]  w_spr_x;
     logic [15:0] w_spr_dat;
     logic        w_cdda_ce;
     logic [15:0] w_cdda_l, w_cdda_r;
@@ -571,8 +575,12 @@ module ss
         .i_vberase   ( w_v1_vberase ),
         .i_spr_load  ( w_spr_load   ),
         .i_spr_line  ( w_spr_line   ),
+        .i_spr_turn  ( w_spr_turn   ),
+        .i_spr_beg   ( w_spr_beg    ),
+        .i_spr_stp   ( w_spr_stp    ),
         .i_spr_half  ( w_spr_half   ),
         .i_spr_x     ( w_spr_x      ),
+        .i_spr_fine  ( w_spr_fine   ),
         .o_spr_dat   ( w_spr_dat    ),
         .o_spr_b8    ( w_spr_b8     ),
         .o_draw_end  ( w_draw_end   ));
@@ -592,8 +600,12 @@ module ss
         .o_b_rdat     ( w_v2_rdat    ),
         .o_spr_load   ( w_spr_load   ),
         .o_spr_line   ( w_spr_line   ),
+        .o_spr_turn   ( w_spr_turn   ),
+        .o_spr_beg    ( w_spr_beg    ),
+        .o_spr_stp    ( w_spr_stp    ),
         .o_spr_half   ( w_spr_half   ),
         .o_spr_x      ( w_spr_x      ),
+        .o_spr_fine   ( w_spr_fine   ),
         .i_spr_dat    ( w_spr_dat    ),
         .i_spr_b8     ( w_spr_b8     ),
         .o_vblank_in  ( w_vblank_in  ),

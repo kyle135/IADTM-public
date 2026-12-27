@@ -274,7 +274,8 @@ screen, shadow; high resolution (640/704), exclusive modes, interlace.
 **Closes when** every feature has a matching test frame, and fit checkpoint 3 is
 recorded in [SS_SCOPE.md](SS_SCOPE.md#fit-checkpoints).
 
-**Plan.** [`SS_GATE8.md`](SS_GATE8.md), in seven steps; steps 1-4 pass in simulation (2026-12-27).
+**Plan.** [`SS_GATE8.md`](SS_GATE8.md), in seven steps; all of it passes in simulation and fit checkpoint 3
+meets timing (2026-12-27), without the exclusive monitor modes. The board run is open.
 
 <a id="gate-9"></a>
 

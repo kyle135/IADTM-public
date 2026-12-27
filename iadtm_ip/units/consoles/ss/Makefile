@@ -392,6 +392,22 @@ vdp2_frames:
 	$(PYTHON) $(SS_DIRECTORY)/sw/tools/vdp2_frames.py $(SS_VDP2_FRAMES_DIR)/programs/vdp2.elf \
 	    --image $(SS_VDP2_FRAMES_DIR)/vdp2.bin --nm $(SH_CROSS)nm --check $(SS_VDP2_FRAMES_DIR)
 
+# Gate 8 step 7 (doc/SS_GATE8.md): the same for its features (sw/cpu/vdp2b.S)
+SS_VDP2B_FRAMES_DIR := obj_ss_vdp2b_frames
+vdp2b_frames:
+	mkdir -p $(SS_VDP2B_FRAMES_DIR)
+	$(PYTHON) $(SS_DIRECTORY)/sw/tools/mk_ss_rom.py vdp2b --out $(SS_VDP2B_FRAMES_DIR)/vdp2b.hex \
+	    --bin $(SS_VDP2B_FRAMES_DIR)/vdp2b.bin --build $(SS_VDP2B_FRAMES_DIR)/programs --cross $(SH_CROSS)
+	$(VERILATOR) --binary --sv --timing -O3 --top-module ss_scu_sys_tb \
+	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
+	    $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir $(SS_VDP2B_FRAMES_DIR)/sim -o Vss_scu_sys_tb \
+	    $(VERILOG_HDL_FILES) $(SS_HVL_DIRECTORY)/ss_v1mem_model.sv \
+	    $(SS_HVL_DIRECTORY)/ss_axi_ddr_model.sv $(SS_HVL_DIRECTORY)/ss_scu_sys_tb.sv
+	cd $(SS_VDP2B_FRAMES_DIR) && sim/Vss_scu_sys_tb +ROM=vdp2b.hex +FRAMES=6 +DOT=8 +STAY=2 \
+	    +TIMEOUT=200000000
+	$(PYTHON) $(SS_DIRECTORY)/sw/tools/vdp2_frames.py $(SS_VDP2B_FRAMES_DIR)/programs/vdp2b.elf \
+	    --image $(SS_VDP2B_FRAMES_DIR)/vdp2b.bin --nm $(SH_CROSS)nm --check $(SS_VDP2B_FRAMES_DIR)
+
 # Gate 6 step 7 (doc/SS_GATE6.md): sw/cpu/vdp1.S on the whole top, four pictures drawn by
 # VDP1 and shown as VDP2's sprite layer; each frame compared with both reference models'.
 SS_VDP1_FRAMES_DIR := obj_ss_vdp1_frames
@@ -408,6 +424,22 @@ vdp1_frames:
 	    +TIMEOUT=400000000
 	$(PYTHON) $(SS_DIRECTORY)/sw/tools/vdp1_frames.py $(SS_VDP1_FRAMES_DIR)/programs/vdp1.elf \
 	    --image $(SS_VDP1_FRAMES_DIR)/vdp1.bin --nm $(SH_CROSS)nm --check $(SS_VDP1_FRAMES_DIR)
+
+# Gate 8 step 7 (doc/SS_GATE8.md): the same for its sprite features (sw/cpu/vdp1b.S)
+SS_VDP1B_FRAMES_DIR := obj_ss_vdp1b_frames
+vdp1b_frames:
+	mkdir -p $(SS_VDP1B_FRAMES_DIR)
+	$(PYTHON) $(SS_DIRECTORY)/sw/tools/mk_ss_rom.py vdp1b --out $(SS_VDP1B_FRAMES_DIR)/vdp1b.hex \
+	    --bin $(SS_VDP1B_FRAMES_DIR)/vdp1b.bin --build $(SS_VDP1B_FRAMES_DIR)/programs --cross $(SH_CROSS)
+	$(VERILATOR) --binary --sv --timing -O3 --top-module ss_scu_sys_tb \
+	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
+	    $(addprefix -I,$(VERILOG_INCLUDE)) --Mdir $(SS_VDP1B_FRAMES_DIR)/sim -o Vss_scu_sys_tb \
+	    $(VERILOG_HDL_FILES) $(SS_HVL_DIRECTORY)/ss_v1mem_model.sv \
+	    $(SS_HVL_DIRECTORY)/ss_axi_ddr_model.sv $(SS_HVL_DIRECTORY)/ss_scu_sys_tb.sv
+	cd $(SS_VDP1B_FRAMES_DIR) && sim/Vss_scu_sys_tb +ROM=vdp1b.hex +FRAMES=4 +DOT=8 +STAY=2 \
+	    +TIMEOUT=400000000
+	$(PYTHON) $(SS_DIRECTORY)/sw/tools/vdp1_frames.py $(SS_VDP1B_FRAMES_DIR)/programs/vdp1b.elf \
+	    --image $(SS_VDP1B_FRAMES_DIR)/vdp1b.bin --nm $(SH_CROSS)nm --check $(SS_VDP1B_FRAMES_DIR)
 
 # Gate 4 step 5 (doc/SS_GATE4.md): the SCU DSP's reference model and assembler, written
 # from the SCU manual, checked against the manual's sample programs and directed tests.
@@ -490,12 +522,12 @@ vdp1_ref:
 # framebuffers of the scenes): whole frames of ss_vdp2 against vdp2_ref.py's
 # pictures of the same states, in VDP2_PARTS simulations at once. VDP2_STATE=<file> adds a
 # saved state, such as the BIOS's (never stored here).
-VDP2_STEP   ?= 10
+VDP2_STEP   ?= 13
 VDP2_RANDOM ?= 120
 VDP2_SEED   ?= 2
 VDP2_PARTS  ?= 4
 VDP2_OBJ    := $(SS_DIRECTORY)/obj_dir_vdp2_scenes
-VDP2_HDL    := $(addprefix $(SS_DIRECTORY)/hdl/,ss_vdp2_pkg.sv ss_regfile.sv ss_vdp2_mem.sv ss_vdp2_rot.sv ss_vdp2_scroll.sv ss_vdp2.sv)
+VDP2_HDL    := $(addprefix $(SS_DIRECTORY)/hdl/,ss_vdp2_pkg.sv ss_regfile.sv ss_vdp2_mem.sv ss_vdp2_rdot.sv ss_vdp2_rot.sv ss_vdp2_scroll.sv ss_vdp2.sv)
 vdp2_scenes:
 	mkdir -p $(VDP2_OBJ)/scenes
 	$(PYTHON) $(SS_DIRECTORY)/sw/tools/vdp2_scenes.py $(VDP2_OBJ)/scenes --step $(VDP2_STEP) \
@@ -521,7 +553,7 @@ VDP1_ERASES ?= 60
 VDP1_DRAWS  ?= 100
 VDP1_SEED   ?= 1
 VDP1_OBJ    := $(SS_DIRECTORY)/obj_dir_vdp1_scenes
-VDP1_HDL    := $(addprefix $(SS_DIRECTORY)/hdl/,ss_regfile.sv ss_v1_axi.sv ss_vdp1_mem.sv \
+VDP1_HDL    := $(addprefix $(SS_DIRECTORY)/hdl/,ss_regfile.sv ss_v1_axi.sv ss_vdp1_mem.sv ss_vdp1_fbram.sv \
                  ss_vdp1_erase.sv ss_vdp1_disp.sv ss_vdp1_cmd.sv ss_vdp1_line.sv ss_vdp1_plot.sv \
                  ss_vdp1_pick.sv ss_vdp1_ramp.sv ss_vdp1_tex.sv ss_vdp1_draw.sv ss_vdp1.sv)
 vdp1_scenes:
@@ -540,7 +572,7 @@ vdp1_scenes:
 	for n in 1 2 3; do grep -hE 'FAIL|check' $(VDP1_OBJ)/run$$n.log; \
 	    grep -h '^PASS' $(VDP1_OBJ)/run$$n.log || rc=1; done; exit $$rc
 
-.PHONY: help sim snd_cpu snd_irq scsp_samples scsp_tone vdp1_ref vdp1_scenes vdp2_ref vdp2_scenes top_lint ss_dual bios_check bios_pad cdb_probe cdb_probe_screen scu_probe ss_smpc ss_devregs scu_dma vdp2_frames vdp1_frames scu_dsp_ref scu_dsp_trace sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
+.PHONY: help sim snd_cpu snd_irq scsp_samples scsp_tone vdp1_ref vdp1_scenes vdp2_ref vdp2_scenes top_lint ss_dual bios_check bios_pad cdb_probe cdb_probe_screen scu_probe ss_smpc ss_devregs scu_dma vdp2_frames vdp2b_frames vdp1_frames vdp1b_frames scu_dsp_ref scu_dsp_trace sh2_trace_build sh2_trace sh2_trace_ce sh2_timing sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
 
 # Gate 3 step 6: the CD block probe (sw/cdb_probe), run on the user's Saturn. cdb_probe
 # builds cdb_probe.bin for H'0600_4000 with sh-elf GCC; cdb_probe_screen checks its
@@ -601,7 +633,9 @@ help:
 	@echo "  vdp1_scenes          - Gate 6: VDP1 on its DDR port against that model"
 	@echo "  vdp2_scenes          - Gate 5: whole VDP2 frames against that model"
 	@echo "  vdp2_frames          - Gate 5: four VDP2 pictures set up by the SH-2, against the model"
+	@echo "  vdp2b_frames         - Gate 8: six more, for its features"
 	@echo "  vdp1_frames          - Gate 6: four VDP1 pictures drawn for the SH-2, against both models"
+	@echo "  vdp1b_frames         - Gate 8: four more, for its sprite features"
 	@echo "  scu_dsp_trace        - Gate 4: the SCU DSP in RTL against its reference model"
 	@echo "  bios_check BIOS=<f>  - Gate 3: the user's BIOS on the whole top, to its menu loop"
 	@echo "  bios_pad BIOS=<f>    - Gate 9: the BIOS's language screen moved by a pad on port 1"

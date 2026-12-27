@@ -1252,7 +1252,7 @@ def tiles(pages=0, pnc=0x8000, over=0, **k):
 for wide, high, pages in ((1, 1, 0), (2, 1, 1), (2, 2, 3)):
     for i in range(16):
         x, y = i % 4 * 512 * wide, i // 4 * 512 * high
-        st = tiles(pages, 0x8008, mx=x, my=y)
+        st = tiles(pages, 0x8008, mx=x, my=y)      
         for k in range(8):                                  # planes at pages 0, 4, 8, 12 by turns
             st.w(0x50 + 2 * k, 0x0400 if k % 2 == 0 else 0x0C08)
         for k in range(4):
@@ -1367,6 +1367,382 @@ st.w(0x20, 0x10), st.w(0x2A, 0x4200)                        # 16.77 M colours: t
 st.vram[0x40000:0x40010] = bytes((128, 1, 2, 3, 0, 4, 5, 6, 128, 7, 8, 9, 128, 10, 11, 12))
 check(line(st, 0)[:4], [(3, 2, 1), BLACK, (9, 8, 7), (12, 11, 10)], "16.77 M colours")
 group("RBG0 among the screens")
+
+# ---- Gate 8 step 5: coefficient tables (6.4), parameter modes 2 and 3 (6.3), RBG1 --------------------
+
+
+def coefs(ktctl, *data, ramctl=0x13F1, short=False, over=2, **k):
+    """turned() with a coefficient table for A at H'10000 (in VRAM-A0, given to it by RAMCTL)."""
+    st = turned(**k)
+    st.w(0x0E, ramctl)
+    st.w(0x3A, over << 10)
+    st.w(0xB4, ktctl)
+    poke(st, 0x20054, 0x8000 if short else 0x4000, 0)       # KAst: by 2 or by 4
+    for i, d in enumerate(data):
+        poke(st, 0x10000 + i * (2 if short else 4), *([d] if short else [d >> 16, d & 0xFFFF]))
+    return st
+
+
+def step(st, x=0.0, y=0.0, a=0x20000):
+    """The table's deltas: x a dot, y a line; 10 fraction bits, a sign and 9 bits."""
+    for ofs, d in ((0x58, y), (0x5C, x)):
+        d = round(d * 65536) & 0x3FFFFFF | 0xFC00003F
+        poke(st, a + ofs, d >> 16, d & 0xFFFF)
+    return st
+
+
+ONE = 0x10000
+# where the number goes: modes 0-3, two words and one
+for mode, want in ((0, (20, 14)), (1, (20, 7)), (2, (10, 14)), (3, None)):
+    for short in (False, True):
+        n = 0x0800 if short else 2 * ONE                    # 2.0
+        if mode == 3:
+            n = 0x7FFD & (-3 << 2 | 1) if short else 0x00FFFD40     # -2.75: Xp
+            want = (10 - 3, 7)
+        st = coefs(1 | short << 1 | mode << 2, *[n] * 8, short=short, xst=10, yst=7, over=0)
+        check(line(st, 0)[0], at(*want), f"coefficient mode {mode}, {'one word' if short else 'two'}")
+for short, n, want in ((True, 0x7C00, -10), (False, 0x00FF0000, -10), (True, 0x0200, 5), (False, 0x8000, 5),
+                       (False, 0x7F7F0000, 1270), (True, 0x3C00, 150)):
+    st = coefs(1 | short << 1 | 1 << 2, n, short=short, xst=10, over=0)
+    check(line(st, 0)[0], at(want, 0), f"scale {n:X}")
+# a coefficient a dot, a line; the fraction of the address
+st = step(coefs(5, *[k * ONE for k in range(1, 9)], xst=1), 1)
+check(line(st, 0)[:5], [at((k + 1) * (k + 1), 0) for k in range(5)], "one a dot")
+check(line(st, 3)[:5], [at((k + 1) * (k + 1), 3) for k in range(5)], "the same on each line")
+st = step(coefs(5, *[k * ONE for k in range(1, 9)], xst=1), 0.5, 1)
+check(line(st, 2)[:5], [at((k // 2 + 3) * (k + 1), 2) for k in range(5)], "half a step a dot, one a line")
+st = step(coefs(5, *[k * ONE for k in range(1, 9)], xst=1), 1)
+st.w(0x0E, 0x13F0)                                          # no bank for coefficients
+check(line(st, 0)[:5], [at(k + 1, 0) for k in range(5)], "no bank: dot 0's for the line")
+st.w(0x0E, 0x13F4)                                          # A1 is; the table is in A0
+check(line(st, 0)[:3], [BLACK] * 3, "in a bank that is not for it")
+st = step(coefs(5, *[k * ONE for k in range(1, 9)], xst=1), 0, 1)
+st.writes = [(3, 0xB2, 4), (5, 0xB2, 0x400)]
+pic = render(st)[2]
+check([pic[v][1] for v in range(8)], [at(2 * k, v) for v, k in enumerate((1, 2, 3, 1, 2, 3, 4, 5))],
+      "KAst read again where RPRCTL says so")
+for ktaof, ktctl, a in ((1, 5, 0x50000), (2, 5, 0x10000), (4, 5, 0x10000), (1, 7, 0x30000), (3, 7, 0x70000)):
+    st = coefs(ktctl, short=ktctl == 7, xst=1, over=0, ramctl=0x1300)       # per line, any bank
+    st.w(0x20, 0x1010), st.w(0xB6, ktaof | 0x700)
+    poke(st, a, *([0x0C00] if ktctl == 7 else [3, 0]))
+    st.w(0x0E, 0x13F0)
+    check(line(st, 0)[1], at(6, 0), f"KTAOF {ktaof}, KTCTL {ktctl}")
+# transparent
+st = step(coefs(5, ONE, ONE | 1 << 31, ONE, xst=1), 1)
+check(line(st, 0)[:3], [at(1, 0), BLACK, at(3, 0)], "the top bit: transparent")
+st = step(coefs(4, ONE, ONE | 1 << 31, ONE, xst=1), 1)
+check(line(st, 0)[:3], [at(1, 0), at(2, 0), at(3, 0)], "table off")
+# colour RAM: its second half, ten bits of the address
+for short in (False, True):
+    st = step(coefs(5 | short << 1, xst=1, ramctl=0x93F0), 1)
+    n = 0x400 if short else 0x200
+    poke(st, 0x20054, 0xFC00 + n - 1 & 0xFFFF)
+    for k, d in ((n - 1, 3), (0, 2), (1, 4)):
+        d = d << (10 if short else 16)
+        if short:
+            col(st, 1024 + k, d)
+        else:
+            col(st, 1024 + 2 * k, d >> 16), col(st, 1025 + 2 * k, d & 0xFFFF)
+    check(line(st, 0)[:3], [at(3, 0), at(4, 0), at(12, 0)], f"in colour RAM, {2 - short} words")
+group("coefficient tables")
+
+
+def pair(rpmd, ktctl=0):
+    """A shows the map as it is, B moved by (20, 40)."""
+    st = coefs(ktctl, ONE, ONE | 1 << 31, ONE | 1 << 31, ONE)
+    params(st, 0x20080, mx=20, my=40)
+    poke(st, 0x200D4, 0x4010, 0)
+    poke(st, 0x10040, 2, 0), poke(st, 0x10044, 0x8000, 0)
+    st.w(0xB0, rpmd)
+    return st
+
+
+A, B = (lambda h: at(h, 0)), (lambda h: at(h + 20, 40))
+st = step(pair(2, 0x05), 1)
+check(line(st, 0)[:4], [A(0), B(1), B(2), A(3)], "mode 2: A's top bit chooses")
+st = step(step(pair(2, 0x505), 1), 1, a=0x20080)
+check(line(st, 0)[1:3], [at(2 + 20, 40), at(4 + 20, 40)], "B's own coefficient, dot 0's for the line")
+poke(st, 0x10040, 0x8002)
+check(line(st, 0)[:4], [A(0), BLACK, BLACK, A(3)], "whose top bit is transparent")
+st = pair(3)
+st.w(0xC0, 4), st.w(0xC4, 8), st.w(0xC6, 100)
+st.w(0xD6, 2)
+check(line(st, 0)[1:6], [A(1), B(2), B(3), B(4), A(5)], "mode 3: B in the window's area")
+st.w(0xD6, 3)
+check(line(st, 0)[1:6], [B(1), A(2), A(3), A(4), B(5)], "or outside")
+st.w(0xD6, 0)
+check(line(st, 0)[1:6], [A(k) for k in range(1, 6)], "no window: A")
+st.w(0xD6, 0x20)
+st.w(0xE0, 0x12)
+check(sline(st, Sprites(b"\x00\x00\x80\x00\x00\x00" + bytes(0x3FFFA)))[:3], [A(0), B(1), A(2)],
+      "the sprite window")
+st.w(0xD6, 2)
+step(step(st, 1), 0, a=0x20080)
+st.w(0xB4, 0x505)
+check(line(st, 0)[:5], [A(0), BLACK, at(24, 40), at(26, 40), at(28, 40)], "mode 3: a coefficient each")
+st = coefs(0x0300, ramctl=0x13F4)                           # B's table in A1, by its own offset
+params(st, 0x20080, xst=1)
+poke(st, 0x200D4, 0x2000, 0), step(st, 1, a=0x20080)
+poke(st, 0x24000, 0x0400, 0x0800, 0x0C00)
+st.w(0xB0, 1), st.w(0xB6, 0x0100)
+check(line(st, 0)[:3], [at(1, 0), at(4, 0), at(9, 0)], "B's KTAOF, a coefficient a dot")
+group("rotation parameter modes")
+
+# the line colour with a coefficient's seven bits (6.4)
+for rpmd, klce, want in ((0, 0x10, 0x5), (0, 0x1000, None), (1, 0x1000, 0x6), (1, 0x10, None),
+                         (2, 0x10, 0x5), (3, 0x1010, 0x6), (3, 0x10, None)):
+    st = pair(rpmd, 0x101 | klce)
+    poke(st, 0x10000, 0x0500 | 1), poke(st, 0x10040, 0x0600 | 1)
+    st.w(0xEC, 0x10), st.w(0x10C, 31), st.w(0xE8, 0x10)
+    st.w(0xA8, 1), st.w(0xAA, 0x9000)
+    poke(st, 0x32000, 0xFFFF)                               # entry H'7FF: its top four bits stay
+    st.w(0xD6, 0x80)                                        # and of nothing: all of the screen
+    check(line(st, 0)[0], c15(0x7FF if want is None else 0x780 | want), f"line colour, mode {rpmd}, {klce:04X}")
+st = pair(0, 0x13)
+poke(st, 0x10000, 0x0500 | 1)
+st.w(0xEC, 0x10), st.w(0x10C, 31), st.w(0xE8, 0x10), st.w(0xA8, 1), st.w(0xAA, 0x9000)
+poke(st, 0x20054, 0x8000), poke(st, 0x32000, 0xFFFF)
+check(line(st, 0)[0], c15(0x7FF), "none in one word")
+st = step(pair(0, 0x11), 1)                                 # high resolution: both halves of a dot
+st.w(0, 0x8002), st.w(0x0E, st.r(0x0E) & 0x0FFF)
+st.w(0xEC, 0x10), st.w(0x10C, 31), st.w(0xE8, 0x10), st.w(0xA8, 1), st.w(0xAA, 0x9000)
+poke(st, 0x32000, 0x0380)
+for k in range(4):
+    poke(st, 0x10000 + 4 * k, 0x0500 + 0x100 * k | 1, 0)
+check(line(st, 0)[:8], [c15(0x385 + k // 2) for k in range(8)], "a colour a dot in high resolution")
+group("line colour from coefficients")
+
+
+def second_plane(pnc=0x8008, prio=0x0002):
+    """RBG1 in cells over RBG0: names in B1, characters in B0; RBG0 a bitmap in A1."""
+    st = base()
+    st.w(0x20, 0x1030)
+    st.w(0x0E, 0x130C)
+    st.w(0x2A, 0x2200), st.w(0x3E, 0x0001)
+    st.w(0xFC, 1), st.w(0xF8, prio)
+    st.w(0x30, pnc), st.w(0x3A, 2 << 14)
+    st.w(0xBC, 0), st.w(0xBE, 0x8000)                       # the tables at H'10000
+    st.w(0x3E, 0x0031 if pnc >> 15 else 0x0011)
+    for k in range(8):
+        st.w(0x60 + 2 * k, 0x3030)
+    params(st, 0x10000), params(st, 0x10080)
+    for c in range(1, 16):
+        st.vram[0x40000 + 32 * c:0x40020 + 32 * c] = bytes([17 * c]) * 32
+    st.vram[0x20000:0x40000] = BITMAP[:0x20000]
+    return st
+
+
+st = second_plane()
+poke(st, 0x60000, 0xA003, 0xA000)
+check(line(st, 0)[7:9], [c15(0xA3), at(8, 0)], "RBG1's cell, RBG0 beside it")
+st.w(0xF8, 1)
+check(line(st, 0)[0], at(0, 0), "RBG0 first of equals")
+st.w(0xF8, 2)
+params(st, 0x10080, mx=8)
+check(line(st, 0)[0], at(0, 0), "by parameter B")
+params(st, 0x10080)
+st.w(0x20, 0x1020)
+check(line(st, 0)[0], BLACK, "not without RBG0")
+st.w(0x20, 0x103F)
+st.w(0x28, 0x00), st.w(0x2A, 0x2200 | 0), st.w(0xFA, 0x0707)
+cycles(st, ["01234567"] * 4)
+check(line(st, 0)[7:9], [c15(0xA3), at(8, 0)], "no other scroll screen with it")
+st.w(0x28, 0x02)
+check(line(st, 0)[7:9], [c15(0xA3), at(8, 0)], "NBG0's bitmap bit is not RBG1's")
+st.w(0x22, 0x0201)
+params(st, 0x10080, mx=6)
+check(line(st, 0)[:4], [c15(0xA3)] * 3 + [at(3, 0)], "its mosaic is NBG0's bit")
+st = second_plane()
+poke(st, 0x60000, 0xA003, 0xA003)
+st.w(0xB4, 0x0101), st.w(0x0E, 0x130D)                      # coefficients in A0, for both
+poke(st, 0x10054, 0x0000), poke(st, 0x100D4, 0x0010)
+poke(st, 0, 1, 0, 1, 0), poke(st, 0x40, 1, 0, 0x8001, 0, 1, 0)
+step(st, 1, a=0x10000), step(st, 1, a=0x10080)
+check(line(st, 0)[:3], [c15(0xA3), at(1, 0), c15(0xA3)], "a coefficient for each plane")
+st.w(0xB0, 2)
+check(line(st, 0)[:3], [c15(0xA3)] * 3, "in mode 2 B's is dot 0's, for RBG1 too")
+group("RBG1")
+
+
+# ---- Gate 8 step 6: high resolution, interlace (chapter 2), VDP1's framebuffer modes ------
+def field(st, v, even=0, spr=None):
+    """Line v of a field of an interlaced picture."""
+    st = State(st.pack())
+    st.even = even
+    return render_line(st, v, sprites=spr)
+
+
+def flat(tvmd, n=0):
+    """NBG0 or NBG1 alone from BITMAP in VRAM-B, code 0 shown."""
+    st = base()
+    st.w(0, tvmd)
+    st.w(0x20, 0x101 << n)
+    st.w(0x28, 0x22 << 8 * n)
+    st.w(0x3C, 0x22)
+    st.w(0xF8, 1 << 8 * n)
+    st.w(0xAC, 1)                                           # the back screen: H'3FFFE
+    cycles(st, ["ffffffff", "ffffffff"] + [str(4 + n) * 4 + "ffff"] * 2)
+    st.vram[0x40000:] = BITMAP
+    return st
+
+
+for t, want in ((0x8002, (640, 224)), (0x8003, (704, 224)), (0x8012, (640, 240)),
+                (0x80C3, (704, 224)), (0x80C0, (320, 224))):
+    st = flat(t)
+    check(size(st), want, f"size, TVMD {t:04X}")
+    row = line(st, 3)
+    w = want[0]
+    check([row[h] for h in (0, 1, 63, 65, w - 1)],
+          [at(h, 6 if t & 0xC0 else 3) for h in (0, 1, 63, 65, w - 1)], "a plane dot for each dot")
+st = flat(0x8002)
+st.w(0x78, 0), st.w(0x7A, 0x8000)
+check(line(st, 0)[:5], [at(k, 0) for k in (0, 0, 1, 1, 2)], "zoomed")
+st = flat(0x8002)
+st.w(0x22, 0x0201)
+check(line(st, 0)[:5], [at(k, 0) for k in (0, 0, 0, 3, 3)], "mosaic of 3 of its dots")
+st = flat(0x8002)
+cycles(st, ["ffffffff", "ffffffff", "ffff4444", "ffff4444"])
+check(line(st, 0)[0], BLACK, "T4-T7 are not used")
+st.w(0, 0x8000)
+check(line(st, 0)[1], at(1, 0), "but are in the normal mode")
+st = turned()
+st.w(0, 0x8002)
+check([line(st, 1)[h] for h in (0, 1, 2, 3, 638, 639)], [at(k, 1) for k in (0, 0, 1, 1, 319, 319)],
+      "RBG0's dots are twice as wide")
+for n in (0, 1):
+    st = columns(n, 1 << 8 * n, tab, "cfffffff" if n == 0 else "ffdfffff")
+    st.w(0, 0x8002)
+    check(codes(line(st, 4), 0, 8, 16, 24), [4] * 4, f"NBG{n}: no vertical cell scroll")
+group("high resolution planes")
+
+for t, dots in ((0x8000, (5, 10)), (0x8002, (10, 21))):
+    st = flat(t)
+    st.w(0xC0, 10), st.w(0xC4, 21), st.w(0xC2, 2), st.w(0xC6, 5)
+    st.w(0xD0, 0x02)
+    shown = [c != BLACK for c in line(st, 2)]
+    check([h for h in range(1, 60) if not shown[h]], list(range(dots[0], dots[1] + 1)), "window's columns")
+    check(line(st, 1)[12], at(12, 1), "not above it")
+st = flat(0x80C0)
+st.w(0xC0, 10), st.w(0xC4, 21), st.w(0xC2, 5), st.w(0xC6, 8)
+st.w(0xD0, 0x02)
+check([[field(st, v, e)[7] != BLACK for v in range(1, 6)] for e in (0, 1)],
+      [[True, False, False, False, True]] * 2, "double density: lines 2-4 of each field")
+for y, seen in ((0x1FB, False), (0x1FC, True), (0x1FF, True)):
+    st.w(0xC6, y)
+    check(field(st, 100)[7] != BLACK, seen, f"end line {y:03X}")
+st.w(0, 0x8000)
+check(line(st, 100)[7], BLACK, "a limit of double density only")
+group("windows in the screen modes")
+
+st = flat(0x80C0)
+check([field(st, 3, e)[1] for e in (0, 1)], [at(1, 6), at(1, 7)], "double density: lines 6 and 7")
+st.w(0, 0x8080)
+check([field(st, 3, e)[1] for e in (0, 1)], [at(1, 3)] * 2, "single density: the same")
+st.w(0, 0x80C0), st.w(0x22, 0x0001)
+check([field(st, 3, e)[1] for e in (0, 1)], [at(1, 3)] * 2, "mosaic makes it single")
+st.w(0x22, 0x1001)
+check([field(st, v)[1] for v in range(4)], [at(1, k) for k in (0, 0, 2, 2)], "and 2 lines of a field")
+st.w(0x22, 0), st.w(0x7C, 0), st.w(0x7E, 0x8000)
+check([field(st, 3, e)[1] for e in (0, 1)], [at(1, 3)] * 2, "zoomed: half of 6 and 7")
+st.w(0x7C, 1), st.w(0x7E, 0)
+st.w(0x9A, 0x02), st.w(0xA0, 0), st.w(0xA2, 0x100)          # X by line
+for k in range(16):
+    poke(st, 0x200 + 4 * k, k, 0)
+check([field(st, 3, e)[1] for e in (0, 1)], [at(7, 6), at(8, 7)], "line scroll, an entry a frame line")
+st.w(0x9A, 0x12)
+check([field(st, 3, e)[1] for e in (0, 1)], [at(4, 6), at(4, 7)], "every 2 lines of the frame")
+st.w(0, 0x8080)
+check(field(st, 3, 1)[1], at(2, 3), "every 2 lines of the field in single density")
+st = base()
+poke(st, 0x10000, *range(16))
+st.w(0xAC, 0x8000), st.w(0xAE, 0x8000)
+st.w(0, 0x80C0)
+check([field(st, 3, e)[0] for e in (0, 1)], [c15(6), c15(7)], "back screen")
+st.w(0, 0x8080)
+check([field(st, 3, e)[0] for e in (0, 1)], [c15(3)] * 2, "in single density")
+st = turned()
+st.w(0, 0x80C0)
+check([field(st, v, e)[1] for v in (0, 3) for e in (0, 1)], [at(1, k) for k in (0, 1, 6, 7)], "RBG0")
+got = State(st.pack())
+got.even = 1
+check([render_line(got, v)[1] for v in range(4)], [at(1, k) for k in (1, 3, 5, 7)], "line after line")
+st, spr = images(0x40, 0x20)
+st.w(0xA8, 0x8002)
+for k in range(8):
+    poke(st, 0x40000 + 2 * k, 256 if k == 6 else 0x10)
+st.w(0, 0x80C0)
+red = Sprites(b"\x80\x1F" * 0x20000)
+check([field(st, 3, e, red)[0] for e in (0, 1)], [half(B2), half(L)], "line colour")
+group("interlace")
+
+for mode in (0, 1, 2):                                      # table 12.1
+    st, spr = images(0x40, mode=mode)
+    st.w(0, 0x8002)
+    check(sline(st, spr)[:2], [half(G) if mode == 0 else RED] * 2, f"over a palette dot, colour RAM mode {mode}")
+    st.w(0x20, 0x202)
+    st.w(0x28, 0x3202)
+    st.w(0xF8, 0x0506)
+    check(sline(st, spr)[0], half(BLACK), f"over an RGB dot, colour RAM mode {mode}")
+    st.w(0x20, 0)
+    check(sline(st, spr)[0], half((248, 248, 248)), "over the back screen")
+st, spr = images(0x441, mode=0)
+st.w(0, 0x8002)
+check(sline(st, spr)[0], half(G), "no extended calculation")
+st = blurred(0xA001)
+st.w(0, 0x8002)
+check(reds(line(st, 0)), [0] * 8, "no blur")
+group("colour calculation in high resolution")
+
+fb = bytearray(0x40000)
+for y in range(256):
+    for x in range(512):
+        d = 0x8000 | x & 31 | (y & 31) << 5
+        fb[1024 * y + 2 * x:1024 * y + 2 * x + 2] = d.to_bytes(2, "big")
+
+
+def spun(tvm, tvmd=0x8000, **k):
+    """The sprite layer alone, RGB in 16 bits or bytes of x + y, with table A at H'20000."""
+    st = base()
+    st.w(0, tvmd)
+    st.w(0xAC, 1)
+    st.w(0xBC, 1)
+    st.w(0xE0, 0x20 if tvm != 1 and tvm != 3 else 0x08)
+    st.w(0xF0, 0x0707)
+    params(st, 0x20000, **k)
+    if tvm & 1:
+        w = 512 if tvm == 3 else 1024
+        return st, Sprites(bytes(x + y & 127 for y in range(0x40000 // w) for x in range(w)), tvm)
+    return st, Sprites(fb, tvm)
+
+
+def spot(x, y):
+    return (x & 31) << 3, (y & 31) << 3, 0
+
+
+st, spr = spun(0, 0x8002)
+check(sline(st, spr)[2:6], [spot(k, 0) for k in (1, 1, 2, 2)], "TVM 0 in high resolution: twice")
+st, spr = spun(1, 0x8003)
+check([sline(st, spr)[h] for h in (1, 2, 3, 703)], [c15(h & 127) for h in (1, 2, 3, 703)], "TVM 1: each dot")
+st, spr = spun(2)
+check([render_line(st, 5, sprites=spr)[h] for h in (0, 1, 33)], [spot(h, 5) for h in (0, 1, 33)], "TVM 2, unturned")
+st, spr = spun(2, dx=0, dy=1, dxst=-1, dyst=0, xst=200)
+check([render_line(st, 5, sprites=spr)[h] for h in (0, 1, 33)], [spot(195, h) for h in (0, 1, 33)], "a quarter turn")
+check(render_line(st, 5, sprites=spr)[256], BLACK, "TVM 2 has 256 lines")
+check(render_line(st, 201, sprites=spr)[3], BLACK, "nothing left of the framebuffer")
+st, spr = spun(2, xst=192)
+check([sline(st, spr)[h] for h in (319,)], [spot(511, 0)], "its last dot")
+st, spr = spun(2, xst=193)
+check(sline(st, spr)[318:], [spot(511, 0), BLACK], "and past it")
+st, spr = spun(3, dx=0, dy=1.5, dxst=1, dyst=0, yst=40, xst=3)
+check([sline(st, spr)[h] for h in (0, 1, 2, 314)], [c15(k + 3 & 127) for k in (40, 41, 43, 511)], "TVM 3")
+check(sline(st, spr)[315], BLACK, "TVM 3 has 512 lines")
+st, spr = spun(2, dx=1 / 512, xst=7 + 511 / 512)
+check(sline(st, spr)[:2], [spot(7, 0), spot(8, 0)], "nine fraction bits")
+st, spr = spun(2, dx=1 / 1024, xst=7 + 1023 / 1024)
+check([sline(st, spr)[k] for k in (0, 319)], [spot(7, 0)] * 2, "the tenth is dropped")
+st, spr = spun(2, 0x8002, dx=2)
+check(sline(st, spr)[2:6], [spot(k, 0) for k in (2, 2, 4, 4)], "in high resolution: twice")
+group("VDP1's framebuffer modes")
 
 print(f"vdp2_ref: {checks} checks, {fails} failures")
 sys.exit(1 if fails else 0)

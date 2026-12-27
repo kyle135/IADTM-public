@@ -54,7 +54,11 @@ module ss_vdp1_tb;
     logic [7:0]  wstrb;
 
     logic        spr_load = 1'b0, spr_half = 1'b0, spr_b8;
-    logic [8:0]  spr_line = '0, spr_x = '0;
+    logic        spr_fine = 1'b0, spr_turn = 1'b0;
+    logic [1:0][19:0] spr_beg = '0;
+    logic [1:0][11:0] spr_stp = '0;
+    logic [8:0]  spr_line = '0;
+    logic [9:0]  spr_x = '0;
     logic [15:0] spr_dat;
 
     ss_vdp1 dut (
@@ -65,7 +69,7 @@ module ss_vdp1_tb;
         .o_mem_wdat(m_wdat), .o_mem_wstrb(m_wstrb), .i_mem_gnt(m_gnt),
         .i_mem_rvalid(m_rvalid), .i_mem_rlast(m_rlast), .i_mem_rdat(m_rdat),
         .i_change(change), .i_vberase(vberase),
-        .i_spr_load(spr_load), .i_spr_line(spr_line), .i_spr_half(spr_half), .i_spr_x(spr_x), .o_spr_dat(spr_dat), .o_spr_b8(spr_b8),
+        .i_spr_load(spr_load), .i_spr_line(spr_line), .i_spr_half(spr_half), .i_spr_x(spr_x), .i_spr_turn(spr_turn), .i_spr_beg(spr_beg), .i_spr_stp(spr_stp), .i_spr_fine(spr_fine), .o_spr_dat(spr_dat), .o_spr_b8(spr_b8),
         .o_draw_end(draw_end));
 
     ss_v1_axi #(.BASE(32'h0250_0000)) u_axi (
@@ -250,6 +254,21 @@ module ss_vdp1_tb;
         clocks(2);
     endtask
 
+    // The framebuffers' copy in block RAM: the DDR's after every write but the bench's own,
+    // which copy_fb() puts there too
+    task automatic copy_fb();
+        for (int w = 0; w < 65536; w++)
+            for (int k = 0; k < 8; k++)
+                dut.u_fbram.r_mem[w][63 - 8 * k -: 8] = u_mem.mem[{1'b1, 16'(w), 3'(k)}];
+    endtask
+    task automatic same_fb();
+        int bad = 0;
+        for (int w = 0; w < 65536; w++)
+            for (int k = 0; k < 8; k++)
+                if (dut.u_fbram.r_mem[w][63 - 8 * k -: 8] !== u_mem.mem[{1'b1, 16'(w), 3'(k)}]) bad++;
+        expect_eq("wrong bytes in the framebuffers' copy", longint'(bad), 0);
+    endtask
+
     // The word at the start of each framebuffer, behind the RTL's back
     function automatic logic [15:0] fbw(input logic b, input int a);
         return {u_mem.mem[{1'b1, b, 18'(a)}], u_mem.mem[{1'b1, b, 18'(a + 1)}]};
@@ -394,6 +413,7 @@ module ss_vdp1_tb;
             u_mem.mem[{1'b1, b, 18'(k)}]  = before_fb[k];
             u_mem.mem[{1'b1, !b, 18'(k)}] = ~before_fb[k];
         end
+        copy_fb();
         p_vberase();
         quiet();
         for (int k = 0; k < 262144; k++) begin
@@ -401,6 +421,7 @@ module ss_vdp1_tb;
             if (u_mem.mem[{1'b1, !b, 18'(k)}] !== ~before_fb[k]) bad++;
         end
         expect_eq("wrong bytes", longint'(bad), 0);
+        same_fb();
     endtask
 
     task automatic run_scene(input logic [15:0] tvm, fbcr, input int n);
@@ -417,6 +438,7 @@ module ss_vdp1_tb;
             u_mem.mem[{1'b1, b, 18'(k)}]  = before_fb[k];
             u_mem.mem[{1'b1, !b, 18'(k)}] = ~before_fb[k];
         end
+        copy_fb();
         real_draw = 1'b1; fb_traffic = 1'b0; traffic = (n % 2 == 1);
         wreg(PTMR, 16'h0001);
         quiet();
@@ -435,6 +457,7 @@ module ss_vdp1_tb;
             $fclose(fd);
         end
         expect_eq($sformatf("wrong bytes, the first at %05x", first), longint'(bad), 0);
+        same_fb();
         xreg("EDSR", EDSR, 16'h0002);
     endtask
 
@@ -574,6 +597,7 @@ module ss_vdp1_tb;
         p_change(); quiet();
         b = !dut.r_dbuf;                        // on display
         for (int k = 0; k < 262144; k++) u_mem.mem[{1'b1, b, 18'(k)}] = 8'($urandom);
+        copy_fb();
         foreach (tvm_list[i]) begin
             logic [2:0] tvm = tvm_list[i];
             int stride = (tvm == 3'd3) ? 512 : 1024;
@@ -608,27 +632,86 @@ module ss_vdp1_tb;
             end
             wreg(ENDR, 16'h0000); quiet();
         end
-        $display("check display: a line fetched in %0d clocks at most, %0d of 48 beside a draw", most, beside);
+        $display("check display: a line fetched in %0d clocks at most, %0d of 36 beside a draw", most, beside);
         expect_eq("display: a line fetched within half a line (1820 clocks)", longint'(most < 1820), 1);
-        expect_eq("display: fetches while the draw runs", longint'(beside), 48);
+        expect_eq("display: fetches while the draw runs", longint'(beside), 36);
+        t_turn(b, 3'd2);
+        t_turn(b, 3'd3);
         wreg(TVMR, 16'h0000); wr32(2'd0, 19'h24, 32'h0000_9999);
         real_draw = 1'b0;
+    endtask
+
+    // The rotated framebuffers: lines of any direction, beside a draw. A line is named by the
+    // load a line before; the next load comes while it fills
+    task automatic t_turn(input logic b, input logic [2:0] tvm);
+        int bad, n_in = 0;
+        wreg(TVMR, {13'd0, tvm});
+        wreg(PTMR, 16'h0001);
+        for (int n = 0; n < 40; n++) begin
+            logic [8:0] line;
+            int c [2], d [2];
+            line = 9'($urandom_range(0, 239));
+            for (int k = 0; k < 2; k++) begin
+                c[k] = $urandom_range(0, (k == 1 && tvm == 3'd2) ? 131071 : 262143);
+                d[k] = int'($urandom_range(0, 1200)) - 600;
+            end
+            case (n)                            // unturned, a quarter turn, from outside, far steps
+                0: begin c = '{0, 5 * 512}; d = '{512, 0}; end
+                1: begin c = '{100 * 512, 0}; d = '{0, 512}; end
+                2: begin c = '{-50 * 512, -3}; d = '{512, 1}; end
+                3: begin c = '{-524288, 524287}; d = '{2047, -2048}; end
+                4: begin c = '{511 * 512 + 511, 0}; d = '{1, 0}; end
+                default: ;
+            endcase
+            disp_load(line);
+            clocks(20);
+            @(posedge clk);
+            spr_turn <= 1'b1; spr_beg <= {20'(c[1]), 20'(c[0])}; spr_stp <= {12'(d[1]), 12'(d[0])};
+            @(posedge clk); spr_turn <= 1'b0; spr_beg <= 'x; spr_stp <= 'x;
+            clocks(8 + n % 16);                 // the first word needs 8 or 12 clocks
+            if (n % 3 == 1) begin
+                disp_load(9'(line + 1));        // the next line is named meanwhile
+            end
+            bad = 0;
+            for (int x = 0; x < 352; x++) begin
+                automatic int tx = (c[0] + x * d[0]) >>> 9, ty = (c[1] + x * d[1]) >>> 9, a;
+                automatic logic [15:0] want = '0;
+                a = ty * (tvm[0] ? 512 : 1024) + (tvm[0] ? tx : 2 * tx);
+                if (tx >= 0 && tx < 512 && ty >= 0 && ty < (tvm[0] ? 512 : 256)) begin
+                    n_in++;
+                    want = tvm[0] ? {8'd0, u_mem.mem[{1'b1, b, 18'(a)}]}
+                                  : {u_mem.mem[{1'b1, b, 18'(a)}], u_mem.mem[{1'b1, b, 18'(a + 1)}]};
+                end
+                spr_half <= line[0]; spr_x <= 10'(2 * x); spr_fine <= n[0];
+                clocks(8);                      // a dot
+                if (spr_dat !== want || spr_b8 !== tvm[0]) begin
+                    if (bad < 6) $display("  x %0d: got %h want %h", x, spr_dat, want);
+                    bad++;
+                end
+            end
+            expect_eq($sformatf("TVM %0d, rotated line %0d: wrong dots", tvm, n), longint'(bad), 0);
+        end
+        $display("check rotated: TVM %0d, 40 lines, %0d of 14080 dots inside the framebuffer", tvm, n_in);
+        wreg(ENDR, 16'h0000); quiet();
+        what = "display";
     endtask
     task automatic disp_load(input logic [8:0] line);
         @(posedge clk); spr_load <= 1'b1; spr_line <= line;
         @(posedge clk); spr_load <= 1'b0;
         @(posedge clk);                         // o_busy from here
     endtask
-    logic [2:0] tvm_list [4] = '{3'd0, 3'd1, 3'd3, 3'd4};
+    logic [2:0] tvm_list [3] = '{3'd0, 3'd1, 3'd4};
     task automatic disp_line(input logic b, input logic [2:0] tvm, input int stride, input int line,
                              input string which);
         int bad = 0;
-        for (int x = 0; x < 352; x++) begin
+        // in high resolution every place is asked for: two for a dot, or with TVM 1 one
+        spr_fine <= line[1];
+        for (int h = 0; h < 704; h += line[1] ? 1 : 2) begin
             logic [15:0] want;
-            int a = line * stride;
+            int a = line * stride, x = (line[1] && tvm == 3'd1) ? h : h / 2;
             want = tvm[0] ? {8'd0, u_mem.mem[{1'b1, b, 18'(a + x)}]}
                           : {u_mem.mem[{1'b1, b, 18'(a + 2 * x)}], u_mem.mem[{1'b1, b, 18'(a + 2 * x + 1)}]};
-            @(posedge clk); spr_half <= line[0]; spr_x <= 9'(x);
+            @(posedge clk); spr_half <= line[0]; spr_x <= 10'(h);
             @(posedge clk); @(posedge clk); @(posedge clk);
             if (spr_dat !== want || spr_b8 !== tvm[0]) begin
                 if (bad < 6) $display("  x %0d: got %h want %h", x, spr_dat, want);

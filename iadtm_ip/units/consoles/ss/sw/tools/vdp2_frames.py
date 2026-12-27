@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 # Author: Kyle D. Gilsdorf
-"""Expected frames of sw/cpu/vdp2.S (Gate 5 step 6, doc/SS_GATE5.md).
+"""Expected frames of sw/cpu/vdp2.S (Gate 5 step 6, doc/SS_GATE5.md) and vdp2b.S (Gate 8 step 7).
 
 Reads the program's own tables (fills, DMA, registers) from its assembled image, works
 out what VDP2 must hold for each picture, and draws it with vdp2_ref.py. Nothing comes
 from the RTL, so a lost CPU or DMA write shows as a wrong frame. Each picture must obey
 the manual's rules (vdp2_ref.rules) and must not depend on VRAM that the program leaves
 alone; both are checked.
+
+An interlaced picture has two fields; a frame that was saved may be either.
 
 Prints each picture's size and the CRC-32 of its R, G, B bytes (the number ss_read.tcl
 reads from the ZedBoard). With --check, compares the bench's frame<n>.rgb files.
@@ -60,9 +62,9 @@ def pictures(image, table, fill_byte):
     return out
 
 
-def frame(st):
-    """(width, height, the picture's R, G, B bytes)."""
-    width, height, pic = ref.render(st)[:3]
+def frame(st, even=0):
+    """(width, height, the picture's or the field's R, G, B bytes)."""
+    width, height, pic = ref.render(st, even=even)[:3]
     flat = bytearray()
     for line in pic:
         for dot in line:
@@ -88,22 +90,27 @@ def main():
     clean = pictures(image, table, lambda: 0)
     dirty = pictures(image, table, lambda: rnd.randrange(256))
     for n, (st, st2) in enumerate(zip(clean, dirty), 1):
-        width, height, want = frame(st)
-        crc = zlib.crc32(want)
-        line = f"picture {n}: {width}x{height}, CRC-32 {crc:08X}, " \
+        got = None
+        if args.check:
+            with open(os.path.join(args.check, f"frame{n}.rgb"), "rb") as f:
+                got = f.read()
+        fields = range(2 if st.r(ref.TVMD) >> 6 & 3 == 3 else 1)
+        drawn = [frame(st, even) for even in fields]
+        even = next((e for e in fields if drawn[e][2] == got), 0)
+        width, height, want = drawn[even]
+        crc = " or ".join(f"{zlib.crc32(d[2]):08X}" for d in drawn)
+        line = f"picture {n}: {width}x{height}, CRC-32 {crc}, " \
                f"{len({want[k:k + 3] for k in range(0, len(want), 3)})} colours"
         for rule in ref.rules(st):
             line += f"\n  FAIL against the manual: {rule}"
             bad += 1
-        if frame(st2)[2] != want:
+        if frame(st2, even)[2] != want:
             line += "\n  FAIL it shows memory that the program doesn't fill"
             bad += 1
         if args.ppm:
             with open(os.path.join(args.ppm, f"want{n}.ppm"), "wb") as f:
                 f.write(b"P6 %d %d 255\n" % (width, height) + want)
         if args.check:
-            with open(os.path.join(args.check, f"frame{n}.rgb"), "rb") as f:
-                got = f.read()
             diff = [k // 3 for k in range(0, min(len(got), len(want)), 3)
                     if got[k:k + 3] != want[k:k + 3]]
             if len(got) != len(want) or diff:
@@ -112,7 +119,7 @@ def main():
                     if diff else ""
                 line += f"\n  FAIL {len(got) // 3} dots, {len(diff)} differ{where}"
             else:
-                line += ", the RTL's frame matches"
+                line += ", the RTL's " + (("odd", "even")[even] + " field" if len(drawn) > 1 else "frame") + " matches"
         print(line)
     print("vdp2_frames: " + (f"{bad} FAILURES" if bad else "PASS"))
     return bad != 0

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Author: Kyle D. Gilsdorf
-"""Expected frames of sw/cpu/vdp1.S (Gate 6 step 7, doc/SS_GATE6.md).
+"""Expected frames of sw/cpu/vdp1.S (Gate 6 step 7, doc/SS_GATE6.md) and vdp1b.S (Gate 8 step 7).
 
 Reads the program's own tables (fills, copies, both chips' registers) from its assembled
 image, works out what VDP1 and VDP2 must hold for each picture, lets vdp1_ref.py erase

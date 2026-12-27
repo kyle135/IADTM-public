@@ -15,20 +15,22 @@
 //      Gate 3 step 3 (doc/SS_GATE3.md): the registers and the display timing. The
 //      register area (H'000-H'11F, mirrored every 512 bytes) is an ss_regfile that
 //      keeps what is written; these registers have behaviour (VDP2 manual 2.4-3.1):
-//        TVMD    H'000  kept in flops too: DISP (bit 15), VRESO (5-4), HRESO (2-0)
+//        TVMD    H'000  kept in flops too: DISP (bit 15), LSMD (7-6), VRESO (5-4),
+//                       HRESO (1-0)
 //        EXTEN   H'002  kept in flops too: EXLTEN (bit 9); a read latches HCNT and VCNT
 //                       when EXLTEN is 0
 //        TVSTAT  H'004  read only: VBLANK (bit 3; 1 also while DISP is 0), HBLANK (2),
-//                       ODD (1, always 1: no interlace yet), PAL (0, NTSC: 0)
+//                       ODD (1; without interlace always 1), PAL (0, NTSC: 0)
 //        VRSIZE  H'006  VRAMSZ (bit 15) kept; VER (3-0) reads 0
-//        HCNT    H'008  read only: the dot at the latch, in HCT9-1 (the normal modes'
-//                       form: HCT0 is not used; VERIFY on the board)
-//        VCNT    H'00A  read only: the line at the latch (VCT9-0)
+//        HCNT    H'008  read only: the dot at the latch, in HCT9-1; HCT0 is high
+//                       resolution's second dot (table 2.3; VERIFY on the board)
+//        VCNT    H'00A  read only: the line at the latch (VCT9-0); in double density
+//                       the frame's line (table 2.4)
 //      The timing, counted on i_ce_dot (the 320- or 352-mode dot clock, which the
 //      board picks from o_hres352 = TVMD's HRESO bit 0): a line is 427 dots in the
 //      320 modes and 455 in the 352 modes (decision I), the first 320 or 352 the
 //      picture, the rest H-blank; a frame is 263 lines (NTSC), the first 224 or 240
-//      (VRESO) the picture, the rest V-blank. o_vblank_in, o_vblank_out and o_hblank_in
+//      (VRESO) the picture, the rest V-blank; interlaced, the even field has 262. o_vblank_in, o_vblank_out and o_hblank_in
 //      are one-clock pulses as each starts. The counters run while the display is off.
 //
 //      Gate 5 step 2 (doc/SS_GATE5.md): VRAM and colour RAM, in ss_vdp2_mem. While the
@@ -69,8 +71,12 @@ module ss_vdp2
     //------------------------------------------//---------------------------------------
     output logic          o_spr_load,           // Fetch line o_spr_line (one clock)
     output logic [8:0]    o_spr_line,
+    output logic          o_spr_turn,           // Rotation parameter A for VDP1's rotated
+    output logic [1:0][19:0] o_spr_beg,         // framebuffer (6.3): Xst and Yst, a sign and
+    output logic [1:0][11:0] o_spr_stp,         // 10.9, and dX and dY, a sign and 2.9
     output logic          o_spr_half,           // Read dot o_spr_x of the line of this
-    output logic [8:0]    o_spr_x,              // lowest bit from the line buffer,
+    output logic [9:0]    o_spr_x,              // lowest bit from the line buffer, in half dots,
+    output logic          o_spr_fine,           // (high resolution uses both halves)
     input  wire  [15:0]   i_spr_dat,            // two clocks later
     input  wire           i_spr_b8,             // 8 bits a dot
     //------------------------------------------//---------------------------------------
@@ -124,12 +130,19 @@ module ss_vdp2
 
     wire        w_disp  = r_tvmd[15];
     wire        w_352   = r_tvmd[0];
+    wire        w_fine  = r_tvmd[1];            // high resolution: two dots a dot clock (2.1)
+    wire        w_lace  = r_tvmd[7];            // interlaced; double density (2.2)
+    wire        w_double = r_tvmd[7] && r_tvmd[6];
+    logic       r_even;                         // the even field is on
+    logic [2:0] r_sub;                          // clocks in the dot, up to 4
+    // an interlaced frame has 525 lines
+    wire [8:0]  w_vtot  = 9'(V_TOTAL) - 9'(w_lace && r_even);
     wire [8:0]  w_htot  = w_352 ? 9'd455 : 9'd427;
     wire [8:0]  w_hact  = w_352 ? 9'd352 : 9'd320;
     wire [8:0]  w_vact  = (r_tvmd[5:4] == 2'b01) ? 9'd240 : 9'd224;
     wire        w_hb    = (r_dot >= w_hact);
     wire        w_vb    = (r_line >= w_vact);
-    wire [15:0] w_tvstat = {12'd0, w_vb || !w_disp, w_hb, 1'b1, 1'b0};
+    wire [15:0] w_tvstat = {12'd0, w_vb || !w_disp, w_hb, !(w_lace && r_even), 1'b0};
     wire        w_first = i_b_req && w_reg && !w_rf_ready;  // the request's first clock
 
     //-----------------------------------------------------------------------------------
@@ -169,6 +182,7 @@ module ss_vdp2
         c1 = w_chctla[13:12];
         w_show = w_bgon[3:0];
         if (c0 > 3'd4) w_show[0] = 1'b0;                        // prohibited
+        if (w_bgon[5:4] == 2'b11) w_show = 4'b0000;             // RBG1 is on
         if (w_show[0]) begin
             if (c0 == 3'd4) w_show[3:1] = 3'b000;
             if (c0 >= 3'd2 || w_zmctl[1] || (w_zmctl[0] && c0 == 3'd1)) w_show[2] = 1'b0;
@@ -186,7 +200,8 @@ module ss_vdp2
             free[b] = (cmd[b] == 4'hE) || (!cmd[b][3] && !w_show[cmd[b][1:0]]);
             none[b] = (cmd[b] == 4'hF);
             // a bank that is RBG0's has no free slot (6.2)
-            if (w_bgon[4] && w_ramctl[2*(w_ramctl[8 + b/2] ? b : b/2*2) +: 2] != 2'd0) begin
+            if ((w_bgon[4] && w_ramctl[2*(w_ramctl[8 + b/2] ? b : b/2*2) +: 2] != 2'd0) ||
+                (w_bgon[5:4] == 2'b11 && b >= 2)) begin
                 free[b] = 1'b0;
                 none[b] = 1'b0;
             end
@@ -228,10 +243,13 @@ module ss_vdp2
     //-----------------------------------------------------------------------------------
     localparam int HS_FP = 24, HS_W = 32;       // dots after the picture; width
     localparam int VS_FP = 5, VS_W = 3;         // lines after a 240-line picture; width
-    wire [8:0] w_line_next = (r_line + 9'd1 >= 9'(V_TOTAL)) ? 9'd0 : r_line + 9'd1;
+    wire [8:0] w_line_next = (r_line + 9'd1 >= w_vtot) ? 9'd0 : r_line + 9'd1;
+    // the first line is prepared before the field changes
+    wire       w_even_next = w_lace && ((w_line_next == 9'd0) ? !r_even : r_even);
     wire       w_shown_next = (w_line_next < w_vact);
     // 8 lines earlier for 224 lines, so that both pictures are in the screen's middle
     wire [8:0] w_vs_l  = (w_vact == 9'd240) ? 9'(240 + VS_FP) : 9'(232 + VS_FP);
+    wire [2:0] w_last  = w_fine ? 3'd3 : 3'd7;  // a cycle's last slot (3.3)
     wire       w_lead  = (r_dot + 9'd1 == w_htot - 9'(PRE));
 
     ss_vdp2_scroll u_scroll
@@ -241,8 +259,9 @@ module ss_vdp2
         .i_reg    ( r_reg      ),
         .i_setup  ( w_shown_next && (r_dot + 9'd1 == w_htot - 9'(PREP)) ),
         .i_vnext  ( w_line_next[7:0] ),
+        .i_even   ( w_even_next ),
         .i_fetch  ( r_fetch    ),
-        .i_cycle  ( (w_lead && w_shown_next) || (r_fetch && r_slot == 3'd7) ),
+        .i_cycle  ( (w_lead && w_shown_next) || (r_fetch && r_slot == w_last) ),
         .i_slot   ( r_slot     ),
         .i_rstart ( w_shown_next && (r_dot + 9'd1 == w_htot - 9'(RLEAD)) ),
         .o_rclr   ( w_rclr     ),
@@ -252,6 +271,9 @@ module ss_vdp2
         .i_show   ( w_show     ),
         .i_hdot   ( r_dot      ),
         .i_line0  ( r_line[0]  ),
+        .o_spr_turn ( o_spr_turn ),
+        .o_spr_beg ( o_spr_beg ),
+        .o_spr_stp ( o_spr_stp ),
         .o_spr_half ( o_spr_half ),
         .o_spr_x  ( o_spr_x    ),
         .i_spr_dat ( i_spr_dat ),
@@ -272,7 +294,7 @@ module ss_vdp2
         if (!i_rst_n) begin
             r_tvmd <= '0; r_exten <= '0; r_vramsz <= 1'b0;
             r_hcnt <= '0; r_vcnt <= '0;
-            r_dot <= '0; r_line <= '0;
+            r_dot <= '0; r_line <= '0; r_even <= 1'b0; r_sub <= '0;
             o_vblank_in <= 1'b0; o_vblank_out <= 1'b0; o_hblank_in <= 1'b0;
             o_v1_change <= 1'b0; o_v1_vberase <= 1'b0;
             o_spr_load <= 1'b0; o_spr_line <= '0;
@@ -293,8 +315,8 @@ module ss_vdp2
                     if (w_idx == 7'd1 && i_b_be[1]) r_vramsz <= i_b_wdat[15];
                 end else begin
                     if (w_idx == 7'd0 && i_b_be[1:0] != 2'b00 && !r_exten[9]) begin
-                        r_hcnt <= {r_dot, 1'b0};    // HCT0 unused (normal modes)
-                        r_vcnt <= {1'b0, r_line};
+                        r_hcnt <= {r_dot, w_fine && r_sub[2]};  // tables 2.3 and 2.4
+                        r_vcnt <= w_double ? {r_line, r_even} : {1'b0, r_line};
                     end
                     r_spec <= (w_idx == 7'd1) ? {w_tvstat, r_vramsz, 15'd0}
                                               : {6'd0, r_hcnt, 6'd0, r_vcnt};
@@ -305,6 +327,7 @@ module ss_vdp2
             o_vblank_in <= 1'b0; o_vblank_out <= 1'b0; o_hblank_in <= 1'b0;
             o_v1_change <= 1'b0; o_v1_vberase <= 1'b0;
             o_spr_load  <= 1'b0;
+            r_sub <= i_ce_dot ? 3'd0 : r_sub[2] ? r_sub : r_sub + 3'd1;
             if (i_ce_dot) begin
                 // the sprite layer: a line asks for the next one, one dot after the frame
                 // may have changed
@@ -313,7 +336,7 @@ module ss_vdp2
                     o_spr_line <= w_line_next;
                 end
                 // the picture's reads: the 24 dots before a shown line, and the line
-                r_slot <= r_slot + 3'd1;
+                r_slot <= (r_slot == w_last) ? 3'd0 : r_slot + 3'd1;
                 if (w_lead) begin
                     r_fetch <= w_shown_next;
                     r_slot  <= '0;
@@ -321,14 +344,15 @@ module ss_vdp2
                 if (r_dot + 9'd1 == w_hact) r_fetch <= 1'b0;
                 if (r_dot + 9'd1 >= w_htot) begin
                     r_dot <= '0;
-                    if (r_line + 9'd1 >= 9'(V_TOTAL)) begin
+                    if (r_line + 9'd1 >= w_vtot) begin
                         r_line <= '0;
+                        r_even <= w_lace && !r_even;
                         o_vblank_out <= 1'b1;
                     end else begin
                         r_line <= r_line + 9'd1;
                         if (r_line + 9'd1 == w_vact) o_vblank_in <= 1'b1;
                         if (r_line == w_vact)        o_v1_vberase <= 1'b1;
-                        if (r_line + 9'd1 == 9'(V_TOTAL - 1)) o_v1_change <= 1'b1;
+                        if (r_line + 9'd1 == w_vtot - 9'd1) o_v1_change <= 1'b1;
                     end
                 end else begin
                     r_dot <= r_dot + 9'd1;
@@ -351,6 +375,7 @@ module ss_vdp2
 
     assign o_vblank     = w_vb;
     assign o_hres352    = w_352;
+    assign o_spr_fine   = w_fine;
 
     wire unused = &{1'b0, i_b_ofs[1:0], w_bgon, w_chctla, w_ramctl,
                      w_zmctl, w_line_next[8]};

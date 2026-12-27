@@ -15,6 +15,7 @@
 #   SS_TEST=vdp2                 four VDP2 pictures (sw/cpu/vdp2.S); make read SS_TEST=vdp2
 #                                checks their CRCs
 #   SS_TEST=vdp1                 four VDP1 pictures (sw/cpu/vdp1.S, Saturn Gate 6), likewise
+#   SS_TEST=vdp2b, vdp1b         Gate 8's six and four pictures, likewise
 #   SS_TEST=pad                  the two pads (sw/cpu/pad.S, Saturn Gate 9): a box for each
 #                                button; `make read SS_TEST=pad` names those held;
 #                                `make sim SS_TEST=pad` presses them on modelled USB controllers

@@ -232,6 +232,7 @@ fault:
         nop
 
 /*------------------------------------------------------------------- the pictures ---*/
+#ifndef MORE_PICTURES                   /* vdp2b.S has its own */
         .balign 4
 pictures:
         .long   fill1, regs1, 0,       0x80000000
@@ -334,3 +335,4 @@ regs4:  .word   0x00E, 0x1000
         .word   0x114, 0x0030, 0x116, 0x01E0, 0x118, 0x0010     /* +48, -32, +16 */
         .word   0xFFFF
         .balign 4
+#endif

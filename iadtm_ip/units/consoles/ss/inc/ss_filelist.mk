@@ -104,6 +104,7 @@ ALL_VERILOG_HDL_FILES += \
 	$(SS_HDL_DIRECTORY)/ss_v1_axi.sv \
 	$(SS_HDL_DIRECTORY)/ss_smem_axi.sv \
 	$(SS_HDL_DIRECTORY)/ss_vdp1_mem.sv \
+	$(SS_HDL_DIRECTORY)/ss_vdp1_fbram.sv \
 	$(SS_HDL_DIRECTORY)/ss_vdp1_erase.sv \
 	$(SS_HDL_DIRECTORY)/ss_vdp1_disp.sv \
 	$(SS_HDL_DIRECTORY)/ss_vdp1_cmd.sv \
@@ -116,6 +117,7 @@ ALL_VERILOG_HDL_FILES += \
 	$(SS_HDL_DIRECTORY)/ss_vdp1.sv \
 	$(SS_HDL_DIRECTORY)/ss_vdp2_pkg.sv \
 	$(SS_HDL_DIRECTORY)/ss_vdp2_mem.sv \
+	$(SS_HDL_DIRECTORY)/ss_vdp2_rdot.sv \
 	$(SS_HDL_DIRECTORY)/ss_vdp2_rot.sv \
 	$(SS_HDL_DIRECTORY)/ss_vdp2_scroll.sv \
 	$(SS_HDL_DIRECTORY)/ss_vdp2.sv \

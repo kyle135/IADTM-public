@@ -6,15 +6,16 @@ Written from Sega's VDP2 User's Manual alone (section numbers below). Every dot 
 out from its screen coordinates by the manual's formulas; nothing here follows the order
 in which the RTL fetches.
 
-Covers the normal modes (320/352 x 224/240, not interlaced): NBG0-NBG3 in cell and bitmap
+Covers the normal and high resolution modes (320/352/640/704 x 224/240), not interlaced and in
+both kinds of interlace, a field at a time (chapter 2): NBG0-NBG3 in cell and bitmap
 format, every colour depth, scroll, zoom, line scroll, the VRAM cycle patterns, priority,
 the back screen, colour calculation (ratio and add) and colour offset; and the sprite layer
-(Gate 6, doc/SS_GATE6.md) from VDP1's framebuffer: every sprite type, the priority and
+(Gate 6, doc/SS_GATE6.md) from VDP1's framebuffer, also rotated: every sprite type, the priority and
 ratio registers, and the colour calculation conditions. From Gate 8 (doc/SS_GATE8.md): the
 windows (chapter 8), the shadows (chapter 14), mosaic (4.11), vertical cell scroll (5.3) and the special priority and
 colour calculation functions (10.3, 11.2, 12.2), the line colour screen (7.1), extended
-colour calculation and the blur (12.1), and RBG0 by rotation parameters A or B (chapter 6,
-without coefficient tables). Other features that a state switches on are
+colour calculation and the blur (12.1), and the rotated planes RBG0 and RBG1 with their
+coefficient tables (chapter 6). Other features that a state switches on are
 listed by rules(), not drawn.
 
 A state file is big-endian: the register area H'000-H'1FF (512 bytes), colour RAM (4,096),
@@ -55,7 +56,8 @@ BACK = 7                            # the back screen's
 LINE = 5                            # the line colour screen's, as its bit in CCCTL
 SPRITE = 6                          # the sprite layer's, as its bit in CCCTL and CLOFEN
 
-MPOFR, MPR, RPMD, RPRCTL, KTCTL, OVPNR, RPTAU = 0x3E, 0x50, 0xB0, 0xB2, 0xB4, 0xB8, 0xBC
+MPOFR, MPR, RPMD, RPRCTL, KTCTL, KTAOF, OVPNR, RPTAU = (
+    0x3E, 0x50, 0xB0, 0xB2, 0xB4, 0xB6, 0xB8, 0xBC)
 SPCTL, SDSTL, CRAOFB, PRISA, CCRSA = 0xE0, 0xE2, 0xE6, 0xF0, 0x100
 WPSX, WCTLA, WCTLC, WCTLD, LWTA = 0xC0, 0xD0, 0xD4, 0xD6, 0xD8
 # Figure 9.1: for each sprite type the priority, ratio and dot colour fields, as (lowest
@@ -81,7 +83,8 @@ class State:
         self.reg = bytearray(data[:REG_BYTES])
         self.cram = bytearray(data[REG_BYTES:REG_BYTES + CRAM_BYTES])
         self.vram = bytearray(data[REG_BYTES + CRAM_BYTES:fixed])
-        self.rot, self.rot_v = [[0, 0], [0, 0]], None       # Xst and Yst of A and B, and the
+        self.even = 0                                       # the even field (of an interlaced picture)
+        self.rot, self.rot_v = [[0] * 3, [0] * 3], None     # Xst, Yst, KAst of A and B, and the
         self.writes = [struct.unpack(">3H", data[k:k + 6]) for k in range(fixed, len(data), 6)]
                                                             # line they are for (6.3)
 
@@ -104,9 +107,25 @@ class State:
 
 
 def size(st):
-    """Width and height of the picture (2.4)."""
+    """Width and height of the picture (2.4); with interlace, of one field."""
     t = st.r(TVMD)
-    return (352 if t & 1 else 320), (240 if (t >> 4 & 3) == 1 else 224)
+    return (352 if t & 1 else 320) << fine(st), (240 if (t >> 4 & 3) == 1 else 224)
+
+
+def fine(st):
+    """1 in high resolution: two dots in the time of one (2.1)."""
+    return st.r(TVMD) >> 1 & 1
+
+
+def double(st):
+    """Whether the two fields show different lines: double density interlace (2.2)."""
+    return st.r(TVMD) >> 6 & 3 == 3
+
+
+def frame_line(st, v):
+    """Which line of the plane, or of a line table, field line v shows: in double density the
+    odd field has the frame's first line, the even field its second (2.2, table 2.4)."""
+    return 2 * v + st.even if double(st) else v
 
 
 def rgb555(c):
@@ -133,13 +152,31 @@ def cram_msb(st, index):
 
 
 class Sprites:
-    """VDP1's framebuffer on display, not rotated (chapter 9); tvm is VDP1's TVM."""
+    """VDP1's framebuffer on display (chapter 9); tvm is VDP1's TVM. In interlace it holds the
+    lines of the field on display."""
 
     def __init__(self, fb, tvm=0):
-        self.fb, self.eight = bytes(fb), tvm & 1
+        self.fb, self.eight, self.tvm = bytes(fb), tvm & 1, tvm
         self.stride = 512 if tvm == 3 else 1024             # bytes a row
 
+    def at(self, st, h, v):
+        """The framebuffer's dot on dot h of screen line v, as (x, y), or (None, None). Only TVM 1
+        has a dot for each dot of high resolution. TVM 2 and 3 are read by rotation parameter
+        A's Xst, Yst, dX and dY, with 9 fraction bits (6.3)."""
+        h >>= fine(st) and self.tvm != 1
+        if self.tvm not in (2, 3):
+            return h, v
+        out = []
+        for k, end in ((0, 512), (1, 512 if self.eight else 256)):
+            step = st.v32(table_adr(st) + 0x14 + 4 * k) >> 7 & 0xFFF    # 2.9 and a sign
+            start = st.rot[0][k] >> 1 & 0xFFFFF                         # 10.9 and a sign
+            c = (start - (start >> 19 << 20)) + h * (step - (step >> 11 << 12)) >> 9
+            out.append(c if 0 <= c < end else None)
+        return (None, None) if None in out else tuple(out)
+
     def data(self, x, y):
+        if x is None:                                       # outside: transparent (VDP1 4.1)
+            return 0
         if self.eight:
             return self.fb[y * self.stride + x]
         a = y * self.stride + 2 * x
@@ -234,8 +271,11 @@ class Plane:
     # ---- coordinates (5.1-5.3), with 8 fraction bits -------------------------------
 
     def line(self, v):
-        """(X at the left edge, X step, Y) of screen line v."""
+        """(X at the left edge, X step, Y) of screen line v. A plane with
+        mosaic is in single density (4.11)."""
         st, n = self.st, self.n
+        if not st.r(MZCTL) >> n & 1:
+            v = frame_line(st, v)
         if n >= 2:
             a = 0x90 + 4 * (n - 2)
             return (st.r(a) & 0x7FF) << 8, 0x100, ((st.r(a + 2) & 0x7FF) + v) << 8
@@ -270,7 +310,7 @@ class Plane:
         whose bank has no read for it in T0-T1 (NBG1: T0-T2) adds nothing (figure 3.5)."""
         st, n = self.st, self.n
         ctl = st.r(SCRCTL)
-        if n >= 2 or not ctl >> 8 * n & 1 or st.r(MZCTL) >> n & 1:
+        if n >= 2 or not ctl >> 8 * n & 1 or st.r(MZCTL) >> n & 1 or fine(st):  # not there (2.1)
             return None
         both = ctl & 0x101 == 0x101                         # the planes' entries alternate
         base = ((st.r(VCSTA) & 7) << 16 | st.r(VCSTA + 2) & 0xFFFE) * 2
@@ -411,11 +451,14 @@ class Plane:
 
 
 class Rotation(Plane):
-    """RBG0 with rotation parameter A (s = 0) or B (s = 1), chapter 6."""
+    """RBG0 with rotation parameter A (s = 0) or B (s = 1), chapter 6; or RBG1, which has B, the
+    registers of NBG0 and only the cell format."""
 
-    def __init__(self, st, s):
-        super().__init__(st, RBG)
-        self.s, self.reduce = s, 1
+    def __init__(self, st, s, second=False):
+        super().__init__(st, 0 if second else RBG)
+        self.s, self.reduce, self.second = s, 1, second
+        if second:
+            self.on, self.bitmap = both(st), False
         self.pages = st.r(PLSZ) >> 8 + 4 * s & 3
         self.over = st.r(PLSZ) >> 10 + 4 * s & 3                # screen over (4.7)
         self.offset = st.r(MPOFR) >> 4 * s & 7
@@ -433,7 +476,7 @@ class Rotation(Plane):
         def place(ofs):                                         # 13 whole bits in one word
             d = st.v16(self.table() + ofs) & 0x3FFF
             return (d - (d >> 13 << 14)) << 10
-        sx, sy = st.rot[self.s]
+        sx, sy = st.rot[self.s][:2]
         sz, dx, dy = field(0x08, 12), field(0x14, 2), field(0x18, 2)
         m = [field(0x1C + 4 * k, 3) for k in range(6)]
         px, py, pz = (place(k) for k in (0x34, 0x36, 0x38))
@@ -481,7 +524,7 @@ class Rotation(Plane):
         if at is None:
             return None
         st, special, pa = self.st, None, None
-        use = [rotation_bank(st, b) for b in range(4)]
+        use = [0, 0, 3, 2] if self.second else [rotation_bank(st, b) for b in range(4)]
         if at == "over":                                        # one word, whatever PNB is
             num, pal, hf, vf = self.pattern(None, st.r(OVPNR + 2 * self.s))
             special = self.aux >> 9 & 1, self.aux >> 8 & 1
@@ -502,10 +545,92 @@ class Rotation(Plane):
         return self.dot(a, odd, pal, pa, special)
 
 
+    # ---- coefficient tables (6.4) ---------------------------------------------------
+
+    def coefficient(self, h):
+        """The coefficient data for dot h of the line prepared last: (top bit, line colour bits or
+        None, value with 16 fraction bits), "none" without a table, or None if it is not in a
+        bank for it. Without such a bank, and for B in mode 2, dot 0's serves the line."""
+        st, s = self.st, self.s
+        ctl = st.r(KTCTL) >> 8 * s
+        if not ctl & 1:
+            return "none"
+        cram = st.r(RAMCTL) >> 15
+        by_dot = (cram or 1 in (rotation_bank(st, b) for b in range(4))) and not (
+            s and st.r(RPMD) & 3 == 2)
+        d = st.v32(self.table() + 0x5C) >> 6 & 0xFFFFF          # the step, 9.10 and a sign
+        at = st.rot[s][2] + (d - (d >> 19 << 20)) * (h if by_dot else 0) >> 10
+        short = ctl >> 1 & 1
+        if cram:                                                # its second half
+            a = 0x800 | at * (2 if short else 4) & 0x7FF
+            d = int.from_bytes(st.cram[a:a + (2 if short else 4)], "big")
+        else:
+            ofs = st.r(KTAOF) >> 8 * s
+            a = ((ofs & 7) * 0x20000 + at * 2 if short else (ofs & 3) * 0x40000 + at * 4) & VMASK
+            if by_dot and rotation_bank(st, a >> 17) != 1:
+                return None
+            d = st.v16(a) if short else st.v32(a)
+        place = ctl >> 2 & 3 == 3                               # Xp in place of a scale
+        if short:
+            v = d & 0x7FFF
+            return d >> 15, None, (v - (v >> 14 << 15)) << (14 if place else 6)
+        v = d & 0xFFFFFF
+        return (d >> 31, d >> 24 & 127 if ctl >> 4 & 1 else None,
+                (v - (v >> 23 << 24)) << (8 if place else 0))
+
+    def reach(self, line, h, c, cycles):
+        """The dot of the plane at dot h of a line, by line() and the coefficient data c."""
+        ((x, dx, xp), (y, dy, yp)), (kx, ky) = line
+        if c != "none":
+            mode = self.st.r(KTCTL) >> 8 * self.s + 2 & 3
+            if mode == 3:
+                xp = c[2] << 4
+            kx, ky = c[2] if mode < 2 else kx, c[2] if mode in (0, 2) else ky
+        return self.look(kx * (x + h * dx) + (xp << 16) >> 36,      # whole dots, rounded down
+                         ky * (y + h * dy) + (yp << 16) >> 36, cycles)
+
+
+def both(st):
+    """Whether RBG1 is shown: with RBG0 only (4.1)."""
+    return st.r(BGON) & 0x30 == 0x30
+
+
+def rotated(st, v, width, cycles, inside):
+    """RBG0's dots on line v, RBG1's, and the line colour bits from the coefficients for each dot
+    (6.3, 6.4). inside(h) is whether dot h is in the rotation parameter window's area."""
+    sets = [Rotation(st, s) for s in range(2)]
+    one = Rotation(st, 1, True)
+    lines = [p.line(v) for p in sets]
+    mode = st.r(RPMD) & 3
+    first, second, bits = [], [], []
+    for h in range(width):
+        a = sets[0].coefficient(h)
+        s = (0, 1, int(bool(a and a != "none" and a[0])), int(inside(h)))[mode]
+        c = sets[1].coefficient(h) if s else a
+        lc = (a, c, a, c)[mode]
+        bits.append(lc[1] if lc and lc != "none" else None)
+        if h % sets[0].mosaic[0]:
+            first.append(first[-1])
+        elif not (a if mode == 2 else c) or not c:              # no data: nothing is shown
+            first.append(None)
+        elif c != "none" and c[0] and not (mode == 2 and s == 0):   # table 6.4
+            first.append(None)
+        else:
+            first.append(sets[s].reach(lines[s], h, c, cycles))
+        if one.on:
+            b = sets[1].coefficient(h)
+            if h % one.mosaic[0]:
+                second.append(second[-1])
+            else:
+                shown = b and (b == "none" or not b[0])
+                second.append(one.reach(lines[1], h, b, cycles) if shown else None)
+    return first if sets[0].valid else None, second if one.on and one.valid else None, bits
+
+
 def rotation_bank(st, bank):
     """What RBG0 uses VRAM bank 0-3 for: 0 nothing, 1 coefficients, 2 pattern names, 3 character
     data (6.2)."""
-    if not st.r(BGON) >> RBG & 1:
+    if not st.r(BGON) >> RBG & 1 or both(st) and bank & 2:
         return 0
     split = st.r(RAMCTL) >> (8 + (bank >> 1)) & 1
     return st.r(RAMCTL) >> 2 * (bank if split else bank & 2) & 3
@@ -518,7 +643,7 @@ def table_adr(st):
 
 
 def rotation_start(st, v):
-    """Xst and Yst of both parameter sets for line v (6.3): from the table on the first line
+    """Xst, Yst and KAst of both parameter sets for line v (6.3): from the table on the first line
     and where RPRCTL asks for it, which clears its bits; else the step on from the line before."""
     def signed(a, bits):                                        # whole and fraction bits + sign
         d = st.v32(a) >> 6 & (1 << bits) - 1
@@ -526,33 +651,38 @@ def rotation_start(st, v):
     if v and st.rot_v == v:
         return
     ctl = st.r(RPRCTL)
+    lines, first = (2, st.even) if double(st) else (1, 0)       # of the frame, from line to line
     for s in range(2):
         base = table_adr(st) + 0x80 * s
-        for k in range(2):
-            step = signed(base + 0x0C + 4 * k, 13)
+        for k in range(3):
+            if k < 2:
+                start, step = signed(base + 4 * k, 23), signed(base + 0x0C + 4 * k, 13)
+            else:                                               # KAst has no sign
+                start, step = st.v32(base + 0x54) >> 6, signed(base + 0x58, 20)
             if v == 0 or ctl >> 8 * s + k & 1:
-                st.rot[s][k] = signed(base + 4 * k, 23)
+                st.rot[s][k] = start + step * first
             elif st.rot_v == v - 1:
-                st.rot[s][k] += step
+                st.rot[s][k] += step * lines
             else:                                               # a line drawn alone
-                st.rot[s][k] = signed(base + 4 * k, 23) + step * v
+                st.rot[s][k] = start + step * (v * lines + first)
     st.w(RPRCTL, ctl & ~0x707)
     st.rot_v = v
 
 
 def slots(st, bank):
-    """The eight access commands of VRAM bank 0-3 (A0, A1, B0, B1); none if RBG0 has it (6.2)."""
-    if rotation_bank(st, bank):
+    """The eight access commands of VRAM bank 0-3 (A0, A1, B0, B1); none if RBG0 or
+    RBG1 has it (6.2)."""
+    if rotation_bank(st, bank) or both(st) and bank & 2:
         return [0xF] * 8
     split = st.r(RAMCTL) >> (8 + (bank >> 1)) & 1
     b = bank if split else bank & 2
     d = st.r(CYC + 4 * b) << 16 | st.r(CYC + 4 * b + 2)
-    return [d >> 28 - 4 * t & 15 for t in range(8)]
+    return [15 if t > 3 and fine(st) else d >> 28 - 4 * t & 15 for t in range(8)]   # T0-T3 (3.3)
 
 
 def displayed(st, planes):
     """The planes that can be shown together (4.1, 4.5, table 5.2)."""
-    show = [p.on and p.valid for p in planes]
+    show = [p.on and p.valid and not both(st) for p in planes]
     n0, n1 = planes[0], planes[1]
     if show[0]:
         if n0.colors == 4:
@@ -568,22 +698,36 @@ def rules(st):
     """What the state asks for that the manual forbids or that this gate does not draw."""
     out = []
     r = st.r
-    if r(TVMD) & 0xC0 or r(TVMD) & 6 or (r(TVMD) >> 4 & 3) > 1:
-        out.append("TVMD: a screen mode of a later gate")
+    if r(TVMD) & 4:
+        out.append("TVMD: an exclusive monitor's mode")
+    if r(TVMD) >> 6 & 3 == 1 or (r(TVMD) >> 4 & 3) > 1:
+        out.append("TVMD: a mode that is prohibited, or PAL's (2.4)")
+    if fine(st) and r(SCRCTL) & 0x101:
+        out.append("SCRCTL: vertical cell scroll in high resolution (2.1)")
+    if fine(st) and r(CCCTL) & 0x8400:
+        out.append("CCCTL: extended calculation or the blur in high resolution (2.1)")
     if (r(RAMCTL) >> 12 & 3) == 3:
         out.append("RAMCTL: colour RAM mode 3")
-    if r(BGON) & 0x20:
-        out.append("BGON: RBG1, a later gate")
+    if r(BGON) & 0x30 == 0x20:
+        out.append("BGON: RBG1 without RBG0 (4.1)")
+    for a in [Rotation(st, s) for s in range(2)] + [Rotation(st, 1, True)]:
+        who = "RBG1" if a.second else "RBG0"
+        if not a.on or not a.second and a.s != r(RPMD) & 1 and not r(RPMD) & 2:
+            continue
+        if not a.valid:
+            out.append(f"{who}: colour setting {a.colors} is prohibited")
+        if a.prio_mode == 3 or a.colors > 2 and 2 in (a.prio_mode, a.calc_mode):
+            out.append(f"{who}: special function mode that is prohibited (11.2, 12.2)")
+        if a.over == 1 and a.bitmap:
+            out.append(f"{who}: over pattern with a bitmap is prohibited (4.7)")
     if r(BGON) & 0x10:
         a = Rotation(st, r(RPMD) & 1)
-        if r(RPMD) & 2 or r(KTCTL) >> 8 * a.s & 1:
-            out.append("RBG0: a rotation parameter mode or coefficient table of a later gate")
-        if not a.valid:
-            out.append(f"RBG0: colour setting {a.colors} is prohibited")
-        if a.prio_mode == 3 or a.colors > 2 and 2 in (a.prio_mode, a.calc_mode):
-            out.append("RBG0: special function mode that is prohibited (11.2, 12.2)")
-        if a.over == 1 and a.bitmap:
-            out.append("RBG0: over pattern with a bitmap is prohibited (4.7)")
+        if both(st) and r(RPMD) & 3:
+            out.append("RPMD: RBG1 needs mode 0 (6.3)")
+        if r(RPMD) & 3 == 2 and not r(KTCTL) & 1:
+            out.append("KTCTL: mode 2 needs A's coefficient table (6.3)")
+        if r(RAMCTL) >> 15 and r(RAMCTL) >> 12 & 3 != 1:
+            out.append("RAMCTL: coefficients in colour RAM need its mode 1 (6.4)")
         use = {rotation_bank(st, b) for b in range(4)}
         if 3 not in use or not a.bitmap and 2 not in use:
             out.append("RBG0: no bank for its data (6.2)")
@@ -630,7 +774,7 @@ def rules(st):
 def back_color(st, v):
     up = st.r(BKTAU)
     a = ((up & 7) << 16 | st.r(BKTAL)) * 2
-    return rgb555(st.v16(a + (2 * v if up >> 15 else 0)))
+    return rgb555(st.v16(a + (2 * frame_line(st, v) if up >> 15 else 0)))
 
 
 def windows(st, v):
@@ -641,10 +785,15 @@ def windows(st, v):
         sx, sy, ex, ey = (st.r(WPSX + 8 * n + 2 * k) for k in range(4))
         up = st.r(LWTA + 4 * n)
         if up >> 15:                                        # line window: X from the table
-            a = ((up & 7) << 16 | st.r(LWTA + 4 * n + 2) & 0xFFFE) * 2 + 4 * v
+            a = ((up & 7) << 16 | st.r(LWTA + 4 * n + 2) & 0xFFFE) * 2 + 4 * frame_line(st, v)
             sx, ex = st.v16(a), st.v16(a + 2)
-        inside = sy & 0x1FF <= v <= ey & 0x1FF
-        out.append((sx >> 1 & 0x1FF, ex >> 1 & 0x1FF) if inside else None)
+        if double(st):                                      # bit 0 is not used (table 8.2)
+            inside = sy >> 1 & 0xFF <= v <= ey >> 1 & 0xFF and ey & 0x1FF < 0x1FC
+        else:
+            inside = sy & 0x1FF <= v <= ey & 0x1FF
+        if not fine(st):                                    # bit 0 is not used (table 8.1)
+            sx, ex = sx >> 1 & 0x1FF, ex >> 1 & 0x1FF
+        out.append((sx & 0x3FF, ex & 0x3FF) if inside else None)
     return out
 
 
@@ -655,17 +804,19 @@ def area(ctl, inside):
     return all(seen) if ctl >> 7 else any(seen)
 
 
-def line_color(st, v):
-    """The line colour screen's colour on line v (7.1)."""
+def line_color(st, v, bits=None):
+    """The line colour screen's colour on line v (7.1); bits are the low seven of its address
+    if a coefficient gives them (6.4)."""
     up = st.r(LCTAU)
     a = ((up & 7) << 16 | st.r(LCTAL)) * 2
-    return cram_color(st, st.v16(a + (2 * v if up >> 15 else 0)) & 0x7FF)
+    index = st.v16(a + (2 * frame_line(st, v) if up >> 15 else 0)) & 0x7FF
+    return cram_color(st, index if bits is None else index & 0x780 | bits)
 
 
 def blur_screen(st):
     """The screen the blur works on (12.1), or None."""
     ctl = st.r(CCCTL)
-    if not ctl >> 15 or st.r(RAMCTL) >> 12 & 3:             # colour RAM mode 0 only
+    if not ctl >> 15 or st.r(RAMCTL) >> 12 & 3 or fine(st): # colour RAM mode 0 only
         return None
     return {0: SPRITE, 1: RBG, 2: 0, 4: 1, 5: 2, 6: 3}.get(ctl >> 12 & 7)
 
@@ -690,7 +841,7 @@ def second_image(st, stack, line, blurred):
     insert = top[0] != BACK and st.r(LNCLEN) >> (5 if top[0] == SPRITE else top[0]) & 1
     if insert:                                              # the others move down one
         second, third, fourth = (LINE, line, 0, False), second, third
-    if ctl >> 10 & 1 and on(second) and (mode == 0 or third[3]):   # table 12.2
+    if ctl >> 10 & 1 and not fine(st) and on(second) and (mode == 0 or third[3]):   # table 12.2
         c = mix((2, second[1]), (2, third[1]))
         if insert and on(third) and (mode == 0 or fourth[3]):
             c = mix((2, second[1]), (1, third[1]), (1, fourth[1]))
@@ -703,6 +854,8 @@ def blend(st, top, second):
     ctl = st.r(CCCTL)
     n, c = top[:2]
     if n == BACK or not ctl >> n & 1 or not top[2]:
+        return c
+    if fine(st) and st.r(RAMCTL) >> 12 & 3 and not second[3]:   # table 12.1
         return c
     d = second[1]
     if ctl >> 8 & 1:
@@ -734,7 +887,7 @@ def color_offset(st, n, c):
 
 def render_line(st, v, cycles=True, sprites=None):
     """Screen line v as a list of (r, g, b)."""
-    width = size(st)[0]
+    width, two = size(st)[0], fine(st)
     rotation_start(st, v)
     t = st.r(TVMD)
     if not t >> 15:
@@ -766,18 +919,6 @@ def render_line(st, v, cycles=True, sprites=None):
                 seen[key] = p.dot(a, odd, pal, pa) if ok else None
             row.append(seen[key])
         rows[p.n] = row
-    p = Rotation(st, st.r(RPMD) & 1)
-    if p.on and p.valid:
-        ((x, dx, xp), (y, dy, yp)), (kx, ky) = p.line(v)
-        row = []
-        for h in range(width):
-            if h % p.mosaic[0]:
-                row.append(row[-1])
-            else:                                           # whole dots, rounded down
-                at = (kx * (x + h * dx) + (xp << 16) >> 36, ky * (y + h * dy) + (yp << 16) >> 36)
-                row.append(p.look(*at, cycles))
-        rows[RBG] = row
-    live = [(n, rows[n]) for n in (RBG, 0, 1, 2, 3) if rows[n]]     # table 11.1's order
     back = (BACK, back_color(st, v))
     below = [(0,) + back + (0, True)] * 3
     line, blur, past = line_color(st, v), blur_screen(st), []
@@ -792,16 +933,33 @@ def render_line(st, v, cycles=True, sprites=None):
                 where[h] |= 1 << k
     sw = sprites is not None and st.r(SPCTL) & 0x10
     shade = st.r(SDSTL)
+    lines = [line] * width
+    if st.r(BGON) >> RBG & 1:
+        ctl = st.r(WCTLD) & 255
+
+        def swap(h):                                        # the parameter window (8.2)
+            h <<= two
+            return area(ctl, (where[h] & 1 > 0, where[h] & 2 > 0,
+                              bool(sw and sprites.window(st, *sprites.at(st, h, v)))))
+        rows[RBG], one, bits = rotated(st, v, width >> two, cycles, swap)
+        if two:                                             # each of their dots twice (2.1)
+            rows[RBG], one, bits = ([d for d in row for _ in (0, 1)] if row else row
+                                    for row in (rows[RBG], one, bits))
+        rows[0] = one or rows[0]
+        seen = {b: line_color(st, v, b) for b in set(bits)}
+        lines = [seen[b] for b in bits]
+    live = [(n, rows[n]) for n in (RBG, 0, 1, 2, 3) if rows[n]]     # table 11.1's order
     out = []
     for h in range(width):
-        k = where[h] | (4 if sw and sprites.window(st, h, v) else 0)
+        place = sprites.at(st, h, v) if sprites else None
+        k = where[h] | (4 if sw and sprites.window(st, *place) else 0)
         # (priority, screen, colour, calculation allowed, RGB), the lowest of equals first
         stack = [(row[h][0], n) + row[h][1:] for n, row in live if row[h] and not hide[n][k]]
         stack.sort(key=lambda d: -d[0])
         every, stack = list(stack), stack[:3] + below
         dot = shadow = None
         if sprites and not hide_sp[k]:
-            dot, shadow = sprites.dot(st, h, v), sprites.shadow(st, h, v)
+            dot, shadow = sprites.dot(st, *place), sprites.shadow(st, *place)
 
         def above(prio):                                    # first among equals (table 11.1)
             return sum(d[0] > prio for d in stack)
@@ -824,15 +982,17 @@ def render_line(st, v, cycles=True, sprites=None):
         images = [d[1:] for d in stack]
         c = images[0][1]
         if images[0][2] and not no_calc[k]:
-            c = blend(st, images[0], second_image(st, images, line, blurred))
+            c = blend(st, images[0], second_image(st, images, lines[h], blurred))
         c = color_offset(st, stack[0][1], c)
         out.append(tuple(x >> 1 for x in c) if dark else c)
     return out
 
 
-def render(st, cycles=True, sprites=None):
-    """The whole picture, with the writes made during it; st is left as it was."""
+def render(st, cycles=True, sprites=None, even=0):
+    """The whole picture, with the writes made during it; st is left as it was. Interlaced, it is
+    one field: the odd one, or the even one with even = 1."""
     st = State(st.pack())
+    st.even = even
     width, height = size(st)
     pic = []
     writes = sorted(st.writes, key=lambda w: w[0])

@@ -61,30 +61,35 @@ proc wh {off} {
     binary scan [jm::read [expr {0x02200000 + $off}] 4] Iu v
     return $v
 }
-if {$test eq "vdp2" || $test eq "vdp1"} {
+array set pictures {
+    vdp2  {A3E362F2 C2B50F87 E391BE42 905E4362}
+    vdp1  {75E4B15A C00A9069 B30A5D80 4F00505C}
+    vdp2b {059CB8AC 2EFA7ED9 BF8FDF65 6BF4226F {F7320B4C 74804CB5} 0D844AD6}
+    vdp1b {E6607F65 F0ED5011 B055D5AD FB16928D}
+}
+if {[info exists pictures($test)]} {
     # H'0220_0110 holds the steady picture's number, 0 while it changes: a CRC counts when
-    # the number is the same before and after it is read.
-    if {$test eq "vdp2"} {
-        set want {A3E362F2 C2B50F87 E391BE42 905E4362}
-    } else {
-        set want {75E4B15A C00A9069 B30A5D80 4F00505C}
-    }
+    # the number is the same before and after it is read. An interlaced picture has two, one a field.
+    set want $pictures($test)
+    set count [llength $want]
     array set got {}
-    for {set k 0} {$k < 400 && [array size got] < 4} {incr k} {
+    for {set k 0} {$k < 600 && [array size got] < $count} {incr k} {
         set n [wh 0x110]
         lassign [result 3] frames crc
-        if {$n >= 1 && $n <= 4 && [wh 0x110] == $n} { set got($n) [format %08X $crc] }
+        if {$n >= 1 && $n <= $count && [wh 0x110] == $n} { set got($n) [format %08X $crc] }
         after 50
     }
     set pass 0
-    foreach n {1 2 3 4} w $want {
-        # not expr: it would read 905E4362 as a number
+    set n 0
+    foreach w $want {
+        incr n
         if {[info exists got($n)]} { set g $got($n) } else { set g "not seen" }
-        puts "$test test: picture $n CRC-32 $g (pass: $w)"
-        if {[string equal $g $w]} { incr pass }
+        puts "$test test: picture $n CRC-32 $g (pass: [join $w { or }])"
+        # -exact: strings, as an expr would read 905E4362 as a number
+        if {[lsearch -exact $w $g] >= 0} { incr pass }
     }
-    puts [format "%s test: %d of 4 pictures right; STAT_M %08X (00000001 once all four were shown)" \
-        $test $pass [wh 0x10C]]
+    puts [format "%s test: %d of %d pictures right; STAT_M %08X (00000001 once all were shown)" \
+        $test $pass $count [wh 0x10C]]
 } elseif {$test eq "devregs"} {
     puts [format "devregs test: STAT_M %08X at step %d (pass: 00000001 at step 10)" [wh 0x10C] [wh 0x110]]
 } elseif {$test eq "pad"} {

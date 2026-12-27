@@ -1,8 +1,9 @@
 # Saturn Gate 8: VDP2 complete
 
 `FEAT-082`, Gate 8 of [`SS_GATES.md`](SS_GATES.md#gate-8). Author: Kyle D. Gilsdorf.
-**Status (2026-12-27): steps 1-4 pass in simulation; steps 5-7 are open, and nothing of this gate
-has been synthesised or has run on a board.**
+**Status (2026-12-27): steps 1-6 pass in simulation, except for the exclusive monitor modes, which are
+left out; step 7's programs pass on the whole console and its
+trial build meets timing. Nothing of this gate has run on a board.**
 
 [Gate 5](SS_GATE5.md) gave VDP2 its four normal scroll planes and [Gate 6](SS_GATE6.md) the
 sprite layer. This gate adds everything else in the chip.
@@ -31,9 +32,9 @@ A step ends when its scenes and all the earlier ones match, and faults planted i
 | 2 | Mosaic, vertical cell scroll, special function codes with special priority and special colour calculation | 4.11, 5.3, 10.3, 11.2, 12.2 | Passes in simulation (2026-12-27) |
 | 3 | The line colour screen, extended colour calculation and the blur | 7.1, 12.1 | Passes in simulation (2026-12-27) |
 | 4 | RBG0: the rotation parameter tables, the coordinate formulas, cell and bitmap format, the over-area modes | 4.7, 4.8, 6.1-6.3 | Passes in simulation (2026-12-27) |
-| 5 | Coefficient tables a line and a dot, in VRAM and in colour RAM; the rotation parameter window; RBG1 | 6.4, 8.2 | Open |
-| 6 | High resolution (640 and 704), interlace (single and double density), the exclusive monitor modes; VDP1's framebuffer in those modes and rotated | 2 | Open |
-| 7 | `make vdp2_frames` programs on the whole console for each feature; fit checkpoint 3 | | Open |
+| 5 | Coefficient tables a line and a dot, in VRAM and in colour RAM; the rotation parameter window; RBG1 | 6.4, 8.2 | Passes in simulation (2026-12-27) |
+| 6 | High resolution (640 and 704), interlace (single and double density), the exclusive monitor modes; VDP1's framebuffer in those modes and rotated | 2 | Passes in simulation (2026-12-27), except the exclusive modes, which are left out |
+| 7 | `make vdp2_frames` programs on the whole console for each feature; fit checkpoint 3 | | The programs pass in simulation and the trial build meets timing (2026-12-27); the board run is open |
 
 The order puts first what needs no new VRAM reads during the picture, then what does. Rotation
 comes after the colour paths, because its planes go through all of them. High resolution is
@@ -112,20 +113,88 @@ picture. Then come the over process, the dot's own pattern name and its own char
 to itself (`RAMCTL`), so these reads never meet the other planes': there the cycle patterns are ignored
 and the CPU has no slot. The dot joins the others in clock 3, first among planes of equal priority.
 
-`KAst` and its deltas are read but not used yet: coefficient tables, modes 2 and 3 of `RPMD` and RBG1 are step 5.
-
 The random scenes found one fault that no hand check had: the blur of RBG0 took dots 0 and 1 of a line from the end of the line
 before, since RBG0's dot was not held back outside the picture. It has a check of its own now.
+
+## Step 5: coefficient tables, parameter modes, RBG1
+
+The dots' path is now `hdl/ss_vdp2_rdot.sv`, once for RBG0 and once for RBG1; `ss_vdp2_rot.sv` prepares the lines for
+both.
+
+**Coefficients (6.4).** Before a dot's coordinates its coefficient is read, from the VRAM bank that
+`RAMCTL` sets for it or from the second half of colour RAM, and used as kx, ky, both, or Xp. Its top bit makes the dot
+transparent. With no bank set, the coefficient of the line's first dot serves the whole line; that one is
+read before the line, from any bank.
+
+**Parameter modes (6.3).** In mode 2 the top bit of A's coefficient chooses B for the dot, and B then has one
+coefficient a line. In mode 3 the parameter window chooses, before the coefficient is read, so a dot still needs only one.
+The sprite window counts there too: VDP1's line buffer is read a second time in each dot, for the dot ahead.
+
+**Line colour.** Seven bits of a two-word coefficient can replace the low bits of the line colour's address, so
+the line colour is now read from colour RAM for every dot.
+
+**RBG1 (4.1, 6.2)** takes NBG0's registers and place in the priority order, parameter B, names from VRAM-B1 and
+characters from VRAM-B0. The normal planes are off with it.
+
+## Step 6: high resolution and interlace
+
+640 and 704 dots, both kinds of interlace, and VDP1's high-resolution and rotated framebuffers.
+
+**High resolution (2.1).** The dot clock stays as it is and each of its dots becomes two. The second one goes through the
+planes in clocks 4-7, and through the colours behind the next dot's first, in the colour RAM slots that the third image and
+the blur have in the normal modes; high resolution has neither. The two leave together. NBG0-NBG3 have a dot for each,
+RBG0 and RBG1 one for both. A VRAM cycle is T0-T3, the vertical cell scroll is off, and a palette dot can be
+calculated with only in colour RAM mode 0 (table 12.1).
+
+**Interlace (2.2).** The two fields have 263 and 262 lines. In double density field line v is the frame's line 2v or 2v + 1:
+that is what the planes, the line tables (line scroll, line colour, back screen, line windows) and the rotation's steps
+count. A plane with mosaic falls back to single density (4.11). `TVSTAT`'s ODD, `HCNT` and `VCNT` follow
+tables 2.3 and 2.4. The board shows each field as a picture of its own.
+
+**VDP1's framebuffer.** With `TVM` = 1 it has a dot for each dot of high resolution, 704 of the line buffer's 704 bytes; in
+the other modes each of its dots is shown twice.
+
+**The rotated framebuffer (6.3; `TVM` = 2 and 3).** Parameter A's Xst, Yst, DX and DY choose each dot, with 9 fraction bits and
+no matrix; outside the framebuffer it is transparent. A turned line can have every dot in another word of memory, and the
+line's parameters are known only some 200 clocks before its first dot. The DDR port, with four reads on their way, cannot give
+that. So `hdl/ss_vdp1_fbram.sv` keeps a copy of both framebuffers in block RAM (512 KB, 128 of the XC7K325T's 445 block
+RAMs): every write that the memory port takes for a framebuffer goes there too, and `ss_vdp1_disp` reads a dot
+a clock from it into the line buffer, just ahead of the picture. The other modes still read the DDR.
+
+**The exclusive monitor modes** (`HRESO` 4-7, and VDP1's `TVM` = 4 with them) are left out. They are for 31 kHz and Hi-Vision
+monitors, not for a television, and the two manuals differ on them. The model names them in `rules()`, and with them the RTL shows
+what the other bits of `TVMD` ask for.
+
+## Step 7: programs on the whole console
+
+Both use the programs of Gates 5 and 6 with new tables: the master SH-2 fills the memories and sets the registers, and
+each frame that VDP2 then shows is compared with the models' picture of the same tables. An interlaced frame may be either field.
+
+- `make vdp2b_frames` (`sw/cpu/vdp2b.S`): windows with mosaic; special priority, vertical cell scroll and the line colour screen in
+  extended calculation; RBG0 with a coefficient a line; RBG0 and RBG1; 640 dots in double density; 704 dots by 240 lines.
+- `make vdp1b_frames` (`sw/cpu/vdp1b.S`): shadows; the rotated framebuffer in 16 bits, then in 8; 704 dots with a
+  framebuffer dot for each.
+
+Fit checkpoint 3 is the [XC7K325T's image](../../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/ss/README.md) with this gate's
+console. The rotated framebuffer costs most: `ss_vdp1_fbram` is a copy of both framebuffers in 128 block RAMs.
+
+Open for the board run: its line scaler was made for 320 and 352 dots without interlace. With 640 or 704 dots, or an
+interlaced picture, `make read SS_TEST=vdp2b` still checks the console's own frames, but what the monitor shows is untested.
 
 ## Results
 
 | Check | Result |
 | --- | --- |
-| `make vdp2_ref` | 1,540 checks, 956 more than before this gate; 480 of those only say that a dot shows one of two colours |
-| `make vdp2_scenes`, random scenes | Match: 96 scenes with step 4 (seed 7), 7.5 million dots; before it 48 + 48 with step 2 and 48 with step 3 |
-| The same, the states of `vdp2_ref_test.py` | Match: all 982, with 8 more random ones 71.0 million dots, on the final RTL |
-| Other benches: `top_lint`, `vdp2_frames`, `vdp1_frames`, `verilator_all` | All pass; the last two ran before the fix to the blur of RBG0 |
-| Faults planted in the RTL | All 36 caught. Six of them (`swstale`, `tpsd`, `blurhist`, `thirdsp`, `tieprio`, `rmosaic`) only by hand-made scenes; `thirdsp` needed a new one, three planes over a sprite in extended calculation |
+| `make vdp2_ref` | 1,659 checks, 1,075 more than before this gate; 480 of those only say that a dot shows one of two colours |
+| `make vdp2_scenes`, the final RTL (2026-12-27) | 1,101 hand-made scenes and 48 random ones with everything of the gate in them (seed 801) match dot for dot; 87,150,592 dots; the four screen modes' fields and counters pass. Before it, during the steps: 24 random scenes each of seeds 501-503 and 601-603, 36 of 604, 10 of 701 |
+| VDP1's bench, three memory speeds | 239,459, 248,315 and 296,626 checks; 40 rotated lines in each of TVM 2 and 3; the framebuffer's block RAM copy equals the memory after every erase and drawing |
+| `make verilator_all` | Pass, the final RTL |
+| Planted faults, step 5 | 18: 17 caught; the last changes nothing that can be seen |
+| Planted faults, step 6 | 20: 18 caught at once, 2 after two new hand-made checks (the line colour a dot in high resolution, no vertical cell scroll there). Of the field counters: 5 of 5 |
+| Planted faults, the rotated framebuffer | 13: 10 caught; 3 change nothing (a value latched before it matters, a sum that can't occur, a guard this memory port never needs) |
+| `make vdp2b_frames` | 6 pictures match: `059CB8AC`, `2EFA7ED9`, `BF8FDF65`, `6BF4226F`, `F7320B4C` or `74804CB5` (odd or even field), `0D844AD6` |
+| `make vdp1b_frames` | 4 pictures match: `E6607F65`, `F0ED5011`, `B055D5AD`, `FB16928D` |
+| Fit checkpoint 3 | The XC7K325T image's trial build (XC7K160T, Vivado 2024.2) meets timing at 57.23 MHz: setup 0.622 ns, hold 0.008 ns; [SS_SCOPE.md](SS_SCOPE.md#fit-checkpoints) |
 
 ## Decisions marked VERIFY
 
@@ -165,3 +234,15 @@ Only a working Saturn can settle these. Each step adds its own.
 - **O. A delta that changes from line to line:** each line adds its own. The manual gives the formula only for a constant one.
 - **P. Data in a bank of another kind** is not read, says the manual; the dot is transparent here.
 - **Q. Screen over process 1 with a bitmap** is prohibited; it repeats the bitmap here, as process 0.
+- **R. A coefficient a dot or a line:** the manual names both but no switch between them. Here it is a dot's when some bank, or
+  colour RAM, is set for coefficients.
+- **S. A coefficient that is not in a bank for it** is not read, says the manual; the dot is transparent here.
+- **T. The coefficient's address** steps on from KAst and the offset register as one number, so it can cross into the next
+  VRAM bank. In colour RAM with two-word data only nine of the ten bits have an effect.
+- **U. The line colour bits of a coefficient** belong to the line colour screen as a whole, whichever screen is on top.
+- **V. RBG1 with a parameter mode other than 0** is prohibited; the mode still acts on RBG0 here, and RBG1 keeps B.
+- **W. The rotated planes in double density** also have a line of their own for each line of the frame, by the general rule of 2.2;
+  chapter 6 does not mention interlace. Mosaic, which works only across on them, does not change that.
+- **X. The rotation parameter window in high resolution** is looked up at the first of a rotated dot's two places.
+- **Y. Mosaic in high resolution** counts the plane's own dots: the narrow ones of NBG0-NBG3, the wide ones of RBG0 and RBG1.
+- **Z. The odd field comes first** after interlace is switched on, and is the one with 263 lines.

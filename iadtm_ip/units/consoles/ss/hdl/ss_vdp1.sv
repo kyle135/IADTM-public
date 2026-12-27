@@ -89,8 +89,12 @@ module ss_vdp1
     input  wire           i_vberase,            // VDP2: one line into V-blank (one clock)
     input  wire           i_spr_load,           // VDP2: fetch this line (one clock)
     input  wire  [8:0]    i_spr_line,
+    input  wire           i_spr_turn,           // VDP2: the rotated line starts (one clock)
+    input  wire  [1:0][19:0] i_spr_beg,         // with its first X, Y, a sign and 10.9
+    input  wire  [1:0][11:0] i_spr_stp,         // and their steps, a sign and 2.9
     input  wire           i_spr_half,           // VDP2: dot i_spr_x of the line buffer's
-    input  wire  [8:0]    i_spr_x,              // half i_spr_half,
+    input  wire  [9:0]    i_spr_x,              // half i_spr_half, in half dots,
+    input  wire           i_spr_fine,           // VDP2 is in high resolution
     output logic [15:0]   o_spr_dat,            // two clocks later
     output logic          o_spr_b8,             // 8 bits a dot
     //------------------------------------------//---------------------------------------
@@ -228,16 +232,35 @@ module ss_vdp1
         .o_rvalid     ( c_rvalid     ),
         .o_rlast      ( w_rlast      ),
         .o_rdat       ( w_rdat       ),
-        .o_mem_req    ( o_mem_req    ),
+        .o_mem_req    ( w_m_req      ),
         .o_mem_we     ( o_mem_we     ),
         .o_mem_adr    ( o_mem_adr    ),
         .o_mem_len    ( o_mem_len    ),
         .o_mem_wdat   ( o_mem_wdat   ),
         .o_mem_wstrb  ( o_mem_wstrb  ),
-        .i_mem_gnt    ( i_mem_gnt    ),
+        .i_mem_gnt    ( w_m_gnt      ),
         .i_mem_rvalid ( i_mem_rvalid ),
         .i_mem_rlast  ( i_mem_rlast  ),
         .i_mem_rdat   ( i_mem_rdat   ));
+
+    // The framebuffers' copy in block RAM follows every write to them
+    logic        w_m_req, w_f_hold;
+    logic [18:3] w_f_adr;
+    logic [63:0] w_f_dat;
+    wire         w_m_fb  = o_mem_we && o_mem_adr[19];
+    wire         w_m_gnt = i_mem_gnt && o_mem_req;
+    assign o_mem_req = w_m_req && !(w_m_fb && w_f_hold);
+    ss_vdp1_fbram u_fbram
+    (   .i_clk    ( i_clk           ),
+        .i_rst_n  ( i_mem_rst_n     ),
+        .i_we     ( w_m_gnt && w_m_fb ),
+        .i_adr    ( o_mem_adr[18:3] ),
+        .i_len    ( o_mem_len       ),
+        .i_wdat   ( o_mem_wdat      ),
+        .i_wstrb  ( o_mem_wstrb     ),
+        .o_hold   ( w_f_hold        ),
+        .i_radr   ( w_f_adr         ),
+        .o_rdat   ( w_f_dat         ));
 
     // The framebuffer on display, a line ahead, for VDP2
     ss_vdp1_disp u_disp
@@ -248,8 +271,14 @@ module ss_vdp1
         .i_buf    ( !r_dbuf        ),
         .i_tvm    ( r_tvmr[2:0]    ),
         .o_busy   ( w_disp_busy    ),
+        .i_turn   ( i_spr_turn     ),
+        .i_beg    ( i_spr_beg      ),
+        .i_stp    ( i_spr_stp      ),
+        .o_f_adr  ( w_f_adr        ),
+        .i_f_dat  ( w_f_dat        ),
         .i_half   ( i_spr_half     ),
         .i_x      ( i_spr_x        ),
+        .i_fine   ( i_spr_fine     ),
         .o_dat    ( o_spr_dat      ),
         .o_b8     ( o_spr_b8       ),
         .o_req    ( c_req[0]       ),

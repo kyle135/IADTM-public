@@ -7,12 +7,12 @@ ZedBoard, up to Gate 9's pads, is in [SS_ZEDBOARD.md](doc/SS_ZEDBOARD.md).
 
 | Field | Value |
 | --- | --- |
-| Status | **Simulation Verified** on this board; it has not run on it yet. On the ZedBoard the US BIOS ran with its picture, sound and pads (2026-12-26). There is no disc yet (Gate 8) |
+| Status | **Simulation Verified** on this board; it has not run on it yet. On the ZedBoard the US BIOS ran with its picture, sound and pads (2026-12-26). There is no disc yet (Gate 10) |
 | FPGA | Kintex-7 `XC7K325T-1FFG676C` |
 | Top level | [`hdl/ss_qk7_top.sv`](hdl/ss_qk7_top.sv) around [`hdl/ss_qk7_core.sv`](hdl/ss_qk7_core.sv) (`ss`, its memory masters, the clock enables, the pads); image `IMAGE=ss` of the [board's Makefile](../Makefile) |
 | Constraints | [`ss_qk7.xdc`](ss_qk7.xdc) (two-clock paths inside each SH-2, D7), with the board's [`console.xdc`](../console.xdc), [`console_scaler.xdc`](../console_scaler.xdc) and [`ddr3_port.xdc`](../ddr3_port.xdc) |
 | Clocks | 57.2327 MHz for the console and its three memory ports, as on the ZedBoard. In the 320 mode the system clock's enable comes 427 times in 910 clocks: 26.855 MHz, 0.03 % above the Saturn's, so that a line is exactly 3,640 clocks, which DVI needs |
-| Resources and timing | Trial build for the XC7K160T (Vivado 2024.2, 2026-12-27, with Gate 7's console): worst setup slack 0.988 ns, hold 0.054 ns; 59,514 LUTs, 28,207 registers, 139 block RAMs, 30 DSPs. Not yet built for the XC7K325T ([why](../README.md#vivado)) |
+| Resources and timing | Trial build for the XC7K160T (Vivado 2024.2, 2026-12-27, with Gate 8's console): worst setup slack 0.622 ns, hold 0.008 ns; 66,548 LUTs, 33,413 registers, 267 block RAMs, 38 DSPs. Not yet built for the XC7K325T ([why](../README.md#vivado)) |
 
 ## Build and run
 
@@ -29,7 +29,7 @@ make load SS_BIOS=<bios>        # the same over JTAG into the running image, no 
 make read                       # the SH-2s' PCs, the status, the clock's rate, the test's results
 ```
 
-Without `SS_BIOS` the "BIOS" is a test program, `SS_TEST=dual` (default), `scu`, `devregs`, `vdp1`, `vdp2`, `pad` or
+Without `SS_BIOS` the "BIOS" is a test program, `SS_TEST=dual` (default), `scu`, `devregs`, `vdp1`, `vdp2`, `vdp1b`, `vdp2b` (Gate 8), `pad` or
 `tone`: the [Makefile](Makefile)'s header says what each does. `make read SS_TEST=...` knows their results. A BIOS is the
 user's own and is never stored in the repository; `build/` is not committed.
 
@@ -73,7 +73,8 @@ user's own and is never stored in the repository; `build/` is not committed.
 1. Gates 1 to 4 of the [board](../README.md#gates) first. Modules as above, all plugged in with the power off.
 2. No card. `make -C .. program IMAGE=ss`: D3 blinks, D2 off. `make load`, then `make read`: SDONE 2, both status words
    right, no memory error.
-3. `make load SS_TEST=vdp2`, `make read SS_TEST=vdp2`: the four pictures' CRCs. The same with `vdp1`.
+3. `make load SS_TEST=vdp2`, `make read SS_TEST=vdp2`: the four pictures' CRCs. The same with `vdp1`, then Gate 8's
+   `vdp2b` (six pictures) and `vdp1b` (four); 640 and 704 dots on the monitor are untested.
 4. `SS_TEST=pad` with a controller in J12, `SS_TEST=tone` with the DAC on JP5.
 5. A card with the BIOS: power on and program. Its start-up picture and chime, then the language screen; the pad moves in it.
 6. SW2 several times: the same start each time.

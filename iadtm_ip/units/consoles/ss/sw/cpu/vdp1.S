@@ -302,12 +302,14 @@ fault:
 .endm
 
         .balign 4
+#ifndef MORE_PICTURES                   /* vdp1b.S has its own */
 pictures:
         .long   fill1, copy1, v2regs1, v1regs1, 0x80000000
         .long   fill2, copy2, v2regs2, v1regs2, 0x80000000
         .long   fill3, copy3, v2regs3, v1regs3, 0x80000000
         .long   fill4, copy4, v2regs4, v1regs4, 0x80000000
         .long   0
+#endif
 
 /* Colour RAM mode 1, 2,048 colours: two entries a longword. The back screen's colour is
    the word at VRAM H'0 (BKTA = 0). VDP1's VRAM: the table at 0, characters from H'10000,

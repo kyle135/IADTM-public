@@ -17,8 +17,10 @@ and zoom; step 5 adds line scroll, colour calculation and colour offset; step 6 
 adds the sprite layer from random framebuffers in 16 and 8 bits; step 7 (Gate 8 step 1) adds
 the windows and shadows, step 8 (step 2) mosaic, vertical cell scroll and the special functions,
 step 9 (step 3) the line colour screen, extended colour calculation and the blur, step 10 (step 4)
-the rotated plane RBG0. --state adds a saved state (not kept here: one made with a BIOS is not ours to store). Prints what the
-random scenes covered.
+the rotated plane RBG0, step 11 (step 5) its coefficient tables and parameter modes, and RBG1.
+step 12 (step 6) high resolution and interlace, step 13 VDP1's rotated framebuffer. --state adds
+a saved state (not kept here: one made with a BIOS is not ours to store). Prints what the random
+scenes covered.
 """
 
 import argparse
@@ -50,11 +52,17 @@ ROTATES = [0x2E, 0x38, 0x3E, 0xB0, 0xB2, 0xB2, 0xB2, 0xB8, 0xBA, 0xFC, 0x10C] + 
 SPECIALS = [0x22, 0x24, 0x26, 0xEA, 0xEE]
 
 
-def step_of(st, fb=None):
+def step_of(st, fb=None, tvm=0):
     """The plan's step whose RTL is needed to draw the state; 99 if a later gate's."""
     r = st.r
-    if any("later gate" in x or "mode 3" in x for x in V.rules(st)):
+    if any("exclusive" in x or "mode 3" in x for x in V.rules(st)):
         return 99
+    if tvm in (2, 3):                                       # VDP1's framebuffer, rotated
+        return 13
+    if r(V.TVMD) & 0xC2:
+        return 12
+    if r(V.BGON) & 0x10 and (r(V.BGON) & 0x20 or r(V.RPMD) & 2 or r(V.KTCTL) & 0x101):
+        return 11
     if r(V.BGON) & 0x10 or r(V.CCCTL) & 0x7000 == 0x1000 and r(V.CCCTL) >> 15:
         return 10
     if r(V.CCCTL) & 0x8420 or r(V.LNCLEN):
@@ -80,21 +88,21 @@ def step_of(st, fb=None):
 def legal(st):
     """Within what the manual allows, apart from the cycle patterns."""
     bad = ("X step over", "too many colours", "2 x 2 page planes", "prohibited",
-           "special function mode", "line window with", "sprite window with")
+           "special function mode", "line window with", "sprite window with", "exclusive")
     return not any(b in x for x in V.rules(st) for b in bad)
 
 
 def hand_made():
-    """Every state that vdp2_ref_test.py draws, as (state, framebuffer or None, TVM)."""
+    """Every state that vdp2_ref_test.py draws, as (state, framebuffer or None, TVM, even field)."""
     got = []
     for name, at in (("render", 2), ("render_line", 3)):
         def spy(st, *a, _f=getattr(V, name), _at=at, **k):
             spr = k.get("sprites", a[_at - 1] if len(a) >= _at else None)
+            even = k.get("even", st.even)
             if spr is None:
-                got.append((st.pack(), None, 0))
+                got.append((st.pack(), None, 0, even))
             else:
-                got.append((st.pack(), bytes(spr.fb).ljust(0x40000, b"\0"),
-                            3 if spr.stride == 512 else spr.eight))
+                got.append((st.pack(), bytes(spr.fb).ljust(0x40000, b"\0"), spr.tvm, even))
             return _f(st, *a, **k)
         setattr(V, name, spy)
     with contextlib.redirect_stdout(io.StringIO()), contextlib.suppress(SystemExit):
@@ -113,7 +121,7 @@ def line_tables(st, g, zoom):
             st.w(V.LSTA + 4 * n, a >> 17), st.w(V.LSTA + 4 * n + 2, a >> 1 & 0xFFFE)
             kinds = [k for k in range(3) if use >> k & 1]
             x, y = g.randrange(1 << 19), g.randrange(1 << 19)
-            for k in range(240 * len(kinds)):
+            for k in range((480 if V.double(st) else 240) * len(kinds)):
                 if kinds[k % len(kinds)] == 2:
                     d = g.randint(1, {0: 256, 1: 512, 2: 1024}[zoom[n]])
                 else:
@@ -134,9 +142,9 @@ def colour_reg(g, a, sprites=False, images=False):
     return d
 
 
-def sprite_layer(st, g, bits=False):
+def sprite_layer(st, g, bits=False, turned=False):
     """A random framebuffer on display and the sprite layer's registers (chapter 9)."""
-    tvm = g.choice((0, 0, 1, 3, 4))
+    tvm = g.choice((2, 2, 3) if turned else (0, 0, 1, 4))
     eight, stride = tvm & 1, 512 if tvm == 3 else 1024
     fb = bytearray(0x40000)
     w, h = V.size(st)
@@ -254,10 +262,10 @@ def parameters(st, g, a, far):
         st.vram[a + ofs & V.VMASK], st.vram[a + ofs + 1 & V.VMASK] = d >> 8, d & 255
 
 
-def rotation_reg(g, a):
+def rotation_reg(g, a, step=10):
     """A value for one of the ROTATES registers."""
     d = g.randrange(65536)
-    if a == V.RPMD:                                         # modes 2 and 3 are step 5's
+    if a == V.RPMD and step < 11:                           # modes 2 and 3 are step 5's
         d &= 0xFFFD
     if a == V.PRINA + 4:
         d = d & 0xFFF8 | g.choice((1, 3, 5, 7, 7, 0))
@@ -312,6 +320,79 @@ def rotation_layer(st, g):
         parameters(st, g, V.table_adr(st) + 0x80 * s & V.VMASK, 100 if over[s] & 2 else 2500)
 
 
+def coefficient_layer(st, g):
+    """Coefficient tables, parameter modes 2 and 3 with their window, and RBG1."""
+    mode = g.choice((0, 0, 1, 2, 2, 3, 3))
+    one = g.random() < 0.3
+    if one:                                                 # RBG1: names in B1, characters in B0
+        mode = 0 if g.random() < 0.9 else mode
+        st.w(V.BGON, st.r(V.BGON) | 0x20)
+        two = not st.r(V.PNCN) >> 15
+        st.w(V.CHCTLA, st.r(V.CHCTLA) & 0xFF8E | g.choice((0, 0, 1, 1, 2, 3, 4)) << 4 | g.randrange(2))
+        page = (0x4000 if two else 0x2000) >> 2 * (st.r(V.CHCTLA) & 1)
+        first = 0x60000 // page
+        st.w(V.MPOFR, st.r(V.MPOFR) & 7 | (first >> 6 & 7) << 4)
+        for a in range(V.MPR + 16, V.MPR + 32, 2):
+            st.w(a, sum((first + g.randrange(0x20000 // page) & 63) << k for k in (0, 8)))
+        if two:
+            for a in range(0x60000, 0x80000, 4):
+                st.vram[a + 2] = 0x20 | g.randrange(16)
+        else:
+            st.w(V.PNCN, st.r(V.PNCN) & 0xFFE0 | 8 | g.randrange(4))
+        if g.random() < 0.7:                                # RBG0 as a bitmap in A0 or A1
+            st.w(V.CHCTLB, st.r(V.CHCTLB) & 0x6FFF | 0x200)
+            b = g.randrange(2)
+            st.w(V.RAMCTL, st.r(V.RAMCTL) & 0xFC00 | 0x300 | 3 << 2 * b | 1 << 2 * (1 - b))
+            st.w(V.MPOFR, st.r(V.MPOFR) & 0x70 | b)
+            st.w(V.PLSZ, st.r(V.PLSZ) & 0xF7FF)
+        modes = 0 if V.Plane(st, 0).colors > 2 else g.randrange(3)
+        st.w(V.SFPRMD, st.r(V.SFPRMD) & 0xFFFC | modes), st.w(V.SFCCMD, st.r(V.SFCCMD) & 0xFFFC | modes)
+        st.w(V.PRINA, st.r(V.PRINA) & 0xFFF8 | g.choice((1, 4, 7, 7)))
+    st.w(V.RPMD, mode)
+    ctl = g.randrange(65536) & 0x1E1E | g.choice((1, 0x101, 0x101, 0x100))
+    ctl |= 1 if mode == 2 else 0
+    st.w(V.KTCTL, ctl)
+    if not one and g.random() < 0.7:                        # a bank for coefficients
+        use = [st.r(V.RAMCTL) >> 2 * b & 3 for b in range(4)]
+        free = [b for b in range(4) if use[b] == 0]
+        if free and st.r(V.RAMCTL) >> 8 & 3 == 3:
+            st.w(V.RAMCTL, st.r(V.RAMCTL) | 1 << 2 * g.choice(free))
+    if g.random() < 0.2:                                    # or colour RAM, with its mode 1
+        use = sum((3 if u == 3 else 2 if u == 2 else 0) << 2 * b for b, u in
+                  enumerate(st.r(V.RAMCTL) >> 2 * b & 3 for b in range(4)))
+        st.w(V.RAMCTL, 0x9000 | st.r(V.RAMCTL) & 0x300 | use)
+    banks = [b for b in range(4) if V.rotation_bank(st, b) == 1] or list(range(4))
+    ofs = 0
+    for s in range(2):
+        short, place = ctl >> 8 * s + 1 & 1, ctl >> 8 * s + 2 & 3 == 3
+        size, b = (2 if short else 4), g.choice(banks)
+        at = b * 0x20000 + g.randrange(0x4000) * 4 if g.random() < 0.9 else g.randrange(0x20000) * 4
+        top = at // (0x20000 if short else 0x40000)
+        ofs |= (top | g.choice((0, 4))) << 8 * s
+        start = at - top * (0x20000 if short else 0x40000)
+        near, wild = g.uniform(-1.5, 1.5), g.random() < 0.15
+        for k in range(0 if wild else 4000):                # values that drift, now and then a top bit
+            near = max(-3, min(3, near + g.uniform(-0.02, 0.02)))
+            d = int(near * (60 if place else 1) * (1 << ((2 if place else 10) if short else 8 if place else 16)))
+            t = g.random() < 0.2 if k % 16 == 0 else t
+            a = at + size * k & V.VMASK
+            word = (d & 0x7FFF | t << 15) if short else (d & 0xFFFFFF | t << 31 | g.randrange(128) << 24)
+            st.vram[a:a + size] = word.to_bytes(size, "big")
+            if st.r(V.RAMCTL) >> 15 and k < 2048 // size:
+                st.cram[0x800 + size * k:0x800 + size * k + size] = word.to_bytes(size, "big")
+        table = V.table_adr(st) + 0x80 * s
+        for o, v in ((0x54, start // size), (0x58, g.choice((0, 0, 1, 4, g.uniform(-9, 9)))),
+                     (0x5C, g.choice((0, 0.5, 1, 1, g.uniform(-3, 3))))):
+            for i, x in enumerate((round(v * 65536) & 0xFFFFFFFF).to_bytes(4, "big")):
+                st.vram[table + o + i & V.VMASK] = x
+    st.w(V.KTAOF, ofs)
+    if mode == 3:                                           # mostly a window that has both sides
+        d = window_reg(g, V.WCTLD) & 0xFF
+        st.w(V.WCTLD, st.r(V.WCTLD) & 0xFF00 | g.choice((d, 0x02, 0x08, 0x0A, 0x22)))
+    if g.random() < 0.5:
+        st.w(V.LNCLEN, 0x3F), st.w(V.CCCTL, st.r(V.CCCTL) & 0x7FFF | 0x7F)
+
+
 def random_state(seed, step):
     """A random state the manual allows (two line tables may overlap: then try again)."""
     while True:
@@ -330,6 +411,8 @@ def one_state(seed, step):
         if g.random() < 0.25:
             st.vram[a:a + 32] = bytes(32)
     st.w(V.TVMD, 0x8000 | g.choice((0, 0, 0x100)) | g.choice((0, 1)) | g.choice((0, 0x10)))
+    if step >= 12:
+        st.w(V.TVMD, st.r(V.TVMD) | g.choice((0, 2, 2)) | g.choice((0, 0, 0x80, 0xC0, 0xC0)))
     st.w(V.RAMCTL, g.randrange(3) << 12 | g.randrange(4) << 8)
     st.w(V.BGON, g.choice((15, 15, 15, g.randrange(16))) | (g.randrange(16) << 8 if g.random() < .3 else 0))
     a = [g.randrange(2) << 4 | g.randrange(2) for _ in range(2)]
@@ -378,12 +461,17 @@ def one_state(seed, step):
         wants = [(n + 4 * k, r[k]) for n, r in wants for k in (0, 1) if r[k]]
         g.shuffle(wants)
         for cmd, count in wants:
-            if len(slots) + count <= 8:
+            if len(slots) + count <= (4 if V.fine(st) else 8):
                 slots += [cmd] * count
         while len(slots) < 8:
             slots.append(g.choice((0xE, 0xF, g.randrange(16))))
         if g.random() < 0.8:
-            g.shuffle(slots)
+            if V.fine(st):                                  # only T0-T3 count
+                front = slots[:4]
+                g.shuffle(front)
+                slots[:4] = front
+            else:
+                g.shuffle(slots)
         if cells and (vcsta >> 16 == b and (step < 10 or g.random() < 0.8) or g.random() < 0.3):    # its reads in the first slots
             first = [0xC] * (cells & 1) + [0xD] * (cells >> 8)
             used = [s for s in slots if s < 8][:8 - len(first)]
@@ -415,6 +503,8 @@ def one_state(seed, step):
         st.w(V.VCSTA, vcsta >> 16), st.w(V.VCSTA + 2, vcsta & 0xFFFF)
     if step >= 10 and g.random() < 0.8:
         rotation_layer(st, g)
+        if step >= 11 and g.random() < 0.85:
+            coefficient_layer(st, g)
     if g.random() < 0.35:
         for _ in range(g.randint(1, 40)):
             a = g.choice(SCROLLS if g.random() < 0.6 else OTHERS + (COLOURS if step >= 5 else []))
@@ -425,7 +515,9 @@ def one_state(seed, step):
             if step >= 10 and g.random() < 0.3:
                 a = g.choice(ROTATES)
             if a in ROTATES:
-                d = rotation_reg(g, a)
+                d = rotation_reg(g, a, step)
+                if st.r(V.BGON) & 0x20 and a == V.RPMD:
+                    d &= 0xFFFC
             elif a in IMAGES:
                 d = g.randrange(65536)
             elif a in SPECIALS:
@@ -436,30 +528,36 @@ def one_state(seed, step):
                 d = colour_reg(g, a, step >= 6, step >= 9)
             if a == 0x20:
                 d &= 0x1F1F if step >= 10 else 0x0F0F
+                d |= st.r(V.BGON) & 0x20 and 0x30
             st.writes.append((g.randint(1, V.size(st)[1] - 1), a, d))
         st.writes.sort(key=lambda w: w[0])
         # a plane switched on later must still be one that the settings allow
-    spr = sprite_layer(st, g, step >= 7) if step >= 6 and g.random() < 0.8 else (None, -1)
+    turned = step >= 13 and g.random() < 0.8                # VDP1's framebuffer, rotated
+    spr = sprite_layer(st, g, step >= 7, turned) if step >= 6 and g.random() < 0.8 else (None, -1)
+    if spr[1] in (2, 3) and g.random() < 0.8:               # by a table that shows some of it
+        if not st.r(V.BGON) & 0x10:
+            a = g.randrange(0x40000) & ~0x7F
+            st.w(V.RPTAU, a >> 16), st.w(V.RPTAU + 2, a & 0xFFFF)
+        parameters(st, g, V.table_adr(st), 100)
     return st, spr
 
 
-def rotated(st, v):
-    """Every 8th dot of RBG0 on line v, for the coverage."""
-    p = V.Rotation(st, st.r(V.RPMD) & 1)
+def rbg_dots(st, v):
+    """RBG0's and RBG1's dots on line v, for the coverage; the windows are taken as empty."""
     V.rotation_start(st, v)
-    ((x, dx, xp), (y, dy, yp)), (kx, ky) = p.line(v)
-    return [p.look(kx * (x + h * dx) + (xp << 16) >> 36, ky * (y + h * dy) + (yp << 16) >> 36, True)
-            for h in range(0, 320, 8)]
+    first, second, _ = V.rotated(st, v, 320, True, lambda h: h & 32 > 0)
+    return first or [], second or []
 
 
 def draw(job):
     """Write one scene; returns its list line and what it covered."""
     folder, k, data, seed, step = job
     if data is not None:
-        st, (fb, tvm) = V.State(data[0]), data[1:]
+        st, (fb, tvm, even) = V.State(data[0]), data[1:]
     else:
         st, (fb, tvm) = random_state(seed, step)
-    w, h, pic = V.render(st, sprites=V.Sprites(fb, tvm) if fb is not None else None)
+        even = seed & 1 and st.r(V.TVMD) >> 7 & 1
+    w, h, pic = V.render(st, sprites=V.Sprites(fb, tvm) if fb is not None else None, even=even)
     name = f"{k:04d}"
     if fb is None:
         tvm = -1
@@ -475,7 +573,11 @@ def draw(job):
         cyc = [V.slots(st, b) for b in range(4)]
         planes = [V.Plane(st, n) for n in range(4)]
         show = V.displayed(st, planes)
-        if not st.r(V.TVMD) >> 15:
+        mode = st.r(V.TVMD)
+        if step >= 12:
+            seen.append(f"{w} dots, " + ("not interlaced" if not mode & 0x80 else
+                                         ("double" if mode & 0x40 else "single") + f" density, {'even' if even else 'odd'} field"))
+        if not mode >> 15:
             show = [False] * 4
             seen.append("display off, back screen shown")
         for p in planes:
@@ -513,11 +615,20 @@ def draw(job):
             seen += ["RBG0 " + (f"bitmap 512x{rbg.bmh}" if rbg.bitmap else
                                 f"cells {1 + rbg.big}x{1 + rbg.big}, {2 - rbg.one_word} words, pages {rbg.pages}"),
                      f"RBG0 {V.BPP[rbg.colors] if rbg.colors != 2 else 11} bits", f"RBG0 over process {rbg.over}",
-                     f"RBG0 parameter {'AB'[rbg.s]}"]
+                     f"RBG0 parameter mode {st.r(V.RPMD) & 3}"]
             at = V.State(st.pack())
-            dots = [c for v in range(0, h, 40) for c in rotated(at, v)]
-            share = sum(c is not None for c in dots) / len(dots)
-            seen.append("RBG0 shows " + ("nothing" if not share else "little" if share < .3 else "much"))
+            dots = [rbg_dots(at, v) for v in range(0, h, 60)]
+            for k in range(1 + V.both(st)):
+                row = [c for d in dots for c in d[k]]
+                share = sum(c is not None for c in row) / max(1, len(row))
+                seen.append(f"RBG{k} shows " + ("nothing" if not share else "little" if share < .3 else "much"))
+            ctl = st.r(V.KTCTL)
+            for s in range(2):
+                if ctl >> 8 * s & 1:
+                    where = ("colour RAM" if st.r(V.RAMCTL) >> 15 else "a bank" if any(
+                        V.rotation_bank(st, b) == 1 for b in range(4)) else "a line")
+                    seen += [f"coefficients {'AB'[s]}: mode {ctl >> 8 * s + 2 & 3}, {2 - (ctl >> 8 * s + 1 & 1)} words",
+                             f"coefficients from {where}"]
         if step >= 9:
             cc, mode = st.r(V.CCCTL), st.r(V.RAMCTL) >> 12 & 3
             if V.blur_screen(st) is not None:
@@ -548,14 +659,14 @@ def draw(job):
                 what = collections.Counter()
                 for y in range(0, h, 5):
                     for x in range(0, w, 5):
-                        d = spr.shadow(st, x, y)
+                        d = spr.shadow(st, *spr.at(st, x, y))
                         if d:
                             what["sprite" if d == "sprite" else "normal or transparent"] += 1
                 seen += [f"shadow: {k}" for k in what]
-                if any(spr.window(st, x, y) for y in range(0, h, 5) for x in range(0, w, 5)):
+                if any(spr.window(st, *spr.at(st, x, y)) for y in range(0, h, 5) for x in range(0, w, 5)):
                     seen.append("sprite window")
         seen.append("rewritten between lines" if st.writes else "fixed registers")
-    return f"{w} {h} {len(st.writes)} {name} {tvm}", seen
+    return f"{w} {h} {len(st.writes)} {name} {tvm} {int(even)}", seen
 
 
 def main():
@@ -571,11 +682,11 @@ def main():
     args = ap.parse_args()
     os.makedirs(args.folder, exist_ok=True)
     hand = [] if args.no_hand else [d for d in hand_made()
-            if (step_of(V.State(d[0]), d[1]) == args.only_step if args.only_step else
-                step_of(V.State(d[0]), d[1]) <= args.step) and legal(V.State(d[0]))]
+            if (step_of(V.State(d[0]), *d[1:3]) == args.only_step if args.only_step else
+                step_of(V.State(d[0]), *d[1:3]) <= args.step) and legal(V.State(d[0]))]
     for path in args.state:
         with open(path, "rb") as f:
-            hand.append((f.read(), None, 0))
+            hand.append((f.read(), None, 0, 0))
     jobs = [(args.folder, k, d, 0, 0) for k, d in enumerate(hand)]
     jobs += [(args.folder, len(hand) + k, None, args.seed * 100000 + k, args.step)
              for k in range(args.random)]
