@@ -7,7 +7,7 @@
 //  Module:      hp_probe_top
 //  Description:
 //      Latency image for the memory port (IMAGE=probe): qk7_ddr3_hp with the Saturn's
-//      latency probe (zedboard_xc7z020/ss/hdl/ss_hp0_probe.sv, unchanged) on each of its
+//      latency probe (ss/hdl/ss_hp0_probe.sv, as on the ZedBoard) on each of its
 //      two ports, at 57.14 MHz, so the numbers stand beside the ZedBoard's (247 ns to a
 //      read's first beat at 57.23 MHz). Each probe does 256 single writes, single reads
 //      and two-beat reads, one at a time, and checks the data.
