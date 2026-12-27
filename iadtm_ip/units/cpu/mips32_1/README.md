@@ -2560,13 +2560,16 @@ from a detailed route have 0.18. `asic_top` at `b04fb6e6`, typical, with a power
 |--------|-----------------------------------|----------------------------------|-----------------|
 | Repaired with the library's values | 9.51 ns | 12.99 ns | 12.40 ns |
 | Placed and repaired again with fitted values (times 0.92 after the route) | not run | 10.03 ns | 10.16 ns |
-| The same with long wires led around the memories, and 15 gates enlarged on the extracted wires | not run | 10.02 ns (before the 15 gates) | **9.96 ns** |
+| The same with long wires led around the memories, and 15 gates enlarged on the extracted wires | not run | 10.02 ns (before the 15 gates) | 9.96 ns |
+| That layout without the address decode in the cores' data `HREADY` (`DATA_IDLE_READY`), 2 more gates enlarged | not run | not run | **9.70 ns** |
 
-- **The last layout meets 10 ns typical, with 0.04 ns to spare.** The slow corner takes 19.2 ns, cache reads
-  9.0 ns typical and 16.2 slow, and hold is met at three corners. The power grid is
-  connected and every net has its wires.
-- **The detailed route has no rule violations left.** 79 nets still break the antenna rule, from
-  1,507 before 2,418 protection diodes went in.
+- **The last layout meets 10 ns typical, with 0.30 ns to spare** (0.04 before `DATA_IDLE_READY`, 2026-12-27). The slow corner
+  takes 19.2 ns, cache reads 9.0 ns typical and 16.2 slow, and hold is met at three corners. The power grid is connected.
+- **The detailed route has no rule violations left, and no net breaks the antenna rule any more** (2,532
+  protection diodes added to the routed chip; 1,507 nets before the first). Every signal pin is joined to its wire.
+- **One path held the margin at 0.04 ns.** A store's address went from core 0 through the D-cache and the arbiter to the
+  interrupt registers' address decode, whose result went into `HREADY`, back to the core. The chip never needs that
+  decode there (`mips32_1x4` README, `DATA_IDLE_READY`). Larger gates and buffers on that path had gained nothing.
 - **The second layout could not be finished:** its route stuck at about 1,200 violations, most of them on 17 wires that
   crossed the data cache memories. Their write pins face the die edge; buffers at both ends of each such wire now
   lead it through the gap beside the memory.
