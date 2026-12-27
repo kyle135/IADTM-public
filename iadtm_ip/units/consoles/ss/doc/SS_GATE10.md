@@ -1,7 +1,7 @@
 # Saturn Gate 10: CD block and discs from the SD card
 
 `FEAT-082`, Gate 10 of [`SS_GATES.md`](SS_GATES.md#gate-10). Author: Kyle D. Gilsdorf.
-**Status (2026-12-27): plan proposed, steps 1 and 2 done in simulation. Decision A below is the user's; steps 1-4 don't depend on it.**
+**Status (2026-12-27): plan proposed, steps 1 and 2 done in simulation, step 3 on the host. Decision A below is the user's; steps 1-4 don't depend on it.**
 
 Today [`ss_cdblock`](../hdl/ss_cdblock.sv) answers as a drive without a disc. This gate replaces it with our own CD block:
 firmware on `mips32_1` (decisions D2 and D4 of [`SS_SCOPE.md`](SS_SCOPE.md#3-decisions)), with sector movement, the
@@ -97,6 +97,40 @@ Alone, for the XC7K160T, the two take 868 LUTs, 395 registers and no block RAM (
 
 **Open:** neither is in the board's image yet. They go in with step 4, when something asks for sectors. Writing sectors from
 the console into the buffer comes with the host interface (step 5).
+
+### Step 3: the CD block's logic
+
+**Done on the host (2026-12-27).** [`sw/cdblock/cdb.c`](../sw/cdblock/cdb.c) has a function for each of the manuals' (its
+interface is [`cdb.h`](../sw/cdblock/cdb.h)), without the packing in CR1-CR4 (step 5) and the file commands (step 6). It
+reaches the hardware through five calls that match step 2's sector buffer. A copied sector shares its slot, so no sector is
+ever copied in the DDR3. For `mips32_1` it compiles to 10.6 KB of code and 4.2 KB of data; it has not run there yet.
+
+The model [`sw/tools/cdb_ref.py`](../sw/tools/cdb_ref.py) is written from the manuals with plain lists, without slots or
+reading ahead. Both have the same author, so a rule misread the same way twice would not show; the cases by hand state what
+the manuals say.
+
+`make cdblock_test` (about a minute) compares every answer and the whole visible state after every command:
+
+- 13 cases by hand, 141 checks: the lid and no disc, TOC, play ranges, repeat, positions and their exceptions, audio, standby, a
+  full buffer, retries, filters, the buffer commands, soft reset, scan.
+- 2,000 random sequences, 3.1 million commands on three made-up discs; also 3,000 others. Every drive state and every
+  interrupt cause used here comes up. After each command the slots are counted: each is held as often as it is used.
+- 30 planted faults are all caught; one was missed until the case by hand for it was added.
+
+The random runs found one fault that the C and the model shared: a put that reserved the last room while the drive was
+playing let one more sector in. The drive now pauses with BFUL and reads that sector again when there is room.
+
+**Ours, where the manuals leave it open** (marked VERIFY in `cdb.c`, for a console):
+
+- One transfer at a time; a second is answered WAIT.
+- A sector deleted while it is being transferred keeps its room until the transfer ends.
+- A new connection to a filter's input ends the old one.
+- A soft reset pauses a drive that is playing, seeking or scanning.
+- PSEC and PFRAME in the TOC are 0. Sectors written with 2,336 bytes count as mode 2.
+- Not from the manuals: a seek takes 10 subcode periods, and a scan moves 12 frames a period.
+
+**Not in it yet:** the mode 2 subheader option and the ECC count of the initialise command are kept or ignored without
+effect, and the R-W subcode is not read. Scan makes no sound.
 
 Expected size on the XC7K325T: `mips32_1` 8,912 LUTs, the RTL around it 1,000-2,000, against 137,000 LUTs and 178 block
 RAMs that Gate 8 leaves free.

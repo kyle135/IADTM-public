@@ -1,0 +1,388 @@
+#!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
+"""Check the Saturn CD block's logic, cdblock/cdb.c (Saturn Gate 10 step 3).
+
+usage: cdb_test.py HOST [--runs N] [--steps N] [--seed N] [--jobs N]
+
+HOST is cdblock/cdb_host.c compiled. Two kinds of runs, both sent to the C and to the model
+(cdb_ref.py), whose answers and whole visible state must be the same after every command:
+  - cases by hand, with what ST-38-R1 and ST-162 say must come out
+  - random command sequences
+"""
+import argparse, collections, concurrent.futures, os, random, subprocess, sys
+import cdb_ref as R
+from cdb_ref import *
+
+DISCS = [
+    # Data, then audio with pauses and indexes
+    Disc([(1, 0x41, {1: 150}), (2, 0x01, {0: 500, 1: 530, 2: 560, 3: 575}), (3, 0x01, {1: 600}),
+          (4, 0x01, {0: 640, 1: 645, 2: 660})], 700),
+    # Audio only, first track 3
+    Disc([(3, 0x01, {1: 150, 2: 170}), (4, 0x01, {0: 200, 1: 210})], 260),
+    # One data track
+    Disc([(1, 0x41, {1: 150})], 800),
+]
+
+
+def disc_line(d):
+    tr = [c << 24 | i[1] - 150 for _, c, i in d.tracks]
+    ix = [n << 24 | a - 150 for _, _, i in d.tracks for n, a in sorted(i.items())]
+    return ' '.join(map(str, ['disc', d.first, d.last, d.leadout, len(ix), *tr, *ix]))
+
+
+def subheader(fad):                             # As cdb_host.c's make()
+    return (fad % 4, fad // 2 % 3, fad * 37 & 255, fad // 5 % 7) if fad % 3 else (0x55, 0x66, 0x77, 0x88)
+
+
+def disc_sector(fad):
+    return Sector(fad, fad, 2, subheader(fad)) if fad % 3 else Sector(fad, fad, 1)
+
+
+def host_sectors(first, num):
+    def secs(k):
+        out = []
+        for i in range(num):
+            n, s = 1000000 + first + i, first + i
+            if k == 0: out.append(Sector(n, 0))
+            elif k == 1: out.append(Sector(n, 0, 2, subheader(s)))
+            else:
+                x = disc_sector(s)
+                out.append(Sector(n, (12 * 60 + 34) * 75 + i // 10 % 7 * 10 + i % 10, x.mode, x.sub))
+        return out
+    return secs
+
+
+class Bad(Exception): pass
+
+
+class Run:
+    """Commands go to the model at once and are kept for the C"""
+    def __init__(self):
+        self.m, self.lines, self.want, self.cur = CdBlock(), [], [], None
+        self.do('power')
+
+    def disc(self, d):
+        self.cur = d
+        self.lines.append(disc_line(d)); self.want.append('disc')
+
+    def do(self, name, *a):
+        m = self.m
+        if name == 'power': r, x = m.power()
+        elif name == 'lid': r, x = m.lid_(a[0], self.cur if len(a) > 1 and a[1] else None)
+        elif name == 'sector': r, x = m.sector(a[0] if a else 0, disc_sector)
+        elif name == 'put': r, x = m.put(a[0], a[1], host_sectors(a[2], a[1]))
+        else: r, x = getattr(m, {'range': 'range_', 'len': 'len_', 'del': 'del_'}.get(name, name))(*a)
+        self.lines.append(' '.join(map(str, (name, *a))))
+        self.want.append(f'{name} {r} [{x}] {m.state()}')
+        self.r, self.x, self.h, m.h = r, x, m.h, 0
+        return r
+
+    def finish(self, host):
+        p = subprocess.run([host], input='\n'.join(self.lines) + '\n', capture_output=True, text=True)
+        got = p.stdout.split('\n')
+        for i, w in enumerate(self.want):
+            g = got[i] if i < len(got) else '(nothing) ' + p.stderr[:1500]
+            if g != w:
+                before = '\n'.join(self.lines[max(0, i - 8):i + 1])
+                raise Bad(f'command {i}:\n{before}\n  C:     {g[:900]}\n  model: {w[:900]}')
+        if p.returncode: raise Bad('the host program failed: ' + p.stderr[:1500])
+
+    # For the cases by hand
+    def ck(self, what, got, want):
+        self.n = getattr(self, 'n', 0) + 1
+        if got != want: raise Bad(f'{what}: {got}, not {want} (after: {self.lines[-1]})')
+
+    def report(self, what, *want): self.ck(what, self.m.report()[:len(want)], want)
+    def names(self, p): return [s.name for s in self.m.parts[p]]
+    def periods(self, n=1):
+        for _ in range(n): self.do('period')
+    def sectors(self, n):
+        for _ in range(n): self.do('sector')
+    def ready(self, d=DISCS[0]):
+        """A disc in, looked at: PAUSE"""
+        self.disc(d); self.do('lid', 0, 1); self.periods(3)
+        return self
+
+
+# ==== By hand ====================================================================================
+FF = (255, 255, 255, 255, 0xFFFFFF)
+
+def lid(t):
+    t.report('power on', BUSY)
+    t.disc(DISCS[0])
+    t.do('lid', 0, 1); t.report('disc in', BUSY)
+    t.periods(2); t.report('after the TOC: PAUSE at 150', PAUSE, 0x80, 0x41, 1, 1, 150)
+    t.do('lid', 1, 0); t.report('lid open', OPEN, *FF)
+    t.ck('DCHG and EFLS', t.h, DCHG | EFLS)
+    t.ck('TOC with the lid open', t.do('toc'), WAIT)
+    t.do('play', FAD, 200, FAD, 5, 0); t.report('a command waits for the lid', BUSY)
+    t.do('lid', 1, 0); t.report('told again that it is open', OPEN, *FF)
+    t.do('lid', 0, 1); t.periods(30); t.report('then it runs', PLAY, 0x80, 0x41, 1, 1, 200)
+    t.do('lid', 1, 0); t.do('lid', 0, 0); t.report('no disc', NODISC, *FF)
+    t.ck('TOC without a disc', t.do('toc'), WAIT)
+    t.do('seek', FAD, 200); t.report('a command without a disc', BUSY)
+    t.do('lid', 1, 0); t.report('and the tray is open', OPEN)
+
+def toc(t):
+    t.ready(); t.do('toc')
+    w = t.x.split()
+    t.ck('track 1', w[0], '0=41000096'); t.ck('track 2, its index 1', w[1], '1=01000212')
+    t.ck('A0, A1, A2', w[4:7], ['99=41010000', '100=01040000', '101=010002bc'])
+    t.ck('sessions', w[7:], ['010002bc', '01000096'])
+
+def play(t):
+    t.ready(); t.do('setcd', 0)
+    t.do('play', FAD, 160, FAD, 4, 0); t.report('BUSY first', BUSY)
+    t.periods(); t.report('then SEEK, the target position', SEEK, 0, 0x41, 1, 1, 160)
+    t.periods(R.SEEK_PERIODS); t.report('PLAY', PLAY, 0x80, 0x41, 1, 1, 160)
+    t.do('sector'); t.ck('2x for data', t.x, '160@1'); t.ck('CSCT', t.h, CSCT)
+    t.report('FAD: one after the last stored', PLAY, 0x80, 0x41, 1, 1, 161)
+    t.sectors(2); t.do('sector'); t.ck('PEND with the last', t.h, CSCT | PEND)
+    t.report('PAUSE one after the end', PAUSE, 0x80, 0x41, 1, 1, 164)
+    t.ck('4 sectors', t.names(0), [160, 161, 162, 163]); t.ck('last partition', t.m.last, 0)
+    t.do('play', NOCHG, 0, NOCHG, 0, 0x7F); t.periods()
+    t.report('resuming outside the range is refused', PAUSE); t.ck('PEND', t.h, PEND | SCDQ)
+    t.do('init', 0x10, 0xFFFF, 255, 255); t.do('play', FAD, 160, FAD, 4, 0); t.periods(12); t.do('sector')
+    t.ck('standard speed', t.x, '160@0')
+    t.do('play', FAD, 170, FAD, 0, 0); t.periods(12); t.report('end before start: PAUSE there', PAUSE, 0x80, 0x41, 1, 1, 170)
+
+def repeat(t):
+    t.ready(); t.do('setcd', 3); t.do('play', FAD, 150, FAD, 2, 2); t.periods(12)
+    for k in range(3):
+        t.report('repeat count', PLAY, 0x80 | k); t.sectors(1); t.do('sector'); t.periods(12)
+    t.report('played three times', PAUSE, 0x82); t.ck('6 sectors', len(t.m.parts[3]), 6)
+    t.do('play', FAD, 150, FAD, 1, 15); t.periods(12)
+    t.report('cleared with a new range', PLAY, 0x80)
+    for k in range(20): t.do('sector'); t.periods(12)
+    t.report('endless, the count stays at 14', PLAY, 0x8E)
+    t.do('seek', NOCHG, 0); t.periods(); t.report('pause', PAUSE)
+    t.do('play', NOCHG, 0, NOCHG, 0, 0x7F); t.periods(); t.report('and on: no seek', PLAY, 0x8E)
+
+def positions(t):
+    t.ready()
+    for (k, v), fad in [((FAD, 10), 150), ((FAD, 9999), 700), ((TNO, 0x0200), 530), ((TNO, 0x0202), 560),
+                        ((TNO, 0x0209), 600), ((TNO, 0x0409), 700), ((TNO, 0x0063), 530), ((TNO, 0x0900), 645),
+                        ((TNO, 0x0105), 530)]:
+        t.do('seek', k, v); t.periods(12)
+        t.ck(f'seek {k} {v:#x}', (t.m.st, t.m.fad), (PAUSE, 645 if (k, v) == (TNO, 0x900) else fad))
+    # Ends: track 2's index 2, the whole track with the next one's pause, track 0, past the disc
+    for a, b, end in [(0x201, 0x202, 574), (0x201, 0x200, 599), (0x301, 0x300, 639), (0x201, 0, 699), (0x201, 0x909, 699),
+                      (0x100, 0x100, 499)]:
+        t.do('play', TNO, a, TNO, b, 0); t.periods(12); t.ck(f'end of {b:#x}', t.m.hi(), end)
+    t.do('play', FAD, 100, DFL, 0, 0) ; t.periods(); t.ck('start below 150', (t.m.lo(), t.m.hi()), (150, 699))
+    t.do('play', FAD, 100, FAD, 10, 0); t.periods(); t.ck('its end from 150', t.m.hi(), 159)
+    t.ck('FAD with a track', t.do('play', TNO, 0x100, FAD, 5, 0), REJECT)
+    t.ck('and with the held one', t.do('play', TNO, 0x100, NOCHG, 0, 0), REJECT)
+    t.do('seek', FAD, 510); t.periods(12); t.report("a track's pause: index 0", PAUSE, 0, 1, 2, 0, 510)
+    t.do('subq'); t.ck('subcode Q', t.x, '01020000001400' + '%06x' % 510)
+    t.do('seek', FAD, 700); t.periods(12); t.report('the lead-out', PAUSE, 0, 1, 0xAA, 1, 700)
+
+def audio(t):
+    t.ready(); t.do('setcd', 0); t.do('play', TNO, 0x201, TNO, 0x201, 0); t.periods(12)
+    t.report('audio', PLAY, 0, 1, 2, 1, 530); t.do('sector'); t.ck('1x', t.x, '530@0')
+    t.ck('no CSCT', t.h, 0); t.ck('not stored', t.m.free(), 200); t.sectors(29)
+    t.report('index 1 played', PAUSE, 0, 1, 2, 2, 560)
+    t.do('put', 0, 200, 0); t.do('end', 0); t.do('play', TNO, 0x201, TNO, 0x201, 0); t.periods(12); t.sectors(3)
+    t.report('a full buffer does not stop audio', PLAY, 0, 1, 2, 1, 533)
+
+def standby(t):
+    t.ready(); t.do('seek', FAD, 300); t.periods(12)
+    t.do('second', 179); t.report('179 s', PAUSE); t.do('second', 1); t.report('180 s', STANDBY, 0x80, 0x41, 1, 1, 300)
+    t.do('init', 0, 5, 255, 255); t.periods(); t.report('a drive command: PAUSE', PAUSE)
+    t.do('second', 5); t.report('5 s', STANDBY)
+    t.do('seek', DFL, 0); t.periods(); t.report('stop: home', STANDBY, *FF)
+    t.do('seek', NOCHG, 0); t.periods(12); t.report("from home: the disc's start", PAUSE, 0x80, 0x41, 1, 1, 150)
+
+def full(t):
+    t.ready(); t.do('setcd', 0); t.do('play', FAD, 150, FAD, 300, 0); t.periods(12)
+    t.sectors(199); t.report('199', PLAY); t.do('sector')
+    t.ck('BFUL with the 200th', t.h, BFUL | CSCT); t.report('PAUSE', PAUSE, 0x80, 0x41, 1, 1, 350)
+    t.do('second', 1000); t.report('no standby', PAUSE)
+    t.ck('nothing read', t.do('sector'), 0)
+    t.do('get', 0, 0, 1, 1); t.report('room only when the transfer ends', PAUSE); t.do('end', 1024)
+    t.report('and on by itself', PLAY); t.do('sector'); t.report('full again', PAUSE, 0x80, 0x41, 1, 1, 351)
+    t.do('del', 0, 0, 100); t.report('deleting too', PLAY); t.ck('free', t.m.free(), 100)
+    t.do('get', 0, 0, 100, 0); t.do('del', 0, 0, 100); t.ck("a transfer's sectors keep their room", t.m.free(), 100)
+    t.do('end', 0); t.ck('until it ends', t.m.free(), 200)
+
+def errors(t):
+    t.ready(); t.do('setcd', 0); t.do('init', 0, 0, 0, 2); t.do('play', FAD, 150, DFL, 0, 0); t.periods(12)
+    t.do('sector', 1); t.report('RETRY', RETRY, 0x80, 0x41, 1, 1, 150); t.do('sector', 1); t.do('sector')
+    t.report('the second retry is good', PLAY, 0x80, 0x41, 1, 1, 151)
+    for _ in range(3): t.do('sector', 1)
+    t.report('two retries', ERROR, *FF); t.periods(20); t.report('stays', ERROR)
+    t.do('seek', NOCHG, 0); t.periods(); t.report('until a command', PAUSE)
+    t.do('init', 0, 0, 0, 0x41); t.do('play', FAD, 150, DFL, 0, 0); t.periods(12)
+    t.do('sector', 1); t.do('sector', 1); t.report('bit 6: the data all the same', PLAY, 0x80, 0x41, 1, 1, 151)
+    t.do('init', 0, 0, 0, 0x80); t.do('play', FAD, 150, DFL, 0, 0); t.periods(12)
+    for _ in range(300): t.do('sector', 1)
+    t.report('endless', RETRY)
+
+def filters(t):
+    t.ready(); t.do('filter', 5); t.ck('at first', t.x, '0 0 0 0 0 0 0 0 0 5 255')
+    t.do('setcd', 0); t.do('range', 0, 155, 5); t.do('mode', 0, 0x40); t.do('con', 0, 3, 7, 1)
+    t.do('subh', 1, 1, 0, 0, 0, 0, 0); t.do('mode', 1, 1)
+    t.do('play', FAD, 150, FAD, 15, 0); t.periods(12); t.sectors(15)
+    t.ck('a FAD range', t.names(7), [155, 156, 157, 158, 159])
+    t.ck('the rest: file number 1', t.names(1), [a for a in range(150, 165) if a % 4 == 1 and a % 3 and not 155 <= a < 160])
+    t.ck('others are deleted', t.m.last, NUL)
+    t.do('mode', 1, 0x11); t.do('resetsel', 4, 0); t.do('play', FAD, 150, FAD, 15, 0); t.periods(12); t.sectors(15)
+    t.ck('reversed', t.names(1), [150, 151, 152, 153, 154, 160, 162, 163, 164]); t.do('mode', 1, 0x4C); t.do('subh', 1, 0, 0, 0xF, 2, 0, 0)
+    t.do('range', 1, 0, 0); t.do('resetsel', 4, 0); t.do('play', FAD, 150, FAD, 5, 0); t.periods(12); t.sectors(5)
+    t.ck('a range of 0 passes nothing', t.m.free(), 200); t.do('mode', 1, 4)
+    t.do('play', FAD, 150, FAD, 40, 0); t.periods(12); t.sectors(40)
+    t.ck('submode, masked', t.names(1), [a for a in range(150, 190) if a % 3 and (a * 37 & 15) == 2])
+    t.do('mode', 1, 0x80); t.do('filter', 1); t.ck('initialised, still connected', t.x, '0 0 0 0 0 0 0 0 0 1 255')
+    t.do('setcd', 1); t.do('filter', 0); t.ck('an input has one source', t.x.split()[-1], '255')
+    t.do('con', 0, 2, 0, 1); t.ck('the newest', t.m.cd, NUL)
+    t.ck('no such filter', t.do('setcd', 24), REJECT); t.ck('nor partition', t.do('con', 0, 1, 24, 0), REJECT)
+
+def buffer(t):
+    t.ready(); t.do('setcd', 0); t.do('play', FAD, 150, FAD, 6, 0); t.periods(12); t.sectors(6)
+    t.ck('an empty partition', t.do('del', 1, 0, 1), WAIT); t.ck('not there', t.do('info', 0, 6), WAIT)
+    t.ck('too many', t.do('get', 0, 4, 3, 0), WAIT)
+    t.do('info', 0, END); t.ck('the last', t.x, '155 3 2 103 3')
+    t.do('info', 0, 0); t.ck('mode 1 has no subheader', t.x, '150 0 0 0 0')
+    # 151: submode D3, form 1; 152: F8, form 2; 154: 42; 155: 67, form 2
+    t.do('calc', 0, 0, END); t.ck('words', t.m.size, 4 * 1024 + 2 * 1162)
+    t.do('len', 3, 255); t.do('calc', 0, 1, 2); t.ck('2352 bytes', t.m.size, 2 * 1176)
+    t.do('len', 0, 255); t.do('get', 0, 0, 3, 0); t.ck('one transfer at a time', t.do('get', 0, 0, 1, 0), WAIT)
+    t.do('end', 2000); t.ck('mode 1, form 1, form 2', t.x, '150:16:1024 151:24:1024 152:24:1162 ')
+    t.ck('words the host took', t.r, 2000); t.ck('EHST', t.h, EHST); t.ck('no transfer', t.do('end', 0), -1)
+    t.do('search', 0, 0, 153); t.ck('search', t.x, '0 3 153'); t.do('search', 0, 4, 153); t.ck('none', t.x, '0 65535 0')
+    t.do('get', 0, 1, 2, 1); t.ck('get and delete', t.names(0), [150, 153, 154, 155]); t.do('end', 0)
+    t.ck('also when cut short', t.m.free(), 196)
+    t.do('copy', 0, 0, 2, 4, 0); t.ck('copy', (t.names(0), t.names(4), t.m.free()), ([150, 153, 154, 155], [150, 153], 194))
+    t.do('copy', 0, END, 1, 4, 1); t.ck('move', (t.names(0), t.names(4)), ([150, 153, 154], [150, 153, 155]))
+    t.do('con', 6, 1, NUL, 0); t.do('copy', 4, 0, END, 6, 1); t.ck('move to nowhere', (t.names(4), t.m.free()), ([], 197))
+    t.do('put', 2, 197, 0); t.ck('put', t.h, DRDY); t.ck('its room', t.m.free(), 0); t.do('end', 5)
+    t.ck('all of them, cut short too', len(t.m.parts[2]), 197)
+    t.do('put', 2, 1, 0); t.ck('no room: EHST, no DRDY', t.h, EHST)
+    t.do('copy', 0, 0, 1, 4, 0); t.ck('copy without room', (t.m.err, t.h), (1, ECPY))
+    t.do('resetsel', 0, 2); t.ck('one partition', t.m.free(), 197)
+    t.do('play', FAD, 150, FAD, 9, 0); t.periods(12); t.do('sector'); t.do('put', 2, 196, 0)
+    t.do('sector'); t.ck('a put took the room', (t.h, t.m.fad, t.m.free()), (BFUL, 151, 0)); t.do('end', 0)
+    t.do('del', 2, 0, 1); t.report('room again', PLAY); t.do('sector'); t.ck('that sector', t.names(0)[-2:], [150, 151])
+
+def reset(t):
+    t.ready(); t.do('setcd', 2); t.do('len', 3, 3); t.do('play', FAD, 150, DFL, 0, 15); t.periods(12); t.sectors(5)
+    t.do('init', 1, 0, 0, 0); t.ck('ESEL', t.h, ESEL)
+    t.ck('all back', (t.m.free(), t.m.cd, t.m.last, t.m.len, t.m.range), (200, NUL, NUL, [0, 0], [150, None]))
+    t.periods(); t.report('and pausing', PAUSE)
+
+def scan(t):
+    t.ready(); t.do('play', FAD, 200, FAD, 100, 0); t.periods(12); t.do('scan', 0); t.periods(3)
+    t.report('SCAN: no CD-ROM flag', SCAN, 0, 0x41, 1, 1, 224); t.periods(7); t.report('the end', PAUSE, 0x80, 0x41, 1, 1, 300)
+    t.ck('PEND', t.h, PEND | SCDQ)
+    t.do('play', FAD, 200, FAD, 100, 0); t.periods(12); t.do('scan', 1); t.periods(1); t.do('period')
+    t.report('back past the start', PAUSE, 0x80, 0x41, 1, 1, 200); t.ck('PEND', t.h, PEND | SCDQ)
+
+HAND = [lid, toc, play, repeat, positions, audio, standby, full, errors, filters, buffer, reset, scan]
+
+
+# ==== Random =====================================================================================
+def sequence(rng, steps):
+    t = Run()
+    t.disc(rng.choice(DISCS))
+    if rng.random() < .9: t.do('lid', 0, 1)
+    few = rng.choice([2, 4, 24])                # Partitions in use
+    P = lambda: rng.randrange(few) if rng.random() < .97 else rng.choice([23, 24, 255])
+    C = lambda: rng.choice([NUL, rng.randrange(few), rng.randrange(few)]) if rng.random() < .97 else 24
+    N = lambda: rng.choice([0, 0, 0, 1, 2, 5, 60, 199, 200, END])
+    def many(): return rng.choice([0, 1, 1, 2, 3, 10, 50, END, END])
+    def pos(end=False):
+        k = rng.choice([DFL, FAD, FAD, FAD, TNO, TNO, NOCHG])
+        if k == FAD: return k, rng.choice([0, 1, 2, 5, 30, 300]) if end else rng.choice([0, 149, 150, 151, rng.randrange(150, 820), t.cur.leadout, 5000])
+        return k, (rng.randrange(6) << 8 | rng.choice([0, 1, 1, 2, 3, 9, 99])) if k == TNO else 0
+    def go():
+        t.do('play', *pos(), *pos(True), rng.choice([0, 0, 1, 2, 15, 0x7F, 0x7F, 0x80, 0xFF, 0x81]))
+        if rng.random() < .8: t.periods(rng.randrange(1, 14))
+    def drive():
+        k = rng.randrange(6)
+        if k < 2: t.do('seek', *pos())
+        elif k == 2: t.do('scan', rng.randrange(2))
+        elif k == 3: t.do('init', rng.choice([0, 0, 0x10, 0x80, 1, 0x81]), rng.choice([0, 1, 10, 0xFFFF]), 255, rng.choice([255, 0, 1, 3, 0x41, 0x40, 0x80]))
+        elif k == 4: t.periods(rng.randrange(1, 14))
+        else: t.do('second', rng.choice([1, 9, 10, 179, 180]))
+    def lid():
+        k = rng.randrange(8)
+        if k == 0: t.do('open')
+        elif k == 1 or t.m.lid == 'open': t.do('lid', 1, 0)
+        elif t.m.disc is None:
+            if rng.random() < .5: t.disc(rng.choice(DISCS))
+            t.do('lid', 0, int(rng.random() < .8))
+    def read():
+        for _ in range(rng.choice([1, 1, 3, 10, 40, 120])): t.do('sector', int(rng.random() < .01))
+    def select():
+        k = rng.randrange(9)
+        if k == 0: t.do('setcd', C())
+        elif k == 1: t.do('range', P(), rng.randrange(150, 700), rng.choice([0, 1, 20, 100, 400]))
+        elif k == 2: t.do('subh', P(), rng.randrange(4), rng.randrange(3), rng.choice([0, 1, 0x20, 3]), rng.randrange(4), rng.choice([0, 1, 7]), rng.randrange(3))
+        elif k == 3: t.do('mode', P(), rng.choice([0, 0, 1, 2, 4, 8, 0x10, 0x11, 0x40, 0x43, 0x51, 0x80, rng.randrange(256)]))
+        elif k < 6: t.do('con', P(), rng.randrange(4), C(), C())
+        elif k == 6: t.do('filter', P())
+        elif k == 7: t.do('len', rng.choice([0, 1, 2, 3, 255, 4]), rng.choice([0, 1, 2, 3, 255]))
+        elif rng.random() < .3: t.do('resetsel', rng.choice([0, 0, 4, 8, 0x10, 0x20, 0x40, 0x80, 0xFC]), P())
+    def buf():
+        k = rng.randrange(10)
+        if k < 2: t.do('get', P(), N(), many(), rng.randrange(2))
+        elif k < 4: t.do('end', rng.choice([0, 100, 1024, 10 ** 6]))
+        elif k == 4: t.do('del', P(), N(), many())
+        elif k < 7: t.do('copy', P(), N(), many(), P(), rng.randrange(2))
+        elif k == 7: t.do('put', P(), rng.choice([0, 1, 2, 30, 200, 201]), rng.randrange(1000))
+        elif k == 8: t.do('calc', P(), N(), many())
+        else: t.do('search', P(), N(), rng.randrange(140, 820)); t.do('info', P(), N())
+    def ask(): t.do(rng.choice(['toc', 'subq']))
+    while len(t.lines) < steps:
+        rng.choices([go, drive, lid, read, select, buf, ask], [2, 2, .3, 5, 4, 8, .5])[0]()
+        if rng.random() < .1 and t.m.cd == NUL: t.do('setcd', rng.randrange(few))
+    return t
+
+
+def job(a):
+    host, seed, steps = a
+    seen = collections.Counter()
+    t = sequence(random.Random(seed), steps)
+    for w in t.want:
+        f = w[w.index(']') + 2:].split() if ']' in w else None
+        if f: seen['state ' + f[1][1:]] += 1; seen['free0'] += ' free0 ' in w; seen['copyerr'] += ' err1 ' in w
+        if f:
+            for b in range(1, 11): seen[f'hirq{b}'] += int(f[0][1:], 16) >> b & 1
+    try: t.finish(host)
+    except Bad as e: return seed, len(t.lines), seen, str(e)
+    return seed, len(t.lines), seen, None
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('host')
+    ap.add_argument('--runs', type=int, default=400)
+    ap.add_argument('--steps', type=int, default=1500)
+    ap.add_argument('--seed', type=int, default=1)
+    ap.add_argument('--jobs', type=int, default=min(6, os.cpu_count()))
+    o = ap.parse_args()
+    host, bad, checks = os.path.abspath(o.host), 0, 0
+    for h in HAND:
+        t = Run()
+        try: h(t); t.finish(host)
+        except Bad as e: bad += 1; print(f'FAIL {h.__name__}: {e}')
+        checks += getattr(t, 'n', 0)
+    print(f'By hand: {len(HAND)} cases, {checks} checks, {bad} failed')
+    seen, total, fails = collections.Counter(), 0, 0
+    with concurrent.futures.ProcessPoolExecutor(o.jobs) as ex:
+        for seed, n, s, err in ex.map(job, [(host, o.seed + i, o.steps) for i in range(o.runs)]):
+            total += n; seen += s
+            if err:
+                fails += 1
+                if fails <= 2: print(f'FAIL seed {seed}: {err}')
+    print(f'Random: {o.runs} sequences, {total} commands, {fails} failed')
+    need = [f'state {i}' for i in range(10)] + ['free0', 'copyerr'] + [f'hirq{b}' for b in range(1, 11)]
+    missing = [k for k in need if not seen[k]] if o.runs >= 100 else []
+    if missing: print('Never happened:', ', '.join(missing))
+    ok = not (bad or fails or missing)
+    print('PASS' if ok else 'FAIL')
+    return not ok
+
+
+if __name__ == '__main__':
+    sys.exit(main())
