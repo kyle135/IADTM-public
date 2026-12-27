@@ -113,7 +113,9 @@ ALL_VERILOG_HDL_FILES += \
 	$(SS_HDL_DIRECTORY)/ss_vdp1_tex.sv \
 	$(SS_HDL_DIRECTORY)/ss_vdp1_draw.sv \
 	$(SS_HDL_DIRECTORY)/ss_vdp1.sv \
+	$(SS_HDL_DIRECTORY)/ss_vdp2_pkg.sv \
 	$(SS_HDL_DIRECTORY)/ss_vdp2_mem.sv \
+	$(SS_HDL_DIRECTORY)/ss_vdp2_rot.sv \
 	$(SS_HDL_DIRECTORY)/ss_vdp2_scroll.sv \
 	$(SS_HDL_DIRECTORY)/ss_vdp2.sv \
 	$(SS_HDL_DIRECTORY)/ss.sv

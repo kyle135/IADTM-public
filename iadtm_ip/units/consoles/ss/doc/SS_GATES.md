@@ -273,6 +273,8 @@ screen, shadow; high resolution (640/704), exclusive modes, interlace.
 **Closes when** every feature has a matching test frame, and fit checkpoint 3 is
 recorded in [SS_SCOPE.md](SS_SCOPE.md#fit-checkpoints).
 
+**Plan.** [`SS_GATE8.md`](SS_GATE8.md), in seven steps; steps 1-4 pass in simulation (2026-12-27).
+
 <a id="gate-9"></a>
 
 ## Gate 9: SMPC peripherals and backup RAM

@@ -490,16 +490,16 @@ vdp1_ref:
 # framebuffers of the scenes): whole frames of ss_vdp2 against vdp2_ref.py's
 # pictures of the same states, in VDP2_PARTS simulations at once. VDP2_STATE=<file> adds a
 # saved state, such as the BIOS's (never stored here).
-VDP2_STEP   ?= 6
+VDP2_STEP   ?= 10
 VDP2_RANDOM ?= 120
 VDP2_SEED   ?= 2
 VDP2_PARTS  ?= 4
 VDP2_OBJ    := $(SS_DIRECTORY)/obj_dir_vdp2_scenes
-VDP2_HDL    := $(addprefix $(SS_DIRECTORY)/hdl/,ss_regfile.sv ss_vdp2_mem.sv ss_vdp2_scroll.sv ss_vdp2.sv)
+VDP2_HDL    := $(addprefix $(SS_DIRECTORY)/hdl/,ss_vdp2_pkg.sv ss_regfile.sv ss_vdp2_mem.sv ss_vdp2_rot.sv ss_vdp2_scroll.sv ss_vdp2.sv)
 vdp2_scenes:
 	mkdir -p $(VDP2_OBJ)/scenes
 	$(PYTHON) $(SS_DIRECTORY)/sw/tools/vdp2_scenes.py $(VDP2_OBJ)/scenes --step $(VDP2_STEP) \
-	    --random $(VDP2_RANDOM) --seed $(VDP2_SEED) --jobs $(VDP2_PARTS) $(addprefix --state ,$(VDP2_STATE))
+	    --random $(VDP2_RANDOM) --seed $(VDP2_SEED) --jobs $(VDP2_PARTS) $(addprefix --state ,$(VDP2_STATE)) $(VDP2_ARGS)
 	$(VERILATOR) --binary --sv --timing -O3 --top-module ss_vdp2_tb \
 	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
 	    -I$(SS_DIRECTORY)/hdl --Mdir $(VDP2_OBJ) -o ss_vdp2_tb \

@@ -138,6 +138,8 @@ module ss_vdp2
     //-----------------------------------------------------------------------------------
     localparam int PRE = 24;                    // dots of fetching before a line
     localparam int PREP = 32;                   // dots from a line's preparation to it
+    localparam int RLEAD = 4;                   // dots that RBG0 is ahead of the picture
+    logic             w_rclr;
     logic [127:0][31:0] r_reg;                  // what the picture uses is kept
     wire [15:0] w_ramctl = r_reg[7'h03][15:0];  // H'00E
     wire [15:0] w_bgon   = r_reg[7'h08][31:16]; // H'020
@@ -148,9 +150,15 @@ module ss_vdp2
 
     always_ff @(posedge i_clk)
         if (!i_rst_n) r_reg <= '0;
-        else if (w_first && i_b_we)
-            for (int k = 0; k < 4; k++)
-                if (i_b_be[k]) r_reg[w_idx][8*k +: 8] <= i_b_wdat[8*k +: 8];
+        else begin
+            if (w_rclr) begin                   // RPRCTL's bits last one line (6.3)
+                r_reg[7'h2C][2:0]  <= '0;
+                r_reg[7'h2C][10:8] <= '0;
+            end
+            if (w_first && i_b_we)
+                for (int k = 0; k < 4; k++)
+                    if (i_b_be[k]) r_reg[w_idx][8*k +: 8] <= i_b_wdat[8*k +: 8];
+        end
 
     // The planes that can be shown together (4.5, table 5.2)
     logic [3:0] w_show;
@@ -177,6 +185,11 @@ module ss_vdp2
             cmd[b]  = r_reg[7'h04 + 7'(b)][{~r_slot, 2'b00} +: 4];
             free[b] = (cmd[b] == 4'hE) || (!cmd[b][3] && !w_show[cmd[b][1:0]]);
             none[b] = (cmd[b] == 4'hF);
+            // a bank that is RBG0's has no free slot (6.2)
+            if (w_bgon[4] && w_ramctl[2*(w_ramctl[8 + b/2] ? b : b/2*2) +: 2] != 2'd0) begin
+                free[b] = 1'b0;
+                none[b] = 1'b0;
+            end
         end
         for (int h = 0; h < 2; h++)
             w_cpu_slot[h] = w_ramctl[8 + h] ? (free[2*h] && free[2*h + 1])
@@ -231,6 +244,8 @@ module ss_vdp2
         .i_fetch  ( r_fetch    ),
         .i_cycle  ( (w_lead && w_shown_next) || (r_fetch && r_slot == 3'd7) ),
         .i_slot   ( r_slot     ),
+        .i_rstart ( w_shown_next && (r_dot + 9'd1 == w_htot - 9'(RLEAD)) ),
+        .o_rclr   ( w_rclr     ),
         .i_act    ( !w_hb && !w_vb ),
         .i_hs     ( r_dot >= w_hact + 9'(HS_FP) && r_dot < w_hact + 9'(HS_FP + HS_W) ),
         .i_vs     ( r_line >= w_vs_l && r_line < w_vs_l + 9'(VS_W) ),

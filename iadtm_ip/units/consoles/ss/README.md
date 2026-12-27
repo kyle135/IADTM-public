@@ -20,7 +20,7 @@ memory plan, fit budget and risks.
 | --- | --- |
 | **Maturity** | Gates 1 and 2 done: the SH-2 runs the whole instruction set with the manual's cycle counts, and its on-chip modules and cache. Gate 3 has one item open. The ZedBoard runs both SH-2s on the C-bus with the memories in the PS DDR (the dual test, 2026-12-16), and the user's US BIOS starts on it (2026-12-17), with its picture (Gates 5 and 6), a USB controller as the pad (Gate 9) and its sound (Gate 7) |
 | **Works** | `hit_sh2` (318 of 318 programs match the reference interpreter); master and slave on the C-bus; the SMPC's commands; the register files of the SCU, VDP1, VDP2 and SCSP with VDP2's display timing; the SCU's interrupt controller, registers, timers, DMA and DSP; VDP2's VRAM, colour RAM and scroll planes; VDP1's drawing and the sprite layer; the sound CPU and the SCSP (its DSP in simulation only, off by default); the pads through INTBACK; a no-disc CD block; the C-bus memories, sound RAM and VDP1 memory in the DDR |
-| **Missing** | The rest of VDP2 (Gate 8), backup RAM kept across power cycles and the port pins (Gate 9), and discs (Gate 10); the no-disc CD block checked against Sega's documents (Gate 3) |
+| **Missing** | The rest of VDP2 (Gate 8: coefficient tables, RBG1, high resolution and interlace; its windows, shadows, special functions, mosaic, vertical cell scroll, extended colour calculation and RBG0 pass in simulation, not yet built for a board), backup RAM kept across power cycles and the port pins (Gate 9), and discs (Gate 10); the no-disc CD block checked against Sega's documents (Gate 3) |
 | **Boards** | ZedBoard ([`iadtm_fpga/xilinx/zedboard_xc7z020/ss`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ss/README.md)) |
 | **Biggest risk** | The fit: the estimate is 63,800-84,800 LUTs against the XC7Z020's 53,200 (the CD block, 10,200-11,200 of them, waits for the XC7K325T's 203,800). The image with Gate 7 already takes 49,457 LUTs and 99.6% of the slices, and VDP2's VRAM takes 128 of its 140 block RAM tiles ([fit checkpoints](doc/SS_SCOPE.md#fit-checkpoints)) |
 | **Open issues** | `FEAT-082` |
@@ -68,6 +68,8 @@ The board image builds and runs from
 | `ss_vdp1_disp` | VDP1's framebuffer on display, fetched a line ahead into a line buffer for VDP2's sprite layer |
 | `ss_vdp1_mem`, `ss_v1_axi` | VDP1's memory port, shared by its parts and the CPU; its AXI3 master onto the DDR |
 | `ss_vdp2_scroll` | VDP2's picture: the scroll planes' fetch by the VRAM cycle patterns, the sprite layer, priority, colours |
+| `ss_vdp2_rot` | VDP2's rotated plane RBG0: the rotation parameter tables, the line's products, the dots |
+| `ss_vdp2_pkg` | What VDP2's planes share: a plane's settings, a pattern name's fields, a dot |
 | `ss_vdp2_mem` | VDP2's VRAM and colour RAM in block RAM, with the CPU's access slots |
 | `ss_scsp` | Sound: the SCSP and `mot_68000` as the 68EC000 |
 | `ss_smpc` | System manager at the level of its command interface (decision D3) |

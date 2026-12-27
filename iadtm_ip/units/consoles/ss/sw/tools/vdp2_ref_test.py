@@ -686,5 +686,687 @@ for ctl, want in ((0x001, (62, 186, 0)), (0x201, (186, 62, 0))):
     check(sline(st, spr)[0], want, f"NBG0 over a sprite, CCCTL {ctl:03X}")
 group("sprite colour calculation")
 
+# ---- Gate 8 step 1: windows (chapter 8) and shadows (chapter 14) -------------------------
+
+
+def runs(row):
+    """A row as [(first dot, colour)] where the colour changes."""
+    return [(k, c) for k, c in enumerate(row) if k == 0 or c != row[k - 1]]
+
+
+def solid(st, n):
+    """Plane n all green (colour 0, shown) over a red back screen, VRAM left 0."""
+    one_plane(st, n)
+    st.w(0x20, 0x101 << n)
+    cycles(st, [str(n) * 4 + str(4 + n) * 4] + ["ffffffff"] * 3)
+    col(st, 0, 0x03E0)
+    poke(st, 0x7FFFE, 0x801F)
+
+
+def win_state(ctl):
+    """NBG0 all green over a red back screen; ctl is NBG0's window control."""
+    st = base()
+    solid(st, 0)
+    st.w(0xD0, ctl)
+    return st
+
+
+def rect(st, n, x0, y0, x1, y1):
+    for k, d in enumerate((2 * x0 + 1, y0, 2 * x1, y1)):        # H0 is bit 1; bit 0 unused
+        st.w(0xC0 + 8 * n + 2 * k, d)
+
+
+check(runs(line(win_state(0), 0)), [(0, GREEN)], "no window: NBG0")
+st = win_state(0x02)                                            # W0, its inside transparent
+rect(st, 0, 3, 2, 5, 4)
+want = [(0, GREEN), (3, RED), (6, GREEN)]
+check([runs(line(st, v)) for v in range(6)],
+      [[(0, GREEN)]] * 2 + [want] * 3 + [[(0, GREEN)]], "W0 inside, border included")
+st.w(0xD0, 0x03)
+check([runs(line(st, v)) for v in (1, 2, 4, 5)],
+      [[(0, RED)], [(0, RED), (3, GREEN), (6, RED)], [(0, RED), (3, GREEN), (6, RED)],
+       [(0, RED)]], "W0 outside")
+for r in ((5, 2, 4, 4), (3, 4, 5, 2)):
+    rect(st, 0, *r)
+    check(runs(line(st, 3)), [(0, RED)], f"start past end {r}: all outside")
+rect(st, 0, 4, 0, 4, 0)
+check(runs(line(st, 0)), [(0, RED), (4, GREEN), (5, RED)], "one dot")
+
+st = win_state(0x08)                                            # W1 has its own registers
+rect(st, 1, 2, 0, 3, 0)
+check(runs(line(st, 0)), [(0, GREEN), (2, RED), (4, GREEN)], "W1")
+rect(st, 0, 3, 0, 5, 0)
+for ctl, want in ((0x0A, [(0, GREEN), (2, RED), (6, GREEN)]),       # either
+                  (0x8A, [(0, GREEN), (3, RED), (4, GREEN)]),       # both
+                  (0x8B, [(0, GREEN), (2, RED), (3, GREEN)]),       # W1 and not W0
+                  (0x0B, [(0, RED), (4, GREEN), (6, RED)]),         # W1 or not W0
+                  (0x00, [(0, GREEN)]), (0x80, [(0, RED)]),         # none: OR no, AND all
+                  (0x05, [(0, GREEN)])):                            # areas without enables
+    st.w(0xD0, ctl)
+    check(runs(line(st, 0)), want, f"W0 and W1, control {ctl:02X}")
+
+st = win_state(0x02)                                            # line window at H'30008
+rect(st, 0, 0, 1, 319, 3)
+st.w(0xD8, 0x8001)
+st.w(0xDA, 0x8005)                                              # bit 0 unused
+poke(st, 0x30008, 0, 638, 4, 8, 0xFC02, 0xFC07, 10, 8, 0, 638)
+check([runs(line(st, v)) for v in range(5)],
+      [[(0, GREEN)], [(0, GREEN), (2, RED), (5, GREEN)], [(0, GREEN), (1, RED), (4, GREEN)],
+       [(0, GREEN)], [(0, GREEN)]], "line window: an entry a line, from the screen's top")
+group("normal windows")
+
+for n, reg, sh in ((1, 0xD0, 8), (2, 0xD2, 0), (3, 0xD2, 8)):
+    st = base()
+    solid(st, n)
+    rect(st, 0, 1, 0, 2, 0)
+    st.w(reg, 0x02 << sh)
+    check(runs(line(st, 0)[:8]), [(0, GREEN), (1, RED), (3, GREEN)], f"NBG{n}'s own control")
+st = win_state(0)                                               # the colour calculation's
+rect(st, 0, 3, 0, 5, 0)
+st.w(0xEC, 1)
+st.w(0x108, 15)
+mixed = (124, 124, 0)
+for ctl, want in ((0x0000, [(0, mixed)]), (0x0200, [(0, mixed), (3, GREEN), (6, mixed)]),
+                  (0x0300, [(0, GREEN), (3, mixed), (6, GREEN)]), (0x8000, [(0, GREEN)])):
+    st.w(0xD6, ctl)
+    check(runs(line(st, 0)), want, f"colour calculation window {ctl:04X}")
+
+dark = (64, 0, 0)
+st, spr = sprite_state(0x12, 0x001F, 0x801F, 0x8000, 0x0000)    # type 2, sprite window on
+st.w(0xF0, 5)
+check(sline(st, spr)[:4], [RED, RED, dark, dark], "the window bit is not colour or shadow")
+st.w(0xD4, 0x2000)
+check(sline(st, spr)[:4], [RED, dark, dark, dark], "sprites outside the sprite window")
+st.w(0xD4, 0x3000)
+check(sline(st, spr)[:4], [dark, RED, dark, dark], "sprites inside the sprite window")
+st.w(0xD4, 0x0200)
+rect(st, 0, 0, 0, 0, 0)
+check(sline(st, spr)[:2], [dark, RED], "sprites and W0")
+st.w(0xD4, 0)
+st.w(0xF0, 0)
+solid(st, 0)
+poke(st, 0x7FFFE, 8)
+st.w(0xD0, 0x20)
+check(sline(st, spr)[:4], [GREEN, dark, dark, GREEN], "NBG0 and the sprite window")
+for ctl, what in ((0x02, "not enabled"), (0x11, "a type without the bit"), (0x18, "type 8")):
+    st.w(0xE0, ctl)
+    check(sline(st, spr)[:4], [GREEN] * 4, f"sprite window, {what}: nothing inside")
+group("the screens' windows, the sprite window")
+
+
+def shadow_state(sdstl, *data, kind=2, prio=5):
+    """NBG0 green at priority 3 in dots 0-3, back screen red elsewhere; sprites on both."""
+    st, spr = sprite_state(kind, *(data * 2), back=0x801F)
+    solid(st, 0)
+    st.w(0xF8, 3)
+    col(st, 4, 0x7C00)
+    rect(st, 0, 4, 0, 319, 239)
+    st.w(0xD0, 0x02)
+    st.w(0xF0, prio)
+    st.w(0xE2, sdstl)
+    return st, spr
+
+
+hg, hr, hb = (0, 124, 0), (124, 0, 0), (0, 0, 124)
+none = (0x07FE, 0x8000, 0x8004, 0x0004)                 # normal, transparent, sprite, no shadow
+for sdstl, want in ((0x000, [GREEN, GREEN, hb, BLUE, RED, RED, hb, BLUE]),
+                    (0x001, [hg, GREEN, hb, BLUE, RED, RED, hb, BLUE]),
+                    (0x020, [GREEN, GREEN, hb, BLUE, hr, RED, hb, BLUE]),
+                    (0x100, [GREEN, GREEN, hb, BLUE, RED, RED, hb, BLUE]),
+                    (0x121, [hg, hg, hb, BLUE, hr, hr, hb, BLUE]),
+                    (0x01E, [GREEN, GREEN, hb, BLUE, RED, RED, hb, BLUE])):
+    st, spr = shadow_state(sdstl, *none)
+    check(sline(st, spr)[:8], want, f"shadows, SDSTL {sdstl:03X}")
+for prio, want in ((0, [GREEN] * 4 + [RED] * 4), (2, [GREEN] * 4 + [hr, hr, hb, BLUE]),
+                   (3, [hg, hg, hb, BLUE, hr, hr, hb, BLUE])):
+    st, spr = shadow_state(0x121, *none, prio=prio)
+    check(sline(st, spr)[:8], want, f"shadows at priority {prio} against 3")
+st, spr = shadow_state(0x121, *none, kind=0x12)
+check(sline(st, spr)[:8], [hg, GREEN, BLUE, BLUE, hr, RED, BLUE, BLUE],
+      "with the sprite window only the normal shadow is left")
+st, spr = shadow_state(0x121, 0x87FE, 0x8000, 0x801F, 0x07FE, kind=0x22)
+check(sline(st, spr)[:4], [(240, 248, 8), BLACK, RED, hg], "RGB data has no MSB shadow")
+st, spr = shadow_state(0x121, 0x87FE, kind=2)
+st.w(0xF0, 0x0005)
+check(sline(st, spr)[:1], [hg], "shadow code with the top bit: a normal shadow")
+st, spr = shadow_state(0x121, *none)
+st.w(0xD4, 0x0300)                                      # sprites only inside W0
+check(sline(st, spr)[:8], [GREEN] * 4 + [hr, hr, hb, BLUE], "no shadow where a window hides it")
+st, spr = shadow_state(0x001, 0x07FE)
+st.w(0xEC, 1)
+st.w(0x108, 15)
+st.w(0x110, 1)
+st.w(0x116, 0x1FC)                                      # green - 4
+check(sline(st, spr)[0], (62, 60, 0), "after colour calculation and offset")
+group("shadows")
+
+# ---- Gate 8 step 2: special functions (10.3, 11.2, 12.2) and mosaic (4.11) ---------------
+
+
+def ramp(n, bits=0, pnc=0):
+    """Plane n with the codes 1-8 in each cell's row 0, 9-F and 1 in row 1, 2-9 in row 2; its
+    pattern names carry the special bits, 2 the priority's and 1 the calculation's."""
+    st = base()
+    one_plane(st, n)
+    cycles(st, [str(n) * 4 + "ffff", str(4 + n) * 8, "ffffffff", "ffffffff"])
+    if pnc:
+        st.w(0x30 + 2 * n, 0x8004 | bits << 8)              # one word: character H'1000
+    else:
+        poke(st, 0, *([bits << 12, 0x1000] * 64))
+    poke(st, 0x20000, 0x1234, 0x5678, 0x9ABC, 0xDEF1, 0x2345, 0x6789)
+    poke(st, 0x7FFFE, 0x8000)
+    return st
+
+
+row0 = [c15(k) for k in range(1, 9)]
+red8 = Sprites(b"\x80\x1F" * 8 + bytes(0x40000 - 16))       # red, RGB, in dots 0-7
+
+
+def against(st, n, prio, mode, codes=0):
+    """Dots 0-7 that show plane n at prio over a sprite of priority 2, in a special mode."""
+    st.w(0xF8 + 2 * (n >> 1), prio << 8 * (n & 1))
+    st.w(0xEA, mode << 2 * n)
+    st.w(0x26, codes)
+    st.w(0xE0, 0x20)
+    st.w(0xF0, 2)
+    got = line(st, 0)[:0] + render_line(st, 0, sprites=red8)[:8]
+    for k, c in enumerate(got):
+        check(c in (RED, row0[k]), True, "either the plane or the sprite")
+    return "".join(".x"[c != RED] for c in got)
+
+
+for n in range(4):
+    for pnc in (0, 1):
+        for prio, mode, bits, codes, want in (
+                (2, 0, 2, 0, "........"), (3, 0, 0, 0, "xxxxxxxx"),         # the register
+                (2, 1, 2, 0, "xxxxxxxx"), (3, 1, 1, 0, "........"),         # the character
+                (3, 2, 2, 0x0006, ".xxxx..."), (2, 2, 2, 0x00F1, "x......x"),   # the dot
+                (3, 2, 1, 0x00FF, "........")):                             # not its character
+            check(against(ramp(n, bits, pnc), n, prio, mode, codes), want,
+                  f"NBG{n}, priority {prio}, mode {mode}, bits {bits}, codes {codes:02X}")
+    st = ramp(n, 2)
+    st.w(0x24, 1 << n)
+    check(against(st, n, 3, 2, 0x06FF), ".xxxx...", f"NBG{n} with function code B")
+st = ramp(0, 0)
+st.w(0xF8, 1)
+st.w(0xEA, 1)
+check(line(st, 0)[:2], [BLACK, BLACK], "priority 1 made 0: transparent")
+st = ramp(0, 2)
+st.w(0xF8, 0)
+st.w(0xEA, 1)
+check(line(st, 0)[:2], row0[:2], "priority 0 made 1: shown")
+group("special priority")
+
+
+def calculated(st, n, mode, codes=0, on=1):
+    """Which of dots 0-7 are mixed with the blue back screen."""
+    st.w(0xEE, mode << 2 * n)
+    st.w(0x26, codes)
+    st.w(0xEC, on << n)
+    st.w(0x108 + 2 * (n >> 1), 15 << 8 * (n & 1))
+    poke(st, 0x7FFFE, 0xFC00)
+    return "".join(".x"[c[2] == 124] for c in line(st, 0)[:8])
+
+
+for n in range(4):
+    for mode, bits, codes, want in ((0, 0, 0, "xxxxxxxx"), (1, 1, 0, "xxxxxxxx"),
+                                    (1, 2, 0, "........"), (2, 1, 0x06, ".xxxx..."),
+                                    (2, 2, 0xFF, "........"), (3, 0, 0, "..x....x")):
+        st = ramp(n, bits)
+        col(st, 3, 0x8003)
+        col(st, 8, 0x8008)
+        check(calculated(st, n, mode, codes), want, f"NBG{n}, calculation mode {mode}, {bits}")
+        check(calculated(st, n, mode, codes, 0), "........", "and not without its enable")
+for bmpna, prm, ccm, want in ((0x20, 1, 0, True), (0x10, 1, 0, False), (0x10, 0, 1, True),
+                              (0x20, 0, 1, False)):         # a bitmap's bits
+    st = two(0x801F, None, 0)
+    st.w(0x20, 1)
+    st.w(0x2C, bmpna)
+    st.w(0xF8, 1)
+    st.w(0xEA, prm)
+    st.w(0xEE, ccm)
+    st.w(0xEC, 1)
+    st.w(0x108, 15)
+    got = line(st, 0)[0]
+    check(got, (124, 0, 124) if want else BLUE if prm else RED, f"bitmap bits {bmpna:02X}")
+st = two(0x801F, None, 1, 15)
+st.w(0xEE, 3)
+check(line(st, 0)[0], (124, 0, 124), "mode 3: RGB dots always")
+group("special colour calculation")
+
+for n in range(4):
+    st = ramp(n)
+    st.w(0x22, 0x1200 | 1 << n)                             # 3 wide, 2 high
+    want0 = [c15(k) for k in (1, 1, 1, 4, 4, 4, 7, 7, 7, 2, 2, 2)]
+    want2 = [c15(k) for k in (2, 2, 2, 5, 5, 5, 8, 8, 8, 3, 3, 3)]
+    check([line(st, v)[:12] for v in range(3)], [want0, want0, want2], f"NBG{n} mosaic 3 x 2")
+    st.w(0x22, 0x1200 | 15 & ~(1 << n))
+    check(line(st, 1)[0], c15(9), "mosaic on the other planes only")
+st = ramp(0)
+st.w(0x22, 0xF101)                                          # 2 wide, 16 high
+st.w(0x70, 3)
+st.w(0x74, 2)
+check([line(st, v)[:4] for v in (0, 15)], [[c15(5)] * 2 + [c15(7)] * 2] * 2,
+      "areas count from the screen's corner, not the plane's")
+rect(st, 0, 1, 0, 1, 0)
+st.w(0xD0, 0x02)
+check(line(st, 0)[:4], [c15(5), BLACK, c15(7), c15(7)], "windows act on the screen's dots")
+group("mosaic")
+
+def columns(n, ctl, table, cyc, reg=0x100, x=0, y=0, zoom=0):
+    """Plane n as a 16-colour bitmap whose rows 0-15 are the codes 0-F, its cell scroll table at
+    H'40000: the code at the left of each of the first cells."""
+    st = base()
+    one_plane(st, n)
+    st.w(0x20, 0x101 << n)
+    st.w(0x28, 2 << 8 * n)
+    cycles(st, [str(4 + n) * 8, "ffffffff", cyc, cyc])
+    for row in range(16):
+        poke(st, row * 256, *([row * 0x1111] * 128))
+    st.w(0x70 + 16 * n, x)
+    st.w(0x74 + 16 * n, y)
+    if zoom:
+        st.w(0x98, zoom << 8 * n)
+        st.w(0x78 + 16 * n, 2)
+    st.w(0x9A, ctl)
+    st.w(0x9C, 2)
+    st.w(0x9E, 1)                                           # its lowest bit is not used
+    poke(st, 0x40000, *table)
+    return st
+
+
+def codes(row, *at):
+    return [row[h][0] >> 3 for h in at]
+
+
+tab = [0, 0, 3, 0, 5, 0, 1, 0x8000, 0xF802, 0x80FF, 7, 0]   # 0, 3, 5, 1.5, 2.5, 7
+for n in (0, 1):
+    cyc = "cfffffff" if n == 0 else "ffdfffff"
+    st = columns(n, 1 << 8 * n, tab, cyc)
+    check(codes(line(st, 0), 0, 7, 8, 15, 16, 24, 32, 40), [0, 0, 3, 3, 5, 1, 2, 7], f"NBG{n}")
+    check(codes(line(st, 4), 0, 8, 16, 24), [4, 7, 9, 5], f"NBG{n}, line 4")
+    st = columns(n, 1 << 8 * n, tab, cyc, x=5, y=2)
+    check(codes(line(st, 0), 0, 2, 3, 10, 11), [2, 2, 5, 5, 7], f"NBG{n}: the plane's own cells")
+    st.w(0x76 + 16 * n, 0x8000)
+    check(codes(line(st, 0), 19, 27), [4, 5], "fractions are added")         # 1.5 + 2.5, 5.0
+    st = columns(n, 1 << 8 * n, tab, cyc, zoom=1)
+    st.w(0x10, 0x4444 + 0x1111 * n)
+    check(codes(line(st, 0), 0, 7, 8, 15, 16), [0, 0, 3, 3, 5], f"NBG{n} at a half: two cells each")
+    st = columns(n, 1 << 8 * n, tab, "ffffcfff" if n == 0 else "fffdffff")
+    check(codes(line(st, 0), 0, 8, 16), [0, 0, 0], "no read in the slots allowed: nothing added")
+    st = columns(n, 0x101, tab, "cdffffff")
+    check(codes(line(st, 0), 0, 8, 16), [0, 5, 2] if n == 0 else [3, 1, 7], "both: alternately")
+    st.w(0x22, 0x0700 | 1 << n)
+    check(codes(line(st, 0), 0, 8, 16), [0, 0, 0], "mosaic goes before it")
+group("vertical cell scroll")
+
+# ---- Gate 8 step 3: line colour (7.1, 11.3), extended calculation and blur (12.1) --------
+
+
+def images(ccctl, lnclen=0, mode=1, second=2, third=2, rgb3=False):
+    """Dots of four images: a red RGB sprite (priority 7), NBG0 green (6), NBG1 blue (5), over a
+    white back screen; the line colour is 128 red. second, third = 0 leave a plane out."""
+    st = base()
+    st.w(0x0E, mode << 12 | 0x300)
+    st.w(0x20, 0x300 | bool(second) | bool(third) << 1)     # their codes 0 are shown
+    st.w(0x28, (0x32 if rgb3 else 0x02) << 8 | 0x02)        # bitmaps
+    cycles(st, ["4444ffff", "5555ffff", "ffffffff", "ffffffff"])
+    st.w(0x3C, 0x0010)
+    st.w(0xF8, 0x0506)
+    st.w(0xE4, 0x0010)                                      # NBG1's colours from entry 256
+    if mode == 2:
+        for i, d in ((0, 0x0000F800), (256, 0x00F80000), (16, 0x00000080)):
+            st.cram[4 * i:4 * i + 4] = d.to_bytes(4, "big")
+    else:
+        col(st, 0, 0x03E0), col(st, 256, 0x7C00), col(st, 16, 0x0010)
+    poke(st, 0x7FFFE, 0x7FFF)
+    poke(st, 0x40000, 0xF810, 0xF810)                       # bits over 10 are not used
+    st.w(0xA8, 2)
+    st.w(0xEC, ccctl)
+    st.w(0xE8, lnclen)
+    st.w(0xE0, 0x720)
+    st.w(0xF0, 7)
+    st.w(0x100, 15)
+    st.w(0x108, 0x1F1F), st.w(0x10E, 0x1F1F)                # second side: only the second
+    return st, Sprites(b"\x80\x1F" + bytes(0x40000 - 2))
+
+
+def dot0(*a, **k):
+    st, spr = images(*a, **k)
+    return sline(st, spr)[0]
+
+
+half = lambda c: tuple((248 * (i == 0) * 16 + x * 16) >> 5 for i, x in enumerate(c))
+G, B2, L = (0, 248, 0), (0, 0, 248), (128, 0, 0)
+check(dot0(0x40), half(G), "sprite over NBG0")
+check(dot0(0x40, 0x20), half(L), "line colour put under the sprite")
+check(dot0(0x40, 0x1F), half(G), "but not for the other screens' bits")
+check(dot0(0x00, 0x20), RED, "seen only by calculation")
+check(dot0(0x240, 0x20), L, "its own ratio on the second side: 0 to 32")
+check(dot0(0x140, 0x20), (255, 0, 0), "added")
+st, spr = images(0x40, 0x20)
+st.w(0xA8, 0x8002)
+poke(st, 0x40002, 0x0100)
+check(render_line(st, 1, sprites=Sprites(b"\x80\x1F" * 600 + bytes(0x40000 - 1200)))[0], half(B2),
+      "a line colour a line")
+for n in range(4):
+    st = ramp(n)
+    st.w(0xEC, 1 << n)
+    st.w(0x108 + 2 * (n >> 1), 31 << 8 * (n & 1))
+    st.w(0xE8, 1 << n)
+    poke(st, 0x40000, 0x0010)
+    st.w(0xA8, 2)
+    check(line(st, 0)[0], L, f"NBG{n}'s line colour bit")
+group("line colour screen")
+
+q = lambda *parts: tuple(sum(k * c[i] for k, c in parts) >> 2 for i in range(3))
+for mode in (0, 1, 2):
+    for rgb3 in (False, True):
+        ok = mode == 0 or rgb3
+        for on2 in (0, 1):
+            what = f"colour RAM mode {mode}, third {'RGB' if rgb3 else 'palette'}, second's bit {on2}"
+            third = (0, 0, 248)
+            want = q((2, G), (2, third)) if on2 and ok else G
+            if rgb3:                                        # NBG1's dots are RGB: 0000H shown
+                want = q((2, G), (2, BLACK)) if on2 else G
+            got = images(0x440 | on2, 0, mode, rgb3=rgb3)
+            check(sline(*got)[0], half(want), what)
+            for on3 in (0, 1):                              # line colour, then NBG0 and NBG1
+                got = images(0x440 | on2 << 5 | on3, 0x20, mode, rgb3=rgb3)
+                want = L                                    # its third is NBG0, a palette plane
+                if on2 and mode == 0:
+                    want = q((2, L), (1, G), (1, BLACK if rgb3 else B2)) if on3 else q((2, L), (2, G))
+                check(sline(*got)[0], half(want), what + f", line colour, third's bit {on3}")
+check(dot0(0x441, third=0), half(q((2, G), (2, (248, 248, 248)))), "the back screen is RGB")
+check(dot0(0x440, second=0, third=0), half((248, 248, 248)), "and has no bit of its own")
+st, spr = images(0x641, mode=0)
+check(sline(st, spr)[0], q((2, G), (2, B2)), "extended, the second's ratio 0 to 32")
+for low, third in ((3, G), (5, RED)):                       # NBG2 (4) third, over or under the sprite
+    st, spr = images(0x403, mode=0)
+    st.w(0x20, 0x707)
+    cycles(st, ["4444ffff", "5555ffff", "2fffffff", "f6ffffff"])
+    st.w(0x48, 0x1010)
+    poke(st, 0x40000, 0, 0x3000)
+    st.w(0xE4, 0x0210), col(st, 512, 0x03E0)
+    st.w(0xF8, 0x0607), st.w(0xFA, 4), st.w(0xF0, low)
+    check(sline(st, spr)[0], q((2, B2), (2, third)), f"three planes and a sprite of priority {low}")
+group("extended colour calculation")
+
+
+def blurred(ccctl, prio=1, mode=0, x=0):
+    st = ramp(0)
+    st.w(0x0E, mode << 12 | 0x300)
+    for k in range(9):
+        col(st, k, k)                                       # red = code * 8
+    st.w(0xEC, ccctl)
+    st.w(0x108, 31)
+    st.w(0xF8, prio)
+    return st
+
+
+reds = lambda row: [c[0] for c in row[:8]]
+want = [(2 * a + b + c) * 8 >> 2 for a, b, c in
+        ((1, 1, 1), (2, 1, 2), (3, 2, 1), (4, 3, 2), (5, 4, 3), (6, 5, 4), (7, 6, 5), (8, 7, 6))]
+check(reds(line(blurred(0xA001), 0)), want, "NBG0 on top, blurred: 0 to 32")
+check(reds(line(blurred(0xA000), 0)), [8 * k for k in range(1, 9)], "only by calculation")
+check(reds(line(blurred(0xA001, mode=1), 0)), [0] * 8, "colour RAM mode 1: no blur")
+check(reds(line(blurred(0xC001), 0)), [0] * 8, "another screen's blur")
+st = blurred(0xA441)                                        # under a sprite, no extension
+st.w(0xE0, 0x720), st.w(0xF0, 7), st.w(0x100, 31), st.w(0xE8, 0x3F)
+check(reds(render_line(st, 0, sprites=red8)), want, "as the second; line colour and extension off")
+st = blurred(0x8040)
+st.w(0xE0, 0x720), st.w(0xF0, 7), st.w(0x100, 31)
+spr = Sprites(b"\x80\x04\x80\x08\x80\x0C\x80\x10" + bytes(0x40000 - 8))
+check(reds(render_line(st, 0, sprites=spr))[:4], [32, 56, 72, 104], "the sprite layer's")
+group("blur")
+
+# ---- Gate 8 step 4: RBG0 by rotation parameters (4.7, 4.8, chapter 6) ------------------------
+# The map is a 512 x 256 bitmap of 2,048 colours whose dot (x, y) has code 64 (y mod 32) + x mod 64,
+# so a colour says which dot was read. Each check gives the (x, y) that 6.1's formula must reach.
+WORDS = dict(xst=0, yst=4, zst=8, dxst=0x0C, dyst=0x10, dx=0x14, dy=0x18, a=0x1C, b=0x20, c=0x24,
+             d=0x28, e=0x2C, f=0x30, mx=0x44, my=0x48, kx=0x4C, ky=0x50)
+PLACES = dict(px=0x34, py=0x36, pz=0x38, cx=0x3C, cy=0x3E, cz=0x40)
+PLAIN = dict(dyst=1, dx=1, a=1, e=1, kx=1, ky=1)
+
+
+def params(st, adr, **k):
+    """A rotation parameter table at adr: PLAIN (the picture as it is) with k's changes; the bits that
+    figure 6.2 leaves blank are ones."""
+    poke(st, adr, *[0] * 48)
+    for name, d in {**PLAIN, **k}.items():
+        if name in PLACES:
+            poke(st, adr + PLACES[name], int(d) & 0x3FFF | 0xC000)
+        else:
+            d = round(d * 65536) & 0xFFFFFFFF
+            whole = {"kx": 8, "ky": 8, "xst": 13, "yst": 13, "zst": 13, "mx": 14, "my": 14}.get(
+                name, 3 if name[0] == "d" and len(name) > 1 else 4)
+            d = d & (1 << 16 + whole) - 1 | 0xFFFFFFFF << 16 + whole & 0xFFFFFFFF
+            d |= 0 if name[0] == "k" else 0x3F
+            poke(st, adr + WORDS[name], d >> 16, d & 0xFFFF)
+
+
+BITMAP = b"".join((64 * (y % 32) + x % 64).to_bytes(2, "big") for y in range(256) for x in range(512))
+
+
+def turned(**k):
+    """RBG0 alone from BITMAP in VRAM-B, its table A at H'20000."""
+    st = base()
+    st.w(0x0E, 0x13F0)                                      # B0 and B1: character data
+    st.w(0x20, 0x1010)                                      # code 0 is shown
+    st.w(0x2A, 0x2200)
+    st.w(0x3E, 0x0022)
+    st.w(0xFC, 1)
+    st.w(0xBC, 1)
+    st.w(0xAC, 1)                                           # the back screen: H'3FFFE
+    st.vram[0x40000:] = BITMAP
+    params(st, 0x20000, **k)
+    return st
+
+
+def at(x, y):
+    return c15(64 * (y % 32) + x % 64)
+
+
+def reaches(st, want, what, lines=(0, 1, 37, 223), dots=(0, 1, 2, 3, 100, 101, 319), whole=False):
+    pic = render(st)[2] if whole or st.writes else {v: line(st, v) for v in lines}
+    for v in lines:
+        check([pic[v][h] for h in dots],
+              [BLACK if want(h, v) is None else at(*want(h, v)) for h in dots], f"{what}, line {v}")
+
+
+reaches(turned(), lambda h, v: (h, v), "nothing turned")
+reaches(turned(mx=5.5, my=-3), lambda h, v: (h + 5, v - 3), "moved; rounded down")
+reaches(turned(mx=-0.25), lambda h, v: (h - 1, v), "rounded down below 0 too")
+reaches(turned(kx=0.5, ky=2), lambda h, v: (h // 2, 2 * v), "scaled")
+reaches(turned(kx=-1, ky=-0.75), lambda h, v: (-h, -3 * v // 4), "mirrored")
+reaches(turned(a=0, b=-1, d=1, e=0, px=160, py=112, cx=160, cy=112), lambda h, v: (272 - v, h - 48),
+        "a quarter turn about (160, 112)")
+reaches(turned(a=0.5, e=0.25, px=100, py=40, cx=60, cy=8),
+        lambda h, v: (((h - 100) + 40) // 2 + 60, ((v - 40) + 32) // 4 + 8), "viewpoint and centre")
+reaches(turned(c=2, f=-3, zst=9, pz=4, cz=1), lambda h, v: (h + 10 + 6, v - 15 - 9), "Z")
+reaches(turned(c=2, f=-3, zst=9, pz=4, cz=1, kx=2, ky=0.5),
+        lambda h, v: (2 * (h + 10) + 6, (v - 15) // 2 - 9), "only the line from the viewpoint is scaled")
+reaches(turned(xst=10, yst=-7, dxst=1.5, dyst=0.25, dx=0.5, dy=-1),
+        lambda h, v: ((20 + 3 * v + h) // 2, (-28 + v - 4 * h) // 4), "the screen turned")
+reaches(turned(a=1.5, b=0.5, d=-0.25, e=2, dx=0.5, dy=1.25),
+        lambda h, v: ((4 * v + 6 * h + 5 * h) // 8, (32 * v - 2 * h + 40 * h) // 16), "both turned")
+group("rotation formula")
+
+st = turned(xst=4, yst=2)
+params(st, 0x20080, xst=9)
+st.w(0xB0, 1)
+reaches(st, lambda h, v: (h + 9, v), "parameter B, 80H on")
+st.w(0xB0, 0)
+st.w(0xBE, 0x0041)                                          # bit 6 and bit 0 are not used
+reaches(st, lambda h, v: (h + 4, v + 2), "table address bit 6")
+st = turned()
+params(st, 0x20304, xst=7)
+st.w(0xBE, 0x0182)
+reaches(st, lambda h, v: (h + 7, v), "table address, low bits by 4")
+# Xst is read on the first line and where RPRCTL says so
+st = turned(xst=4, dxst=1)
+poke(st, 0x20000, 20)
+st.writes = [(10, 0xB2, 1), (20, 0xB2, 2), (30, 0xB2, 0x100)]
+reaches(st, lambda h, v: (h + 20 + (v if v < 10 else v - 10), v if v < 20 else v - 20),
+        "Xst read again on line 10, Yst on line 20", lines=(0, 9, 10, 11, 19, 20, 21, 30, 40))
+st = turned(dxst=1)
+reaches(st, lambda h, v: (h + v, v), "the step on from line to line", lines=(1, 2, 200), whole=True)
+check(line(st, 50)[3], at(53, 50), "the same for a line drawn alone")
+group("rotation parameter table")
+
+# screen over (4.7): the map is 512 x 256
+for over, want in ((0, lambda h, v: (h, v)),
+                   (2, lambda h, v: (h - 100, v - 30) if 100 <= h and 30 <= v else None),
+                   (3, lambda h, v: (h - 100, v - 30) if 100 <= h and 30 <= v else None)):
+    st = turned(xst=-100, yst=-30)
+    st.w(0x3A, over << 10)
+    reaches(st, want if over else lambda h, v: (h - 100, v - 30), f"over process {over}",
+            lines=(0, 29, 30, 31), dots=(0, 99, 100, 101, 319))
+    st = turned(xst=400, yst=200)
+    st.w(0x3A, over << 10)
+    reaches(st, (lambda h, v: (h + 400, v + 200)) if over == 0 else
+            (lambda h, v: (h + 400, v + 200) if h < 112 and v < (56 if over == 2 else 312) else None),
+            f"over process {over}, the far edges", lines=(0, 55, 56), dots=(0, 111, 112, 319))
+st = turned(xst=400)
+st.w(0x3A, 2 << 14)
+reaches(st, lambda h, v: (h + 400, v), "B's bits are not A's")
+group("screen over")
+
+
+def tiles(pages=0, pnc=0x8000, over=0, **k):
+    """RBG0 in 16-colour cells: characters 1-15 at H'40020 on are solid in their number; the map's
+    names are in VRAM-A0, plane i's first name is character i + 1 (of 15)."""
+    st = base()
+    st.w(0x0E, 0x13F2)
+    st.w(0x20, 0x0010)
+    st.w(0x38, pnc)
+    st.w(0x3A, over << 10 | pages << 8)
+    st.w(0xFC, 1)
+    st.w(0xBC, 1)
+    for c in range(1, 16):
+        st.vram[0x40000 + 32 * c:0x40020 + 32 * c] = bytes([17 * c]) * 32
+    params(st, 0x20000, **k)
+    return st
+
+
+for wide, high, pages in ((1, 1, 0), (2, 1, 1), (2, 2, 3)):
+    for i in range(16):
+        x, y = i % 4 * 512 * wide, i // 4 * 512 * high
+        st = tiles(pages, 0x8008, mx=x, my=y)
+        for k in range(8):                                  # planes at pages 0, 4, 8, 12 by turns
+            st.w(0x50 + 2 * k, 0x0400 if k % 2 == 0 else 0x0C08)
+        for k in range(4):
+            poke(st, 0x8000 * k, 0xA000 | k + 1)
+        check(line(st, 0)[0], c15(0xA0 | i % 4 + 1), f"plane {i}, {wide} x {high} pages")
+        st.w(0x50 + (i & ~1), 0x0C0C)                       # its own register, to page 12
+        check(line(st, 0)[0], c15(0xA4), f"plane {i}'s register")
+    st = tiles(pages, 0x8008, mx=512 * wide - 1, my=512 * high - 1)
+    n = wide * high - 1 if high == 2 else wide - 1
+    poke(st, 0x2000 * n + 0x1FFE, 0xA009)
+    check(line(st, 0)[0], c15(0xA9), f"the last dot of plane A, {wide} x {high} pages")
+st = tiles(0, 0x8008)
+st.w(0x2A, 0x0100)                                          # 2 x 2 cells: a page is 2 KB, so the
+poke(st, 0x0800, 0xA001), poke(st, 0x1000, 0xA002)          # offset 1 is VRAM-A1
+params(st, 0x20080)
+for rpmd, regs, want in ((0, (0x0010, 1, 0), 0xA4), (0, (0x0001, 1, 0), None),
+                         (1, (0x0001, 0, 2), 0xA8), (1, (0x0010, 0, 2), None)):
+    st.w(0xB0, rpmd)
+    for a, d in zip((0x3E, 0x50, 0x60), regs):
+        st.w(a, d)
+    check(line(st, 0)[0], c15(want) if want else BLACK, f"{'AB'[rpmd]}'s map registers {regs}")
+# over pattern: one word whatever the name size is; the size of the character
+for pnc in (0x8008, 0x0008):
+    st = tiles(0, pnc, 1, mx=-4)
+    st.w(0xB8, 0xB007), st.w(0xBA, 0xC003)
+    check(line(st, 0)[:4], [c15(0xB7)] * 4, f"over pattern, PNCR {pnc:04X}")
+    st.w(0x0E, 0x13F0)
+    check(line(st, 0)[0], c15(0xB7), "it needs no pattern name bank")
+st = tiles(0, 0x8008, 1, mx=-16, my=-16)
+st.w(0x2A, 0x0100)                                          # 2 x 2 cells: characters 4-7
+st.w(0xB8, 0xB401)
+want = [c15(0xB5)] * 8 + [c15(0xB4)] * 8
+check(line(st, 0)[:16], want, "over pattern of 2 x 2 cells, left-right")
+check(line(st, 8)[:16], [c15(0xB7)] * 8 + [c15(0xB6)] * 8, "its lower cells")
+group("rotation map")
+
+# the banks (6.2)
+st = turned()
+for ramctl, seen in ((0x13F0, True), (0x1330, False), (0x1130, True), (0x13C0, False), (0x13A0, False)):
+    st.w(0x0E, ramctl)
+    row = [line(st, v)[5] for v in (0, 127, 128, 200)]
+    want = [at(5, 0), at(5, 127), at(5, 128), at(5, 200)]
+    if ramctl == 0x1330:                                    # B1 (lines 128 on) is not RBG0's
+        want[2:] = [BLACK] * 2
+    if ramctl == 0x13C0:
+        want[:2] = [BLACK] * 2
+    if ramctl == 0x13A0:
+        want = [BLACK] * 4
+    check(row, want, f"RAMCTL {ramctl:04X}")
+st = ramp(0)                                                # NBG0's data in RBG0's bank
+row = line(st, 0)
+check(row[0] != BLACK, True, "NBG0 alone")
+st.w(0x0E, st.r(0x0E) | 0x55)
+check(line(st, 0), row, "RBG0 off: the bank bits mean nothing")
+st.w(0x20, st.r(0x20) | 0x10)
+check(line(st, 0)[0], BLACK, "RBG0 on: its banks' cycle patterns are not used")
+group("rotation banks")
+
+# RBG0 among the screens
+red = turned()
+red.vram[0x40000:] = b"\x00\x1F" * 0x20000                  # all red
+st = State(red.pack())
+st.w(0x20, 0x1111)                                          # NBG0: a bitmap of code 0, green
+st.w(0x28, 0x02), st.w(0x10, 0x4444), st.w(0x12, 0xFFFF)
+col(st, 0, 0x03E0)
+for r0, n0, want in ((1, 1, RED), (2, 1, RED), (1, 2, GREEN), (0, 1, GREEN)):
+    st.w(0xFC, r0), st.w(0xF8, n0)
+    check(line(st, 0)[0], want, f"priority RBG0 {r0}, NBG0 {n0}")
+st.w(0xFC, 1), st.w(0xF8, 1)
+st.w(0xE0, 0x20), st.w(0xF0, 1)
+check(sline(st, Sprites(b"\xFC\x00" + bytes(0x3FFFE)))[:2], [BLUE, RED], "the sprite first of equals")
+st.w(0xE0, 0)
+st.w(0xEC, 0x10), st.w(0x10C, 15)
+check(line(st, 0)[0], (124, 124, 0), "its calculation bit and ratio")
+st.w(0xEC, 0x210), st.w(0x108, 31)
+check(line(st, 0)[0], GREEN, "the second's ratio")
+st.w(0xEC, 0x10), st.w(0xE8, 0x10), st.w(0xA8, 2), st.w(0x10C, 31)
+poke(st, 0x40000, 0x7C00)
+st.w(0x0E, 0x13F0)
+check(line(st, 0)[1], c15(0x7C00 & 0x7FF), "its line colour bit")
+st.w(0xEC, 0)
+st.w(0xC0, 4), st.w(0xC2, 0), st.w(0xC4, 8), st.w(0xC6, 255)
+st.w(0xD4, 0x0003)
+check(line(st, 0)[1:7], [GREEN, RED, RED, RED, GREEN, GREEN], "its window")
+st.w(0xD4, 0)
+st.w(0x110, 0x10), st.w(0x114, 0x1F8)
+check(line(st, 0)[1], (240, 0, 0), "its colour offset bit")
+st.w(0x110, 0), st.w(0xE6, 3)
+check(line(st, 0)[1], c15(0x31F), "its colour RAM offset")
+st = turned()
+st.w(0x22, 0x3210)
+reaches(st, lambda h, v: (h // 3 * 3, v), "mosaic, across only")
+st = turned()
+st.w(0xEA, 0x100), st.w(0xFC, 6)
+st.w(0x2E, 0)
+st.w(0x20, 0x1111), st.w(0x28, 0x02), st.w(0x10, 0x4444), st.w(0xF8, 7), st.w(0x20, 0x1010 | 0x101)
+check(line(st, 0)[1], c15(0), "special priority, the bitmap's bit 0: under NBG0")
+st.w(0x2E, 0x20)
+check(line(st, 0)[1], at(1, 0), "bit 1: 7, over it")
+st = tiles(0, 0x8208)
+poke(st, 0, 0xA00E)
+st.w(0xEA, 0x200), st.w(0xFC, 0), st.w(0x24, 0x10), st.w(0x26, 0x8000)
+check(line(st, 0)[0], c15(0xAE), "special priority by code B")
+st.w(0x26, 0x0080)
+check(line(st, 0)[0], BLACK, "its code select bit")
+st = turned()
+st.w(0x0E, 0x03F0), st.w(0xEC, 0x9010), st.w(0x10C, 31)
+check([c[0] for c in line(st, 0)[:4]], [0, 6, 10, 18], "its blur")
+check([c[0] for c in line(st, 1)[:4]], [c[0] for c in line(st, 0)[:4]], "its blur starts again on the next line")
+st = turned(kx=1)
+st.w(0x20, 0x10), st.w(0x2A, 0x4200)                        # 16.77 M colours: two words a dot
+st.vram[0x40000:0x40010] = bytes((128, 1, 2, 3, 0, 4, 5, 6, 128, 7, 8, 9, 128, 10, 11, 12))
+check(line(st, 0)[:4], [(3, 2, 1), BLACK, (9, 8, 7), (12, 11, 10)], "16.77 M colours")
+group("RBG0 among the screens")
+
 print(f"vdp2_ref: {checks} checks, {fails} failures")
 sys.exit(1 if fails else 0)
