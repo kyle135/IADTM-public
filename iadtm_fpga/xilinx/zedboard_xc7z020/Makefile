@@ -97,9 +97,9 @@ verilator_smoke:
 # three random files on an SDHC card and on a v1 card, a card for another console, an
 # ordinary card (no marker) and no card; and the first two with MISO 30 and 50 ns late
 # after SCLK falls (BUG-101; at 100 MHz and HALF_FAST 4 a sample at SCLK's rise allowed
-# about 20). (The model can also start inside a block, as a
-# card the last bitstream stopped in: +MIDBLOCK=n, BUG-100. The loader does not pass that
-# yet: the flush tried in 6aaeb98d stopped real cards loading and was taken out.)
+# about 20). Then cards the last bitstream left inside a block (BUG-100, +MIDBLOCK=n: n
+# bytes still to come, 514 at most), and cards that want 74 deselected clocks between the
+# loader's flush and CMD0 (+CMD0_CLKS), which the flush of CHANGELOG 6.72 did not give.
 SD_SIM := $(BUILD_DIR)/sd_sim
 sd_check:
 	mkdir -p $(SD_SIM)
@@ -119,6 +119,9 @@ sd_check:
 	cd $(SD_SIM) && ./obj_dir/sim +SD=ok.img +FILES=files.txt +EXPECT=loaded +sd_v1
 	cd $(SD_SIM) && ./obj_dir/sim +SD=ok.img +FILES=files.txt +EXPECT=loaded +MISO_DLY=30
 	cd $(SD_SIM) && ./obj_dir/sim +SD=ok.img +FILES=files.txt +EXPECT=loaded +MISO_DLY=50 +sd_v1
+	cd $(SD_SIM) && { for n in 1 2 37 513 514; do echo "+MIDBLOCK=$$n"; echo "+MIDBLOCK=$$n +sd_v1"; done; \
+		echo "+CMD0_CLKS=74"; echo "+CMD0_CLKS=74 +MIDBLOCK=514 +sd_v1"; } | \
+		xargs -P 4 -I{} sh -c './obj_dir/sim +SD=ok.img +FILES=files.txt +EXPECT=loaded {}'
 	head -c 300000 /dev/urandom > $(SD_SIM)/d.bin
 	python3 $(BOARD_ROOT)/sw/zedboard_sd_image.py $(SD_SIM)/after.img TESTTAG \
 		$(SD_SIM)/a.bin@0x10000000 $(SD_SIM)/b.bin@0x10400000 $(SD_SIM)/c.bin@0x1600A000 \

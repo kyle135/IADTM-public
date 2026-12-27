@@ -13,6 +13,9 @@
 // bytes of it (data, then CRC) still to come. As the 1 GB SDSC card does (2026-12-09,
 // BUG-100): it gives them out whenever it is selected, before any answer, ignores
 // commands meanwhile, and keeps them while deselected.
+// +CMD0_CLKS=n: a stricter card, which answers its first CMD0 only once it has had n
+// clocks in a row with CS high, and wants them again after a selection that carried clocks
+// but no command (a flush). A guess at why real cards may have refused CHANGELOG 6.72's flush, not a measured card.
 // +CRC16: each block's two CRC bytes are its real CRC16 (CCITT, 0x1021, from 0), not 1234h.
 // +MISO_RISE=n: the card changes MISO n ns after SCLK *rises* (each bit then comes half a
 // period early), as the board's 1 GB card seems to (BUG-101, CHANGELOG 7.31); +MISO_DLY is
@@ -42,6 +45,10 @@ module zedboard_sd_card_model #(
     int         miso_rise = -1;               // +MISO_RISE=n: after the rise instead
     bit         crc16 = 0;
     bit         wrerr = 0;
+    int         cmd0_clks = 0, hi_clks = 0;   // +CMD0_CLKS, and the clocks in a row with CS high
+    bit         awake = 0;                    // It has had them
+    int         sel_clks = 0;                 // Clocks of this selection
+    bit         sel_cmd = 0, reset_done = 0;  // It carried a command; CMD0 was answered
     int         wr_busy = 8;
     initial begin
         string path;
@@ -52,6 +59,7 @@ module zedboard_sd_card_model #(
         v1 = $test$plusargs("sd_v1");
         void'($value$plusargs("MISO_DLY=%d", miso_dly));
         void'($value$plusargs("MISO_RISE=%d", miso_rise));
+        void'($value$plusargs("CMD0_CLKS=%d", cmd0_clks));
         crc16 = $test$plusargs("CRC16");
         if ($value$plusargs({PLUSARG, "=%s"}, path)) begin
             fd = $fopen(path, "rb");
@@ -115,6 +123,10 @@ module zedboard_sd_card_model #(
         logic [31:0] arg = {c[1], c[2], c[3], c[4]};
         bit was_app = app;
         longint blk;
+        if (!reset_done) begin
+            if (idx == 0 && (awake || cmd0_clks == 0)) reset_done = 1;
+            else if (cmd0_clks > 0) return;
+        end
         app = 0;
         if (idx == 12) begin                       // Stop: drop the stream
             streaming = 0; q.delete();
@@ -158,6 +170,7 @@ module zedboard_sd_card_model #(
 
     always @(posedge i_sclk) if (!i_cs && present) begin
         rx_sh = {rx_sh[6:0], i_mosi};
+        sel_clks++;
         nbits++;
         if (nbits == 8) begin
             nbits = 0;
@@ -181,7 +194,7 @@ module zedboard_sd_card_model #(
                 end
             end
             else if (ncmd > 0 || rx_sh[7:6] == 2'b01) begin
-                cmd[ncmd] = rx_sh; ncmd++;
+                cmd[ncmd] = rx_sh; ncmd++; sel_cmd = 1;
                 if (ncmd == 6) begin ncmd = 0; respond(cmd); end
             end
         end
@@ -190,6 +203,9 @@ module zedboard_sd_card_model #(
     always @(negedge i_sclk) if (!i_cs && present && miso_rise < 0) begin
         tx_next(); o_miso <= #(miso_dly) tx_sh[7];
     end
+    always @(posedge i_sclk) if (i_cs) begin hi_clks++; if (hi_clks >= cmd0_clks) awake = 1; end
+    always @(posedge i_cs) if (sel_clks > 0 && !sel_cmd) awake = 0;
+    always @(negedge i_cs) begin hi_clks = 0; sel_clks = 0; sel_cmd = 0; end
     always @(posedge i_cs) begin nbits = 0; ncmd = 0; wr_state = 0; if (left == 0) q.delete(); o_miso <= #2 1'b1; end
     always @(negedge i_cs) begin tx_sh = 8'hFF; end
 endmodule
