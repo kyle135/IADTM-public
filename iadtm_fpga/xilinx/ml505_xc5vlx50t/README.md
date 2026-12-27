@@ -9,7 +9,7 @@ Xilinx ISE board support for the ML505 evaluation board.
 
 | Field | Value |
 | --- | --- |
-| **Status** | On hardware (2026-11-25), system clock 25 MHz with timing closed: JTAG programming, ZBT SRAM, `mips32_1x1` running firmware from a block-RAM boot ROM, character LCD, VGA output through the CH7301C, and a CPU-drawn 320 x 240 framebuffer (Mandelbrot with palette cycling). UARTs (no signal reaches the FPGA yet; see [Firmware](#firmware)), PS/2 and IIC are wired but untested on the board. DDR2 (2026-11-26): a hand-written controller at 150 MHz serves the CPU at `0xA800_0000` (the first 128 MB); the firmware's address-line, byte-lane and dense 1 MB tests pass with no errors, and since 2026-11-27 a continuous soak test of all 256 MB, reached through the TLB, runs with no errors. A PCIe x1 endpoint (BARs onto the peripherals, SRAM and DDR2) is built but not yet tried in a host. Ethernet is not implemented. The CPU's EJTAG TAP rides on the FPGA's JTAG port (USER3) for OpenOCD; it passes OpenOCD's checks in simulation and, since 2026-12-26, `ml505_ocd_check.tcl` on the board (23 of 23). Since 2026-12-17 Yosys synthesizes the CPU, without its FPU (XST 14.7 can no longer build it, `BUG-090`); the bitstream meets timing and runs on the board (2026-12-26). Open items: `HW-029`. |
+| **Status** | On hardware (2026-11-25), system clock 25 MHz with timing closed: JTAG programming, ZBT SRAM, `mips32_1x1` running firmware from a block-RAM boot ROM, character LCD, VGA output through the CH7301C, and a CPU-drawn 320 x 240 framebuffer (Mandelbrot with palette cycling). The UARTs (no signal reaches the FPGA yet; see [Firmware](#firmware)) and PS/2 are wired but untested on the board. The IIC EEPROM reads correctly from the CPU's bus (2026-12-26, `ml505_eeprom_check.tcl`); writes are untested. DDR2 (2026-11-26): a hand-written controller at 150 MHz serves the CPU at `0xA800_0000` (the first 128 MB); the firmware's address-line, byte-lane and dense 1 MB tests pass with no errors, and since 2026-11-27 a continuous soak test of all 256 MB, reached through the TLB, runs with no errors. A PCIe x1 endpoint (BARs onto the peripherals, SRAM and DDR2) is built but not yet tried in a host. Ethernet is not implemented. The CPU's EJTAG TAP rides on the FPGA's JTAG port (USER3) for OpenOCD; it passes OpenOCD's checks in simulation and, since 2026-12-26, `ml505_ocd_check.tcl` on the board (23 of 23). Since 2026-12-17 Yosys synthesizes the CPU, without its FPU (XST 14.7 can no longer build it, `BUG-090`); the bitstream meets timing and runs on the board (2026-12-26). Open items: `HW-029`. |
 | **Maturity** | **Stub** |
 | **Project path** | `iadtm_fpga/xilinx/ml505_xc5vlx50t/` |
 | **Board** | Xilinx/AMD ML505 evaluation board |
@@ -136,7 +136,7 @@ APB peripherals (`hdl/ml505_apb_peripherals.sv`; the slot is address bits
 | --- | --- | --- | --- |
 | `0x000` | `0xB000_0000` | UART 0 (`apb_uart`), RS232 #1 | +0x00 TX data, +0x04 baud, +0x08 control, +0x0C status ([0] RX valid, [3] TX ready), +0x10 RX data |
 | `0x040` | `0xB000_0040` | UART 1 (`apb_uart`), RS232 #2 | as UART 0 |
-| `0x080` | `0xB000_0080` | IIC (`apb_i2c`), EEPROM bus | |
+| `0x080` | `0xB000_0080` | IIC (`apb_i2c`), EEPROM bus | +0x00 device address, +0x04 TX data, +0x08 RX data, +0x0C control ([0] start, [1] clear FIFOs, [2] bus recovery), +0x10 status ([0] busy, [1] address NACK, [28:24] RX count), +0x14 interrupt, +0x18 length ([7:0] TX, [15:8] RX), +0x1C address mode; see [`apb_i2c`](../../../iadtm_ip/units/apb/apb_i2c/README.md) |
 | `0x0C0` | `0xB000_00C0` | Mailbox (`ml505_apb_mailbox`) | words 0-15 at +4n; also JTAG USER1 bits 1023:512 |
 | `0x100` | `0xB000_0100` | Character LCD (`ml505_apb_lcd`) | +0x00 data ([7:0], [8] RS, [9] send the high nibble only), +0x04 status ([0] busy) |
 | `0x140` | `0xB000_0140` | PS/2 (`apb_ps2_controller`) | +0x00 data, +0x04 status ([0] RX valid, [3:1] errors), +0x08 control ([1] clear errors) |
@@ -195,8 +195,9 @@ listed hardware behavior is demonstrated on the board.
       `apb_bist_sequencer` hardware-BIST master has been retired; this
       coverage now needs CPU-driven test software instead). UART0 loopback
       needs a TXD->RXD jumper on the UART1 DB9 pins (and likewise for UART1)
-      to pass; the EEPROM test needs a real I2C EEPROM at 0x50 on the IIC bus.
-      Synthesizes/builds cleanly (see Gate 0); not yet tested on hardware.
+      to pass. The EEPROM reads on the board (2026-12-26,
+      `host/ml505_eeprom_check.tcl`, see [IIC EEPROM](#iic-eeprom)). Still open:
+      EEPROM writes and both UARTs.
 - [x] **Gate 3 - ZBT SRAM:** Implement and verify the 32-bit ZBT SRAM
       controller, including byte enables, read/write timing, clock feedback,
       walking-address tests, and data-pattern tests.
@@ -634,6 +635,27 @@ passes, and a wrong ROM word and a stuck DDR2 bit are reported. The core's own `
 their small ROM. The xsdb scripts tell hw_server
 the IR lengths of the board's chain and select only the XC5VLX50T. `make
 program-hs2` (OpenOCD with a JTAG-HS2) loads the bitstream as before.
+
+### IIC EEPROM
+
+`host/ml505_eeprom_check.tcl` reads the board's 8 Kbit EEPROM through `apb_i2c` over the same
+EJTAG path. Start the bridge again, then:
+
+```bash
+OCD_PORT=44853 openocd -f ../../../iadtm_ip/units/cpu/mips32_1/hvl/ocd/mips32_1.cfg \
+    -f host/ml505_eeprom_check.tcl
+```
+
+It is read-only: it sends the EEPROM nothing but its address pointer. The CPU is halted for
+about a minute and the firmware then goes on where it was. On the board (2026-12-26) all 6
+checks pass: the EEPROM answers at `0x50`-`0x53` and nothing does at `0x54`-`0x57`, all 1024
+bytes read the same twice, a read from the middle of a block starts at the right byte, and the
+contents name the board. `ML505_EEPROM_DUMP=1` prints the contents, which include the board's
+serial number.
+
+Bytes `0x000`-`0x1FF` hold factory data (board name, FPGA part, serial number, dates and a
+test pattern); do not write them. Bytes `0x200`-`0x3FF` read `0xFF` on this board. Writes have
+not been tried.
 
 ## ZBT SRAM timing
 

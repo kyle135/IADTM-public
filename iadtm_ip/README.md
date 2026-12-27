@@ -53,7 +53,7 @@ A documentation placeholder alone has maturity **Unassessed**, not Stub. Entries
 
 ### APB
 
-* ✅ [apb](units/apb/README.md) — 🔌 `ahb_to_apb_bridge` (in `units/apb/hdl`) only, inside a hardware-verified image: it carries `mips32_1x1`'s accesses to the character LCD on the ML505 (2026-11-25). The ML505's `apb_uart`, `apb_i2c` and `apb_ps2_controller` are built in but untested on the board
+* ✅ [apb](units/apb/README.md) — 🔌 `ahb_to_apb_bridge` (in `units/apb/hdl`) and `apb_i2c` only, inside a hardware-verified image: it carries `mips32_1x1`'s accesses to the character LCD on the ML505 (2026-11-25). `apb_i2c` reads the ML505's IIC EEPROM (2026-12-26; writes untested). The ML505's `apb_uart` and `apb_ps2_controller` are built in but untested on the board
   * 🔧 [apb_bist_sequencer](units/apb/apb_bist_sequencer/README.md) — **Behavioral**; free-running APB master that runs a fixed UART-loopback and I2C-EEPROM self-test for CPU-less boards. Its bench `apb_bist_sequencer_tb` passes in Verilator (2026-12-08); retired from the ML505, whose CPU is now the bus master, and never run on hardware
   * ✅ [apb_decoder](units/apb/apb_decoder/README.md) — **Simulation Verified** parameterized one-master, N-slave APB decoder (base/mask windows, board-compatible default map, SLVERR for unmapped addresses)
   * ✅ [apb_register_bank](units/apb/apb_register_bank/README.md) — **Simulation Verified** APB4 register bank: ID, capabilities, interrupt status/enable/raw and N general registers with per-bit software/hardware ownership; 1,764,986 checks over three configurations
