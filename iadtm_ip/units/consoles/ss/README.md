@@ -21,7 +21,7 @@ memory plan, fit budget and risks.
 | **Maturity** | Gates 1 and 2 done: the SH-2 runs the whole instruction set with the manual's cycle counts, and its on-chip modules and cache. Gate 3 has one item open. The ZedBoard runs both SH-2s on the C-bus with the memories in the PS DDR (the dual test, 2026-12-16), and the user's US BIOS starts on it (2026-12-17), with its picture (Gates 5 and 6), a USB controller as the pad (Gate 9) and its sound (Gate 7) |
 | **Works** | `hit_sh2` (318 of 318 programs match the reference interpreter); master and slave on the C-bus; the SMPC's commands; the register files of the SCU, VDP1, VDP2 and SCSP with VDP2's display timing; the SCU's interrupt controller, registers, timers, DMA and DSP; VDP2's VRAM, colour RAM and scroll planes; VDP1's drawing and the sprite layer; the sound CPU and the SCSP (its DSP in simulation only, off by default); the pads through INTBACK; a no-disc CD block; the C-bus memories, sound RAM and VDP1 memory in the DDR |
 | **Missing** | The rest of VDP2 (Gate 8: coefficient tables, RBG1, high resolution and interlace; its windows, shadows, special functions, mosaic, vertical cell scroll, extended colour calculation and RBG0 pass in simulation, not yet built for a board), backup RAM kept across power cycles and the port pins (Gate 9), and discs (Gate 10); the no-disc CD block checked against Sega's documents (Gate 3) |
-| **Boards** | ZedBoard ([`iadtm_fpga/xilinx/zedboard_xc7z020/ss`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ss/README.md)) |
+| **Boards** | QMTECH XC7K325T ([`iadtm_fpga/xilinx/qmtech_xc7k325t/ss`](../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/ss/README.md)) since 2026-12-27, simulated so far; before it the ZedBoard ([record](../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/ss/doc/SS_ZEDBOARD.md)) |
 | **Biggest risk** | The fit: the estimate is 63,800-84,800 LUTs against the XC7Z020's 53,200 (the CD block, 10,200-11,200 of them, waits for the XC7K325T's 203,800). The image with Gate 7 already takes 49,457 LUTs and 99.6% of the slices, and VDP2's VRAM takes 128 of its 140 block RAM tiles ([fit checkpoints](doc/SS_SCOPE.md#fit-checkpoints)) |
 | **Open issues** | `FEAT-082` |
 
@@ -38,7 +38,7 @@ make bios_check BIOS=<path>       # the user's BIOS on the whole top (read in pl
 ```
 
 The board image builds and runs from
-[`iadtm_fpga/xilinx/zedboard_xc7z020/ss`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ss/README.md).
+[`iadtm_fpga/xilinx/qmtech_xc7k325t/ss`](../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/ss/README.md).
 
 ## Layout
 
@@ -111,7 +111,7 @@ part's clocks (decision D7).
 | `make top_lint` | Verilator `-Wall` over the whole design |
 | `make sh2_trace`, `make sh2_trace_ce` | `hit_sh2` against `sh2_ref.py`, trace for trace (318 programs; the second with idle clocks between `i_ce` pulses) |
 | `make sh2_timing` | The same programs' cycle counts against `sh2_timing.py` |
-| `make verilator_all` | Unit benches: `ss_map_tb` (235,513 addresses), `ss_cbus_tb`, `ss_tb`, `ss_smpc_tb`, `ss_cdblock_tb`, `ss_ddr_tb`, `ss_ddr_arb_tb`, `ss_b16_tb`, `ss_scu_tb`, `ss_scu_timer_tb`, `ss_scu_dma_tb`, `ss_vdp2_mem_tb` |
+| `make verilator_all` | Unit benches: `ss_map_tb` (235,513 addresses), `ss_cbus_tb`, `ss_tb`, `ss_smpc_tb`, `ss_cdblock_tb`, `ss_ddr_tb`, `ss_ddr_arb_tb`, `ss_smem_axi_tb`, `ss_b16_tb`, `ss_scu_tb`, `ss_scu_timer_tb`, `ss_scu_dma_tb`, `ss_vdp2_mem_tb` |
 | `make ss_dual`, `make ss_smpc`, `make ss_devregs` | Gate 3 programs on the whole top |
 | `make scu_dma` | Gate 4: the SCU's DMA from the master (`sw/cpu/scu.S`) on the whole top |
 | `make scu_dsp_ref` | Gate 4: the SCU DSP's reference model and assembler (`sw/tools/scu_dsp_ref.py`, `scu_dsp_asm.py`) against the manual's samples and directed checks |
@@ -137,7 +137,8 @@ programs; see [what counts as evidence](doc/SS_GATES.md#evidence).
 
 | Board | Directory | State |
 | --- | --- | --- |
-| ZedBoard | [`iadtm_fpga/xilinx/zedboard_xc7z020/ss`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ss/README.md) | Hardware Verified for Gate 3's dual test (2026-12-16); the US BIOS starts on it (2026-12-17) and shows its language screen on the VGA port (2026-12-20). USB controllers are the pads (2026-12-23), and the test tones and the BIOS's sounds play on the line out (2026-12-26). No disc yet |
+| QMTECH XC7K325T | [`iadtm_fpga/xilinx/qmtech_xc7k325t/ss`](../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/ss/README.md) | Simulation Verified (moved here 2026-12-27): the whole image, the SD card, the memory port and DVI included; not run on the board yet |
+| ZedBoard, until 2026-12-27 | [its record](../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/ss/doc/SS_ZEDBOARD.md) | Hardware Verified for Gate 3's dual test (2026-12-16); the US BIOS starts on it (2026-12-17) and shows its language screen on the VGA port (2026-12-20). USB controllers are the pads (2026-12-23), and the test tones and the BIOS's sounds play on the line out (2026-12-26). No disc yet |
 
 ## Gates
 
@@ -152,7 +153,7 @@ Full definitions, checks and exit criteria: [doc/SS_GATES.md](doc/SS_GATES.md).
 | 4 | SCU: interrupts, DMA, timers, DSP | Steps 1-6 of 7 done ([SS_GATE4.md](doc/SS_GATE4.md)); step 7's ZedBoard checks pass, its console probe is deferred (the user's Saturn does not power on) |
 | 5 | VDP2 scroll planes | The checks of all 7 steps pass ([SS_GATE5.md](doc/SS_GATE5.md)) |
 | 6 | VDP1 and the sprite layer | Steps 1 to 7 of 7: the reference model; registers, frames and the command walk; lines and polygons; sprites; colour calculation; VDP2's sprite layer, in simulation; step 7: the whole console, in simulation and on the ZedBoard (2026-12-22): VDP1's four test pictures and the US BIOS's language screen with VDP1's highlight have the models' CRC-32s ([SS_GATE6.md](doc/SS_GATE6.md)) |
-| 7 | SCSP and the sound CPU | All 6 steps are built ([SS_GATE7.md](doc/SS_GATE7.md)). In simulation every sample, the DSP's included, equals our model's. The board image meets timing (2026-12-25) at 93% of the LUTs and 99.6% of the slices, and on the ZedBoard (2026-12-26) the user heard the test tones, the US BIOS's menu sounds and its start-up chime. Left: the DSP on the board (off by default, since its instruction layout is ours), the BIOS sound compared with our model sample for sample, and two planted faults in the sound RAM cache that no check catches |
+| 7 | SCSP and the sound CPU | All 6 steps are built ([SS_GATE7.md](doc/SS_GATE7.md)). In simulation every sample, the DSP's included, equals our model's. The board image meets timing (2026-12-25) at 93% of the LUTs and 99.6% of the slices, and on the ZedBoard (2026-12-26) the user heard the test tones, the US BIOS's menu sounds and its start-up chime. Left: the DSP on the board (off by default, since its instruction layout is ours) and the BIOS sound compared with our model sample for sample |
 | 8 | VDP2 complete | Not started |
 | 9 | SMPC peripherals and backup RAM | The pad part, ahead of Gates 7 and 8: steps 1 and 2 of 3 pass in simulation (INTBACK's peripheral data; the BIOS's language screen moved by a pad), and step 3 on the ZedBoard: all 13 buttons from a USB controller, and the US BIOS started from the pad, 2026-12-23 ([SS_GATE9.md](doc/SS_GATE9.md)); backup RAM and the port pins later |
 | 10 | CD block and discs from the SD card | Not started; the firmware on `mips32_1`, on the XC7K325T board (D4) |

@@ -2,11 +2,11 @@
 
 | | |
 | --- | --- |
-| Status | **On the board (2026-12-27): the PS1 (rev 1.30) starts from a card in J12, with no PC.** The other consoles' files have not been tried on the board. `FEAT-084` |
+| Status | **On the board (2026-12-27): the PS1 (rev 1.30) starts from a card in J12, with no PC.** (The PS1, the Saturn and the TurboDuo moved to the [XC7K325T board](../../qmtech_xc7k325t/README.md) later that day; it has no ARM and needs no `BOOT.BIN`.) The other consoles' files have not been tried on the board. `FEAT-084` |
 | Makes | `BOOT.BIN`: a first-stage boot loader (FSBL), a console's bitstream and its DDR files |
 | Needs | Vivado 2024.2 (`bootgen` and the FSBL's sources), `arm-none-eabi-gcc` with newlib |
 
-The consoles that keep their memories in the PS DDR (Mega Drive, 32X, Neo Geo, SNES, PS1, Saturn, TG16 Duo) need the
+The consoles that keep their memories in the PS DDR (Mega Drive, 32X, Neo Geo, SNES) need the
 PS set up by `ps7_init` before the bitstream can use it. `make program` does that over JTAG, after every power-up.
 With a `BOOT.BIN` on a card in J12, the ZedBoard's own SD slot, the board does it alone.
 
@@ -15,18 +15,18 @@ There are two SD cards, for two slots:
 | Slot | Card | Holds |
 | --- | --- | --- |
 | J12, on the ZedBoard | FAT32 (or FAT16) | One file, `BOOT.BIN`: the console |
-| PmodSD in JA | Raw, written with `dd` | The game (`make sd_image`, or `make sd_card` for the PS1), as before |
+| PmodSD in JA | Raw, written with `dd` | The game (`make sd_image`), as before |
 
 ## Make one
 
 ```sh
-cd ../ps1       # or md, s32x, ng, snes, ss, or tg16 with DUO=1
+cd ../md        # or s32x, ng, snes
 make bit        # if there is no bitstream yet
 make boot       # build/boot/BOOT.BIN; BIT=<file> for another bitstream
 ```
 
 `make boot` puts in the same DDR files as that console's `make program` and takes the same variables (`MD_ROM`, `ROM`,
-`NG_CART`, `SS_BIOS`, `TG16_ROM`; for the PS1 `BIOS`). A game card in JA replaces them, as it does after
+`NG_CART`). A game card in JA replaces them, as it does after
 `make program`. A `BOOT.BIN` made with a game or a BIOS contains it: do not commit or share it.
 
 ## How it works
@@ -59,7 +59,7 @@ packages installed, use `ARM_HOME=`.
 
 ```sh
 make ps7_check                                                 # A second
-make qemu_check BIT=../ps1/build/ps1_zedboard_top/ps1_zedboard_top.bit   # About ten seconds
+make qemu_check BIT=../md/build/md_zedboard_top/md_zedboard_top.bit   # About ten seconds
 ```
 
 - `ps7_check`: the FSBL's `ps7_init.c` and the board-proven `ps7_init.tcl` have the same 621 register steps.

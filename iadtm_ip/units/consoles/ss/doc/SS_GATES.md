@@ -3,12 +3,13 @@
 The Saturn is brought up as a ladder of gates. Each gate names a piece of behaviour, the
 command that checks it, and what must be true for it to close. A gate closes only when
 its RTL and its checks are both complete, and a later gate includes the earlier ones.
-The ZedBoard is the sign-off board up to Gate 9; from Gate 10, the discs, it is the
-[QMTECH XC7K325T](../../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/README.md) (D1 and D4, 2026-12-24).
+The sign-off board is the [QMTECH XC7K325T](../../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/README.md) since
+2026-12-27 (D1). Board checks passed before that ran on the ZedBoard and count for their gates; what is
+still open runs on the new board, after the console has started there.
 A gate that names a board check closes only when that check has passed on the board.
 
 Unit targets run from `iadtm_ip/units/consoles/ss`; board targets from
-`iadtm_fpga/xilinx/zedboard_xc7z020/ss`. [SS_SCOPE.md](SS_SCOPE.md) holds the block
+`iadtm_fpga/xilinx/qmtech_xc7k325t/ss`. [SS_SCOPE.md](SS_SCOPE.md) holds the block
 inventory, decisions, memory plan, fit budget and risks, and
 [SS_HARDWARE.md](SS_HARDWARE.md) describes the blocks these gates exercise.
 
@@ -21,7 +22,7 @@ inventory, decisions, memory plan, fit budget and risks, and
 | [4](#gate-4-scu) | SCU: interrupts, DMA, timers, DSP | Steps 1-6 of 7 done ([SS_GATE4.md](SS_GATE4.md)); step 7's ZedBoard checks pass, its console probe is deferred (the user's Saturn does not power on) |
 | [5](#gate-5-vdp2-scroll-planes) | VDP2 scroll planes | The checks of all 7 steps pass, on the board too ([SS_GATE5.md](SS_GATE5.md)); its VERIFY choices need a working Saturn: the reference model; VRAM and colour RAM; the scroll planes' picture in every format, with zoom, line scroll, colour calculation and colour offset |
 | [6](#gate-6-vdp1) | VDP1 and the sprite layer | Steps 1 to 7 of 7: the reference model; registers, frames and the command walk; lines and polygons; sprites; colour calculation; VDP2's sprite layer, in simulation; step 7: the whole console, in simulation and on the ZedBoard (2026-12-22): VDP1's four test pictures and the US BIOS's language screen with VDP1's highlight have the models' CRC-32s ([SS_GATE6.md](SS_GATE6.md)) |
-| [7](#gate-7-scsp-and-the-sound-cpu) | SCSP and the sound CPU | All 6 steps are built ([SS_GATE7.md](SS_GATE7.md)). In simulation every sample, the DSP's included, equals our model's. The board image meets timing (2026-12-25) at 93% of the LUTs and 99.6% of the slices, and on the ZedBoard (2026-12-26) the user heard the test tones, the US BIOS's menu sounds and its start-up chime. Left: the DSP on the board (off by default, since its instruction layout is ours), the BIOS sound compared with our model sample for sample, and two planted faults in the sound RAM cache that no check catches |
+| [7](#gate-7-scsp-and-the-sound-cpu) | SCSP and the sound CPU | All 6 steps are built ([SS_GATE7.md](SS_GATE7.md)). In simulation every sample, the DSP's included, equals our model's. The board image meets timing (2026-12-25) at 93% of the LUTs and 99.6% of the slices, and on the ZedBoard (2026-12-26) the user heard the test tones, the US BIOS's menu sounds and its start-up chime. Left: the DSP on the board (off by default, since its instruction layout is ours) and the BIOS sound compared with our model sample for sample |
 | [8](#gate-8-vdp2-complete) | VDP2 complete | Not started |
 | [9](#gate-9-smpc-peripherals-and-backup-ram) | SMPC peripherals and backup RAM | The pad part, ahead of Gates 7 and 8: all 3 steps pass: INTBACK's peripheral data and the BIOS's language screen moved by a pad, in simulation; on the board (2026-12-23) every Saturn button from a USB controller in JC, and the US BIOS past its language screen at a press ([SS_GATE9.md](SS_GATE9.md)). Left: a second controller on the board, backup RAM and the port pins (the RTC and SMEM came with Gate 3) |
 | [10](#gate-10-cd-block-and-discs-from-the-sd-card) | CD block and discs from the SD card | Not started |
@@ -319,8 +320,7 @@ exactly, and the BIOS boots it.
 
 ## Gate 11: Board image
 
-**Scope.** The XC7K325T image with everything above (the ZedBoard cannot hold Gate 10's CD
-block): the DDR map, video out, sound at 44.1 kHz, the PmodSD, the USB pad, a status
+**Scope.** The XC7K325T image with everything above: the DDR map, video out, sound at 44.1 kHz, the PmodSD, the USB pad, a status
 read-out.
 
 **Check.** `make bit` (timing met, no critical warnings; resources recorded in the

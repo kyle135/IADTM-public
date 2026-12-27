@@ -7,7 +7,7 @@
   A stand-in for a loader, in the BIOS slot of a bench: masks the interrupts and jumps
   to a program already in WRAM-H at H'0600_4000 (the SCU and CD block probes, which a
   loader on the Saturn puts there). Used by the ZedBoard bench's SS_TEST=scu_probe
-  (iadtm_fpga/xilinx/zedboard_xc7z020/ss).
+  (iadtm_fpga/xilinx/qmtech_xc7k325t/ss).
 ---------------------------------------------------------------------------------------*/
         .text
         .global _start

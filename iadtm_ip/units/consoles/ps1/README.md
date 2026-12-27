@@ -117,7 +117,8 @@ own defaults are on chip, as the benches use them.
 
 | Board | Directory | State |
 | --- | --- | --- |
-| ZedBoard | [`iadtm_fpga/xilinx/zedboard_xc7z020/ps1`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ps1/README.md) | Hardware Verified (rev 1.30, 2026-12-24): the whole PS1, memories in the PS DDR, all 512 VRAM rows included; the SCPH-5501 BIOS starts `Silent Hill`, which plays its opening film and its 3D scenes. The cube and CD demos ran on earlier revisions (2026-12-16); the CD demo and the BIOS's own screens are still to be checked again with 512 rows |
+| QMTECH XC7K325T | [`iadtm_fpga/xilinx/qmtech_xc7k325t/ps1`](../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/ps1/README.md) | Simulation Verified (moved here 2026-12-27): the whole image, the memory port, DVI and I2S included; not run on the board yet |
+| ZedBoard, until 2026-12-27 | [its record](../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/ps1/doc/PS1_ZEDBOARD.md) | Hardware Verified (rev 1.30, 2026-12-24): the whole PS1, memories in the PS DDR, all 512 VRAM rows included; the SCPH-5501 BIOS starts `Silent Hill`, which plays its opening film and its 3D scenes. The cube and CD demos ran on earlier revisions (2026-12-16); the CD demo and the BIOS's own screens are still to be checked again with 512 rows |
 
 ## Gates
 

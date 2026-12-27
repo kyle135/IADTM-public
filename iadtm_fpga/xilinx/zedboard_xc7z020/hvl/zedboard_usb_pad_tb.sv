@@ -88,14 +88,14 @@ module zedboard_usb_pad_tb;
         check(pad1 == 12'(1 << 5), "top pad still holds A");
         check(!two && pp1 == pad1 && pp2 == 0, "top pad alone is player 1");
         at1 = 0; at2 = 1;
-        for (int t = 0; t < 60 && present != 2'b10; t++) ms(1);
+        for (int t = 0; t < 200 && present != 2'b10; t++) ms(1);   // A PC's start, twice (CHANGELOG 7.89)
         ms(4); dev2.queue_report(r[11]); ms(8);
         check(!two && pp1 == 12'(1 << 11) && pp2 == 0, $sformatf("bottom pad alone is player 1 (%b %b)", present, pp1));
         // The XInput pad in the bottom socket
         at2 = 0; ms(2);
         check(present == 2'b00, "bottom unplugged");
         xin = 1; at2 = 1;
-        for (int t = 0; t < 60 && present != 2'b10; t++) ms(1);
+        for (int t = 0; t < 200 && present != 2'b10; t++) ms(1);   // A PC's start, twice (CHANGELOG 7.89)
         check(present == 2'b10, $sformatf("XInput pad set up (%b)", present));
         check(dev3.xinit == 1, "XInput start request sent once");
         ms(4);

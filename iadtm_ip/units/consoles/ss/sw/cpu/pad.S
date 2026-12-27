@@ -6,7 +6,7 @@
 
   Saturn Gate 9 step 3 (doc/SS_GATE9.md): the two pads, read and shown. Run from the BIOS
   slot by the master SH-2 (on the ZedBoard, SS_TEST=pad; in simulation,
-  hvl/ss_zed_core_tb.sv +TEST=pad).
+  hvl/ss_qk7_core_tb.sv +TEST=pad).
 
   Every frame, after the V-blank-in interrupt, it sends INTBACK for the peripheral data
   alone (IREG0 = 00, IREG1 = 08: both ports in 15-byte mode, IREG2 = F0; the SMPC manual,

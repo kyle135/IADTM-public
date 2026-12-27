@@ -10,12 +10,12 @@
 //      +BIOS=<file> is the user's dump (512 KB, raw, big-endian as dumped); it is read
 //      from where it is and never kept. The C-bus memories are ss_ddr and
 //      ss_axi_ddr_model (the PS DDR through HP0, +DDR_RLAT etc. as in ss_dual_tb), and the
-//      clock enables run at the ZedBoard's rates (ss_zed_core): one fabric clock of
+//      clock enables run at the ZedBoard's rates (ss_zed_core's, until 2026-12-27): one fabric clock of
 //      57.23 MHz, i_ce_sys at 26.8465 MHz (28.6364 MHz once the BIOS selects the 352
 //      mode), the dot clock a quarter of it, the SCSP at 22.5792 MHz, the SMPC at 4 MHz.
 //      VDP1's VRAM and framebuffers are behind ss_v1_axi in a DDR model of their own (the
 //      ZedBoard's HP1 port). Sound RAM is in the same DDR model as the C-bus's, through
-//      ss_ddr_arb, as on the board (ss_zed_core). No disc, no cartridge.
+//      ss_ddr_arb, as on the board (ss_qk7_core). No disc, no cartridge.
 //
 //      The pad (Gate 9 step 2, doc/SS_GATE9.md): +PAD1=1 connects a standard pad on port 1
 //      (none by default). +PRESS0= to +PRESS7=<V-blank>:<hex> set its buttons from that
@@ -72,7 +72,7 @@ module ss_bios_tb;
     string bios_file = "", dump_file = "";
 
     //-----------------------------------------------------------------------------------
-    // Clock enables, as ss_zed_core makes them
+    // Clock enables, as ss_zed_core made them
     //-----------------------------------------------------------------------------------
     localparam logic [31:0] INC_SYS320 = 32'd2014666976;    // 26.8465 MHz / FAB x 2^32
     localparam logic [31:0] INC_SCSP   = 32'd1694431996;    // 22.5792 MHz

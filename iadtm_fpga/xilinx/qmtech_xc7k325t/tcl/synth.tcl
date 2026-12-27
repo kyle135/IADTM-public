@@ -1,7 +1,8 @@
 # Author: Kyle D. Gilsdorf
 # Synthesis, no project on disk. Run from build/<image>/ by "make synth".
 #   vivado -mode batch -source synth.tcl -tclargs <sources.tcl> <part> <top> <mig prj or ->
-# sources.tcl sets SOURCES (RTL) and XDCS (constraints).
+# sources.tcl sets SOURCES (RTL), XDCS (constraints) DEFINES (Verilog
+# macros) and INCLUDES (directories).
 lassign $argv sources_file part top mig_prj
 
 create_project -in_memory -part $part
@@ -13,6 +14,9 @@ if {$mig_prj ne "-"} {
 }
 read_verilog -sv $SOURCES
 read_xdc $XDCS
-synth_design -top $top -part $part -verilog_define XILINX_VIVADO
+set defines [list -verilog_define XILINX_VIVADO]
+foreach d $DEFINES { lappend defines -verilog_define $d }
+if {[llength $INCLUDES]} { lappend defines -include_dirs $INCLUDES }
+synth_design -top $top -part $part {*}$defines
 write_checkpoint -force post_synth.dcp
 report_utilization -file post_synth_util.rpt

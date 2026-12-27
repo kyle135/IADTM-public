@@ -7,18 +7,18 @@
 //  Module:      qk7_hp_bridge_tb
 //  Description:
 //      Self-checking bench for the memory port's bridge (hdl/qk7_hp_bridge.sv and what is
-//      in it) on the timed model of the controller. One 256 MB memory, two AXI3 ports,
+//      in it) on the timed model of the controller. One 256 MB memory, three AXI3 ports,
 //      the JTAG loader's port. +ACLK_PS=n is the console clock's period (17500: 57 MHz),
 //      +UI_LAT and +UI_REFUSE as in qk7_ui_model, +US=n the length of the random part.
-//        random    qk7_axi_traffic on both ports and random words on the JTAG port, all at
+//        random    qk7_axi_traffic on all ports and random words on the JTAG port, all at
 //                  once, each in its own memory; every byte read is checked
-//        order     what one port has been told is written, the other port and JTAG read,
+//        order     what one port has been told is written, another port and JTAG read,
 //                  300 times, the read sent as soon as the answer is there
 //        slow      HP0 asks for all it can and takes nothing, data or answers: HP1 must
 //                  go on as if alone, and HP0 then gets all of it, right
 //        bad       bursts the port does not do: SLVERR on every beat, as many as asked,
 //                  nothing written, o_err up; a narrow single beat is fine
-//        flat out  both ports read, then write, 16-beat bursts without a pause: every beat
+//        flat out  the ports read, then write, 16-beat bursts without a pause: every beat
 //                  right; it prints MB/s
 //      Ends with PASS or FAIL.
 //
@@ -48,58 +48,58 @@ module qk7_hp_bridge_tb;
 
     // The ports: from the traffic, or from the tasks below (dir)
     logic   dir = 1'b0, run = 1'b0;
-    wire  [31:0]   t_araddr [2], p_araddr [2];
-    logic [31:0]   d_araddr [2];
-    wire  [5:0]    t_arid [2], p_arid [2];
-    logic [5:0]    d_arid [2];
-    wire  [3:0]    t_arlen [2], p_arlen [2];
-    logic [3:0]    d_arlen [2];
-    wire  [1:0]    t_arsize [2], p_arsize [2];
-    logic [1:0]    d_arsize [2];
-    wire  [1:0]    t_arburst [2], p_arburst [2];
-    logic [1:0]    d_arburst [2];
-    wire           t_arvalid [2], p_arvalid [2];
-    logic          d_arvalid [2];
-    wire           p_arready [2];
-    wire  [63:0]   p_rdata [2];
-    wire  [5:0]    p_rid [2];
-    wire  [1:0]    p_rresp [2];
-    wire           p_rlast [2];
-    wire           p_rvalid [2];
-    wire           t_rready [2], p_rready [2];
-    logic          d_rready [2];
-    wire  [31:0]   t_awaddr [2], p_awaddr [2];
-    logic [31:0]   d_awaddr [2];
-    wire  [5:0]    t_awid [2], p_awid [2];
-    logic [5:0]    d_awid [2];
-    wire  [3:0]    t_awlen [2], p_awlen [2];
-    logic [3:0]    d_awlen [2];
-    wire  [1:0]    t_awsize [2], p_awsize [2];
-    logic [1:0]    d_awsize [2];
-    wire  [1:0]    t_awburst [2], p_awburst [2];
-    logic [1:0]    d_awburst [2];
-    wire           t_awvalid [2], p_awvalid [2];
-    logic          d_awvalid [2];
-    wire           p_awready [2];
-    wire  [63:0]   t_wdata [2], p_wdata [2];
-    logic [63:0]   d_wdata [2];
-    wire  [5:0]    t_wid [2], p_wid [2];
-    logic [5:0]    d_wid [2];
-    wire  [7:0]    t_wstrb [2], p_wstrb [2];
-    logic [7:0]    d_wstrb [2];
-    wire           t_wlast [2], p_wlast [2];
-    logic          d_wlast [2];
-    wire           t_wvalid [2], p_wvalid [2];
-    logic          d_wvalid [2];
-    wire           p_wready [2];
-    wire  [5:0]    p_bid [2];
-    wire  [1:0]    p_bresp [2];
-    wire           p_bvalid [2];
-    wire           t_bready [2], p_bready [2];
-    logic          d_bready [2];
-    wire        t_idle [2];
+    wire  [31:0]   t_araddr [3], p_araddr [3];
+    logic [31:0]   d_araddr [3];
+    wire  [5:0]    t_arid [3], p_arid [3];
+    logic [5:0]    d_arid [3];
+    wire  [3:0]    t_arlen [3], p_arlen [3];
+    logic [3:0]    d_arlen [3];
+    wire  [1:0]    t_arsize [3], p_arsize [3];
+    logic [1:0]    d_arsize [3];
+    wire  [1:0]    t_arburst [3], p_arburst [3];
+    logic [1:0]    d_arburst [3];
+    wire           t_arvalid [3], p_arvalid [3];
+    logic          d_arvalid [3];
+    wire           p_arready [3];
+    wire  [63:0]   p_rdata [3];
+    wire  [5:0]    p_rid [3];
+    wire  [1:0]    p_rresp [3];
+    wire           p_rlast [3];
+    wire           p_rvalid [3];
+    wire           t_rready [3], p_rready [3];
+    logic          d_rready [3];
+    wire  [31:0]   t_awaddr [3], p_awaddr [3];
+    logic [31:0]   d_awaddr [3];
+    wire  [5:0]    t_awid [3], p_awid [3];
+    logic [5:0]    d_awid [3];
+    wire  [3:0]    t_awlen [3], p_awlen [3];
+    logic [3:0]    d_awlen [3];
+    wire  [1:0]    t_awsize [3], p_awsize [3];
+    logic [1:0]    d_awsize [3];
+    wire  [1:0]    t_awburst [3], p_awburst [3];
+    logic [1:0]    d_awburst [3];
+    wire           t_awvalid [3], p_awvalid [3];
+    logic          d_awvalid [3];
+    wire           p_awready [3];
+    wire  [63:0]   t_wdata [3], p_wdata [3];
+    logic [63:0]   d_wdata [3];
+    wire  [5:0]    t_wid [3], p_wid [3];
+    logic [5:0]    d_wid [3];
+    wire  [7:0]    t_wstrb [3], p_wstrb [3];
+    logic [7:0]    d_wstrb [3];
+    wire           t_wlast [3], p_wlast [3];
+    logic          d_wlast [3];
+    wire           t_wvalid [3], p_wvalid [3];
+    logic          d_wvalid [3];
+    wire           p_wready [3];
+    wire  [5:0]    p_bid [3];
+    wire  [1:0]    p_bresp [3];
+    wire           p_bvalid [3];
+    wire           t_bready [3], p_bready [3];
+    logic          d_bready [3];
+    wire        t_idle [3];
     genvar g;
-    for (g = 0; g < 2; g++) begin : GEN_T
+    for (g = 0; g < 3; g++) begin : GEN_T
         assign p_araddr[g] = dir ? d_araddr[g] : t_araddr[g];
         assign p_arid[g] = dir ? d_arid[g] : t_arid[g];
         assign p_arlen[g] = dir ? d_arlen[g] : t_arlen[g];
@@ -119,7 +119,7 @@ module qk7_hp_bridge_tb;
         assign p_wlast[g] = dir ? d_wlast[g] : t_wlast[g];
         assign p_wvalid[g] = dir ? d_wvalid[g] : t_wvalid[g];
         assign p_bready[g] = dir ? d_bready[g] : t_bready[g];
-        qk7_axi_traffic #(.BASE(g == 0 ? 32'h0100_0000 : 32'h0180_0000)) u_t
+        qk7_axi_traffic #(.BASE(32'h0100_0000 + 32'(g) * 32'h0080_0000)) u_t
         (   .i_clk(aclk), .i_rst_n(arst_n & ~dir), .i_run(run), .o_idle(t_idle[g]),
             .o_araddr(t_araddr[g]), .o_arid(t_arid[g]), .o_arlen(t_arlen[g]),
             .o_arsize(t_arsize[g]), .o_arburst(t_arburst[g]), .o_arvalid(t_arvalid[g]),
@@ -143,7 +143,7 @@ module qk7_hp_bridge_tb;
     wire          app_en, app_rdy, wdf_wren, wdf_end, wdf_rdy, rd_valid;
     wire  [127:0] wdf_data, rd_data;
     wire  [15:0]  wdf_mask;
-    qk7_hp_bridge u_dut
+    qk7_hp_bridge #(.HP2(1'b1)) u_dut
     (   .i_aclk(aclk), .i_arst_n(arst_n), .i_clk(clk), .i_rst_n(rst_n), .o_err(port_err),
         .i_hp0_araddr(p_araddr[0]), .i_hp0_arid(p_arid[0]), .i_hp0_arlen(p_arlen[0]),
         .i_hp0_arsize(p_arsize[0]), .i_hp0_arburst(p_arburst[0]), .i_hp0_arvalid(p_arvalid[0]),
@@ -165,6 +165,16 @@ module qk7_hp_bridge_tb;
         .i_hp1_wid(p_wid[1]), .i_hp1_wstrb(p_wstrb[1]), .i_hp1_wlast(p_wlast[1]),
         .i_hp1_wvalid(p_wvalid[1]), .o_hp1_wready(p_wready[1]), .o_hp1_bid(p_bid[1]),
         .o_hp1_bresp(p_bresp[1]), .o_hp1_bvalid(p_bvalid[1]), .i_hp1_bready(p_bready[1]),
+        .i_hp2_araddr(p_araddr[2]), .i_hp2_arid(p_arid[2]), .i_hp2_arlen(p_arlen[2]),
+        .i_hp2_arsize(p_arsize[2]), .i_hp2_arburst(p_arburst[2]), .i_hp2_arvalid(p_arvalid[2]),
+        .o_hp2_arready(p_arready[2]), .o_hp2_rdata(p_rdata[2]), .o_hp2_rid(p_rid[2]),
+        .o_hp2_rresp(p_rresp[2]), .o_hp2_rlast(p_rlast[2]), .o_hp2_rvalid(p_rvalid[2]),
+        .i_hp2_rready(p_rready[2]), .i_hp2_awaddr(p_awaddr[2]), .i_hp2_awid(p_awid[2]),
+        .i_hp2_awlen(p_awlen[2]), .i_hp2_awsize(p_awsize[2]), .i_hp2_awburst(p_awburst[2]),
+        .i_hp2_awvalid(p_awvalid[2]), .o_hp2_awready(p_awready[2]), .i_hp2_wdata(p_wdata[2]),
+        .i_hp2_wid(p_wid[2]), .i_hp2_wstrb(p_wstrb[2]), .i_hp2_wlast(p_wlast[2]),
+        .i_hp2_wvalid(p_wvalid[2]), .o_hp2_wready(p_wready[2]), .o_hp2_bid(p_bid[2]),
+        .o_hp2_bresp(p_bresp[2]), .o_hp2_bvalid(p_bvalid[2]), .i_hp2_bready(p_bready[2]),
         .i_jt_valid(jt_valid), .i_jt_we(jt_we), .i_jt_adr(jt_adr), .i_jt_wdat(jt_wdat),
         .o_jt_ready(jt_ready), .o_jt_rvalid(jt_rvalid), .o_jt_rdat(jt_rdat),
         .o_app_addr(app_addr), .o_app_cmd(app_cmd), .o_app_en(app_en), .i_app_rdy(app_rdy),
@@ -199,7 +209,7 @@ module qk7_hp_bridge_tb;
     // Tasks for one port. Signals change at the falling edge, so each is seen by one rise
     //-----------------------------------------------------------------------------------
     task automatic quiet_ports();
-        for (int p = 0; p < 2; p++) begin
+        for (int p = 0; p < 3; p++) begin
             d_arvalid[p] = 0; d_awvalid[p] = 0; d_wvalid[p] = 0; d_rready[p] = 1; d_bready[p] = 1;
             d_araddr[p] = 0; d_arid[p] = 0; d_arlen[p] = 0; d_arsize[p] = 3; d_arburst[p] = 1;
             d_awaddr[p] = 0; d_awid[p] = 0; d_awlen[p] = 0; d_awsize[p] = 3; d_awburst[p] = 1;
@@ -287,20 +297,21 @@ module qk7_hp_bridge_tb;
         automatic logic [31:0] a;
         automatic logic [127:0] d;
         for (int k = 0; k < 300; k++) begin
-            automatic int p = k % 2;
+            automatic int p = k % 3;
+            automatic int q = (p + 1 + (k / 3) % 2) % 3;
             a = 32'h0200_0000 + 32'(16 * $urandom_range(15));
             fork
                 aw(p, a, 1);
                 w(p, a, 1, 32'(k));
                 b(p, 2'b00);
             join
-            if (k % 3 == 0) begin
+            if (k % 4 == 0) begin
                 jt(1'b0, a[27:4], d);
                 check("JTAG sees a port's write", d == {pat(a + 8, 32'(k)), pat(a, 32'(k))});
             end
             else fork
-                ar(1 - p, a, 1);
-                r(1 - p, a, 1, 32'(k), 2'b00);
+                ar(q, a, 1);
+                r(q, a, 1, 32'(k), 2'b00);
             join
         end
     endtask
@@ -364,9 +375,10 @@ module qk7_hp_bridge_tb;
         fork
             flat(0, wr);
             flat(1, wr);
+            flat(2, wr);
         join
-        $display("  both ports %s flat out: %0.0f MB/s, of %0.0f that the console's clock has",
-                 wr ? "writing" : "reading", 2.0 * 200 * 128 * 1000.0 / ($realtime - t0), 16.0 * 1000.0 / (2.0 * half));
+        $display("  three ports %s flat out: %0.0f MB/s, of %0.0f that the console's clock has",
+                 wr ? "writing" : "reading", 3.0 * 200 * 128 * 1000.0 / ($realtime - t0), 24.0 * 1000.0 / (2.0 * half));
     endtask
 
     task automatic t_bad();
@@ -396,12 +408,14 @@ module qk7_hp_bridge_tb;
             jt_random();
             begin #(us * 1us); run = 1'b0; end
         join
-        for (int n = 0; n < 200 && !(t_idle[0] && t_idle[1]); n++) #1us;
-        check("the traffic comes to an end", t_idle[0] && t_idle[1]);
-        $display("  random: HP0 %0d reads %0d writes, HP1 %0d reads %0d writes, JTAG %0d words, %0.0f MB/s in all",
-                 GEN_T[0].u_t.n_rd, GEN_T[0].u_t.n_wr, GEN_T[1].u_t.n_rd, GEN_T[1].u_t.n_wr, n_jt,
-                 8.0 * real'(GEN_T[0].u_t.n_beats + GEN_T[1].u_t.n_beats) / us);
-        check("the traffic ran", GEN_T[0].u_t.n_rd > 100 && GEN_T[1].u_t.n_wr > 100 && n_jt > 50);
+        for (int n = 0; n < 200 && !(t_idle[0] && t_idle[1] && t_idle[2]); n++) #1us;
+        check("the traffic comes to an end", t_idle[0] && t_idle[1] && t_idle[2]);
+        $display("  random: HP0 %0d reads %0d writes, HP1 %0d reads %0d writes, HP2 %0d reads %0d writes, JTAG %0d words, %0.0f MB/s in all",
+                 GEN_T[0].u_t.n_rd, GEN_T[0].u_t.n_wr, GEN_T[1].u_t.n_rd, GEN_T[1].u_t.n_wr,
+                 GEN_T[2].u_t.n_rd, GEN_T[2].u_t.n_wr, n_jt,
+                 8.0 * real'(GEN_T[0].u_t.n_beats + GEN_T[1].u_t.n_beats + GEN_T[2].u_t.n_beats) / us);
+        check("the traffic ran", GEN_T[0].u_t.n_rd > 100 && GEN_T[1].u_t.n_wr > 100
+              && GEN_T[2].u_t.n_rd > 100 && n_jt > 50);
         check("no error from the traffic", !port_err);
         @(negedge aclk) dir = 1'b1;
         repeat (10) @(posedge aclk);
@@ -410,7 +424,7 @@ module qk7_hp_bridge_tb;
         t_flat(1'b1);
         t_flat(1'b0);
         t_bad();
-        errors += GEN_T[0].u_t.errors + GEN_T[1].u_t.errors + u_ui.errors;
+        errors += GEN_T[0].u_t.errors + GEN_T[1].u_t.errors + GEN_T[2].u_t.errors + u_ui.errors;
         $display("%s: qk7_hp_bridge_tb: %0.2f MHz, UI_LAT %0d, refusing %0d%%: %0d faults",
                  errors == 0 ? "PASS" : "FAIL", 500.0 / half, u_ui.lat, u_ui.refuse, errors);
         $finish;

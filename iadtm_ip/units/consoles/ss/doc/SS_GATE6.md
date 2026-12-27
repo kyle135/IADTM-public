@@ -79,7 +79,7 @@ It uses only one corner of VDP1. Sprites, slanted edges and colour calculation r
 | Erase | The line just shown is overwritten, as many beats again | The same |
 
 The port carries a beat a clock at best, and a read takes about 14 clocks to start on this board
-([measured](../../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ss/README.md#the-hp0-latency-probe)
+([measured](../../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/ss/doc/SS_ZEDBOARD.md#the-hp0-latency-probe)
 on HP0 and HP1, each alone).
 
 **Order.** Nothing orders HP0 against HP1, so everything in VDP1's memory goes through HP1, the

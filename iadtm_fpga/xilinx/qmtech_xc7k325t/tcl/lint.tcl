@@ -11,4 +11,7 @@ if {$mig_prj ne "-"} {
     ddr3_mig_generate $mig_prj [file join [pwd] ip]
 }
 read_verilog -sv $SOURCES
-synth_design -top $top -part $part -verilog_define XILINX_VIVADO -rtl
+set defines [list -verilog_define XILINX_VIVADO]
+foreach d $DEFINES { lappend defines -verilog_define $d }
+if {[llength $INCLUDES]} { lappend defines -include_dirs $INCLUDES }
+synth_design -top $top -part $part {*}$defines -rtl

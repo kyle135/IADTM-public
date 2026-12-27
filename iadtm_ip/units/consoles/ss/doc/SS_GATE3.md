@@ -316,7 +316,8 @@ Not covered yet:
   - With the caches off, the run takes 107,534 clocks against 23,454 with memory
     answering at once: 4.6 times as long.
   - With the caches on, 27,555 against 15,756.
-- **The board directory** `iadtm_fpga/xilinx/zedboard_xc7z020/ss/` (its README) holds
+- **The board directory** `iadtm_fpga/xilinx/zedboard_xc7z020/ss/` ([its
+  README](../../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/ss/doc/SS_ZEDBOARD.md); moved to the XC7K325T on 2026-12-27) held
   the ZedBoard build:
   - `hdl/ss_zed_core.sv`: ss, ss_ddr and the clock enables from phase accumulators
     on the one 57.23 MHz clock (D7). `i_ce_sys` comes every other clock in the 352

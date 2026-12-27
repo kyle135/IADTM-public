@@ -34,6 +34,7 @@ module qk7_clk_rst
     output wire           o_clk_25,             // 25 MHz system clock (BUFG)
     output wire           o_clk_200,            // 200 MHz for the DDR3 controller (BUFG)
     output wire           o_clk_app,            // 1000 MHz / APP_DIVIDE (BUFG)
+    output wire           o_clk_125,            // 125 MHz: DVI's bit clock for o_clk_25 (BUFG)
     output wire           o_locked,             // MMCM locked
     output wire           o_rst_n               // Active-low reset, released on o_clk_25
 );
@@ -76,6 +77,7 @@ module qk7_clk_rst
     wire                  w_clk_fb;             // MMCM feedback (internal, no deskew)
     wire                  w_clk_25_unbuf;       // CLKOUT1 before the global buffer
     wire                  w_clk_200_unbuf;      // CLKOUT2 before the global buffer
+    wire                  w_clk_125_unbuf;      // CLKOUT3 before the global buffer
     wire                  w_clk_app_unbuf;      // CLKOUT0, the one that divides by fractions
 
     // 50 MHz x 20 = 1000 MHz VCO (600-1200 MHz for speed grade -1, DS182).
@@ -90,6 +92,7 @@ module qk7_clk_rst
         .CLKOUT0_DIVIDE_F   ( APP_DIVIDE        ), // o_clk_app
         .CLKOUT1_DIVIDE     ( 40                ), // 25 MHz
         .CLKOUT2_DIVIDE     ( 5                 ), // 200 MHz
+        .CLKOUT3_DIVIDE     ( 8                 ), // 125 MHz
         .STARTUP_WAIT       ( "FALSE"           )) // Do not hold configuration DONE
     u_mmcm                                         //------------------------------------
     (   //-----------------------------------------//------------------------------------
@@ -105,7 +108,7 @@ module qk7_clk_rst
         .CLKOUT1B           (                   ), // [O][1] Unused
         .CLKOUT2            ( w_clk_200_unbuf   ), // [O][1] 200 MHz
         .CLKOUT2B           (                   ), // [O][1] Unused
-        .CLKOUT3            (                   ), // [O][1] Unused
+        .CLKOUT3            ( w_clk_125_unbuf   ), // [O][1] 125 MHz
         .CLKOUT3B           (                   ), // [O][1] Unused
         .CLKOUT4            (                   ), // [O][1] Unused
         .CLKOUT5            (                   ), // [O][1] Unused
@@ -116,6 +119,7 @@ module qk7_clk_rst
 
     BUFG u_bufg_25  (.I(w_clk_25_unbuf),  .O(w_clk_25));
     BUFG u_bufg_200 (.I(w_clk_200_unbuf), .O(o_clk_200));
+    BUFG u_bufg_125 (.I(w_clk_125_unbuf), .O(o_clk_125));
     BUFG u_bufg_app (.I(w_clk_app_unbuf), .O(o_clk_app));
 `else
     // Behavioural model for simulation only (never synthesised: Vivado always defines
@@ -128,6 +132,7 @@ module qk7_clk_rst
     assign w_clk_25  = r_sim_div;
     assign o_clk_200 = i_clk_50;
     assign o_clk_app = i_clk_50;
+    assign o_clk_125 = i_clk_50;                // Not five times 25 MHz here: no DVI in a top's bench
 
     always @(posedge w_clk_25) if (r_sim_lock != 4'hF) r_sim_lock <= r_sim_lock + 4'd1;
 

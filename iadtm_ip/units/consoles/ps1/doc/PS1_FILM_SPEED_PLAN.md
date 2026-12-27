@@ -32,7 +32,7 @@ a second the board spends about 7.9 million. The frame's work:
 Every one of those words is a separate DDR transaction. `ps1_ddr` has one AXI
 transaction in flight at a time, and each main RAM access is one 8-byte beat. The HP0
 port's latency, measured on this board by the Saturn's probe
-([ss/README.md](../../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ss/README.md#the-hp0-latency-probe)),
+([SS_ZEDBOARD.md](../../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/ss/doc/SS_ZEDBOARD.md#the-hp0-latency-probe)),
 is about 247 ns for a read and 140 ns for a write. At the PS1's clock, with the handshakes
 on either side, that is roughly:
 

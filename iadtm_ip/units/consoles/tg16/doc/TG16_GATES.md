@@ -139,6 +139,10 @@ console and saves frames (not in `verilator_all`, since no commercial ROM is sto
 `FEAT-049` extends the console to a TurboDuo. Each phase has a check, and the Super System
 Card BIOS and disc images stay outside the repository.
 
+**The board** for the TurboDuo, the Arcade Card and the SuperGrafx is the [XC7K325T](../../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/tg16/README.md)
+since 2026-12-27 (`IMAGE=tg16`, `IMAGE=sgx`). The board results below are the ZedBoard's
+([record](../../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/tg16/doc/TG16_DUO_ZEDBOARD.md)); on the new board everything is still to be run.
+
 | Phase | Scope | Check | Status |
 | --- | --- | --- | --- |
 | 0 | Core gaps CD games hit: sprite 0 collision, the window placed by HSR and VPR, the six-button pad | `tg16_vdc`, `tg16_controller_port` | Done |

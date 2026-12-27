@@ -786,9 +786,8 @@ second port of `ps1_vram`, on that clock.
   about 3 seconds. In PAL modes (50 Hz) frames are always 525 lines, and a swap can tear.
 
 `ps1_gpu`'s `VRAM_ROWS` parameter (default 512) gives `ps1_vram` fewer rows for a board
-that cannot hold 1 MB on chip; rows then wrap. The ZedBoard PS1 build
-([`iadtm_fpga/xilinx/zedboard_xc7z020/ps1`](../../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ps1/README.md))
-uses 256 rows. (A GPU-only ZedBoard demo that played a command ROM with no CPU was
+that cannot hold 1 MB on chip; rows then wrap. The ZedBoard PS1 build ([record](../../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/ps1/doc/PS1_ZEDBOARD.md))
+used 256 rows up to rev 1.16. (A GPU-only ZedBoard demo that played a command ROM with no CPU was
 removed on 2026-12-16; it is in git history up to CHANGELOG 4.48.)
 
 With `EXT_VRAM = 1` (`FEAT-091`, [plan](PS1_VRAM_512_PLAN.md)) VRAM is outside the GPU.
@@ -1015,12 +1014,13 @@ data that never comes. So in `ps1_ddr` and `ps1_vram_ddr` a reset takes effect o
 the transaction in flight has finished (or timed out), with `o_busy` high from the
 reset's first cycle and no new work taken; a pulse shorter than that is remembered.
 Main RAM writes still in the buffer are dropped. A board that shares the port's write
-channels must leave them with `ps1_ddr` until `o_busy` falls, as `ps1_zedboard_top` does
+channels must leave them with `ps1_ddr` until `o_busy` falls, as `ps1_qk7_top` does
 before its SD loader starts. `make ddr_smoke` and `make vram_ddr_smoke` reset the modules
 in every state of every kind of transaction, on a memory model that is not reset.
 
-The whole PS1 runs this way on the ZedBoard at 33.854 MHz
-(`iadtm_fpga/xilinx/zedboard_xc7z020/ps1`): its memories in the PS DDR, VRAM cut to 256
+The whole PS1 ran this way on the ZedBoard at 33.854 MHz
+([record](../../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/ps1/doc/PS1_ZEDBOARD.md)), and since 2026-12-27 its board is the
+[XC7K325T](../../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/ps1/README.md) (simulated so far). On the ZedBoard at first: its memories in the PS DDR, VRAM cut to 256
 rows, a demo program as the BIOS that draws and plays a tune through the ADAU1761 at
 44.08 kHz. It meets timing, passes its simulation, and on the board shows
 the picture and plays the tune. With the user's BIOS and `Silent Hill` it boots and plays

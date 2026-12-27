@@ -231,6 +231,7 @@ module hp_probe_top
         .o_clk_25           ( w_clk_25          ), // [O][1] 25 MHz
         .o_clk_200          ( w_clk_200         ), // [O][1] 200 MHz
         .o_clk_app          ( w_clk             ), // [O][1] 57.14 MHz
+        .o_clk_125          (                   ), // [O][1] Unused
         .o_locked           (                   ), // [O][1] Unused: o_rst_n covers it
         .o_rst_n            ( w_rst_n           )); // [O][1] Synchronous reset
 
@@ -287,6 +288,15 @@ module hp_probe_top
         .i_hp1_wid(w_hp1_wid), .i_hp1_wstrb(w_hp1_wstrb), .i_hp1_wlast(w_hp1_wlast),
         .i_hp1_wvalid(w_hp1_wvalid), .o_hp1_wready(w_hp1_wready), .o_hp1_bid(w_hp1_bid),
         .o_hp1_bresp(w_hp1_bresp), .o_hp1_bvalid(w_hp1_bvalid), .i_hp1_bready(w_hp1_bready),
+        // No third port
+        .i_hp2_araddr(32'd0), .i_hp2_arid(6'd0), .i_hp2_arlen(4'd0),
+        .i_hp2_arsize(2'b11), .i_hp2_arburst(2'b01), .i_hp2_arvalid(1'b0),
+        .o_hp2_arready(), .o_hp2_rdata(), .o_hp2_rid(), .o_hp2_rresp(), .o_hp2_rlast(),
+        .o_hp2_rvalid(), .i_hp2_rready(1'b1), .i_hp2_awaddr(32'd0), .i_hp2_awid(6'd0),
+        .i_hp2_awlen(4'd0), .i_hp2_awsize(2'b11), .i_hp2_awburst(2'b01), .i_hp2_awvalid(1'b0),
+        .o_hp2_awready(), .i_hp2_wdata(64'd0), .i_hp2_wid(6'd0), .i_hp2_wstrb(8'd0),
+        .i_hp2_wlast(1'b0), .i_hp2_wvalid(1'b0), .o_hp2_wready(), .o_hp2_bid(),
+        .o_hp2_bresp(), .o_hp2_bvalid(), .i_hp2_bready(1'b1),
         .o_fclk_resetn(w_up), .i_gpio(r_result), .o_gpio(w_gpio),
         .i_clk_200(w_clk_200), .i_mig_rst_n(r_mig_rst_n), .o_err(w_port_err),
         .ddr3_dq(ddr3_dq), .ddr3_dqs_p(ddr3_dqs_p), .ddr3_dqs_n(ddr3_dqs_n),

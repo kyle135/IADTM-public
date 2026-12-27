@@ -90,7 +90,7 @@ Proposed at scoping. **Confirmed** rows were decided by the user on 2026-12-11; 
 
 | # | Decision | Choice | Why |
 | --- | --- | --- | --- |
-| D1 | Target board | **Confirmed: ZedBoard first**, with fit checkpoints; the QMTECH EP4CGX150 if the checkpoints say it won't fit. **Confirmed again after fit checkpoint 1 (2026-12-14): the ZedBoard**, with the savings and fallbacks of [section 5](#fit-checkpoints). **Confirmed again during Gate 7 (2026-12-24): the ZedBoard, with the first fallback taken (D4: the CD block's firmware on the ARM)**. **Amended later that day:** the CD block goes on the [QMTECH XC7K325T](../../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/README.md) (Kintex-7, on order), which takes over from the ZedBoard; the ZedBoard carries on with the gates before the discs | All the reused board pieces (DDR, SD, codec, USB pad, OLED) are on the ZedBoard. The fit is uncertain ([section 5](#5-fit-budget-estimate)) |
+| D1 | Target board | **Confirmed: ZedBoard first**, with fit checkpoints; the QMTECH EP4CGX150 if the checkpoints say it won't fit. **Confirmed again after fit checkpoint 1 (2026-12-14): the ZedBoard**, with the savings and fallbacks of [section 5](#fit-checkpoints). **Confirmed again during Gate 7 (2026-12-24): the ZedBoard, with the first fallback taken (D4: the CD block's firmware on the ARM)**. **Amended later that day:** the CD block goes on the [QMTECH XC7K325T](../../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/README.md) (Kintex-7, on order), which takes over from the ZedBoard; the ZedBoard carries on with the gates before the discs. **Changed (2026-12-27, the user): the Saturn moves to the XC7K325T now**, for every open gate; its ZedBoard build is removed ([record](../../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/ss/doc/SS_ZEDBOARD.md)) | All the reused board pieces (DDR, SD, codec, USB pad, OLED) are on the ZedBoard. The fit is uncertain ([section 5](#5-fit-budget-estimate)) |
 | D2 | CD block | **Confirmed: our own CD-block firmware**, written from the documented host command set, with sector movement and CD audio in RTL. **Amended (2026-12-24, D4):** the firmware on the Zynq's ARM; **amended back the same day (the user): the firmware runs on `mips32_1` in the FPGA**, as first planned | Low-level needs the SH-1 firmware ROM (copyrighted, not in hand) and an SH-1 core. ISO 9660 and buffer management are easier as firmware than as state machines. `hit_sh2` with an SH-1 mode would keep the low-level route open |
 | D3 | SMPC | Proposed: **high-level**: the command set (MSHON, SSHON/SSHOFF, SNDON/SNDOFF, CDON/CDOFF, SYSRES, CKCHG320/352, INTBACK, SETTIME, SETSMEM, NMIREQ, RESENAB/RESDISA) in RTL | Its MCU firmware is a mask ROM. Every emulator does it this way |
 | D4 | Zynq ARM | **Not used (the user, 2026-12-24): the CD block's firmware runs on `mips32_1` in the FPGA**, and the discs (Gate 10) wait for the XC7K325T board. This replaces the choice made earlier that day, the firmware on the ARM | The XC7K325T that takes over from the ZedBoard has no ARM, so firmware written for one would have to be moved. The reason for the ARM was the ZedBoard's fit at Gate 7 step 1 (83% of the LUTs, 95% of the slices, 8,861 LUTs left), which cannot take `mips32_1` (8,912 LUTs without its FPU, out of context) besides the SCSP and VDP2. On the XC7K325T the core is about 4% of the 203,800 LUTs. The host interface and the sector and CD-audio movement stay in RTL (estimated 1,000-2,000 LUTs) |
@@ -161,15 +161,15 @@ smaller DMAC (1,564 LUTs a core now).
 
 Fallbacks, in order: move the CD-block firmware to the Zynq ARM (D4; taken on 2026-12-24 and
 withdrawn that day); share one SH-2 datapath between master and slave at twice the clock; move
-to the QMTECH EP4CGX150; a larger FPGA board. The larger board is now the XC7K325T, on order.
-Until it runs, the ZedBoard has to hold the rest of the SCSP and VDP2 but not the CD block.
+to the QMTECH EP4CGX150; a larger FPGA board. The larger board is the XC7K325T, and the
+Saturn moved to it on 2026-12-27 (D1): the budget is now 203,800 LUTs and 445 block RAM tiles.
 
 ## 6. Risks
 
 | Risk | Effect | Response |
 | --- | --- | --- |
 | Logic or block RAM doesn't fit the XC7Z020 | No ZedBoard image | Fit checkpoints; the fallbacks above |
-| The XC7K325T board is late, or its memory port is slow | No discs (Gate 10) on a board | Gate 10's RTL and firmware need no board to simulate; the memory port is measured before any console moves |
+| The XC7K325T board is late, or its memory port is slow | No board checks at all since 2026-12-27 | Every gate's RTL can be simulated without a board; the port's latency is measured first there (Gate 4 of the board); the last ZedBoard build can still be made from git |
 | DDR latency on SH-2 cache misses and VDP1 accesses | Games run slow or out of sync | Measure the HP-port latency early (Gate 3); run the fabric at 2-4× the Saturn clock; caches and write combining. Measured 2026-12-16 (Gate 3 step 4): a read 13-27 fabric clocks to its first beat (mean 14.15, 247 ns, about 6.6 SH-2 clocks), burst beats back to back, a write 8 clocks |
 | Two CPUs and timing-sensitive software | Games that race the slave CPU, SCU DMA or VDP1 hang | Accept "boots and plays" before cycle accuracy; a dedicated gate for timing (13) |
 | VDP2 is large and only partly documented | Missing effects | Sega's VDP2 manual is the only source; where it is silent, a test program of our own on the user's console settles the question, and the answer is recorded in `SS_HARDWARE.md` |

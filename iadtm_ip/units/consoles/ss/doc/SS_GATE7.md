@@ -358,7 +358,7 @@ updated.
   way: a C major scale, A4 left, centre and right, a chord and silence; 147,937 samples, 0
   differ, the eight notes within 0.2% of their pitch (`sw/tools/scsp_tone_check.py`: 261.58
   to 523.18 Hz), left = right. **The board's `make sim SS_TEST=tone`** (new `zed_tone`
-  check in `ss_zed_core_tb`): the tone image through HP2 in the whole board core, a tone
+  check in `ss_zed_core_tb`, now `ss_qk7_core_tb`): the tone image through HP2 in the whole board core, a tone
   at the codec's input, left = right; `make sim_check` passes with HP2 in the bench.
 - **Planted bugs** (each in a scratch copy, `make scsp_samples`'s board pass): the kept
   beat not updated by a write, a write hit not written, the byte lanes swapped, a fill into
@@ -366,7 +366,10 @@ updated.
   released once answered are all caught (wrong reads, samples that differ, or both). Two
   are not: the reset sweep of the tags clearing half (the FPGA and the simulator both start
   with them clear: it matters only after a second reset), and a read miss not waiting for
-  the write before it (the DDR model doesn't reorder them). Both open.
+  the write before it (the DDR model doesn't reorder them). Both are caught since 2026-12-27 by
+  the cache's own bench, `ss_smem_axi_tb` (in `make verilator_all`): its memory takes a write only
+  as it answers it, and every reset changes the memory behind the cache. It also catches the
+  kept beat not updated, a dropped request answered, and a line kept after a failed read.
 - **Timing:** met at 57.23 MHz, setup slack +0.183 ns, hold +0.024 ns: 49,457 LUTs (93%),
   19,458 registers, 13,246 of 13,300 slices (99.6%), 135.5 of 140 block RAM tiles, 26 DSP
   slices. Getting there: the first build did not place (9,769 slices wanted, 9,679 free: the
@@ -386,7 +389,7 @@ updated.
 - **The start-up sound:** not heard on the first BIOS run (reprogrammed without a
   power-cycle, BUG-100, and the volume low at the start); after a power-cycle, with the
   volume raised at once, the user heard the BIOS's start-up chime.
-- **Open:** the two planted bugs above, and the DSP on the board (off by default,
+- **Open:** the DSP on the board (off by default,
   decision 1).
 
 ## Decisions marked VERIFY

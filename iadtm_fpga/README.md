@@ -34,7 +34,7 @@ The terms used in this document have distinct meanings:
 - [`xilinx/zedboard_xc7z020/`](xilinx/zedboard_xc7z020/README.md) — Zynq-7000
   XC7Z020 ZedBoard PL board shell
 - [`xilinx/qmtech_xc7k325t/`](xilinx/qmtech_xc7k325t/README.md) — Kintex-7
-  XC7K325T QMTECH development board (new; not yet built or on hand)
+  XC7K325T QMTECH development board (new; the PS1, Saturn and TurboDuo since 2026-12-27; not run yet)
 - [`inc/`](inc/) — shared toolchain discovery, helper scripts, and Make
   fragments
 - [`hvl/`](hvl/) — simulation models shared by the board benches
@@ -226,10 +226,10 @@ can be compared without mixing chip resources with board peripherals.
 
 ### QMTECH XC7K325T Development Board — Kintex-7 XC7K325T
 
-- **Status:** New (2026-12-24), to take over the consoles that need external
-  memory from the ZedBoard. A board shell, a DDR3 test and the memory port that
-  replaces the ZedBoard's HP ports pass in simulation; not yet built with
-  Vivado, and the board is on order.
+- **Status:** New (2026-12-24). The PS1, the Saturn and the TurboDuo with the
+  SuperGrafx moved here from the ZedBoard on 2026-12-27. Every image passes in
+  simulation and in trial builds for the XC7K160T; nothing has been built for
+  this part or run on the board yet.
 - **Maturity:** **Simulation Verified**
 - **Project:** [`xilinx/qmtech_xc7k325t/`](xilinx/qmtech_xc7k325t/README.md)
 - **FPGA:** `XC7K325T-1FFG676C` (Vivado part `xc7k325tffg676-1`), 676-ball BGA,
@@ -245,7 +245,9 @@ can be compared without mixing chip resources with board peripherals.
 - **Expansion:** Three 12-pin Pmods and a 50-pin header with 42 I/O, 3.3 V
 - **Programming:** `make program` with a Xilinx JTAG cable on the 6-pin header J1
 - **Project images:** Board shell; DDR3 test over the whole memory; latency of
-  the consoles' memory port
+  the consoles' memory port; [PS1](xilinx/qmtech_xc7k325t/ps1/README.md);
+  [Saturn](xilinx/qmtech_xc7k325t/ss/README.md); [TurboDuo and
+  SuperGrafx](xilinx/qmtech_xc7k325t/tg16/README.md)
 - **Hardware documents:** [platform README](xilinx/qmtech_xc7k325t/README.md) and
   [`qmtech_xc7k325t_master.xdc`](xilinx/qmtech_xc7k325t/qmtech_xc7k325t_master.xdc),
   from QMTECH's schematic

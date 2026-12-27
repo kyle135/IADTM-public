@@ -317,7 +317,7 @@ the user's go-ahead; the R3000A session, which looks after the core, reviewed th
 4. **The load slot.** *Done when* a load that hits takes one clock if its value is not read at once, and every suite passes
    with random wait states.
 5. **The board.** Build, timing met, then the same places as
-   [revs 1.24 to 1.26](../../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ps1/README.md#revs-124-to-126-the-3d-scenes) were
+   [revs 1.24 to 1.26](../../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/ps1/doc/PS1_ZEDBOARD.md#revs-124-to-126-the-3d-scenes) were
    measured. *Done when* the frame rates are in that table.
 
 Step 2 can go to the board by itself. If step 3 finds no room, the plan ends there, with the stores' gain.

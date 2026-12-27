@@ -58,12 +58,8 @@ PASS	sim_check	iadtm_fpga/xilinx/zedboard_xc7z020/md	72	PASS: no descriptor: md 
 PASS	banks_check	iadtm_fpga/xilinx/zedboard_xc7z020/ng	33	PASS (banks, old S ROM layout)
 PASS	sim_check	iadtm_fpga/xilinx/zedboard_xc7z020/ng	265	PASS: no descriptor: ng held in reset, LEDs 10100000
 PASS	stress_check	iadtm_fpga/xilinx/zedboard_xc7z020/ng	17	PASS (stress)
-PASS	cd_sd_sim	iadtm_fpga/xilinx/zedboard_xc7z020/ps1	305	PASS: the picture and the tune are the disc's
-PASS	cd_sim	iadtm_fpga/xilinx/zedboard_xc7z020/ps1	191	PASS: the picture and the tune are the disc's
-PASS	sim	iadtm_fpga/xilinx/zedboard_xc7z020/ps1	34	PASS: ps1_zedboard_tb: 6000 samples (4279 not silent) in audio.txt, 5689103 cycles
 PASS	sim_check	iadtm_fpga/xilinx/zedboard_xc7z020/sms	10	[sms_zedboard_tb] PASS
 PASS	check	iadtm_fpga/xilinx/zedboard_xc7z020/snes	25	snes_ddr_cart_tb: 10 PASS, 0 FAIL
-PASS	sim_check	iadtm_fpga/xilinx/zedboard_xc7z020/ss	14	ss_zed_core_tb: PASS
 PASS	check	iadtm_fpga/xilinx/zedboard_xc7z020/tg16	107	SIMULATION PASS
 PASS	questa_all	iadtm_ip/units/ahb/ahb_arbiter	10	# PASS
 PASS	verilator_all	iadtm_ip/units/ahb/ahb_decoder	84	[TEST] PASSED

@@ -7,15 +7,15 @@
 //  Module:      qk7_ddr3_hp
 //  Description:
 //      The board's memory port for the consoles, in place of the ZedBoard's ARM side: the
-//      ports of zedboard_xc7z020/ps1/hdl/ps1_zedboard_ps7.sv, name for name (two AXI3
+//      ports of zedboard_xc7z020/hdl/ps1_zedboard_ps7.sv, name for name (two AXI3
 //      slaves of 64 bits on the console's clock, o_fclk_resetn, 64 GPIO bits each way),
 //      then what the Zynq had inside and this board does not: a 200 MHz clock and the
 //      DDR3's pins. In it Vivado's DDR3 controller (ddr3_mig, from mig/ddr3_mig.prj), the
 //      bridge (qk7_hp_bridge) and the JTAG loader (qk7_jtag_mem), which also carries the
 //      GPIO that xsdb reached through the ARM.
 //
-//      A console with one port ties the other's VALIDs low and its READYs high. The
-//      Saturn's ss_zedboard_ps7 has the same ports under h0 and h1.
+//      A console with one port ties the other's VALIDs low and its READYs high. The Saturn
+//      has a third, HP2 = 1; without it that port does nothing and is not built.
 //      o_fclk_resetn is low until the DDR3 has calibrated (under a second after
 //      configuration) and rises on i_aclk: hold the console in reset with it, as on the
 //      ZedBoard. Until then no READY is given either.
@@ -25,6 +25,8 @@
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module qk7_ddr3_hp
+#(  parameter bit HP2 = 1'b0                    // 1: the third port is there (the Saturn's)
+)
 (   //------------------------------------------//---------------------------------------
     // Both ports' clock                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -96,6 +98,39 @@ module qk7_ddr3_hp
     output wire  [1:0]    o_hp1_bresp,
     output wire           o_hp1_bvalid,
     input  wire           i_hp1_bready,
+    //------------------------------------------//---------------------------------------
+    // S_AXI_HP2's stand-in (i_aclk)            // Only with HP2 = 1
+    //------------------------------------------//---------------------------------------
+    input  wire  [31:0]   i_hp2_araddr,
+    input  wire  [5:0]    i_hp2_arid,
+    input  wire  [3:0]    i_hp2_arlen,
+    input  wire  [1:0]    i_hp2_arsize,
+    input  wire  [1:0]    i_hp2_arburst,
+    input  wire           i_hp2_arvalid,
+    output wire           o_hp2_arready,
+    output wire  [63:0]   o_hp2_rdata,
+    output wire  [5:0]    o_hp2_rid,
+    output wire  [1:0]    o_hp2_rresp,
+    output wire           o_hp2_rlast,
+    output wire           o_hp2_rvalid,
+    input  wire           i_hp2_rready,
+    input  wire  [31:0]   i_hp2_awaddr,
+    input  wire  [5:0]    i_hp2_awid,
+    input  wire  [3:0]    i_hp2_awlen,
+    input  wire  [1:0]    i_hp2_awsize,
+    input  wire  [1:0]    i_hp2_awburst,
+    input  wire           i_hp2_awvalid,
+    output wire           o_hp2_awready,
+    input  wire  [63:0]   i_hp2_wdata,
+    input  wire  [5:0]    i_hp2_wid,
+    input  wire  [7:0]    i_hp2_wstrb,
+    input  wire           i_hp2_wlast,
+    input  wire           i_hp2_wvalid,
+    output wire           o_hp2_wready,
+    output wire  [5:0]    o_hp2_bid,
+    output wire  [1:0]    o_hp2_bresp,
+    output wire           o_hp2_bvalid,
+    input  wire           i_hp2_bready,
     //------------------------------------------//---------------------------------------
     // As from the PS                           // Descriptions
     //------------------------------------------//---------------------------------------
@@ -184,7 +219,7 @@ module qk7_ddr3_hp
     //-----------------------------------------------------------------------------------
     // Module instances
     //-----------------------------------------------------------------------------------
-    qk7_hp_bridge u_bridge
+    qk7_hp_bridge #(.HP2(HP2)) u_bridge
     (   .i_aclk(i_aclk), .i_arst_n(w_arst_n), .i_clk(w_ui_clk), .i_rst_n(r_ui_rst_n),
         .o_err(o_err),
         .i_hp0_araddr(i_hp0_araddr), .i_hp0_arid(i_hp0_arid), .i_hp0_arlen(i_hp0_arlen),
@@ -207,6 +242,16 @@ module qk7_ddr3_hp
         .i_hp1_wid(i_hp1_wid), .i_hp1_wstrb(i_hp1_wstrb), .i_hp1_wlast(i_hp1_wlast),
         .i_hp1_wvalid(i_hp1_wvalid), .o_hp1_wready(o_hp1_wready), .o_hp1_bid(o_hp1_bid),
         .o_hp1_bresp(o_hp1_bresp), .o_hp1_bvalid(o_hp1_bvalid), .i_hp1_bready(i_hp1_bready),
+        .i_hp2_araddr(i_hp2_araddr), .i_hp2_arid(i_hp2_arid), .i_hp2_arlen(i_hp2_arlen),
+        .i_hp2_arsize(i_hp2_arsize), .i_hp2_arburst(i_hp2_arburst), .i_hp2_arvalid(i_hp2_arvalid),
+        .o_hp2_arready(o_hp2_arready), .o_hp2_rdata(o_hp2_rdata), .o_hp2_rid(o_hp2_rid),
+        .o_hp2_rresp(o_hp2_rresp), .o_hp2_rlast(o_hp2_rlast), .o_hp2_rvalid(o_hp2_rvalid),
+        .i_hp2_rready(i_hp2_rready), .i_hp2_awaddr(i_hp2_awaddr), .i_hp2_awid(i_hp2_awid),
+        .i_hp2_awlen(i_hp2_awlen), .i_hp2_awsize(i_hp2_awsize), .i_hp2_awburst(i_hp2_awburst),
+        .i_hp2_awvalid(i_hp2_awvalid), .o_hp2_awready(o_hp2_awready), .i_hp2_wdata(i_hp2_wdata),
+        .i_hp2_wid(i_hp2_wid), .i_hp2_wstrb(i_hp2_wstrb), .i_hp2_wlast(i_hp2_wlast),
+        .i_hp2_wvalid(i_hp2_wvalid), .o_hp2_wready(o_hp2_wready), .o_hp2_bid(o_hp2_bid),
+        .o_hp2_bresp(o_hp2_bresp), .o_hp2_bvalid(o_hp2_bvalid), .i_hp2_bready(i_hp2_bready),
         .i_jt_valid(w_jt_valid), .i_jt_we(w_jt_we), .i_jt_adr(w_jt_adr),
         .i_jt_wdat(w_jt_wdat), .o_jt_ready(w_jt_ready), .o_jt_rvalid(w_jt_rvalid),
         .o_jt_rdat(w_jt_rdat),

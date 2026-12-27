@@ -54,7 +54,7 @@ ROM        ?= $(DEMO_ROM)
 include $(S32X_DIRECTORY)/inc/s32x_filelist.mk
 INCLUDES     := $(ALL_VERILOG_INCLUDE) $(S32X_DIRECTORY)/hdl
 CORE_SOURCES := $(ALL_VERILOG_HDL_FILES) $(S32X_HDL) $(BOARD_HDL) $(S32X_ZED)/hdl/s32x_zed_core.sv
-SOURCES      := $(CORE_SOURCES) $(ZED_ROOT)/ps1/hdl/ps1_zedboard_ps7.sv $(S32X_ZED)/hdl/s32x_zedboard_top.sv
+SOURCES      := $(CORE_SOURCES) $(ZED_ROOT)/hdl/ps1_zedboard_ps7.sv $(S32X_ZED)/hdl/s32x_zedboard_top.sv
 
 .PHONY: cart sd_image bit program boot read sim sim_sd sim_save sim_btnc sim_button sim_nodesc sim_check clean FORCE
 

@@ -1,0 +1,225 @@
+//---------------------------------------------------------------------------------------
+//  Copyright (c) 2026 It's All Digital to Me
+//  SPDX-License-Identifier: CERN-OHL-P-2.0
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf
+//  File:        ss_qk7_tb.sv
+//  Module:      ss_qk7_tb
+//  Description:
+//      The whole Saturn image (ss/hdl/ss_qk7_top.sv), its test "BIOS" on a modelled SD card
+//      (+SD_IMAGE), the DDR3 controller modelled (hvl/ddr3_mig_timed_model.sv).
+//        +TEST=dual  the dual test (both SH-2s) passes; before that SW2 is pressed PRESSES
+//                    times, each while a burst is in flight at one of the ports: no beat or
+//                    answer may come to the console in reset, the card is read whole each
+//                    time, and the test must still pass afterwards
+//        +TEST=vdp2  the first of Gate 5's four pictures: its CRC-32 is the reference model's
+//                    (+CRC), and a frame at the DVI encoders is the console's, stretched to
+//                    640 pixels, with black above and below, and the output stays in step
+//      Both: the I2S has 64 bits a frame and 1298 clocks, no error at the memory port.
+//      +PPM=<file> writes the frame that goes to DVI.
+//  Date:        2026-12-27
+//---------------------------------------------------------------------------------------
+`timescale 1ns/1ps
+`default_nettype none
+module ss_qk7_tb;
+    localparam int PRESSES = 6;
+    logic clk_50 = 1'b0, sw2_n = 1'b1, sw3_n = 1'b1;
+    always #10 clk_50 = ~clk_50;
+
+    wire d2_n, d3_n, d7_n, cs, mosi, miso, sclk, bck, din, lck, sck, tcp, tcn;
+    wire [2:0] tdp, tdn;
+    wire dp1, dn1, dp2, dn2;
+    assign (weak1, weak0) dp1 = 1'b0, dn1 = 1'b0, dp2 = 1'b0, dn2 = 1'b0;
+    int  sd_reads, sd_bad, sd_setups, sd_cuts;
+
+    ss_qk7_top dut (
+        .i_clk_50(clk_50), .i_sw2_n(sw2_n), .i_sw3_n(sw3_n),
+        .o_led_d2_n(d2_n), .o_led_d3_n(d3_n), .o_led_d7_n(d7_n),
+        .o_tmds_clk_p(tcp), .o_tmds_clk_n(tcn), .o_tmds_d_p(tdp), .o_tmds_d_n(tdn),
+        .io_usb1_dp(dp1), .io_usb1_dn(dn1), .io_usb2_dp(dp2), .io_usb2_dn(dn2),
+        .o_sd_cs(cs), .o_sd_mosi(mosi), .i_sd_miso(miso), .o_sd_sclk(sclk),
+        .o_i2s_sck(sck), .o_i2s_bck(bck), .o_i2s_din(din), .o_i2s_lck(lck),
+        .ddr3_dq(), .ddr3_dqs_p(), .ddr3_dqs_n(), .ddr3_addr(), .ddr3_ba(), .ddr3_ras_n(),
+        .ddr3_cas_n(), .ddr3_we_n(), .ddr3_reset_n(), .ddr3_ck_p(), .ddr3_ck_n(), .ddr3_cke(),
+        .ddr3_dm(), .ddr3_odt());
+    tg16_sd_card_model u_card (.cs(cs), .sclk(sclk), .mosi(mosi), .miso(miso), .i_replug(1'b0),
+        .o_reads(sd_reads), .o_bad_adr(sd_bad), .o_setups(sd_setups), .o_cuts(sd_cuts));
+
+    int n_pass = 0, n_fail = 0;
+    task automatic check(string what, bit ok, string detail = "");
+        if (ok) n_pass++; else begin n_fail++; $display("[FAIL] %s %s", what, detail); end
+    endtask
+
+    // A big-endian longword of WRAM-H
+    function automatic logic [31:0] wh(input logic [27:0] ofs);
+        automatic logic [27:0] a = 28'h220_0000 + ofs;
+        for (int i = 0; i < 4; i++)
+            wh[8 * (3 - i) +: 8] = dut.u_mem.u_ddr3_mig.mem[24'(a >> 4)][8 * (int'(a[3:0]) + i) +: 8];
+    endfunction
+
+    // The memory port's answers while the console (and the loader) are in reset
+    int n_stray = 0;
+    always @(posedge dut.w_clk) if (!dut.r_run && dut.w_port_rst_n)
+        if (dut.x0_rvalid || dut.x0_bvalid || dut.m1_rvalid || dut.m1_bvalid || dut.m2_rvalid || dut.m2_bvalid)
+            n_stray++;
+
+    // The console's frame as it goes into the scaler, the doubled lines that have dots
+    logic [23:0] src [480][352];
+    int  sx = 0, sy = 0, lines = 0, frames = 0, width = 0;
+    bit  hold = 0, de_q = 0, vs_q = 1;
+    always @(posedge dut.w_clk) begin
+        if (dut.w_scan_de && dut.r_dot == 2'd1) begin
+            if (!hold && sy < 480 && sx < 352) src[sy][sx] = dut.w_scan_rgb;
+            sx++;
+        end
+        if (de_q && !dut.w_scan_de) begin if (!hold) width = sx; sx = 0; sy++; end
+        if (vs_q && !dut.w_scan_vs) begin if (!hold) lines = sy; frames++; sy = 0; end
+        de_q = dut.w_scan_de; vs_q = dut.w_scan_vs;
+    end
+    // The frame that goes to the encoders
+    logic [23:0] out [480][640];
+    int  ox = 0, oy = 0, resyncs = 0;
+    bit  ode_q = 0, ovs_q = 1;
+    event out_frame;
+    always @(posedge dut.w_clk_25) begin
+        if (dut.w_dvi_de && oy < 480 && ox < 640) out[oy][ox] = dut.w_dvi_rgb;
+        if (dut.w_dvi_de) ox++;
+        if (ode_q && !dut.w_dvi_de) begin
+            if (ox != 640 && hold) check("a line of 640", 0, $sformatf("%0d", ox));
+            ox = 0; oy++;
+        end
+        if (ovs_q && !dut.w_dvi_vs) begin if (oy == 480) -> out_frame; oy = 0; end
+        if (dut.u_scaler.o_resync) resyncs++;
+        ode_q = dut.w_dvi_de; ovs_q = dut.w_dvi_vs;
+    end
+
+    int  lck_n = 0, bck_n = 0, bck_frame = 0, lck_clk = 0, lck_clks = 0;
+    logic lck_q = 1'b0;
+    always @(posedge bck) bck_n++;
+    always @(posedge lck) begin lck_n++; bck_frame = bck_n; bck_n = 0; end
+    always @(posedge dut.w_clk) begin
+        lck_q <= lck; lck_clk++;
+        if (lck && !lck_q) begin lck_clks = lck_clk; lck_clk = 0; end
+    end
+
+    // Stops that found an access under way
+    int n_inside = 0;
+    bit stop_q = 0;
+    always @(posedge dut.w_clk) begin
+        if (dut.w_stop && !stop_q && (dut.u_guard0.r_rd != 0 || dut.u_guard0.r_b != 0 ||
+            dut.u_guard1.r_rd != 0 || dut.u_guard1.r_b != 0 || dut.u_guard2.r_rd != 0 || dut.u_guard2.r_b != 0))
+            n_inside++;
+        stop_q = dut.w_stop;
+    end
+
+    task automatic dual();
+        automatic bit met;
+        for (int n = 0; n < PRESSES; n++) begin
+            wait (dut.r_go);
+            check("the card was read whole", sd_cuts == 0 && sd_bad == 0 && !dut.w_ld_err);
+            #(5us + n * 7us);
+            // At a read, an offered write or an unanswered one at port 0 (its writes are
+            // single beats, address and data in one clock). The test may end first.
+            met = 0;
+            fork
+                begin
+                    case (n % 3)
+                        0: wait (dut.u_guard0.r_rd != 0);
+                        1: wait (dut.x0_awvalid);
+                        default: wait (dut.u_guard0.r_b != 0);
+                    endcase
+                    met = 1;
+                end
+                #2ms;
+            join_any
+            disable fork;
+            check("an access to press SW2 at", met, $sformatf("press %0d", n));
+            sw2_n = 1'b0; #1us;
+            check("SW2 stops the console", !dut.r_run && !dut.r_go);
+            #200ns sw2_n = 1'b1;
+        end
+        // And while the card is read: the load ends, then there is another
+        wait (dut.w_ld_we);
+        sw2_n = 1'b0; #300ns sw2_n = 1'b1;
+        wait (!dut.r_run);
+        check("a load is not cut off", sd_cuts == 0);
+        wait (dut.r_go);
+        while (wh(28'h118) == 0 && wh(28'h11C) == 0) #10us;
+        #10us;
+        check("the dual test", wh(28'h118) == 1 && wh(28'h11C) == 0 && wh(28'h114) == 2,
+              $sformatf("STAT_M %h STAT_S %h SDONE %0d", wh(28'h118), wh(28'h11C), wh(28'h114)));
+        check("a stop fell inside an access", n_inside > 0);
+        $display("%0d of %0d stops fell inside an access", n_inside, PRESSES + 1);
+        check("nothing came to a console in reset", n_stray == 0, $sformatf("%0d clocks", n_stray));
+    endtask
+
+    task automatic vdp2();
+        automatic logic [31:0] want;
+        automatic int r0, bad = 0, lit = 0, top, f0;
+        automatic logic [23:0] colours [logic [23:0]];
+        automatic string s;
+        if (!$value$plusargs("CRC=%h", want)) $fatal(1, "need +CRC");
+        wait (dut.r_go);
+        while (wh(28'h110) != 1) #100us;
+        f0 = frames;                            // The frame under way may still be the last picture's
+        wait (frames == f0 + 3);
+        #100us;
+        check("picture 1's CRC-32", dut.w_crc == want && wh(28'h110) == 1,
+              $sformatf("%h, not %h; the picture is %0d", dut.w_crc, want, wh(28'h110)));
+        r0 = resyncs;
+        wait (sy == lines - 1);
+        @(negedge dut.w_scan_de) hold = 1;
+        @(out_frame);
+        top = (480 - lines) / 2;
+        check("224 or 240 lines, doubled, of 320 or 352", (lines == 448 || lines == 480) && (width == 320 || width == 352),
+              $sformatf("%0d of %0d", lines, width));
+        for (int y = 0; y < 480; y++) for (int x = 0; x < 640; x++) begin
+            automatic int step = (width * 6554) >> 6, pos = x * step, i = pos >> 16, f = (pos >> 8) & 255;
+            automatic logic [23:0] a, b, w = '0;
+            if (y >= top && y < top + lines) begin
+                a = src[y - top][i]; b = (i + 1 >= width) ? a : src[y - top][i + 1];
+                for (int c = 0; c < 3; c++)
+                    w[8*c +: 8] = 8'((int'(a[8*c +: 8]) * 256 + (int'(b[8*c +: 8]) - int'(a[8*c +: 8])) * f) >>> 8);
+            end
+            if (out[y][x] !== w) begin
+                if (bad < 4) $display("(%0d, %0d): %06x, not %06x", x, y, out[y][x], w);
+                bad++;
+            end
+            if (w != 0) lit++;
+            colours[w] = w;
+        end
+        check("the picture at the DVI encoders", bad == 0, $sformatf("%0d pixels differ", bad));
+        check("the picture is not black", lit > 10000 && colours.size() > 3, $sformatf("%0d lit, %0d colours", lit, colours.size()));
+        $display("%0d x %0d; %0d pixels lit, %0d colours", width, lines / 2, lit, colours.size());
+        check("the output stays in step", resyncs == r0, $sformatf("%0d times put right", resyncs - r0));
+        if ($value$plusargs("PPM=%s", s)) begin
+            automatic int fd = $fopen(s, "wb");
+            $fwrite(fd, "P6\n640 480\n255\n");
+            for (int y = 0; y < 480; y++) for (int x = 0; x < 640; x++)
+                $fwrite(fd, "%c%c%c", out[y][x][23:16], out[y][x][15:8], out[y][x][7:0]);
+            $fclose(fd);
+        end
+    endtask
+
+    string test = "dual";
+    initial begin
+        void'($value$plusargs("TEST=%s", test));
+        #1us;
+        check("D2 is out while the console waits", d2_n);
+        if (test == "vdp2") vdp2(); else dual();
+        check("64 bit clocks and 1298 clocks an I2S frame", lck_n > 20 && bck_frame == 64 && lck_clks == 1298,
+              $sformatf("%0d frames, %0d, %0d", lck_n, bck_frame, lck_clks));
+        check("no error at the DDR3", !dut.w_port_err && !dut.w_ddr_err && !dut.w_wr_err);
+        check("D2 lit, D3 out", !d2_n && d3_n);
+        $display("%s: ss_qk7_tb %s, %0d checks, %0d failed (%0d frames, %0d card setups)",
+                 n_fail ? "FAIL" : "PASS", test, n_pass + n_fail, n_fail, frames, sd_setups);
+        $finish;
+    end
+    initial begin
+        #800ms;
+        $display("FAIL: ss_qk7_tb %s, no end: %0d frames, %0d blocks, go %b, word 110h %h, M %h S %h", test, frames, sd_reads,
+                 dut.r_go, wh(28'h110), dut.w_m_pc, dut.w_s_pc);
+        $finish;
+    end
+endmodule
+`default_nettype wire

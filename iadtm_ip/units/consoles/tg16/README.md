@@ -19,7 +19,7 @@ block. **Gates:** [doc/TG16_GATES.md](doc/TG16_GATES.md) defines each gate in fu
 | --- | --- |
 | **Maturity** | Hardware Verified on the ZedBoard (HuCard, TurboDuo and SuperGrafx; the Arcade Card in simulation only) |
 | **Works** | Gates A-P: every bench passes; `Bonk's Adventure` plays on the board with sound. TurboDuo phases 0-6: `Exile` boots from an SD card on the ZedBoard with its pictures and CD music, and `Rondo of Blood` plays into its first stage. Arcade Card phases 0-1 in simulation. SuperGrafx phases 0-2 in simulation, and `1941` and `Daimakaimura` on the board, loaded over JTAG |
-| **Boards** | ZedBoard: HuCard, TurboDuo (`DUO=1`) and SuperGrafx (`SGX=1`) builds run |
+| **Boards** | ZedBoard: the HuCard build runs. QMTECH XC7K325T: TurboDuo and SuperGrafx since 2026-12-27, simulated so far; both ran on the ZedBoard before |
 | **Open issues** | `FEAT-049` (TurboDuo compatibility, phase 7), `FEAT-050` (the Arcade Card on the board; choices to settle with the user's Arcade Card and SuperGrafx games), `FEAT-093` (large HuCards from the SD card: board runs left) |
 
 ## Quick Start
@@ -113,7 +113,9 @@ line is shown as two 682-clock VGA lines (31.5 kHz, 59.9 Hz).
 
 | Board | Directory | State |
 | --- | --- | --- |
-| ZedBoard | [`iadtm_fpga/xilinx/zedboard_xc7z020/tg16`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/tg16/README.md) | HuCard build Hardware Verified (`Bonk's Adventure`, sound); TurboDuo build (`make bit DUO=1`) Hardware Verified (`Exile`, 2026-12-07; `Rondo of Blood`, 2026-12-09; `Bonk 3`, a 1 MB HuCard from the SD card, 2026-12-19); SuperGrafx build (`SGX=1`) Hardware Verified over JTAG (`1941`, `Daimakaimura`, 2026-12-19) |
+| ZedBoard | [`iadtm_fpga/xilinx/zedboard_xc7z020/tg16`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/tg16/README.md) | HuCard build Hardware Verified (`Bonk's Adventure`, sound) |
+| QMTECH XC7K325T | [`iadtm_fpga/xilinx/qmtech_xc7k325t/tg16`](../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/tg16/README.md) | TurboDuo (`IMAGE=tg16`) and SuperGrafx (`IMAGE=sgx`): Simulation Verified (moved here 2026-12-27); not run on the board yet |
+| ZedBoard, until 2026-12-27 | [its record](../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/tg16/doc/TG16_DUO_ZEDBOARD.md) | TurboDuo build Hardware Verified (`Exile`, 2026-12-07; `Rondo of Blood`, 2026-12-09; `Bonk 3`, a 1 MB HuCard from the SD card, 2026-12-19); SuperGrafx build (`SGX=1`) Hardware Verified over JTAG (`1941`, `Daimakaimura`, 2026-12-19) |
 
 ## Gates
 

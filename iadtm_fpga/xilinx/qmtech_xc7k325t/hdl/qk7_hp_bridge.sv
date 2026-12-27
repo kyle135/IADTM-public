@@ -7,15 +7,16 @@
 //  Module:      qk7_hp_bridge
 //  Description:
 //      The memory port without its controller: two AXI3 slaves of 64 bits on the console's
-//      clock (qk7_hp_port, the stand-ins for the Zynq's S_AXI_HP0 and HP1) and the JTAG
+//      clock (qk7_hp_port, the stand-ins for the Zynq's S_AXI_HP0 and HP1; with HP2 = 1 a
+//      third, whose signals are otherwise not used) and the JTAG
 //      loader's word port, onto the user port of Vivado's 7-series DDR3 controller at
 //      4:1 (UG586: 128 bits, one burst of eight a command).
 //
 //      Two stages, a register each:
-//        Write data   whole AXI writes, round robin between the three sources, go to the
+//        Write data   whole AXI writes, round robin between the sources, go to the
 //                     controller's data queue. Only when it has taken a word does the
 //                     word's command join the second stage, so the data are always first.
-//        Commands     round robin between the three sources' reads and the writes above,
+//        Commands     round robin between the sources' reads and the writes above,
 //                     changing after an AXI burst (nine commands at most), or at once if
 //                     the source has nothing to give, so a console that does not take its
 //                     data never blocks the others. A read waits for one burst of each
@@ -26,6 +27,8 @@
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module qk7_hp_bridge
+#(  parameter bit HP2 = 1'b0                    // 1: the third port is there (the Saturn's)
+)
 (   //------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -102,6 +105,39 @@ module qk7_hp_bridge
     output wire           o_hp1_bvalid,
     input  wire           i_hp1_bready,
     //------------------------------------------//---------------------------------------
+    // S_AXI_HP2's stand-in (i_aclk)            // Only with HP2 = 1
+    //------------------------------------------//---------------------------------------
+    input  wire  [31:0]   i_hp2_araddr,
+    input  wire  [5:0]    i_hp2_arid,
+    input  wire  [3:0]    i_hp2_arlen,
+    input  wire  [1:0]    i_hp2_arsize,
+    input  wire  [1:0]    i_hp2_arburst,
+    input  wire           i_hp2_arvalid,
+    output wire           o_hp2_arready,
+    output wire  [63:0]   o_hp2_rdata,
+    output wire  [5:0]    o_hp2_rid,
+    output wire  [1:0]    o_hp2_rresp,
+    output wire           o_hp2_rlast,
+    output wire           o_hp2_rvalid,
+    input  wire           i_hp2_rready,
+    input  wire  [31:0]   i_hp2_awaddr,
+    input  wire  [5:0]    i_hp2_awid,
+    input  wire  [3:0]    i_hp2_awlen,
+    input  wire  [1:0]    i_hp2_awsize,
+    input  wire  [1:0]    i_hp2_awburst,
+    input  wire           i_hp2_awvalid,
+    output wire           o_hp2_awready,
+    input  wire  [63:0]   i_hp2_wdata,
+    input  wire  [5:0]    i_hp2_wid,
+    input  wire  [7:0]    i_hp2_wstrb,
+    input  wire           i_hp2_wlast,
+    input  wire           i_hp2_wvalid,
+    output wire           o_hp2_wready,
+    output wire  [5:0]    o_hp2_bid,
+    output wire  [1:0]    o_hp2_bresp,
+    output wire           o_hp2_bvalid,
+    input  wire           i_hp2_bready,
+    //------------------------------------------//---------------------------------------
     // The JTAG loader's port (i_clk)           // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire           i_jt_valid,           // One 16-byte word
@@ -132,8 +168,8 @@ module qk7_hp_bridge
     //-----------------------------------------------------------------------------------
     localparam int QA = 4;                      // Write commands waiting: 16
     localparam int OA = 6;                      // Reads in the controller: 64
-    localparam logic [1:0] SRC_JT = 2'd2;       // Sources: 0 HP0, 1 HP1, 2 JTAG
-    localparam logic [1:0] SRC_WR = 2'd3;       // In the command stage: the write queue
+    localparam logic [2:0] SRC_JT = 3'd3;       // Sources: 0 HP0, 1 HP1, 2 HP2, 3 JTAG
+    localparam logic [2:0] SRC_WR = 3'd4;       // In the command stage: the write queue
 
     //-----------------------------------------------------------------------------------
     // Local nets
@@ -143,81 +179,81 @@ module qk7_hp_bridge
     logic [127:0]         r_wdf_data;
     logic [15:0]          r_wdf_mask;
     logic [23:0]          r_wdf_adr;
-    logic [1:0]           r_wdf_src;
+    logic [2:0]           r_wdf_src;
     logic                 r_wdf_last;
-    logic [1:0]           r_wr_last_src;        // Source served last
+    logic [2:0]           r_wr_last_src;        // Source served last
     logic                 r_wr_hold;            // ... and its burst has more
     logic                 r_cmd_valid;          // Command stage
     logic                 r_cmd_rd;
     logic [23:0]          r_cmd_adr;
-    logic [1:0]           r_cmd_src;
+    logic [2:0]           r_cmd_src;
     logic                 r_cmd_last;
-    logic [1:0]           r_cmd_last_src;
+    logic [2:0]           r_cmd_last_src;
     logic                 r_cmd_hold;
     logic [QA:0]          r_jt_writes;          // JTAG words taken and not yet commanded
 
     // Combinational signals
-    logic [2:0]           c_wr_valid;           // Per source
-    logic [1:0]           c_wr_pick;
+    logic [3:0]           c_wr_valid;           // Per source
+    logic [2:0]           c_wr_pick;
     logic                 c_wr_any;
     logic                 c_wr_load;
     logic                 c_wdf_take;           // The controller takes the data word
-    logic [3:0]           c_cmd_req;
-    logic [1:0]           c_cmd_pick;
+    logic [4:0]           c_cmd_req;
+    logic [2:0]           c_cmd_pick;
     logic                 c_cmd_any;
     logic                 c_cmd_load;
     logic                 c_cmd_take;
 
     // Wire / connectivity signals
-    wire  [2:0]           w_rd_valid;
-    wire  [23:0]          w_rd_adr   [0:2];
-    wire  [2:0]           w_rd_last;
-    wire  [2:0]           w_rd_ready;
-    wire  [2:0]           w_rsp_valid;
-    wire  [23:0]          w_wr_adr   [0:2];
-    wire  [127:0]         w_wr_data  [0:2];
-    wire  [15:0]          w_wr_mask  [0:2];
-    wire  [2:0]           w_wr_last;
-    wire  [2:0]           w_wr_ready;
-    wire  [2:0]           w_wr_done;
-    wire  [1:0]           w_port_err;
+    wire  [3:0]           w_rd_valid;
+    wire  [23:0]          w_rd_adr   [0:3];
+    wire  [3:0]           w_rd_last;
+    wire  [3:0]           w_rd_ready;
+    wire  [3:0]           w_rsp_valid;
+    wire  [23:0]          w_wr_adr   [0:3];
+    wire  [127:0]         w_wr_data  [0:3];
+    wire  [15:0]          w_wr_mask  [0:3];
+    wire  [3:0]           w_wr_last;
+    wire  [3:0]           w_wr_ready;
+    wire  [3:0]           w_wr_done;
+    wire  [2:0]           w_port_err;
     wire  [23:0]          w_q_adr;              // Head of the write commands
-    wire  [1:0]           w_q_src;
+    wire  [2:0]           w_q_src;
     wire                  w_q_last;
     wire                  w_q_valid;
     wire  [QA:0]          w_q_used;
-    wire  [1:0]           w_tag;                // Who the next read data are for
+    wire  [2:0]           w_tag;                // Who the next read data are for
     wire  [OA:0]          w_tag_used;
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
     // The next of n requesters after the last one served
-    function automatic logic [1:0] next_of(input logic [3:0] req, input logic [1:0] last,
+    function automatic logic [2:0] next_of(input logic [4:0] req, input logic [2:0] last,
                                            input int n);
         next_of = last;
         for (int i = n; i >= 1; i--)
-            if (req[(int'(last) + i) % n]) next_of = 2'((int'(last) + i) % n);
+            if (req[(int'(last) + i) % n]) next_of = 3'((int'(last) + i) % n);
     endfunction
 
     // JTAG: single words. It is not told when a word is written, so its read waits for them
-    assign w_rd_valid[2] = i_jt_valid & ~i_jt_we & (r_jt_writes == '0);
-    assign w_rd_adr[2]   = i_jt_adr;
-    assign w_rd_last[2]  = 1'b1;
-    assign c_wr_valid[2] = i_jt_valid & i_jt_we;
-    assign w_wr_adr[2]   = i_jt_adr;
-    assign w_wr_data[2]  = i_jt_wdat;
-    assign w_wr_mask[2]  = '0;
-    assign w_wr_last[2]  = 1'b1;
-    assign o_jt_ready    = i_jt_we ? w_wr_ready[2] : w_rd_ready[2];
-    assign o_jt_rvalid   = w_rsp_valid[2];
+    assign w_rd_valid[SRC_JT] = i_jt_valid & ~i_jt_we & (r_jt_writes == '0);
+    assign w_rd_adr[SRC_JT]   = i_jt_adr;
+    assign w_rd_last[SRC_JT]  = 1'b1;
+    assign c_wr_valid[SRC_JT] = i_jt_valid & i_jt_we;
+    assign w_wr_adr[SRC_JT]   = i_jt_adr;
+    assign w_wr_data[SRC_JT]  = i_jt_wdat;
+    assign w_wr_mask[SRC_JT]  = '0;
+    assign w_wr_last[SRC_JT]  = 1'b1;
+    assign o_jt_ready    = i_jt_we ? w_wr_ready[SRC_JT] : w_rd_ready[SRC_JT];
+    assign o_jt_rvalid   = w_rsp_valid[SRC_JT];
     assign o_jt_rdat     = i_app_rd_data;
 
     // Write data
     assign c_wdf_take = r_wdf_valid & i_app_wdf_rdy;
     assign c_wr_any   = (c_wr_valid != '0);
     assign c_wr_pick  = (r_wr_hold && c_wr_valid[r_wr_last_src]) ? r_wr_last_src
-                      : next_of({1'b0, c_wr_valid}, r_wr_last_src, 3);
+                      : next_of({1'b0, c_wr_valid}, r_wr_last_src, 4);
     assign c_wr_load  = c_wr_any & (~r_wdf_valid | i_app_wdf_rdy)
                       & (w_q_used < (QA+1)'((1 << QA) - 1));
     assign o_app_wdf_data = r_wdf_data;
@@ -226,10 +262,10 @@ module qk7_hp_bridge
     assign o_app_wdf_end  = r_wdf_valid;
 
     // Commands
-    assign c_cmd_req  = { w_q_valid, w_rd_valid & {3{~w_tag_used[OA]}} };
+    assign c_cmd_req  = { w_q_valid, w_rd_valid & {4{~w_tag_used[OA]}} };
     assign c_cmd_any  = (c_cmd_req != '0);
     assign c_cmd_pick = (r_cmd_hold && c_cmd_req[r_cmd_last_src]) ? r_cmd_last_src
-                      : next_of(c_cmd_req, r_cmd_last_src, 4);
+                      : next_of(c_cmd_req, r_cmd_last_src, 5);
     assign c_cmd_take = r_cmd_valid & i_app_rdy;
     assign c_cmd_load = c_cmd_any & (~r_cmd_valid | i_app_rdy);
     assign o_app_addr = {1'b0, r_cmd_adr, 3'b000};
@@ -239,11 +275,11 @@ module qk7_hp_bridge
 
     genvar gi;
     generate
-        for (gi = 0; gi < 3; gi = gi + 1) begin : GEN_SOURCE
-            assign w_wr_ready[gi]  = c_wr_load & (c_wr_pick == 2'(gi));
-            assign w_rd_ready[gi]  = c_cmd_load & (c_cmd_pick == 2'(gi));
-            assign w_rsp_valid[gi] = i_app_rd_data_valid & (w_tag == 2'(gi));
-            assign w_wr_done[gi]   = c_cmd_take & ~r_cmd_rd & r_cmd_last & (r_cmd_src == 2'(gi));
+        for (gi = 0; gi < 4; gi = gi + 1) begin : GEN_SOURCE
+            assign w_wr_ready[gi]  = c_wr_load & (c_wr_pick == 3'(gi));
+            assign w_rd_ready[gi]  = c_cmd_load & (c_cmd_pick == 3'(gi));
+            assign w_rsp_valid[gi] = i_app_rd_data_valid & (w_tag == 3'(gi));
+            assign w_wr_done[gi]   = c_cmd_take & ~r_cmd_rd & r_cmd_last & (r_cmd_src == 3'(gi));
         end : GEN_SOURCE
     endgenerate
 
@@ -311,8 +347,8 @@ module qk7_hp_bridge
 
     always_ff @(posedge i_clk) begin : JTAG_WRITES
         if (!i_rst_n) r_jt_writes <= '0;
-        else          r_jt_writes <= r_jt_writes + (QA+1)'(w_wr_ready[2])
-                                                 - (QA+1)'(w_wr_done[2]);
+        else          r_jt_writes <= r_jt_writes + (QA+1)'(w_wr_ready[SRC_JT])
+                                                 - (QA+1)'(w_wr_done[SRC_JT]);
     end : JTAG_WRITES
 
     //-----------------------------------------------------------------------------------
@@ -356,20 +392,62 @@ module qk7_hp_bridge
         .o_wr_mask(w_wr_mask[1]), .o_wr_last(w_wr_last[1]), .i_wr_ready(w_wr_ready[1]),
         .i_wr_done(w_wr_done[1]));
 
+    generate
+        if (HP2) begin : GEN_HP2
+            qk7_hp_port u_hp2
+            (   .i_aclk(i_aclk), .i_arst_n(i_arst_n),
+                .i_araddr(i_hp2_araddr), .i_arid(i_hp2_arid), .i_arlen(i_hp2_arlen),
+                .i_arsize(i_hp2_arsize), .i_arburst(i_hp2_arburst), .i_arvalid(i_hp2_arvalid),
+                .o_arready(o_hp2_arready), .o_rdata(o_hp2_rdata), .o_rid(o_hp2_rid),
+                .o_rresp(o_hp2_rresp), .o_rlast(o_hp2_rlast), .o_rvalid(o_hp2_rvalid),
+                .i_rready(i_hp2_rready), .i_awaddr(i_hp2_awaddr), .i_awid(i_hp2_awid),
+                .i_awlen(i_hp2_awlen), .i_awsize(i_hp2_awsize), .i_awburst(i_hp2_awburst),
+                .i_awvalid(i_hp2_awvalid), .o_awready(o_hp2_awready), .i_wdata(i_hp2_wdata),
+                .i_wstrb(i_hp2_wstrb), .i_wlast(i_hp2_wlast), .i_wvalid(i_hp2_wvalid),
+                .o_wready(o_hp2_wready), .o_bid(o_hp2_bid), .o_bresp(o_hp2_bresp),
+                .o_bvalid(o_hp2_bvalid), .i_bready(i_hp2_bready),
+                .i_clk(i_clk), .i_rst_n(i_rst_n), .o_err(w_port_err[2]),
+                .o_rd_valid(w_rd_valid[2]), .o_rd_adr(w_rd_adr[2]), .o_rd_last(w_rd_last[2]),
+                .i_rd_ready(w_rd_ready[2]), .i_rsp_valid(w_rsp_valid[2]), .i_rsp_data(i_app_rd_data),
+                .o_wr_valid(c_wr_valid[2]), .o_wr_adr(w_wr_adr[2]), .o_wr_data(w_wr_data[2]),
+                .o_wr_mask(w_wr_mask[2]), .o_wr_last(w_wr_last[2]), .i_wr_ready(w_wr_ready[2]),
+                .i_wr_done(w_wr_done[2]));
+        end : GEN_HP2
+        else begin : GEN_NO_HP2
+            assign {o_hp2_arready, o_hp2_rdata, o_hp2_rid, o_hp2_rresp, o_hp2_rlast,
+                    o_hp2_rvalid, o_hp2_awready, o_hp2_wready, o_hp2_bid, o_hp2_bresp,
+                    o_hp2_bvalid} = '0;
+            assign w_port_err[2] = 1'b0;
+            assign w_rd_valid[2] = 1'b0;
+            assign w_rd_adr[2]   = '0;
+            assign w_rd_last[2]  = 1'b1;
+            assign c_wr_valid[2] = 1'b0;
+            assign w_wr_adr[2]   = '0;
+            assign w_wr_data[2]  = '0;
+            assign w_wr_mask[2]  = '0;
+            assign w_wr_last[2]  = 1'b1;
+            wire w_unused_hp2 = &{1'b0, i_hp2_araddr, i_hp2_arid, i_hp2_arlen, i_hp2_arsize,
+                                  i_hp2_arburst, i_hp2_arvalid, i_hp2_rready, i_hp2_awaddr,
+                                  i_hp2_awid, i_hp2_awlen, i_hp2_awsize, i_hp2_awburst,
+                                  i_hp2_awvalid, i_hp2_wdata, i_hp2_wstrb, i_hp2_wlast,
+                                  i_hp2_wvalid, i_hp2_bready};
+        end : GEN_NO_HP2
+    endgenerate
+
     // Commands of the write words that the controller has
-    qk7_sync_fifo #(.D(27), .A(QA)) u_wr_cmd_fifo
+    qk7_sync_fifo #(.D(28), .A(QA)) u_wr_cmd_fifo
     (   .i_clk(i_clk), .i_rst_n(i_rst_n), .i_wr(c_wdf_take),
         .i_wdat({r_wdf_adr, r_wdf_src, r_wdf_last}),
         .i_rd(c_cmd_load & (c_cmd_pick == SRC_WR)),
         .o_rdat({w_q_adr, w_q_src, w_q_last}), .o_valid(w_q_valid), .o_used(w_q_used));
 
     // Who asked, for the reads in the controller
-    qk7_sync_fifo #(.D(2), .A(OA)) u_rd_src_fifo
+    qk7_sync_fifo #(.D(3), .A(OA)) u_rd_src_fifo
     (   .i_clk(i_clk), .i_rst_n(i_rst_n), .i_wr(c_cmd_load & (c_cmd_pick != SRC_WR)),
         .i_wdat(c_cmd_pick), .i_rd(i_app_rd_data_valid), .o_rdat(w_tag), .o_valid(),
         .o_used(w_tag_used));
 
-    wire w_unused = &{1'b0, i_hp0_wid, i_hp1_wid};
+    wire w_unused = &{1'b0, i_hp0_wid, i_hp1_wid, i_hp2_wid};
 
 endmodule : qk7_hp_bridge
 `default_nettype wire

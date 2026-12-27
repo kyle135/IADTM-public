@@ -1,0 +1,225 @@
+# Author: Kyle D. Gilsdorf
+#----------------------------------------------------------------------------------------
+# The Saturn on the QMTECH XC7K325T board: its test programs, card images and benches. The
+# bitstream is the board's: make -C .. bit IMAGE=ss (program, dump and gpio likewise).
+#
+#   make sd_card [SS_BIOS=<path>] build/ss_sd.img, the card image: the BIOS, loaded at each
+#                                start (dd it raw to the card)
+#   make load [SS_BIOS=<path>]   the same files over JTAG into the running image's DDR3, and
+#                                start it without the card
+#   make read                    the SH-2s' PCs, the status and the test's result words
+#   SS_TEST=scu                  with sd_card, load, read, sim: the test "BIOS" is
+#                                sw/cpu/scu.S (Saturn Gate 4: the SCU's DMA, timers and
+#                                DSP) instead of the dual test
+#   SS_TEST=devregs              the device registers and VDP2's memories (sw/cpu/devregs.S)
+#   SS_TEST=vdp2                 four VDP2 pictures (sw/cpu/vdp2.S); make read SS_TEST=vdp2
+#                                checks their CRCs
+#   SS_TEST=vdp1                 four VDP1 pictures (sw/cpu/vdp1.S, Saturn Gate 6), likewise
+#   SS_TEST=pad                  the two pads (sw/cpu/pad.S, Saturn Gate 9): a box for each
+#                                button; `make read SS_TEST=pad` names those held;
+#                                `make sim SS_TEST=pad` presses them on modelled USB controllers
+#   SS_TEST=tone                 test tones (Saturn Gate 7 step 6): sw/cpu/snd_pcm.S starts the
+#                                68000's sw/snd/snd_tone.s (a scale, A4 middle / right / left, a
+#                                chord), round and round
+#   SS_TEST=scu_probe            the SCU probe (sw/scu_probe) in WRAM-H, started by
+#                                sw/cpu/wramh_boot.S; sim decodes its log
+#   make sim                     Verilator: ss_qk7_core with a modelled DDR running the
+#                                dual test (iadtm_ip/units/consoles/ss/sw/cpu/dual.S)
+#   make top_sim                 the whole image, the card, DDR3 controller and DVI included:
+#                                the dual test with SW2 pressed inside bursts, and the first
+#                                of the VDP2 test's pictures (build/sim/top_vdp2.ppm)
+#   make sim_check               sim, then in the 352 mode, with DDR jitter, the probe's and
+#                                the line doubler's benches (probe_sim, vga_sim), and top_sim
+#
+# The core is iadtm_ip/units/consoles/ss. Without SS_BIOS the "BIOS" is the dual test
+# (both SH-2s; its result words in WRAM-H, which `make read` shows), with SS_CACHE=1 its
+# cache on. SS_BIOS is a raw BIOS image (512 KB, as dumped: big-endian): BIOS images are
+# not stored here, and nothing in build/ is committed.
+#----------------------------------------------------------------------------------------
+SHELL      := /bin/bash
+SS_ROOT    := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
+IADTM_ROOT := $(abspath $(SS_ROOT)/../../../..)
+IP_ROOT    := $(IADTM_ROOT)/iadtm_ip
+BOARD_ROOT := $(abspath $(SS_ROOT)/..)
+ZED_ROOT   := $(abspath $(BOARD_ROOT)/../zedboard_xc7z020)
+BUILD_DIR  := $(SS_ROOT)/build
+
+include $(IP_ROOT)/inc/tools.mk
+.DEFAULT_GOAL := sim
+
+XILINX_VIVADO_VERSIONS ?= 2026.1
+VIVADO     := $(XILINX_VIVADO_HOME)/bin/vivado -mode batch -nojournal -notrace
+HW_SERVER  ?= localhost:3121
+PYTHON     ?= python3
+SH_CROSS   ?= /NAS/tools/sh-elf/bin/sh-elf-
+
+# The DDR3 as ss_qk7_core lays it out
+DDR_BASE   := 0x02000000
+WRAMH_BASE := 0x02200000
+
+# The core's file list (ALL_VERILOG_HDL_FILES), then the board's
+include $(IP_ROOT)/units/consoles/ss/inc/ss_filelist.mk
+SS_CORE    := $(IP_ROOT)/units/consoles/ss
+CORE_SOURCES := $(call uniq,$(ALL_VERILOG_HDL_FILES)) $(SS_ROOT)/hdl/ss_vga_doubler.sv \
+                $(SS_ROOT)/hdl/ss_qk7_core.sv
+INCLUDES     := $(call uniq,$(ALL_VERILOG_INCLUDE))
+
+#----------------------------------------------------------------------------------------
+# The test "BIOS": sw/cpu/$(SS_TEST).S (dual, or scu for Gate 4), and the WRAM-H words
+# it starts from (CFG = SS_CACHE; scu.S does not read it)
+#----------------------------------------------------------------------------------------
+SS_CACHE   ?= 1
+SS_TEST    ?= dual
+TEST_DIR   := $(BUILD_DIR)/test
+BOOT_PROG  := $(if $(filter scu_probe,$(SS_TEST)),wramh_boot,$(if $(filter tone,$(SS_TEST)),snd_pcm,$(SS_TEST)))
+IMG_NAME   := $(if $(filter tone,$(SS_TEST)),tone,$(BOOT_PROG))
+DUAL_BIN   := $(TEST_DIR)/$(IMG_NAME).bin
+SS_BIOS    ?=
+
+# SS_TEST=tone (Gate 7 step 6): sw/cpu/snd_pcm.S starts the 68000's sw/snd/snd_tone.s,
+# attached at H'4000: test tones that play until reset
+VASM       ?= $(IP_ROOT)/units/cpu/mot_68000/sw/tools/vasm/vasmm68k_mot
+ifeq ($(SS_TEST),tone)
+TONE_BIN   := $(TEST_DIR)/snd_tone.bin
+$(TONE_BIN): $(SS_CORE)/sw/snd/snd_tone.s
+	mkdir -p $(TEST_DIR)
+	$(VASM) -Fbin -m68000 -no-opt -quiet -o $@ $<
+BOOT_ATTACH := --attach $(TONE_BIN)@4000
+endif
+
+$(DUAL_BIN): $(SS_CORE)/sw/cpu/$(BOOT_PROG).S $(SS_CORE)/sw/cpu/sh2_test.inc $(TONE_BIN)
+	mkdir -p $(TEST_DIR)
+	$(PYTHON) $(SS_CORE)/sw/tools/mk_ss_rom.py $(BOOT_PROG) --out $(TEST_DIR)/$(IMG_NAME).hex \
+	    --bin $@ --build $(TEST_DIR)/programs --cross $(SH_CROSS) $(BOOT_ATTACH)
+
+ifeq ($(SS_TEST),scu_probe)
+# The probe at WRAM-H H'4000 (H'0600_4000), and "QUIC" at H'C_FFF0: step 0 times one
+# frame instead of 16
+PROBE_OBJ  := $(TEST_DIR)/scu_probe
+WRAMH_BIN  := $(TEST_DIR)/wramh_scu_probe.bin
+.PHONY: $(WRAMH_BIN)
+$(WRAMH_BIN):
+	$(MAKE) -C $(SS_CORE) scu_probe SCU_PROBE_DIR=$(PROBE_OBJ)
+	$(PYTHON) -c 'import sys; p = open(sys.argv[2], "rb").read(); b = bytearray(0xD0000); b[0x4000:0x4000 + len(p)] = p; b[0xCFFF0:0xCFFF4] = b"QUIC"; open(sys.argv[1], "wb").write(b)' $@ $(PROBE_OBJ)/scu_probe.bin
+else
+# 4 KB of zeros with CFG (WRAM-H H'120, big-endian) = SS_CACHE
+WRAMH_BIN  := $(TEST_DIR)/wramh_cache$(SS_CACHE).bin
+$(WRAMH_BIN):
+	mkdir -p $(TEST_DIR)
+	$(PYTHON) -c 'import sys; b = bytearray(4096); b[0x120:0x124] = int(sys.argv[2]).to_bytes(4, "big"); open(sys.argv[1], "wb").write(b)' $@ $(SS_CACHE)
+endif
+
+ifeq ($(strip $(SS_BIOS)),)
+IMAGE_DEPS := $(DUAL_BIN) $(WRAMH_BIN)
+IMAGES     := $(DUAL_BIN)@$(DDR_BASE) $(WRAMH_BIN)@$(WRAMH_BASE)
+else
+IMAGE_DEPS :=
+IMAGES     := "$(SS_BIOS)@$(DDR_BASE)"
+endif
+
+#----------------------------------------------------------------------------------------
+# The board
+#----------------------------------------------------------------------------------------
+SD_IMAGE   := $(BUILD_DIR)/ss_sd.img
+sd_card: $(IMAGE_DEPS)
+	mkdir -p $(BUILD_DIR)
+	$(PYTHON) $(ZED_ROOT)/sw/zedboard_sd_image.py $(SD_IMAGE) SATURN $(IMAGES)
+
+# Hold the console, load, let it go without the card
+load: $(IMAGE_DEPS)
+	$(MAKE) --no-print-directory -C $(BOARD_ROOT) gpio IMAGE=ss VALUE=0x300
+	$(MAKE) --no-print-directory -C $(BOARD_ROOT) load IMAGE=ss FILES="$(patsubst "%",%,$(IMAGES))"
+	$(MAKE) --no-print-directory -C $(BOARD_ROOT) gpio IMAGE=ss VALUE=0x200
+
+read:
+	mkdir -p $(BUILD_DIR)
+	cd $(BUILD_DIR) && $(VIVADO) -log vivado_read.log -source $(SS_ROOT)/sw/ss_read.tcl -tclargs $(HW_SERVER) $(SS_TEST)
+
+#----------------------------------------------------------------------------------------
+# Simulation: ss_qk7_core and the modelled DDR. The latencies are the ones measured
+# on the ZedBoard's DDR 2026-12-16 (in fabric clocks), as in the core's Makefile; this
+# board's DDR3 is modelled in top_sim and is to be measured (make read IMAGE=probe).
+#----------------------------------------------------------------------------------------
+SS_DDR_RLAT   ?= 14
+SS_DDR_RGAP   ?= 1
+SS_DDR_WLAT   ?= 8
+SS_DDR_JITTER ?= 0
+SIM_EXTRA     ?= $(if $(filter scu_probe,$(SS_TEST)),+TIMEOUT=2000000000,)
+DDR_ARGS       = +DDR_RLAT=$(SS_DDR_RLAT) +DDR_RGAP=$(SS_DDR_RGAP) +DDR_WLAT=$(SS_DDR_WLAT)
+SIM_DIR    := $(BUILD_DIR)/sim
+SIM_BIN    := $(SIM_DIR)/obj_dir/Vss_qk7_core_tb
+DDR_MODEL  := $(SS_CORE)/hvl/ss_axi_ddr_model.sv $(SS_CORE)/hvl/ss_axi_hp_model.sv
+
+$(SIM_BIN): $(CORE_SOURCES) $(DDR_MODEL) $(SS_ROOT)/hvl/ss_qk7_core_tb.sv
+	mkdir -p $(SIM_DIR)
+	$(VERILATOR) -sv --timing --binary -O3 -j $(VERILATOR_BUILD_JOBS) \
+		-Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD \
+		--top-module ss_qk7_core_tb $(addprefix -I,$(INCLUDES)) \
+		--Mdir $(SIM_DIR)/obj_dir $(DDR_MODEL) $(SS_ROOT)/hvl/ss_qk7_core_tb.sv \
+		$(CORE_SOURCES) > $(SIM_DIR)/build.log 2>&1 \
+		|| { grep -m10 -E '%Error' $(SIM_DIR)/build.log; exit 1; }
+
+SIM_RUN = cd $(SIM_DIR) && ./obj_dir/Vss_qk7_core_tb +BIOS=$(DUAL_BIN) +WRAMH=$(WRAMH_BIN) \
+	+TEST=$(SS_TEST)
+
+sim: $(SIM_BIN) $(DUAL_BIN) $(WRAMH_BIN)
+	$(SIM_RUN) $(DDR_ARGS) +DDR_JITTER=$(SS_DDR_JITTER) $(SIM_EXTRA)
+ifeq ($(SS_TEST),scu_probe)
+	$(PYTHON) $(SS_CORE)/sw/scu_probe/scu_probe_log.py $(SIM_DIR)/scu_probe_ram.bin \
+	    --check-dsp
+endif
+
+sim_check: sim probe_sim vga_sim top_sim
+	$(SIM_RUN) $(DDR_ARGS) +DDR_JITTER=$(SS_DDR_JITTER) +CLK352=1
+	$(SIM_RUN) $(DDR_ARGS) +DDR_JITTER=4 +verilator+seed+5
+
+#----------------------------------------------------------------------------------------
+# The whole image as the board's Makefile has it, on the timed model of the DDR3 controller
+#----------------------------------------------------------------------------------------
+TOP_SIM    := $(BUILD_DIR)/top_sim
+TOP_BIN    := $(TOP_SIM)/obj_dir/Vss_qk7_tb
+TOP_SOURCES := $(shell $(MAKE) -s --no-print-directory -C $(BOARD_ROOT) print_sources IMAGE=ss) \
+	$(addprefix $(BOARD_ROOT)/hvl/, bscane2_model.sv qk7_ui_model.sv ddr3_mig_timed_model.sv) \
+	$(BOARD_ROOT)/tg16/hvl/tg16_sd_card_model.sv $(SS_ROOT)/hvl/ss_qk7_tb.sv
+VDP2_CRC   := A3E362F2
+
+$(TOP_BIN): $(TOP_SOURCES)
+	mkdir -p $(TOP_SIM)
+	$(VERILATOR) --binary --timing -sv -O3 -Wno-fatal -Wno-lint -Wno-TIMESCALEMOD \
+		--timescale-override 1ns/1fs -j $(VERILATOR_BUILD_JOBS) --top-module ss_qk7_tb \
+		$(addprefix -I,$(INCLUDES)) --Mdir $(TOP_SIM)/obj_dir $(TOP_SOURCES) > $(TOP_SIM)/build.log 2>&1 \
+		|| { grep -m10 -E '%Error' $(TOP_SIM)/build.log; exit 1; }
+
+# Both runs at once
+top_sim: $(TOP_BIN)
+	for t in dual vdp2; do $(MAKE) -s --no-print-directory sd_card SS_BIOS= SS_TEST=$$t \
+		SD_IMAGE=$(TOP_SIM)/$$t.img || exit 1; done
+	@cd $(TOP_SIM); for t in dual vdp2; do ./obj_dir/Vss_qk7_tb +TEST=$$t +SD_IMAGE=$$t.img \
+		+CRC=$(VDP2_CRC) +PPM=top_$$t.ppm > top_$$t.log 2>&1 & done; wait; \
+		grep -hE '^(PASS|FAIL|\[FAIL\])' top_dual.log top_vdp2.log; \
+		grep -q '^PASS' top_dual.log && grep -q '^PASS' top_vdp2.log
+
+VGA_SIM := $(BUILD_DIR)/vga_sim
+vga_sim:
+	mkdir -p $(VGA_SIM)
+	$(VERILATOR) -sv --timing --binary -O3 -j $(VERILATOR_BUILD_JOBS) \
+		-Wno-fatal -Wno-TIMESCALEMOD --top-module ss_vga_doubler_tb \
+		--Mdir $(VGA_SIM)/obj_dir $(SS_ROOT)/hdl/ss_vga_doubler.sv $(ZED_ROOT)/hdl/zedboard_scanlines.sv \
+		$(SS_ROOT)/hvl/ss_vga_doubler_tb.sv > $(VGA_SIM)/build.log 2>&1 \
+		|| { grep -m10 -E '%Error' $(VGA_SIM)/build.log; exit 1; }
+	cd $(VGA_SIM) && ./obj_dir/Vss_vga_doubler_tb
+
+PROBE_SIM := $(BUILD_DIR)/probe_sim
+probe_sim:
+	mkdir -p $(PROBE_SIM)
+	$(VERILATOR) -sv --timing --binary -j $(VERILATOR_BUILD_JOBS) \
+		-Wno-fatal -Wno-TIMESCALEMOD --top-module ss_hp0_probe_tb \
+		--Mdir $(PROBE_SIM)/obj_dir $(DDR_MODEL) $(SS_ROOT)/hdl/ss_hp0_probe.sv \
+		$(SS_ROOT)/hvl/ss_hp0_probe_tb.sv > $(PROBE_SIM)/build.log 2>&1 \
+		|| { grep -m10 -E '%Error' $(PROBE_SIM)/build.log; exit 1; }
+	cd $(PROBE_SIM) && ./obj_dir/Vss_hp0_probe_tb
+
+clean:
+	rm -rf $(BUILD_DIR)
+
+.PHONY: sd_card load read sim sim_check top_sim probe_sim vga_sim clean

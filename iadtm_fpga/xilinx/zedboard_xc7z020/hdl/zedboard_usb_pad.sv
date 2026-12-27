@@ -44,11 +44,12 @@ module zedboard_usb_pad
     parameter int         CONNECT_MS  = 100,    // Pull-up must hold this long
     parameter int         RESET_MS    = 20,     // Bus reset length
     parameter int         RECOVER_MS  = 20,     // SOFs before the first request
-    parameter int         POLL_MAX_MS = 8       // Longest interval between polls
+    parameter int         POLL_MAX_MS = 8,      // Longest interval between polls
+    parameter int         CLK_IN_MHZ  = 100     // i_clk_100: 100, or 50 (the XC7K325T board)
 )  (//------------------------------------------//---------------------------------------
     // Clocks                                   // Descriptions
     //------------------------------------------//---------------------------------------
-    input  wire           i_clk_100,            // 100 MHz GCLK (48 MHz outside Vivado)
+    input  wire           i_clk_100,            // CLK_IN_MHZ from the board (48 MHz outside Vivado)
     input  wire           i_clk,                // The console's clock, for the outputs
     //------------------------------------------//---------------------------------------
     // PMOD-USBHOST in JC                       // Descriptions
@@ -79,8 +80,8 @@ module zedboard_usb_pad
     wire                  w_clk_100, w_fb, w_clk_unbuf;
     BUFG u_bufg_100 ( .I ( i_clk_100 ), .O ( w_clk_100 ) );
     MMCME2_BASE #(
-        .CLKIN1_PERIOD    ( 10.0  ),
-        .CLKFBOUT_MULT_F  ( 9.0   ),            // VCO 900 MHz
+        .CLKIN1_PERIOD    ( (CLK_IN_MHZ == 50) ? 20.0 : 10.0 ),
+        .CLKFBOUT_MULT_F  ( (CLK_IN_MHZ == 50) ? 18.0 : 9.0  ),   // VCO 900 MHz
         .DIVCLK_DIVIDE    ( 1     ),
         .CLKOUT0_DIVIDE_F ( 18.75 )             // 48.000 MHz
     ) u_mmcm_usb (
