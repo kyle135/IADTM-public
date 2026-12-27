@@ -1,7 +1,7 @@
 # Saturn Gate 10: CD block and discs from the SD card
 
 `FEAT-082`, Gate 10 of [`SS_GATES.md`](SS_GATES.md#gate-10). Author: Kyle D. Gilsdorf.
-**Status (2026-12-27): plan proposed, step 1 done. Decision A below is the user's; steps 1-4 don't depend on it.**
+**Status (2026-12-27): plan proposed, step 1 and half of step 2 done. Decision A below is the user's; steps 1-4 don't depend on it.**
 
 Today [`ss_cdblock`](../hdl/ss_cdblock.sv) answers as a drive without a disc. This gate replaces it with our own CD block:
 firmware on `mips32_1` (decisions D2 and D4 of [`SS_SCOPE.md`](SS_SCOPE.md#3-decisions)), with sector movement, the
@@ -57,6 +57,25 @@ volume with 47 files, an audio track that counts, and one with a sine.
 every P and Q word, the volume through a second reader. On 2026-12-27, 1,350 Mode 1 sectors taken at random from six of the user's
 TurboDuo discs equalled ours, byte for byte. Not tried yet: a Saturn disc's CUE/BIN, and placing the image on the card
 behind the BIOS (step 2).
+
+### Step 2: the disc reader and the sector buffer
+
+**The shared card, done (2026-12-27).** [`ss_qk7_card`](../../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/ss/hdl/ss_qk7_card.sv)
+lets three modules take turns on the one card: the loader, backup RAM's writer and the disc reader (`tg16_sd_disc`). The
+disc reader stops between two sectors before another gets the pins, and a sector asked for meanwhile is read afterwards.
+The disc starts at the block after the image; `make sd_card DISC=<image>` puts it there. It is in the board's image, but
+nothing asks for sectors yet.
+
+`make card_sim` (the board's `ss/Makefile`): 100 checks on a modelled SDHC card and as many on an SDSC card. Sectors in order
+and at random equal the test disc's while saves are written; SW2 falls inside a sector, with a save waiting and without; after a start
+over JTAG the disc is read and nothing is saved. The pins change hands only when the disc
+reader has left the card. Eight planted faults are all caught (one was missed until SW2 without a save was added).
+
+A sector took at most 2.9 ms on the modelled card; 2x speed allows 6.67 ms. A save takes 42 ms, about six sectors at 2x,
+which the sector buffer must cover. (The bench saves much sooner after a write than the board's 0.6 s, so there a
+sector waited up to 129 ms for several saves in a row.) A real card's own delays come on top and are not measured yet.
+
+**Open:** the 512 KB sector buffer in the DDR3, and sectors at the pace of 1x and 2x.
 
 Expected size on the XC7K325T: `mips32_1` 8,912 LUTs, the RTL around it 1,000-2,000, against 137,000 LUTs and 178 block
 RAMs that Gate 8 leaves free.

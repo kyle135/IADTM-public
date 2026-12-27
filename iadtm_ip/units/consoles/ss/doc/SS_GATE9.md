@@ -165,6 +165,7 @@ Results so far (2026-12-23):
 | --- | --- |
 | `ss_backup_tb`, in `make verilator_all` | 68,914 checks: random accesses of every size, both ports at once, `o_dirty`. 10 planted faults, all caught |
 | `make save_sim` (the board's `ss/Makefile`): the whole image, `sw/cpu/backup.S`, a modelled card that can be written | 27 checks: four starts, each finding all 32 KB as the last one left them; the memory is overwritten between them, so the data comes from the card. SW2 with a save waiting, no block written outside the file, no save after a start over JTAG |
+| Trial build for the XC7K160T with it | Timing met: setup 0.364 ns, hold 0.050 ns; 64,723 LUTs, 275 block RAMs |
 
 Decisions marked VERIFY: the even bytes read H'FF, and writes to them do nothing.
 

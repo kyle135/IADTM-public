@@ -127,15 +127,22 @@ SD_IMAGE   := $(BUILD_DIR)/ss_sd.img
 SAVE       ?=
 SAVE_ADR   := 0x02300000
 SAVE_BLANK := $(BUILD_DIR)/backup_blank.bin
+# DISC=<image>: a disc behind it all (iadtm_ip/units/consoles/ss/sw/tools/ss_disc_image.py);
+# without one a blank block, so that what the card had there before is not taken for a disc
+DISC       ?=
+DISC_FILE  := $(if $(DISC),$(DISC),$(BUILD_DIR)/no_disc.bin)
+$(BUILD_DIR)/no_disc.bin:
+	mkdir -p $(BUILD_DIR)
+	head -c 512 /dev/zero > $@
 SAVE_FILE  := $(if $(filter none,$(SAVE)),,$(if $(SAVE),$(SAVE),$(SAVE_BLANK)))
 $(SAVE_BLANK):
 	mkdir -p $(BUILD_DIR)
 	head -c 32768 /dev/zero > $@
-sd_card: $(IMAGE_DEPS) $(SAVE_FILE)
+sd_card: $(IMAGE_DEPS) $(SAVE_FILE) $(if $(DISC),,$(DISC_FILE))
 	mkdir -p $(BUILD_DIR)
 	@[ -z "$(SAVE_FILE)" ] || [ "$$(stat -c %s "$(SAVE_FILE)")" = 32768 ] || { echo "$(SAVE_FILE): not 32768 bytes"; exit 1; }
-	$(PYTHON) $(ZED_ROOT)/sw/zedboard_sd_image.py $(SD_IMAGE) SATURN $(IMAGES) $(if $(SAVE_FILE),"$(SAVE_FILE)@$(SAVE_ADR)")
-	@[ -z "$(SAVE_FILE)" ] || { n=$$(( $$(stat -c %s $(SD_IMAGE)) / 512 - 64 )); \
+	$(PYTHON) $(ZED_ROOT)/sw/zedboard_sd_image.py $(SD_IMAGE) SATURN $(IMAGES) $(if $(SAVE_FILE),"$(SAVE_FILE)@$(SAVE_ADR)") --after "$(DISC_FILE)"
+	@[ -z "$(SAVE_FILE)" ] || { n=$$(( ($$(stat -c %s $(SD_IMAGE)) - $$(stat -c %s "$(DISC_FILE)")) / 512 - 64 )); \
 		echo "Backup RAM: 64 blocks from block $$n. Off the card: sudo dd if=/dev/sdX of=backup.bin bs=512 skip=$$n count=64"; }
 
 # Hold the console, load, let it go without the card
@@ -182,7 +189,7 @@ ifeq ($(SS_TEST),scu_probe)
 	    --check-dsp
 endif
 
-sim_check: sim probe_sim vga_sim top_sim save_sim
+sim_check: sim probe_sim vga_sim card_sim top_sim save_sim
 	$(SIM_RUN) $(DDR_ARGS) +DDR_JITTER=$(SS_DDR_JITTER) +CLK352=1
 	$(SIM_RUN) $(DDR_ARGS) +DDR_JITTER=4 +verilator+seed+5
 
@@ -219,6 +226,27 @@ save_sim: $(SAVE_BIN)
 	$(MAKE) -s --no-print-directory sd_card SS_BIOS= SS_TEST=backup SAVE= SD_IMAGE=$(TOP_SIM)/backup.img
 	@cd $(TOP_SIM); ./obj_save/Vss_qk7_tb +TEST=backup +SD=backup.img > top_backup.log 2>&1; \
 		grep -hE '^(PASS|FAIL|\[FAIL\]|start)' top_backup.log; grep -q '^PASS' top_backup.log
+
+# The card shared by the loader, the save writer and the disc reader (Gate 10 step 2), with our
+# test disc behind the image: an SDHC and an SDSC card at once
+CARD_SIM   := $(BUILD_DIR)/card_sim
+CARD_SOURCES := $(SS_ROOT)/hdl/ss_qk7_card.sv $(BOARD_ROOT)/tg16/hdl/tg16_sd_disc.sv \
+	$(addprefix $(ZED_ROOT)/hdl/, zedboard_sd_loader.sv zedboard_sd_save.sv zedboard_sd_saver.sv) \
+	$(ZED_ROOT)/hvl/zedboard_sd_card_model.sv $(SS_ROOT)/hvl/ss_qk7_card_tb.sv
+.PHONY: card_sim
+card_sim:
+	mkdir -p $(CARD_SIM)
+	$(VERILATOR) --binary --timing -sv -O3 -Wno-fatal -Wno-lint -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
+		--top-module ss_qk7_card_tb --Mdir $(CARD_SIM)/obj_dir $(CARD_SOURCES) > $(CARD_SIM)/build.log 2>&1 \
+		|| { grep -m10 -E '%Error' $(CARD_SIM)/build.log; exit 1; }
+	$(PYTHON) $(SS_CORE)/sw/tools/ss_test_disc.py $(CARD_SIM) > /dev/null
+	$(PYTHON) $(SS_CORE)/sw/tools/ss_disc_image.py $(CARD_SIM)/test.cue $(CARD_SIM)/disc.img > /dev/null
+	head -c 20000 /dev/urandom > $(CARD_SIM)/file.bin
+	head -c 32768 /dev/urandom > $(CARD_SIM)/save.bin
+	$(PYTHON) $(ZED_ROOT)/sw/zedboard_sd_image.py $(CARD_SIM)/card.img SATURN $(CARD_SIM)/file.bin@$(DDR_BASE) \
+		$(CARD_SIM)/save.bin@$(SAVE_ADR) --after $(CARD_SIM)/disc.img > /dev/null
+	@cd $(CARD_SIM); rm -f hc.log v1.log; for v in hc v1; do ./obj_dir/Vss_qk7_card_tb +SD=card.img +DISC=105 +sd_$$v > $$v.log 2>&1 & done; wait; \
+		grep -hE '^(PASS|FAIL|a sector)' hc.log v1.log; grep -q '^PASS' hc.log && grep -q '^PASS' v1.log
 
 # Both runs at once
 top_sim: $(TOP_BIN)

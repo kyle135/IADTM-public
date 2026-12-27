@@ -105,7 +105,8 @@ endif
 ifeq ($(IMAGE),ss)
 include $(IP_ROOT)/units/consoles/ss/inc/ss_filelist.mk
 SOURCES_ss    := $(CONSOLE_SOURCES) $(SAVE_SOURCES) $(ALL_VERILOG_HDL_FILES) $(BOARD_ROOT)/hdl/qk7_axi_guard.sv \
-	$(addprefix $(BOARD_ROOT)/ss/hdl/, ss_vga_doubler.sv ss_qk7_core.sv ss_qk7_top.sv)
+	$(addprefix $(BOARD_ROOT)/ss/hdl/, ss_vga_doubler.sv ss_qk7_core.sv ss_qk7_card.sv ss_qk7_top.sv) \
+	$(BOARD_ROOT)/tg16/hdl/tg16_sd_disc.sv
 INCLUDES_ss   := $(ALL_VERILOG_INCLUDE)
 endif
 # Each file once, in its first place (the PS1's list has some twice)

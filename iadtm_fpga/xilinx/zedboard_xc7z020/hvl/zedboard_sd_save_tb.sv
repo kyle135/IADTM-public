@@ -51,7 +51,7 @@ module zedboard_sd_save_tb;
         .i_ld_cs ( ld_cs ), .i_ld_sclk ( ld_sclk ), .i_ld_mosi ( ld_mosi ), .o_we ( we ),
         .o_cs ( cs ), .o_sclk ( sclk ), .o_mosi ( mosi ), .i_miso ( miso ),
         .o_madr ( madr ), .o_mwr ( mwr ), .o_mdat ( mdat ), .i_mrdat ( mrdat ),
-        .i_dirty ( dirty ), .o_clean ( clean ),
+        .i_dirty ( dirty ), .o_clean ( clean ), .o_want ( ), .i_free ( 1'b1 ),
         .o_nblk ( nblk ), .o_pend ( pend ), .o_busy ( s_busy ), .o_err ( s_err ),
         .o_err_code ( s_code ), .o_count ( count ));
 

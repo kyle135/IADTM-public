@@ -134,8 +134,7 @@ module ss_qk7_top
     logic                 r_run = 1'b0;         // The loader, then the console
     logic [3:0]           r_wait = '0;          // Clocks in reset at least
     logic                 r_no_card;            // Start with what the DDR3 has
-    wire                  w_reading = w_ld_busy && !r_no_card;  // The loader is busy in its reset too
-    wire                  w_stop = (r_asked && !w_reading) || !r_run;
+    wire                  w_stop = (r_asked && !w_ld_busy) || !r_run;
     wire  [2:0]           w_quiet;
 
     always_ff @(posedge w_clk) begin : RESET
@@ -152,11 +151,7 @@ module ss_qk7_top
     //-----------------------------------------------------------------------------------
     // The card's files into the DDR3, then the console starts
     //-----------------------------------------------------------------------------------
-    localparam logic [31:0] SAVE_ADR = 32'h0230_0000;   // The backup RAM's file
     wire                  w_ld_req_n = r_run && !r_no_card;
-    wire                  w_ld_rst_n;                   // The same, held for a save under way
-    wire                  w_ld_cs, w_ld_sclk, w_ld_mosi, w_ld_hc, w_ld_mem_we;
-    wire  [31:0]          w_ld_blk;
     wire  [13:0]          w_bk_adr;
     wire                  w_bk_we, w_bk_dirty, w_bk_clean, w_sv_pend, w_sv_busy, w_sv_err;
     wire  [15:0]          w_bk_wdat, w_bk_rdat;
@@ -169,23 +164,18 @@ module ss_qk7_top
     logic [3:0]           r_loaded;             // For a few clocks, the last burst answered
     logic                 r_go;                 // The console runs
 
-    zedboard_sd_loader #( .TAG ( "SATURN  " ), .HALF_SLOW ( 100 ), .HALF_FAST ( SD_HALF ) ) u_loader
-    (   .i_clk ( w_clk ), .i_rst_n ( w_ld_rst_n ), .o_cs ( w_ld_cs ), .o_sclk ( w_ld_sclk ),
-        .o_mosi ( w_ld_mosi ), .i_miso ( i_sd_miso ), .o_we ( w_ld_we ), .o_wadr ( w_ld_wadr ),
-        .o_wdat ( w_ld_wdat ), .o_busy ( w_ld_busy ), .o_loaded ( w_ld_loaded ),
-        .o_none ( w_ld_none ), .o_wrong ( w_ld_wrong ), .o_err ( w_ld_err ),
-        .o_err_code ( w_ld_err_code ), .o_len0 ( ), .o_next_blk ( ), .o_blk ( w_ld_blk ), .o_hc ( w_ld_hc ));
-
-    zedboard_sd_save #( .SAVE_ADR ( SAVE_ADR ), .AW ( 14 ), .HALF ( SD_HALF ), .QUIET ( SAVE_QUIET ) ) u_save
-    (   .i_clk ( w_clk ), .i_rst_n ( w_port_rst_n ), .i_ld_req_n ( w_ld_req_n ), .o_ld_rst_n ( w_ld_rst_n ),
-        .i_ld_we ( w_ld_we ), .i_ld_wadr ( w_ld_wadr ), .i_ld_wdat ( w_ld_wdat ), .i_ld_blk ( w_ld_blk ),
-        .i_ld_hc ( w_ld_hc ), .i_ld_busy ( w_ld_busy ), .i_ld_loaded ( w_ld_loaded ),
-        .i_ld_cs ( w_ld_cs ), .i_ld_sclk ( w_ld_sclk ), .i_ld_mosi ( w_ld_mosi ), .o_we ( w_ld_mem_we ),
+    // The disc behind the image is not asked for yet (Gate 10: the CD block will)
+    ss_qk7_card #( .HALF_FAST ( SD_HALF ), .QUIET ( SAVE_QUIET ) ) u_card
+    (   .i_clk ( w_clk ), .i_rst_n ( w_port_rst_n ), .i_run ( r_run ), .i_no_card ( r_no_card ),
         .o_cs ( o_sd_cs ), .o_sclk ( o_sd_sclk ), .o_mosi ( o_sd_mosi ), .i_miso ( i_sd_miso ),
-        .o_madr ( w_bk_adr ), .o_mwr ( w_bk_we ), .o_mdat ( w_bk_wdat ), .i_mrdat ( w_bk_rdat ),
-        .i_dirty ( w_bk_dirty && !r_no_card ), .o_clean ( w_bk_clean ),
-        .o_nblk ( w_sv_nblk ), .o_pend ( w_sv_pend ), .o_busy ( w_sv_busy ), .o_err ( w_sv_err ),
-        .o_err_code ( ), .o_count ( w_sv_count ));
+        .o_we ( w_ld_we ), .o_wadr ( w_ld_wadr ), .o_wdat ( w_ld_wdat ), .o_ld_busy ( w_ld_busy ),
+        .o_ld_loaded ( w_ld_loaded ), .o_ld_none ( w_ld_none ), .o_ld_wrong ( w_ld_wrong ),
+        .o_ld_err ( w_ld_err ), .o_ld_err_code ( w_ld_err_code ),
+        .o_bk_adr ( w_bk_adr ), .o_bk_we ( w_bk_we ), .o_bk_wdat ( w_bk_wdat ), .i_bk_rdat ( w_bk_rdat ),
+        .i_bk_dirty ( w_bk_dirty ), .o_bk_clean ( w_bk_clean ), .o_sv_nblk ( w_sv_nblk ),
+        .o_sv_pend ( w_sv_pend ), .o_sv_busy ( w_sv_busy ), .o_sv_err ( w_sv_err ), .o_sv_count ( w_sv_count ),
+        .o_disc_present ( ), .i_disc_req ( 1'b0 ), .i_disc_hdr ( 1'b0 ), .i_disc_lba ( '0 ),
+        .o_disc_valid ( ), .o_disc_data ( ), .o_disc_busy ( ), .o_disc_err ( ));
 
     always_ff @(posedge w_clk) begin : START
         if (!r_run) begin r_loaded <= '0; r_go <= 1'b0; end
@@ -248,7 +238,7 @@ module ss_qk7_top
         .i_usb_p1 ( w_p1 ), .i_usb_p2 ( w_usb_p2 ),
         .i_usb_on ( {w_usb_two, (|w_usb_present) || w_remote[10]} ),
         .i_bk_adr ( w_bk_adr ), .i_bk_we ( w_bk_we ), .i_bk_wdat ( w_bk_wdat ), .o_bk_rdat ( w_bk_rdat ),
-        .o_bk_dirty ( w_bk_dirty ), .i_bk_clean ( w_bk_clean || r_no_card ),
+        .o_bk_dirty ( w_bk_dirty ), .i_bk_clean ( w_bk_clean ),
         .o_ddr_err ( w_ddr_err ), .o_clk352 ( w_clk352 ), .o_m_pc ( w_m_pc ), .o_s_pc ( w_s_pc ),
         .o_bus_owner ( w_owner ), .o_ce_count ( w_ce_count ), .o_crc ( w_crc ),
         .o_frames ( w_frames ), .o_vga_rgb ( w_vga_rgb ), .o_vga_de ( w_vga_de ),
@@ -302,7 +292,7 @@ module ss_qk7_top
     wire  [63:0]          l_wdata;
 
     zedboard_ddr_writer u_writer
-    (   .i_clk ( w_clk ), .i_rst_n ( w_ld_req_n ), .i_we ( w_ld_mem_we ), .i_wadr ( w_ld_wadr ),
+    (   .i_clk ( w_clk ), .i_rst_n ( w_ld_req_n ), .i_we ( w_ld_we ), .i_wadr ( w_ld_wadr ),
         .i_wdat ( w_ld_wdat ), .o_busy ( w_wr_busy ), .o_err ( w_wr_err ),
         .o_awaddr ( l_awaddr ), .o_awlen ( l_awlen ), .o_awvalid ( l_awvalid ),
         .i_awready ( x0_awready && !r_go ), .o_wdata ( l_wdata ), .o_wlast ( l_wlast ),
@@ -458,7 +448,7 @@ module ss_qk7_top
     logic [24:0]          r_blink = '0;
     logic [2:0]           r_led   = '0;         // {D7, D3, D2}
     wire                  w_bad = w_ld_none || w_ld_err || w_sv_err || w_wr_err || w_ddr_err || r_port_err_s[1];
-    wire  [31:0]          w_status = {w_sv_err, w_sv_busy, w_sv_pend, |w_sv_nblk, w_sv_count, w_ld_err_code, r_no_card, w_reading, w_ld_loaded, w_ld_none, w_ld_wrong,
+    wire  [31:0]          w_status = {w_sv_err, w_sv_busy, w_sv_pend, |w_sv_nblk, w_sv_count, w_ld_err_code, r_no_card, w_ld_busy, w_ld_loaded, w_ld_none, w_ld_wrong,
                                       w_ld_err, w_wr_err, r_port_err_s[1], 1'b0,
                                       1'b0, |w_usb_present, r_run, w_clk352, r_s_ran, r_m_ran, r_go, w_ddr_err};
 
@@ -479,7 +469,7 @@ module ss_qk7_top
             2'd2:    r_res <= {r_clocks, w_status};
             default: r_res <= {w_frames, w_crc};
         endcase
-        r_led <= {w_frames[5], w_bad ? r_blink[24] : (w_reading || w_sv_busy), r_go};
+        r_led <= {w_frames[5], w_bad ? r_blink[24] : (w_ld_busy || w_sv_busy), r_go};
     end : RESULTS
     assign {o_led_d7_n, o_led_d3_n, o_led_d2_n} = ~r_led;
 

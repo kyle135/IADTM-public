@@ -216,7 +216,7 @@ module s32x_zed_core
         .i_ld_cs ( w_ld_cs ), .i_ld_sclk ( w_ld_sclk ), .i_ld_mosi ( w_ld_mosi ), .o_we ( w_sd_we ),
         .o_cs ( o_sd_cs ), .o_sclk ( o_sd_sclk ), .o_mosi ( o_sd_mosi ), .i_miso ( i_sd_miso ),
         .o_madr ( w_bat_adr ), .o_mwr ( w_bat_wr ), .o_mdat ( w_bat_wdat ), .i_mrdat ( w_bat_rdat ),
-        .i_dirty ( w_bat_dirty ), .o_clean ( w_bat_clean ),
+        .i_dirty ( w_bat_dirty ), .o_clean ( w_bat_clean ), .o_want ( ), .i_free ( 1'b1 ),
         .o_nblk ( w_save_nblk ), .o_pend ( w_save_pend ), .o_busy ( w_save_busy ), .o_err ( w_save_err ),
         .o_err_code ( w_save_code ), .o_count ( w_save_count ));
 

@@ -25,6 +25,10 @@
 //      card, or the card would give the older save back. A write during the save makes it
 //      pending again.
 //
+//      Sharing the card with a third reader (the Saturn's disc, FEAT-082): o_want rises when a
+//      save is due, and it starts once i_free says that the reader has left the card, which
+//      it must do until o_want and o_busy are low. Alone on the card, tie i_free to 1.
+//
 //      SD pins: the saver's while it writes, otherwise the loader's.
 //  Date:        2026-12-25
 //---------------------------------------------------------------------------------------
@@ -69,6 +73,9 @@ module zedboard_sd_save
     input  wire  [15:0]   i_mrdat,              // Read data, one clock after o_madr
     input  wire           i_dirty,              // The console wrote the memory
     output logic          o_clean,              // Clear i_dirty
+    // Another reader of the card
+    output logic          o_want,               // A save is due: leave the card
+    input  wire           i_free,               // It is left (or there is no other reader)
     // Status
     output logic [7:0]    o_nblk,               // The save region's blocks (0: none)
     output logic          o_pend,               // A save waits
@@ -142,13 +149,14 @@ module zedboard_sd_save
                 o_clean <= 1'b1; o_pend <= 1'b1; r_quiet <= '0;
             end else if (o_pend && !r_quiet[QUIET])
                 r_quiet <= r_quiet + 1'b1;
-            if (o_pend && !w_saver_busy && !r_start && w_ld_idle && r_valid &&
-                (r_quiet[QUIET] || !o_ld_rst_n) && !(i_dirty && r_valid)) begin
+            if (o_want && i_free && !i_dirty) begin
                 r_start <= 1'b1; o_pend <= 1'b0;
             end
         end
     end : SAVE
 
+    assign o_want = o_pend && !w_saver_busy && !r_start && w_ld_idle && r_valid &&
+                    (r_quiet[QUIET] || !o_ld_rst_n);
     assign o_ld_rst_n = i_ld_req_n && !r_flush;
     assign o_busy = w_saver_busy || r_start;
 

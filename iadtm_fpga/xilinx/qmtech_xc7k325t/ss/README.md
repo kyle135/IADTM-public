@@ -12,7 +12,7 @@ ZedBoard, up to Gate 9's pads, is in [SS_ZEDBOARD.md](doc/SS_ZEDBOARD.md).
 | Top level | [`hdl/ss_qk7_top.sv`](hdl/ss_qk7_top.sv) around [`hdl/ss_qk7_core.sv`](hdl/ss_qk7_core.sv) (`ss`, its memory masters, the clock enables, the pads); image `IMAGE=ss` of the [board's Makefile](../Makefile) |
 | Constraints | [`ss_qk7.xdc`](ss_qk7.xdc) (two-clock paths inside each SH-2, D7), with the board's [`console.xdc`](../console.xdc), [`console_scaler.xdc`](../console_scaler.xdc) and [`ddr3_port.xdc`](../ddr3_port.xdc) |
 | Clocks | 57.2327 MHz for the console and its three memory ports, as on the ZedBoard. In the 320 mode the system clock's enable comes 427 times in 910 clocks: 26.855 MHz, 0.03 % above the Saturn's, so that a line is exactly 3,640 clocks, which DVI needs |
-| Resources and timing | Trial build for the XC7K160T (Vivado 2024.2, 2026-12-27, with Gate 8's console): worst setup slack 0.622 ns, hold 0.008 ns; 66,548 LUTs, 33,413 registers, 267 block RAMs, 38 DSPs. Not yet built for the XC7K325T ([why](../README.md#vivado)) |
+| Resources and timing | Trial build for the XC7K160T (Vivado 2024.2, 2026-12-27, with Gate 9's backup RAM): worst setup slack 0.364 ns, hold 0.050 ns; 64,723 LUTs, 33,382 registers, 275 block RAMs, 38 DSPs. Not yet built for the XC7K325T ([why](../README.md#vivado)) |
 
 ## Build and run
 
@@ -70,8 +70,9 @@ user's own and is never stored in the repository; `build/` is not committed.
 | `make sim [SS_TEST=...]` | [`ss_qk7_core_tb`](hvl/ss_qk7_core_tb.sv): the core on a modelled memory runs the test program; the AXI rules on every port; the enables' rates |
 | `make top_sim` | [`ss_qk7_tb`](hvl/ss_qk7_tb.sv), the whole image with the card, the memory port and the DVI encoders: the dual test with SW2 pressed inside bursts; and the VDP2 test's first picture, by its CRC and then as decoded from DVI |
 | `make vga_sim`, `probe_sim` | The line doubler; the [latency probe](doc/SS_ZEDBOARD.md#the-hp0-latency-probe), which is now the board's image `IMAGE=probe` |
+| `make card_sim` | [`ss_qk7_card_tb`](hvl/ss_qk7_card_tb.sv): the loader, the save writer and the disc reader sharing a modelled card |
 | `make save_sim` | Backup RAM on a modelled card: four starts of the whole image (`sw/cpu/backup.S`), each checking what the last one left; SW2 with a save waiting; no save after a start over JTAG |
-| `make sim_check` | `sim`, `top_sim`, `save_sim`, `vga_sim`, `probe_sim`, then `dual` in the 352 mode and with a jittering memory |
+| `make sim_check` | `sim`, `top_sim`, `save_sim`, `card_sim`, `vga_sim`, `probe_sim`, then `dual` in the 352 mode and with a jittering memory |
 
 ## Board test (not run yet)
 
