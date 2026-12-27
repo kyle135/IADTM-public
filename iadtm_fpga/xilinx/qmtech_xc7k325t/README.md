@@ -77,6 +77,7 @@ Saturn 49,457 and 135.5. Either is about a quarter of this part's LUTs.
 | [`hdl/qk7_console_clk.sv`](hdl/qk7_console_clk.sv) | A console's clock from the 50 MHz oscillator |
 | [`hdl/qk7_line_scaler.sv`](hdl/qk7_line_scaler.sv), [`hdl/qk7_dvi_out.sv`](hdl/qk7_dvi_out.sv) | [The picture](#the-picture) on DVI |
 | [`hdl/qk7_axi_guard.sv`](hdl/qk7_axi_guard.sv) | Lets the Saturn be reset while its bursts on the memory port finish |
+| [`hdl/qk7_axi_merge.sv`](hdl/qk7_axi_merge.sv) | A second master, which can wait, on one of the memory port's slaves (for the Saturn's sector buffer; not in an image yet) |
 | [`console.xdc`](console.xdc), [`console_scaler.xdc`](console_scaler.xdc) | The consoles' modules on J11, J12, J13 and JP5; the scaler's clocks |
 | [`qmtech_xc7k325t_master.xdc`](qmtech_xc7k325t_master.xdc) | Every usable pin, commented out, to copy from |
 | [`tcl/`](tcl/) | Vivado scripts: elaborate, controller, synthesis, implementation, load, read-out |

@@ -46,7 +46,7 @@ module ss_qk7_card_tb;
         .o_ld_err_code(code), .o_bk_adr(bk_adr), .o_bk_we(bk_we), .o_bk_wdat(bk_wdat),
         .i_bk_rdat(bk_rdat), .i_bk_dirty(dirty), .o_bk_clean(clean), .o_sv_nblk(nblk),
         .o_sv_pend(pend), .o_sv_busy(sv_busy), .o_sv_err(sv_err), .o_sv_count(count),
-        .o_disc_present(present), .i_disc_req(req), .i_disc_hdr(hdr), .i_disc_lba(lba),
+        .o_disc_present(present), .i_disc_rst_n(1'b1), .i_disc_req(req), .i_disc_hdr(hdr), .i_disc_lba(lba),
         .o_disc_valid(valid), .o_disc_data(data), .o_disc_busy(d_busy), .o_disc_err(d_err));
     zedboard_sd_card_model card (.i_cs(cs), .i_sclk(sclk), .i_mosi(mosi), .o_miso(miso),
         .o_reads(reads), .o_bad_adr(bad_adr), .o_writes(writes));

@@ -71,8 +71,9 @@ user's own and is never stored in the repository; `build/` is not committed.
 | `make top_sim` | [`ss_qk7_tb`](hvl/ss_qk7_tb.sv), the whole image with the card, the memory port and the DVI encoders: the dual test with SW2 pressed inside bursts; and the VDP2 test's first picture, by its CRC and then as decoded from DVI |
 | `make vga_sim`, `probe_sim` | The line doubler; the [latency probe](doc/SS_ZEDBOARD.md#the-hp0-latency-probe), which is now the board's image `IMAGE=probe` |
 | `make card_sim` | [`ss_qk7_card_tb`](hvl/ss_qk7_card_tb.sv): the loader, the save writer and the disc reader sharing a modelled card |
+| `make cdbuf_sim` | [`ss_qk7_cdbuf_tb`](hvl/ss_qk7_cdbuf_tb.sv): the disc's sectors through the buffer in the DDR3 at 1x and 2x (about three minutes; needs `card_sim`'s card image, which it makes) |
 | `make save_sim` | Backup RAM on a modelled card: four starts of the whole image (`sw/cpu/backup.S`), each checking what the last one left; SW2 with a save waiting; no save after a start over JTAG |
-| `make sim_check` | `sim`, `top_sim`, `save_sim`, `card_sim`, `vga_sim`, `probe_sim`, then `dual` in the 352 mode and with a jittering memory |
+| `make sim_check` | `sim`, `top_sim`, `save_sim`, `card_sim`, `cdbuf_sim`, `vga_sim`, `probe_sim`, then `dual` in the 352 mode and with a jittering memory |
 
 ## Board test (not run yet)
 

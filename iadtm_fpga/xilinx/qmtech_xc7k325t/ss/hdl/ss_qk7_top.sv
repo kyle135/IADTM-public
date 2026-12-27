@@ -174,7 +174,7 @@ module ss_qk7_top
         .o_bk_adr ( w_bk_adr ), .o_bk_we ( w_bk_we ), .o_bk_wdat ( w_bk_wdat ), .i_bk_rdat ( w_bk_rdat ),
         .i_bk_dirty ( w_bk_dirty ), .o_bk_clean ( w_bk_clean ), .o_sv_nblk ( w_sv_nblk ),
         .o_sv_pend ( w_sv_pend ), .o_sv_busy ( w_sv_busy ), .o_sv_err ( w_sv_err ), .o_sv_count ( w_sv_count ),
-        .o_disc_present ( ), .i_disc_req ( 1'b0 ), .i_disc_hdr ( 1'b0 ), .i_disc_lba ( '0 ),
+        .o_disc_present ( ), .i_disc_rst_n ( 1'b1 ), .i_disc_req ( 1'b0 ), .i_disc_hdr ( 1'b0 ), .i_disc_lba ( '0 ),
         .o_disc_valid ( ), .o_disc_data ( ), .o_disc_busy ( ), .o_disc_err ( ));
 
     always_ff @(posedge w_clk) begin : START

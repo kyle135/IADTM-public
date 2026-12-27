@@ -1,7 +1,7 @@
 # Saturn Gate 10: CD block and discs from the SD card
 
 `FEAT-082`, Gate 10 of [`SS_GATES.md`](SS_GATES.md#gate-10). Author: Kyle D. Gilsdorf.
-**Status (2026-12-27): plan proposed, step 1 and half of step 2 done. Decision A below is the user's; steps 1-4 don't depend on it.**
+**Status (2026-12-27): plan proposed, steps 1 and 2 done in simulation. Decision A below is the user's; steps 1-4 don't depend on it.**
 
 Today [`ss_cdblock`](../hdl/ss_cdblock.sv) answers as a drive without a disc. This gate replaces it with our own CD block:
 firmware on `mips32_1` (decisions D2 and D4 of [`SS_SCOPE.md`](SS_SCOPE.md#3-decisions)), with sector movement, the
@@ -75,7 +75,28 @@ A sector took at most 2.9 ms on the modelled card; 2x speed allows 6.67 ms. A sa
 which the sector buffer must cover. (The bench saves much sooner after a write than the board's 0.6 s, so there a
 sector waited up to 129 ms for several saves in a row.) A real card's own delays come on top and are not measured yet.
 
-**Open:** the 512 KB sector buffer in the DDR3, and sectors at the pace of 1x and 2x.
+**The sector buffer, done (2026-12-27).** [`ss_qk7_cdbuf`](../../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/ss/hdl/ss_qk7_cdbuf.sv)
+has 256 slots of 2,560 bytes in the DDR3 from 0260_0000h: the CD block's 200 sectors and those read ahead. The firmware
+owns the slots and says which sector goes where, so a sector is written once and never copied.
+
+- Up to 16 sectors are asked for ahead. They are read when the card is free and handed over at the drive's pace, one
+  every 588 samples (763,224 clocks) at 1x and half that at 2x. A sector that isn't there at its tick waits for the next.
+- Two channels read the slots as 32-bit words: one for the data port, one for CD audio.
+- A sector the card failed on is marked, and the card is asked again before the next one. The card's CRC is not checked,
+  so data that arrive damaged are not noticed.
+- [`qk7_axi_merge`](../../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/hdl/qk7_axi_merge.sv) puts it on the memory port of the
+  sound RAM, which goes first.
+
+`make cdbuf_sim`: 382 checks on each of the two card types, with the board's memory port, the timed DDR3 model and two other
+masters asking without pause. 44 sectors at 2x with two saves meanwhile and 16 at 1x come exactly a period apart, none late;
+with 12 read ahead at the start, never fewer than 6 were left. A whole sector leaves a channel in at most about 1,400 clocks (96 MB/s).
+Thirteen planted faults are all caught; three were missed at first, and the bench got a check for each. The bench found one fault of the design: the zeros after a failed read overran the DDR3 writer, and every
+later sector was marked bad.
+
+Alone, for the XC7K160T, the two take 868 LUTs, 395 registers and no block RAM (synthesis only).
+
+**Open:** neither is in the board's image yet. They go in with step 4, when something asks for sectors. Writing sectors from
+the console into the buffer comes with the host interface (step 5).
 
 Expected size on the XC7K325T: `mips32_1` 8,912 LUTs, the RTL around it 1,000-2,000, against 137,000 LUTs and 178 block
 RAMs that Gate 8 leaves free.

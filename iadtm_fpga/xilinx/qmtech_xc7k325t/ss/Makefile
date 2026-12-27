@@ -189,7 +189,7 @@ ifeq ($(SS_TEST),scu_probe)
 	    --check-dsp
 endif
 
-sim_check: sim probe_sim vga_sim card_sim top_sim save_sim
+sim_check: sim probe_sim vga_sim card_sim cdbuf_sim top_sim save_sim
 	$(SIM_RUN) $(DDR_ARGS) +DDR_JITTER=$(SS_DDR_JITTER) +CLK352=1
 	$(SIM_RUN) $(DDR_ARGS) +DDR_JITTER=4 +verilator+seed+5
 
@@ -234,19 +234,37 @@ CARD_SOURCES := $(SS_ROOT)/hdl/ss_qk7_card.sv $(BOARD_ROOT)/tg16/hdl/tg16_sd_dis
 	$(addprefix $(ZED_ROOT)/hdl/, zedboard_sd_loader.sv zedboard_sd_save.sv zedboard_sd_saver.sv) \
 	$(ZED_ROOT)/hvl/zedboard_sd_card_model.sv $(SS_ROOT)/hvl/ss_qk7_card_tb.sv
 .PHONY: card_sim
-card_sim:
+$(CARD_SIM)/card.img: $(addprefix $(SS_CORE)/sw/tools/, ss_test_disc.py ss_disc_image.py) $(ZED_ROOT)/sw/zedboard_sd_image.py
 	mkdir -p $(CARD_SIM)
-	$(VERILATOR) --binary --timing -sv -O3 -Wno-fatal -Wno-lint -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
-		--top-module ss_qk7_card_tb --Mdir $(CARD_SIM)/obj_dir $(CARD_SOURCES) > $(CARD_SIM)/build.log 2>&1 \
-		|| { grep -m10 -E '%Error' $(CARD_SIM)/build.log; exit 1; }
 	$(PYTHON) $(SS_CORE)/sw/tools/ss_test_disc.py $(CARD_SIM) > /dev/null
 	$(PYTHON) $(SS_CORE)/sw/tools/ss_disc_image.py $(CARD_SIM)/test.cue $(CARD_SIM)/disc.img > /dev/null
 	head -c 20000 /dev/urandom > $(CARD_SIM)/file.bin
 	head -c 32768 /dev/urandom > $(CARD_SIM)/save.bin
 	$(PYTHON) $(ZED_ROOT)/sw/zedboard_sd_image.py $(CARD_SIM)/card.img SATURN $(CARD_SIM)/file.bin@$(DDR_BASE) \
 		$(CARD_SIM)/save.bin@$(SAVE_ADR) --after $(CARD_SIM)/disc.img > /dev/null
+card_sim: $(CARD_SIM)/card.img
+	mkdir -p $(CARD_SIM)
+	$(VERILATOR) --binary --timing -sv -O3 -Wno-fatal -Wno-lint -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
+		--top-module ss_qk7_card_tb --Mdir $(CARD_SIM)/obj_dir $(CARD_SOURCES) > $(CARD_SIM)/build.log 2>&1 \
+		|| { grep -m10 -E '%Error' $(CARD_SIM)/build.log; exit 1; }
 	@cd $(CARD_SIM); rm -f hc.log v1.log; for v in hc v1; do ./obj_dir/Vss_qk7_card_tb +SD=card.img +DISC=105 +sd_$$v > $$v.log 2>&1 & done; wait; \
 		grep -hE '^(PASS|FAIL|a sector)' hc.log v1.log; grep -q '^PASS' hc.log && grep -q '^PASS' v1.log
+
+# The sector buffer behind it (Gate 10 step 2), on the board's memory port with the timed model
+CDBUF_SOURCES := $(filter-out %/ss_qk7_card_tb.sv,$(CARD_SOURCES)) $(SS_ROOT)/hdl/ss_qk7_cdbuf.sv \
+	$(ZED_ROOT)/hdl/zedboard_ddr_writer.sv $(addprefix $(BOARD_ROOT)/hdl/, qk7_axi_merge.sv qk7_async_fifo.sv \
+	qk7_sync_fifo.sv qk7_hp_port.sv qk7_hp_bridge.sv qk7_jtag_mem.sv qk7_ddr3_hp.sv) \
+	$(addprefix $(BOARD_ROOT)/hvl/, bscane2_model.sv qk7_ui_model.sv ddr3_mig_timed_model.sv qk7_axi_traffic.sv) \
+	$(SS_ROOT)/hvl/ss_qk7_cdbuf_tb.sv
+.PHONY: cdbuf_sim
+cdbuf_sim: $(CARD_SIM)/card.img
+	mkdir -p $(CARD_SIM)
+	$(VERILATOR) --binary --timing -sv -O3 -CFLAGS "-O2 -march=native" -MAKEFLAGS "OPT_FAST=-O2" \
+		-Wno-fatal -Wno-lint -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
+		--top-module ss_qk7_cdbuf_tb --Mdir $(CARD_SIM)/obj_cdbuf $(CDBUF_SOURCES) > $(CARD_SIM)/build_cdbuf.log 2>&1 \
+		|| { grep -m10 -E '%Error' $(CARD_SIM)/build_cdbuf.log; exit 1; }
+	@cd $(CARD_SIM); rm -f b_hc.log b_v1.log; for v in hc v1; do ./obj_cdbuf/Vss_qk7_cdbuf_tb +SD=card.img +DISC=105 +sd_$$v > b_$$v.log 2>&1 & done; wait; \
+		grep -hE '^(PASS|FAIL|\[FAIL\]|[12]x:|a sector)' b_hc.log b_v1.log; grep -q '^PASS' b_hc.log && grep -q '^PASS' b_v1.log
 
 # Both runs at once
 top_sim: $(TOP_BIN)

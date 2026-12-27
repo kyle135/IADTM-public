@@ -26,7 +26,8 @@ module qk7_axi_traffic
     parameter int          BYTES = 1 << 16,
     parameter int          DEPTH = 6,
     parameter int          STALL = 20,
-    parameter int          BUSY  = 100          // Percent of clocks it may ask on
+    parameter int          BUSY  = 100,         // Percent of clocks it may ask on
+    parameter logic [5:0]  IDS   = '1           // ID bits it uses
 )  (input  wire           i_clk,
     input  wire           i_rst_n,
     input  wire           i_run,
@@ -95,7 +96,7 @@ module qk7_axi_traffic
         draw.first = int'($urandom_range(1)) != 0 ? int'($urandom_range(127))
                                                   : int'($urandom_range(BYTES / 8 - 1));
         if (draw.first + draw.len >= BYTES / 8) draw.first = BYTES / 8 - 1 - draw.len;
-        draw.id    = 6'($urandom());
+        draw.id    = 6'($urandom()) & IDS;
     endfunction
 
     wire w_go = i_run && ($urandom_range(99) < BUSY);

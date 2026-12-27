@@ -60,6 +60,7 @@ module ss_qk7_card
     output wire  [7:0]    o_sv_count,
     // The disc (tg16_sd_disc's image port)
     output wire           o_disc_present,       // The card is set up; the header says if a disc is there
+    input  wire           i_disc_rst_n,         // Low: drop the request, ask the card again if it is ready
     input  wire           i_disc_req,           // One clock: read the header or a sector
     input  wire           i_disc_hdr,           // With i_disc_req: the header (512 bytes)
     input  wire  [19:0]   i_disc_lba,           // With i_disc_req: the sector (2352 bytes)
@@ -104,7 +105,7 @@ module ss_qk7_card
     assign o_bk_clean = w_clean || i_no_card;
 
     tg16_sd_disc #( .HALF_SLOW ( HALF_SLOW ), .HALF_FAST ( HALF_FAST ), .HALF_ALT ( 2 * HALF_FAST ) ) u_disc
-    (   .i_clk ( i_clk ), .i_rst_n ( i_run ), .o_cs ( w_dc_cs ), .o_sclk ( w_dc_sclk ),
+    (   .i_clk ( i_clk ), .i_rst_n ( i_run && i_disc_rst_n ), .o_cs ( w_dc_cs ), .o_sclk ( w_dc_sclk ),
         .o_mosi ( w_dc_mosi ), .i_miso ( i_miso ), .i_slow ( 1'b0 ), .i_base ( r_base ),
         .i_hold ( !r_disc_go || w_sv_want || o_sv_busy ), .o_parked ( w_parked ),
         .o_present ( o_disc_present ), .i_req ( i_disc_req ), .i_hdr ( i_disc_hdr ),
