@@ -1405,7 +1405,7 @@ address: the data would still be right, but the bus transfer would not be legal 
 
 `EJTAG = 1` builds EJTAG debug mode (EJTAG specification 2.6). Step 9 of the
 [map](doc/MIPS32_1_4KEC_R3000A_MAP.md) built the processor side, the part a debug monitor
-running on the core needs. Step 11 (FEAT-086) is building the probe side in four parts:
+running on the core needs. Step 11 (FEAT-086) built the probe side in four parts:
 
 | Part | Adds | State |
 | ---- | ---- | ----- |
@@ -1416,9 +1416,9 @@ running on the core needs. Step 11 (FEAT-086) is building the probe side in four
 
 `mips32_1x1` brings the `ej_*` ports out; `mips32_1x2` and `mips32_1x4` chain their cores'
 TAPs (TDI → core 0 → core 1 → ... → TDO, one 5-bit IR each, TCK, TMS and TRST* shared).
-Every board top, the IADTM_1000 ASIC top and the PS1 tie `ej_trst_n` low, so their TAPs
-stay in reset, ProbEn is 0 and debug exceptions go to `0xBFC0_0480`; no board brings the
-pins out yet. `mips32_1x4_debug` gives JTAG memory access separately. The R3000A mode
+Every board top but the ML505's, the IADTM_1000 ASIC top and the PS1 tie `ej_trst_n` low, so their TAPs
+stay in reset, ProbEn is 0 and debug exceptions go to `0xBFC0_0480`. The ML505 carries
+its TAP over the FPGA's JTAG port ([OpenOCD](#openocd)); no board brings the pins out. `mips32_1x4_debug` gives JTAG memory access separately. The R3000A mode
 ignores the parameter.
 
 **Entering debug mode.** Five debug exceptions. Single step and the debug interrupt rank
