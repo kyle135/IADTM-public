@@ -14,7 +14,7 @@ its checks.
 
 | | |
 | --- | --- |
-| **Maturity** | Simulation Verified; the ZedBoard image (the sign-off board) is written and simulated, not yet built or run |
+| **Maturity** | Hardware Verified on the ZedBoard, the sign-off board (2026-12-16); phases P0-P4 pass in simulation |
 | **Works** | Phases P0-P4 pass in simulation: memory and I/O decode, Sega mapper (512 KB), VDP registers, background, sprites, scrolling, line and frame interrupts, PSG |
 | **Missing** | Background-over-sprite priority, native VDP timing, V/H counters, cartridge RAM |
 | **Boards** | ZedBoard (sign-off): [`iadtm_fpga/xilinx/zedboard_xc7z020/sms`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/sms/README.md), Hardware Verified (2026-12-16, `Alex Kidd in Miracle World`) |
@@ -103,7 +103,7 @@ Full definitions and checks: [doc/SMS_GATES.md](doc/SMS_GATES.md).
 | P2 | Tile renderer | Done |
 | P3 | PSG and mapper | Done |
 | P4 | Sprites, scrolling, line interrupt | Done |
-| Board | Hardware | No console board yet |
+| Board | Hardware | Done: ZedBoard (2026-12-16) |
 
 ## References
 

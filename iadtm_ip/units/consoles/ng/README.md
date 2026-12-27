@@ -16,11 +16,11 @@ request and acknowledge port, so a board can serve them from SDRAM.
 
 | | |
 | --- | --- |
-| **Maturity** | Hardware Verified (2026-12-16): `Samurai Shodown IV` on the ZedBoard from the SD card, with the AES system ROM; Simulation Verified through Gate 8 |
+| **Maturity** | Hardware Verified (2026-12-16): `Samurai Shodown IV` on the ZedBoard from the SD card, with the AES system ROM, and since 2026-12-23 `Garou`, `Metal Slug X` and `Metal Slug 3`; Simulation Verified through Gate 8 |
 | **Works** | ngdevkit's open BIOS boots ngdevkit examples, which display correctly; every sound source matches its reference sample for sample; all 18 ngdevkit examples match MAME frame for frame and in sound; `Samurai Shodown IV`, `The King of Fighters '98`, `The Last Blade 2`, `Garou`, `Metal Slug X` and `Metal Slug 3` run in simulation, the first five compared with MAME (see [Gate 9](doc/NG_GATES.md#commercial-games)) |
 | **Missing** | Other cartridges with special hardware are not supported (see [Limitations](doc/NG_HARDWARE.md)) |
 | **Boards** | ZedBoard (sign-off): [`iadtm_fpga/xilinx/zedboard_xc7z020/ng`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ng/README.md), Hardware Verified |
-| **Open issues** | `FEAT-092`, `FEAT-097` |
+| **Open issues** | None of its own (`FEAT-092` and `FEAT-097` closed 2026-12-23); `BUG-101`, the shared SD card loader, has a board run left on the Neo Geo |
 
 ## Quick Start
 

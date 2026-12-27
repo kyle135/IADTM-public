@@ -17,10 +17,10 @@ block. **Gates:** [doc/TG16_GATES.md](doc/TG16_GATES.md) defines each gate in fu
 
 | | |
 | --- | --- |
-| **Maturity** | Hardware Verified on the ZedBoard (HuCard) |
-| **Works** | Gates A-P: every bench passes; `Bonk's Adventure` plays on the board with sound. TurboDuo phases 0-6: `Exile` boots from an SD card on the ZedBoard with its pictures and CD music. Arcade Card phases 0-1 and SuperGrafx phases 0-2 in simulation |
-| **Boards** | ZedBoard: HuCard build and TurboDuo build (`DUO=1`) both run |
-| **Open issues** | `FEAT-049` (TurboDuo compatibility, phase 7), `FEAT-050` (Arcade Card and SuperGrafx on the board) |
+| **Maturity** | Hardware Verified on the ZedBoard (HuCard, TurboDuo and SuperGrafx; the Arcade Card in simulation only) |
+| **Works** | Gates A-P: every bench passes; `Bonk's Adventure` plays on the board with sound. TurboDuo phases 0-6: `Exile` boots from an SD card on the ZedBoard with its pictures and CD music, and `Rondo of Blood` plays into its first stage. Arcade Card phases 0-1 in simulation. SuperGrafx phases 0-2 in simulation, and `1941` and `Daimakaimura` on the board, loaded over JTAG |
+| **Boards** | ZedBoard: HuCard, TurboDuo (`DUO=1`) and SuperGrafx (`SGX=1`) builds run |
+| **Open issues** | `FEAT-049` (TurboDuo compatibility, phase 7), `FEAT-050` (the Arcade Card on the board; choices to settle with the user's Arcade Card and SuperGrafx games), `FEAT-093` (large HuCards from the SD card: board runs left) |
 
 ## Quick Start
 
@@ -113,7 +113,7 @@ line is shown as two 682-clock VGA lines (31.5 kHz, 59.9 Hz).
 
 | Board | Directory | State |
 | --- | --- | --- |
-| ZedBoard | [`iadtm_fpga/xilinx/zedboard_xc7z020/tg16`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/tg16/README.md) | HuCard build Hardware Verified (`Bonk's Adventure`, sound); TurboDuo build (`make bit DUO=1`) Hardware Verified (`Exile`, 2026-12-07) |
+| ZedBoard | [`iadtm_fpga/xilinx/zedboard_xc7z020/tg16`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/tg16/README.md) | HuCard build Hardware Verified (`Bonk's Adventure`, sound); TurboDuo build (`make bit DUO=1`) Hardware Verified (`Exile`, 2026-12-07; `Rondo of Blood`, 2026-12-09; `Bonk 3`, a 1 MB HuCard from the SD card, 2026-12-19); SuperGrafx build (`SGX=1`) Hardware Verified over JTAG (`1941`, `Daimakaimura`, 2026-12-19) |
 
 ## Gates
 
@@ -124,11 +124,11 @@ Full definitions and checks: [doc/TG16_GATES.md](doc/TG16_GATES.md).
 | A-O | System, clocking, pad, VDC, VCE, PSG, bus, whole console, compatibility, trace parity | Done |
 | P | Board | ZedBoard: Hardware Verified |
 | TurboDuo 0-6 | CD-ROM² unit and System Card | Done; phase 6 Hardware Verified on the ZedBoard |
-| TurboDuo 7 | Compatibility | Open |
+| TurboDuo 7 | Compatibility | Open: `Exile` and `Rondo of Blood` tried |
 | Arcade Card 0-1 | Registers, ports, console decode | Done in simulation |
 | Arcade Card 2-3 | Board, games | Open |
 | SuperGrafx 0-2 | HuC6202, console, picture | Done in simulation |
-| SuperGrafx 3-4 | Board, games | Open |
+| SuperGrafx 3-4 | Board, games | Open: `1941` and `Daimakaimura` run on the ZedBoard over JTAG; not yet from the SD card |
 
 ## References
 

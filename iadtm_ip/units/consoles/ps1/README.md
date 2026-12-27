@@ -16,11 +16,11 @@ exit criteria and the checks that prove them.
 
 | | |
 | --- | --- |
-| **Maturity** | Hardware Verified on the ZedBoard, running a demo program as the BIOS (picture, sound, a controller). The CD-ROM drive is Hardware Verified (2026-12-16: the CD demo's picture and audio track from an SD card). The user's SCPH-5501 BIOS boots on the ZedBoard (2026-12-16): its logos, chime, shell and disc check, and `Silent Hill` from an SD card plays its opening film through the MDEC (2026-12-16: in colour, silent; at its full 15 frames a second since 2026-12-17) and goes on to its 3D scenes |
+| **Maturity** | Hardware Verified on the ZedBoard, with picture, sound and a USB controller. The CD-ROM drive is Hardware Verified (2026-12-16: the CD demo's picture and audio track from an SD card). The user's SCPH-5501 BIOS boots on the ZedBoard (2026-12-16): its logos, chime, shell and disc check, and `Silent Hill` from an SD card plays its opening film through the MDEC (2026-12-16: in colour, silent; at its full 15 frames a second since 2026-12-17) and goes on to its 3D scenes, clean since rev 1.23 (2026-12-19); the start of its first street runs at 27 frames a second on rev 1.30 (2026-12-24) |
 | **Works** | CPU, COP0, exceptions and interrupts; all 22 GTE commands; every GP0 drawing command, display timing and VGA scan-out; 24 SPU voices with reverb; the MDEC; DMA channels 0, 1, 2, 3, 4 and 6 with chopping and linked lists; root counters; digital pads; the CD-ROM drive (data sectors and CD audio from a disc image); memories in external DDR |
-| **Missing** | 512 VRAM rows on the ZedBoard in hardware (`FEAT-091`, [plan](doc/PS1_VRAM_512_PLAN.md): the build with VRAM in DDR on HP1 is written and simulated, not yet built or run), GTE and other conformance ROMs, memory cards and SIO1 (Gate 7), XA-ADPCM audio on the board (Gate 8: done in simulation) |
-| **Boards** | ZedBoard: the whole PS1 at 33.854 MHz with memories in the PS DDR (VRAM too since rev 1.17, not yet on the board) |
-| **Open issues** | `FEAT-040`, `FEAT-051`, `FEAT-091` (512 VRAM rows on the ZedBoard) |
+| **Missing** | GTE and other conformance ROMs, memory cards and SIO1 (Gate 7), XA-ADPCM audio on the board (Gate 8: done in simulation) |
+| **Boards** | ZedBoard: the whole PS1 at 33.854 MHz with memories in the PS DDR (VRAM too, all 512 rows, on the board since rev 1.23: [plan](doc/PS1_VRAM_512_PLAN.md)); it also starts from the board's own SD slot, with no PC (2026-12-27) |
+| **Open issues** | `FEAT-040`, `FEAT-091` (speed in 3D scenes, and board checks left) |
 
 ## Quick Start
 
@@ -117,7 +117,7 @@ own defaults are on chip, as the benches use them.
 
 | Board | Directory | State |
 | --- | --- | --- |
-| ZedBoard | [`iadtm_fpga/xilinx/zedboard_xc7z020/ps1`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ps1/README.md) | Hardware Verified (rev 1.16): the whole PS1, memories in the PS DDR; the cube and CD demos, the SCPH-5501 BIOS to its shell, and `Silent Hill`'s opening film at 15 frames a second (256 VRAM rows). Rev 1.17, VRAM in the DDR (512 rows): simulated, not yet built or run |
+| ZedBoard | [`iadtm_fpga/xilinx/zedboard_xc7z020/ps1`](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/ps1/README.md) | Hardware Verified (rev 1.30, 2026-12-24): the whole PS1, memories in the PS DDR, all 512 VRAM rows included; the SCPH-5501 BIOS starts `Silent Hill`, which plays its opening film and its 3D scenes. The cube and CD demos ran on earlier revisions (2026-12-16); the CD demo and the BIOS's own screens are still to be checked again with 512 rows |
 
 ## Gates
 

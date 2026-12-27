@@ -119,7 +119,7 @@ Full definitions, checks and exit criteria: [doc/NES_GATES.md](doc/NES_GATES.md)
 | W | System golden parity | Done |
 | X | Public conformance ROMs | Done: 91 of 91, locally and in CI |
 | Y | Clean-checkout CI and coverage matrix | Done |
-| Z | Qualification on a board | Open: the current image on the ZedBoard, and captures |
+| Z | Qualification on a board | Done (2026-12-20): seven games on the ZedBoard, by eye and ear; no recorded captures |
 
 ## References
 
