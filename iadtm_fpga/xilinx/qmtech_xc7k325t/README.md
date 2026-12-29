@@ -355,7 +355,7 @@ and TG16 HuCard builds, which need no DDR.
 | Check | Result |
 | --- | --- |
 | `port_check`, `video_check`, `jtag_check`, `probe_check`, `pin_check` | Pass |
-| PS1 `make -C ps1 sim`, `sw2_sim`, `cd_sim`, `cd_sd_sim` | Pass: the demo, SW2 pressed while it runs, and a disc's picture and tune with the image in the DDR3 and on the modelled SD card |
+| PS1 `make -C ps1 sim`, `sw2_sim`, `cd_sim`, `cd_sd_sim` | Pass: the demo, SW2 pressed while it runs, and a disc's picture and tune with the image in the DDR3 and on the modelled SD card. Run again on 2026-12-29 with the memory card in the image, with the new `card_sim` and `save_sim` |
 | Saturn `make -C ss sim_check` (the core) | Pass: `dual`, `dual352`, `dualj`, `scu`, `pad`, `tone` |
 | Saturn `make -C ss top_sim` (the whole image) | Pass: `dual`, 26 checks, SW2 pressed seven times (six fell inside a memory access); `vdp2`, 9 checks, the first picture's CRC-32 is the reference model's and every pixel at the DVI encoders is right |
 | TurboDuo `make -C tg16 check` | Pass: `cart_check` 12, `sd_check` 795, `duo_sd_check` with every card |

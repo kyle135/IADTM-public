@@ -305,7 +305,10 @@ write succeeds, which is how games notice another card. A written sector waits i
 goes to the memory only if its sum and number are right: a bad sum ends in 4Eh, a sector above
 3FFh in FFh, and a write cut short changes nothing. VERIFY: what a Sony card keeps of a bad
 write, and flag bit 2 (a write error), always 0 here. A second port lets a board load and save
-the contents, with `o_dirty` telling it when. The memory starts as zeros, an unformatted card.
+the contents: `o_wr` is high while a sector is copied into the memory, `o_wr_sector` names it, and
+a console reset does not cut the copy short. The memory starts as zeros, an unformatted card. The
+XC7K325T image keeps it on the SD card
+([how](../../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/ps1/README.md#the-memory-card)).
 
 `ps1_cpu` issues word-aligned addresses with byte enables, so `ps1_spu`, `ps1_cdrom`
 and `ps1_io` take the word address, the byte enables and the whole data bus and pick
@@ -1141,8 +1144,8 @@ psx-spx and marks each rounding psx-spx leaves open (VERIFY V1 of
 
 - **XA-ADPCM on the board.** The drive decodes it in simulation
   ([The CD-ROM drive](#the-cd-rom-drive)). No build or board run has played it yet.
-- **Memory cards on the board**: `ps1_memory_card` runs in simulation only. No board image has
-  one, and nothing keeps its contents on the SD card yet (Gate 7).
+- **Memory cards on the board**: the XC7K325T image has one, kept on the SD card, in simulation
+  only (Gate 7). Port 2 has none, and the ZedBoard image has none.
 - **SIO1** is a stub (Gate 7).
 - **A GTE conformance ROM** has not been run (Gate 4).
 - **The instruction cache** differs from the PS1's in size and line length (section 4).

@@ -309,13 +309,13 @@ module ps1_qk7_tb;
                 end
             $display("ps1_qk7_tb: the PS1 leaves reset at cycle %0d; the card: loaded %b, none %b, error %b (code %0d), DDR write error %b; disc from block %0d; BIOS %0d of %0d words as the card's",
                      cycles, u_top.w_ld_loaded, u_top.w_ld_none, u_top.w_ld_err, u_top.w_ld_code,
-                     u_top.w_wr_err, u_top.r_disc_base, n_want - bad, n_want);
+                     u_top.w_wr_err, u_top.u_card.r_base, n_want - bad, n_want);
             if (!u_top.w_ld_loaded || u_top.w_ld_err || u_top.w_wr_err) begin
                 errors++; $display("ERROR: the SD card's PS1 image was not loaded");
             end
-            if (u_top.r_disc_base != u_top.w_ld_next || u_top.r_disc_base == 0) begin
+            if (u_top.u_card.r_base != u_top.u_card.w_ld_next || u_top.u_card.r_base == 0) begin
                 errors++; $display("ERROR: the disc starts at block %0d, the loader's next is %0d",
-                                   u_top.r_disc_base, u_top.w_ld_next);
+                                   u_top.u_card.r_base, u_top.u_card.w_ld_next);
             end
             if (bad != 0 || n_want == 0) errors++;
         end

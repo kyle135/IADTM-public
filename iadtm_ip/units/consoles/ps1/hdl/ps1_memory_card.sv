@@ -28,9 +28,9 @@
 //      card keeps of a bad write, and flag bit 2 (a write error), which is always 0 here.
 //
 //      The board's port reads and writes the memory, to keep it elsewhere: word w is the
-//      bytes at 2w (bits 15:8) and 2w + 1, its data a clock after the address. o_dirty rises
-//      when the console writes and falls on i_clean, unless it writes in that same clock.
-//      Reset does not clear the memory. After changing it, hold i_present low for a while:
+//      bytes at 2w (bits 15:8) and 2w + 1, its data a clock after the address. o_wr is high
+//      while a sector, o_wr_sector, goes from the buffer to the memory. Reset neither clears
+//      the memory nor stops that. After changing the memory, hold i_present low for a while:
 //      the console then sees a new card.
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -62,8 +62,8 @@ module ps1_memory_card
     input  wire         i_b_we,         // Write enable
     input  wire  [15:0] i_b_wdat,       // Write data
     output logic [15:0] o_b_rdat,       // Read data, a clock after the address
-    output wire         o_dirty,        // The console has written since i_clean
-    input  wire         i_clean         // The contents are being saved
+    output wire         o_wr,           // The console is writing a sector
+    output wire  [ 9:0] o_wr_sector     // Which one
 );
 
     localparam int W = $clog2(ACK_DELAY + ACK_LEN + READ_DELAY + 1);
@@ -84,8 +84,9 @@ module ps1_memory_card
     logic [ 7:0] r_sum;
     logic [ 7:0] r_end;                 // A write's end byte
     logic [W-1:0] r_wait;               // Clocks until /ACK rises again
-    logic        r_copy;                // The buffer is going to the memory
-    logic [ 6:0] r_copy_n;
+    logic        r_copy = 1'b0;         // The buffer is going to the memory
+    logic [ 6:0] r_copy_n = 7'd0;
+    logic [ 9:0] r_copy_s;              // Its sector
 
     wire  [ 7:0] w_cmd    = {i_cmd, r_cmd};
     wire         w_bad    = r_sector[15:10] != 6'd0;
@@ -108,7 +109,7 @@ module ps1_memory_card
     end
 
     wire  [ 6:0] w_n   = r_copy ? r_copy_n : w_rd_n;
-    wire  [15:0] w_adr = {r_sector[9:0], w_n[6:1]};
+    wire  [15:0] w_adr = {r_copy ? r_copy_s : r_sector[9:0], w_n[6:1]};
     wire  [ 7:0] w_buf = r_buf[r_copy_n];
     wire  [ 7:0] w_mem = w_rd_n[0] ? r_rd[7:0] : r_rd[15:8];
 
@@ -125,13 +126,21 @@ module ps1_memory_card
         o_b_rdat <= r_mem[i_b_adr];
     end
 
-    // Not reset: a write just before the console's reset is still to be saved
-    logic r_dirty = 1'b0;
+    // Not reset: a sector the console was told is good is written whole
+    wire         w_sum_byte = w_end && r_op == CMD_WRITE && r_byte == 8'd134;
+    wire         w_good     = w_sum_byte && !w_bad && w_cmd == r_sum;
     always_ff @(posedge i_clk) begin
-        if (r_copy)       r_dirty <= 1'b1;
-        else if (i_clean) r_dirty <= 1'b0;
+        if (w_good) begin
+            r_copy   <= 1'b1;
+            r_copy_n <= 7'd0;
+            r_copy_s <= r_sector[9:0];
+        end else if (r_copy) begin
+            r_copy_n <= r_copy_n + 7'd1;
+            if (r_copy_n == 7'd127) r_copy <= 1'b0;
+        end
     end
-    assign o_dirty = r_dirty;
+    assign o_wr        = r_copy;
+    assign o_wr_sector = r_copy_s;
 
     //-----------------------------------------------------------------------------------
     // The answer to each byte
@@ -202,16 +211,10 @@ module ps1_memory_card
             r_sum    <= 8'd0;
             r_end    <= 8'd0;
             r_wait   <= '0;
-            r_copy   <= 1'b0;
-            r_copy_n <= 7'd0;
             o_dat    <= 1'b1;
         end else begin
             r_clk_q <= i_sck;
             if (r_wait != '0) r_wait <= r_wait - W'(1);
-            if (r_copy) begin
-                r_copy_n <= r_copy_n + 7'd1;
-                if (r_copy_n == 7'd127) r_copy <= 1'b0;
-            end
             if (i_att_n || !i_present) begin
                 r_listen <= i_att_n && i_present;
                 r_byte   <= 8'd0;
@@ -237,14 +240,8 @@ module ps1_memory_card
                     if (r_byte == 8'd4)                       r_sum <= w_cmd;
                     else if (r_byte == 8'd5 || w_wr_dat)      r_sum <= r_sum ^ w_cmd;
                     else if (w_rd_dat)                        r_sum <= r_sum ^ w_mem;
-                    if (r_op == CMD_WRITE && r_byte == 8'd134) begin
-                        r_end <= w_bad ? 8'hFF : (w_cmd != r_sum) ? 8'h4E : 8'h47;
-                        if (!w_bad && w_cmd == r_sum) begin
-                            r_copy   <= 1'b1;
-                            r_copy_n <= 7'd0;
-                            r_new    <= 1'b0;
-                        end
-                    end
+                    if (w_sum_byte) r_end <= w_bad ? 8'hFF : (w_cmd != r_sum) ? 8'h4E : 8'h47;
+                    if (w_good)     r_new <= 1'b0;
                 end
             end else if (i_sck)
                 o_dat <= 1'b1;                          // Data idles high

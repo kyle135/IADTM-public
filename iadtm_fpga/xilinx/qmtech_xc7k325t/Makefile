@@ -99,7 +99,8 @@ ifeq ($(IMAGE),ps1)
 include $(IP_ROOT)/units/consoles/ps1/inc/ps1_filelist.mk
 # Without the on-chip RAM and BIOS (EXT_MEM = 1 leaves them out)
 SOURCES_ps1   := $(CONSOLE_SOURCES) $(ALL_VERILOG_HDL_FILES) $(filter-out %/ps1_ram.sv %/ps1_bios.sv,$(PS1_HDL_FILES)) \
-	$(TG16_ROOT)/hdl/tg16_sd_disc.sv $(BOARD_ROOT)/ps1/hdl/ps1_qk7_clk.sv $(BOARD_ROOT)/ps1/hdl/ps1_qk7_top.sv
+	$(TG16_ROOT)/hdl/tg16_sd_disc.sv $(ZED_HDL)/zedboard_sd_saver.sv \
+	$(addprefix $(BOARD_ROOT)/ps1/hdl/, ps1_qk7_clk.sv ps1_qk7_save.sv ps1_qk7_card.sv ps1_qk7_top.sv)
 INCLUDES_ps1  := $(ALL_VERILOG_INCLUDE)
 endif
 ifeq ($(IMAGE),ss)

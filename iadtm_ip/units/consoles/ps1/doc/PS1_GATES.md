@@ -27,7 +27,7 @@ each gate are from when the gate closed, on aoR3000.
 | [4](#gate-4) | GTE (COP2) bit-exact | Open: needs a GTE conformance ROM |
 | [5](#gate-5) | First pixel out | Open: GPUSTAT busy timing; the BIOS logo not yet checked whole on the board since VRAM's 512 rows (rev 1.23) |
 | [6](#gate-6) | First sound out | Open: external audio and voices running while off (`FEAT-040`); the BIOS startup chime heard on the ZedBoard (2026-12-16) |
-| [7](#gate-7) | Controller I/O | Digital pads done; memory cards in simulation, not on the board or kept on the SD card; SIO1 not started |
+| [7](#gate-7) | Controller I/O | Digital pads done; a memory card kept on the SD card in simulation, not on the board; SIO1 not started |
 | [8](#gate-8) | CD-ROM via SD card | On the board, with the BIOS's disc check; XA-ADPCM in simulation, not yet on the board |
 | [9](#gate-9) | DMA controller | Done |
 | [10](#gate-10) | Boots to the BIOS shell / a real disc's title screen | In progress: the BIOS shell, and `Silent Hill` through its opening film (MDEC done, full speed) to a clean title screen and 3D scenes on the board (rev 1.23, all 512 VRAM rows, `FEAT-091`); needs XA-ADPCM on the board, and the BIOS's own screens checked again whole |
@@ -754,9 +754,10 @@ Goal: a real or emulated digital pad enumerates through `ps1_io`.
       matches spec timing.
 - [ ] The BIOS controller-scan routine reports the expected digital-pad ID.
 - [ ] Memory-card presence/absence is reported correctly. Done in simulation, with the
-      card itself (`make card_smoke`); no BIOS or game has used it, and no board image has it.
-- [ ] A card's contents are kept on the SD card. Not started: `ps1_memory_card` has the port
-      and the `o_dirty` flag for it.
+      card itself (`make card_smoke`); no BIOS or game has used it, and it has not run on a board.
+- [ ] A card's contents are kept on the SD card. Done in simulation for the XC7K325T image, one
+      card in port 1 ([how](../../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/ps1/README.md#the-memory-card)):
+      `make card_sim` and `make save_sim` there. Not run on the board.
 
 Modules: `ps1_io`, `ps1_digital_pad`, `ps1_memory_card`.
 
@@ -766,13 +767,14 @@ address, the FIFO, the interrupts and the reset bit. `sw/cpu/peripherals.S` chec
 from the CPU, with no byte sent. The ZedBoard demo reads two pads through the whole console in
 simulation. No BIOS image has run on the core, so its scan routine is untested.
 
-`make card_smoke` (about 27,900 checks on each of three seeds) runs `hvl/ps1_memory_card_tb.sv`:
+`make card_smoke` (about 28,400 checks on each of three seeds) runs `hvl/ps1_memory_card_tb.sv`:
 `ps1_io` with a pad and a `ps1_memory_card` on each port, sharing the wires. A reference memory
 gives every answer of reads, writes and the ID; the bench also checks when `/ACK` comes and how
 long it lasts, the flag byte, bad sums and sectors, unknown commands, writes cut short, an empty
-slot, a card pulled out in a read, a reset, and the board's port. Both cards are compared whole
-several times, so a write to a wrong place is seen. 30 of 31 planted faults are caught; the
-other changes nothing. Synthesized alone by Yosys the card takes about 210 LUTs and 32 RAMB36.
+slot, a card pulled out in a read, a reset (one inside a sector's copy too), the sectors that
+`o_wr` names, and the board's port. Both cards are compared whole
+several times, so a write to a wrong place is seen. 30 of 31 planted faults were caught before
+`o_wr` was added; the other changes nothing. Synthesized alone by Yosys the card takes about 210 LUTs and 32 RAMB36.
 
 <a id="gate-8"></a>
 

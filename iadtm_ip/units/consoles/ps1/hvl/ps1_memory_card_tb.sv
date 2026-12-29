@@ -9,7 +9,7 @@
 //      answer is compared with a reference memory for each card: reads, writes and the ID;
 //      the flag byte through power-up, a write and a card change; a bad sum, a bad sector,
 //      an unknown command, writes cut short, an empty slot; when /ACK comes and how long it
-//      lasts; the pad on the same wires between commands; the board's port and o_dirty.
+//      lasts; the pad on the same wires between commands; the board's port and o_wr.
 //      After each part both memories are read whole through the board's port, so a write
 //      that lands anywhere else is seen. +SEED=n picks the random sectors and data.
 //---------------------------------------------------------------------------------------
@@ -24,9 +24,11 @@ module ps1_memory_card_tb;
     logic [ 3:0] be;
     logic [ 1:0] att_n, sck, cmd, pad_dat, pad_ack_n, card_dat, card_ack_n;
     logic [15:0] btn [0:1];
-    logic [ 1:0] present, dirty, clean, b_we;
+    logic [ 1:0] present, wr, b_we;
     logic [15:0] b_adr, b_wdat;
     logic [15:0] b_rdat [0:1];
+    logic [ 9:0] wr_sector [0:1];
+    logic [1023:0] wrote [0:1], ref_wrote [0:1];   // Sectors written, as o_wr said, and as they were
     int          checks, errors;
 
     always #5 clk = ~clk;
@@ -51,7 +53,8 @@ module ps1_memory_card_tb;
             .i_att_n ( att_n[g] ), .i_sck ( sck[g] ), .i_cmd ( cmd[g] ),
             .o_dat ( card_dat[g] ), .o_ack_n ( card_ack_n[g] ),
             .i_b_adr ( b_adr ), .i_b_we ( b_we[g] ), .i_b_wdat ( b_wdat ), .o_b_rdat ( b_rdat[g] ),
-            .o_dirty ( dirty[g] ), .i_clean ( clean[g] ));
+            .o_wr ( wr[g] ), .o_wr_sector ( wr_sector[g] ));
+        always @(posedge clk) if (wr[g]) wrote[g][wr_sector[g]] <= 1'b1;
     end
 
     // The lines: when a byte's last rising edge came, when /ACK fell and how long it was low.
@@ -138,10 +141,11 @@ module ps1_memory_card_tb;
     endtask
 
     //-----------------------------------------------------------------------------------
-    // The reference: each card's bytes, flag and o_dirty
+    // The reference: each card's bytes, flag and sectors written
     //-----------------------------------------------------------------------------------
     logic [7:0] ref_mem [0:1][0:131071];
-    logic [1:0] is_new, is_dirty;
+    logic       cut = 1'b0;             // A reset takes the sum's /ACK
+    logic [1:0] is_new;
     logic [7:0] data [0:127];
 
     function automatic logic [7:0] flag(input int p);
@@ -199,11 +203,11 @@ module ps1_memory_card_tb;
             sum ^= data[i];
         end
         if (stop > 134) begin
-            swap("write sum", sum ^ sum_err, pre, 1'b1);
+            swap("write sum", sum ^ sum_err, pre, !cut);
             if (good) begin
                 for (int i = 0; i < 128; i++) ref_mem[p][{s[9:0], 7'(i)}] = data[i];
                 is_new[p]   = 1'b0;
-                is_dirty[p] = 1'b1;
+                ref_wrote[p][s[9:0]] = 1'b1;
             end
         end
         if (stop > 135) swap("write 5C", 8'h00, 8'h5C, 1'b1);
@@ -241,7 +245,7 @@ module ps1_memory_card_tb;
         release_port();
     endtask
 
-    // Both memories through the board's port, and o_dirty
+    // Both memories through the board's port, and the sectors o_wr named since the last time
     task automatic compare(input string what);
         int bad;
         bad = 0;
@@ -253,7 +257,10 @@ module ps1_memory_card_tb;
                 if (b_rdat[p] !== {ref_mem[p][2 * w], ref_mem[p][2 * w + 1]}) bad++;
         end
         check({what, ": words that differ"}, 32'(bad), 32'd0);
-        check({what, ": o_dirty"}, 32'(dirty), 32'(is_dirty));
+        for (int p = 0; p < 2; p++) begin
+            check({what, ": the sectors o_wr names"}, 32'(wrote[p] == ref_wrote[p]), 32'd1);
+            @(negedge clk); wrote[p] = '0; ref_wrote[p] = '0;
+        end
     endtask
 
     int seed, p, n0;
@@ -263,8 +270,9 @@ module ps1_memory_card_tb;
         clk = 1'b0; rst_n = 1'b0; sel = 1'b0; we = 1'b0; re = 1'b0; adr = '0; be = '0; wdat = '0;
         checks = 0; errors = 0; cycle = 0; t_rise = 0; ack_after = 0; ack_len = 0; n_ack = 0; clash = 0;
         sck_q = 1'b1; ack_q = 1'b1; att_q = 2'b11; ctrl = '0;
-        btn[0] = '0; btn[1] = '0; present = 2'b11; clean = '0; b_we = '0; b_adr = '0; b_wdat = '0;
-        is_new = 2'b11; is_dirty = 2'b00;
+        btn[0] = '0; btn[1] = '0; present = 2'b11; b_we = '0; b_adr = '0; b_wdat = '0;
+        is_new = 2'b11;
+        for (int g = 0; g < 2; g++) begin wrote[g] = '0; ref_wrote[g] = '0; end
         if (!$value$plusargs("SEED=%d", seed)) seed = 1;
         void'($urandom(seed));
         repeat (5) @(posedge clk);
@@ -305,9 +313,7 @@ module ps1_memory_card_tb;
         end
         compare("random sectors");
 
-        // i_clean, then what must change nothing: bad sums and sectors, writes cut short
-        @(negedge clk); clean = 2'b11; @(negedge clk); clean = 2'b00; is_dirty = 2'b00;
-        @(negedge clk); check("i_clean", 32'(dirty), 32'd0);
+        // What must change nothing: bad sums and sectors, writes cut short
         present = 2'b00; repeat (10) @(posedge clk); present = 2'b11; is_new = 2'b11;
         repeat (10) @(posedge clk);
         write_sector(0, 16'h0123, 8'h01);
@@ -371,7 +377,8 @@ module ps1_memory_card_tb;
         @(negedge clk); b_we = '0;
         read_sector(0, 16'h02C5);
 
-        // The console's reset: a new card to it, contents and o_dirty kept
+        // The console's reset: a new card to it, its contents kept; and one in the middle of a
+        // sector's 128 clocks from the buffer to the memory does not cut it short
         n0 = n_ack;
         rst_n = 1'b0; repeat (5) @(posedge clk); rst_n = 1'b1; is_new = 2'b11;
         wr16(8'h48, 16'h000D);
@@ -380,6 +387,16 @@ module ps1_memory_card_tb;
         write_sector(1, 16'h0000);
         get_id(1);
         compare("after a reset");
+        cut = 1'b1;
+        fork
+            write_sector(1, 16'h0177, 8'h00, 135);
+            begin
+                wait (wr[1]); repeat (20) @(negedge clk);
+                force g_port[1].u_card.i_rst_n = 1'b0; repeat (3) @(negedge clk);
+                release g_port[1].u_card.i_rst_n;
+            end
+        join
+        compare("a reset inside a sector's copy");
         check("something was acknowledged", 32'(n_ack > n0), 32'd1);
 
         check("lines driven out of turn", 32'(clash), 32'd0);
