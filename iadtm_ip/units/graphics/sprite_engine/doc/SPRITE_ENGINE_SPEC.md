@@ -1,0 +1,514 @@
+# Sprite engine: design specification
+
+`FEAT-057` ([GitHub #33](https://github.com/kyle135/IADTM-public/issues/33)). Author: Kyle D. Gilsdorf.
+**Status (2026-12-29): proposed. Nothing here is confirmed yet, and there is no RTL.** The three
+choices to settle first are in [section 2](#2-decisions).
+
+This specifies a sprite engine for our own designs. It takes its ideas from the sprite hardware of
+the nine consoles in this repository, read in their RTL at commit `fac8858`. It does not replace any
+console's own sprite logic, and it copies no console's timing.
+
+Figures marked *estimate* are not measured. Figures marked *model* come from
+[`sprite_engine_budget.py`](../scripts/sprite_engine_budget.py), a model of the pipeline below and of
+its arithmetic; no RTL stands behind them.
+
+1. [What it does](#1-what-it-does)
+2. [Decisions](#2-decisions)
+3. [What the consoles teach](#3-what-the-consoles-teach)
+4. [Architecture](#4-architecture)
+5. [The sprite list](#5-the-sprite-list)
+6. [Which dots are drawn](#6-which-dots-are-drawn)
+7. [Colour, blending and priority](#7-colour-blending-and-priority)
+8. [Registers](#8-registers)
+9. [Interfaces](#9-interfaces)
+10. [Memory, clocks and budget](#10-memory-clocks-and-budget)
+11. [At the limits](#11-at-the-limits)
+12. [Size and boards](#12-size-and-boards)
+13. [The old README's open questions](#13-the-old-readmes-open-questions)
+14. [Verification](#14-verification)
+15. [Build order](#15-build-order)
+16. [Not checked](#16-not-checked)
+17. [Found in the consoles while reading](#17-found-in-the-consoles-while-reading)
+
+---
+
+## 1. What it does
+
+- **640 x 480 at 60 Hz**, or 320 x 240 with every line shown twice.
+- **256 sprites a frame, 128 on a line** (parameters), each up to 1024 x 1024 dots.
+- **Any size, turn or slant for each sprite**, with its own step in X and Y; both flips.
+- **Textures of 4, 8, 16 or 32 bits a dot** in external memory; 1,024 palette colours on chip.
+- **See-through and additive sprites**, a tint, shadows, clip windows, collision groups.
+- **Backgrounds are sprites too:** a full-screen picture is one large sprite at the end of the list.
+  A picture from another unit can also come in and is mixed by priority.
+- **No frame buffer.** Each line is made just before it is shown.
+
+It doesn't draw polygons, lines or sprites with four free corners, and it has no tile maps.
+
+## 2. Decisions
+
+The first three are the author's to make, since they change what gets built. The others follow the
+proposal unless changed.
+
+| # | Decision | Proposed choice | Why |
+| --- | --- | --- | --- |
+| **D1** | **Line buffer or frame buffer** | **Line buffer**, as in the NES to the Neo Geo, with the free scaling and command list of the PS1 and Saturn | Blending has to read what is already there. In a line buffer that is one clock on chip; our VDP1 does it in DDR and takes 5.8 clocks a dot instead of 1. The cost: no four-corner sprites, and a limit on dots per line |
+| **D2** | **Scaling: nearest texel or a filter** | **Nearest texel** in hardware, with smaller copies of a picture made beforehand using weights 1, 2, 1 | None of the consoles filters a sprite. A filter in hardware reads four texels a dot. It can be added later without changing the list |
+| **D3** | **Buses** | **APB for registers, AXI for memory**, in place of the README's Wishbone B3 | Every DDR console here uses AXI ports of 64 bits, and `apb_register_bank` is ready to use. No board image here uses Wishbone |
+| D4 | First target | 640 x 480 with a 100 MHz core clock on the QMTECH XC7K325T; the ZedBoard has the same kind of port | The Kintex-7 has the most room, and is taking over from the ZedBoard. 100 MHz is an *estimate* until a build |
+| D5 | Drawing order | First sprite in the list is in front, and lines are drawn front to back | If a line runs out of time, what is missing is at the back. The SNES draws back to front and loses its front sprites |
+| D6 | Turning | Four step values for each sprite, computed by software; no angle in hardware | One multiplier a sprite, as in the SNES's Mode 7. The CORDIC the README planned would do once a frame what software does in a few lines |
+| D7 | The list | 64 bytes a sprite in external memory, linked, copied on chip in each vertical blank | TurboGrafx-16's copy, Mega Drive's links, Saturn's jump, call and return |
+| D8 | Texture layout | Rows or 32-byte blocks, chosen for each sprite | Rows are simple to draw into. In blocks, turning costs almost nothing ([section 10](#10-memory-clocks-and-budget)) |
+| D9 | Colour order | 24-bit colour is `{R, G, B}` in bits 23:0, so blue is in the lowest byte | The byte order the README has, with a fourth byte for alpha |
+| D10 | Coding | `i_clk`, synchronous `i_rst_n`; the stub's ports go | [`CODING_STANDARDS.md`](../../../../doc/CODING_STANDARDS.md); the stub's 8-bit X cannot cross the screen |
+
+## 3. What the consoles teach
+
+Two families, and one console with no sprite hardware at all.
+
+| Console | How it draws | On a line | Where the sprite dots go |
+| --- | --- | --- | --- |
+| NES | 8 slots compared with every dot | 8 sprites | None: slots |
+| SMS | 8 slots compared with every dot | 8 sprites | None: slots |
+| TurboGrafx-16 | Line buffer | 16 cells of 16 dots | 2 lines x 9 bits |
+| Mega Drive | Line buffer | 20 sprites, 40 cells of 8 | 1 line x 7 bits, 320 occupied flags |
+| SNES | Line buffer | 32 sprites, 34 tiles of 8 | 1 line x 9 bits |
+| Neo Geo | Line buffer; the screen is nothing but sprites and a text layer | 96 strips of 16 dots | 2 lines x 12 bits |
+| 32X | Software draws into a frame buffer | No sprites | 2 x 128 KB |
+| PS1 | Commands draw into a frame buffer | No limit | 1 MB VRAM |
+| Saturn VDP1 | Commands draw into a frame buffer | No limit | 2 x 256 KB |
+
+### Taken, and from where
+
+| Idea | From (RTL) | In the engine |
+| --- | --- | --- |
+| Find a line's sprites before it is drawn | All six consoles that work by lines; alongside the drawing and two lines ahead in [`ng_sprite.sv`](../../../consoles/ng/hdl/ng_sprite.sv) | [Section 4](#4-architecture) |
+| Copy the sprite table on chip in vertical blank, so software can work on the next | `S_SATB` in [`tg16_vdc_render.sv`](../../../consoles/tg16/hdl/tg16_vdc_render.sv) | The list loader |
+| A linked list, so order doesn't depend on place in memory | [`md_vdp.sv`](../../../consoles/md/hdl/md_vdp.sv), and the PS1's DMA lists | `LINK` |
+| Skip, jump, call and return; one origin for a group | [`ss_vdp1_cmd.sv`](../../../consoles/ss/hdl/ss_vdp1_cmd.sv) | `JUMP`, `ORIGIN` |
+| Large objects from many sprites that move together | "Sticky" chains in `ng_sprite.sv` | `ORIGIN` does this for any shape |
+| Backgrounds made of sprites | Neo Geo | A large sprite, last in the list |
+| Two line buffers, cleared as they are shown | `tg16_vdc_render.sv`, `ng_sprite.sv` | Line buffer |
+| A step in X and Y per dot, from a 2 x 2 matrix, with one shared multiplier | Mode 7 in [`snes_ppu_render.sv`](../../../consoles/snes/hdl/snes_ppu_render.sv) | `A`, `B`, `C`, `D` for each sprite |
+| Even scaling: dot i of N takes texel floor((2i + 1)W / 2N) | [`ss_vdp1_pick.sv`](../../../consoles/ss/hdl/ss_vdp1_pick.sv) | The same rule, by a fixed-point step |
+| Flips applied after scaling, so the same places are kept | `ng_sprite.sv` | The same |
+| A repeating texture | Texture window in [`ps1_gpu.sv`](../../../consoles/ps1/hdl/ps1_gpu.sv), Mode 7 | `WRAP` |
+| Half, additive and quarter-additive blending | `ps1_gpu.sv`, SNES colour math, VDP1, VDP2's ratios | `ALPHA` and `ADD` |
+| Tint where 80h leaves the colour as it is | `ps1_gpu.sv` | `TINT` |
+| Colours that act on what is beneath: shadow and highlight | Colours 62 and 63 in `md_vdp.sv` | An alpha and an additive bit in every palette entry |
+| Priority of a sprite against other planes, the sprite winning a tie | [`ss_vdp2_scroll.sv`](../../../consoles/ss/hdl/ss_vdp2_scroll.sv) | `PRI`, at the mixer |
+| Sprite order first, then priority against the background | NES, TurboGrafx-16, SNES | The same |
+| Two video chips chained | SuperGrafx, [`tg16_vpc.sv`](../../../consoles/tg16/hdl/tg16_vpc.sv) | One engine's output can be another's background |
+| Collision by marking occupied dots | The 512-dot map in `tg16_vdc_render.sv`, `md_vdp.sv` | Four groups, every pair reported |
+| Windows, inside or outside | SNES, VDP1's user clipping | Four windows |
+| A mesh of every second dot | [`ss_vdp1_plot.sv`](../../../consoles/ss/hdl/ss_vdp1_plot.sv) | `MESH` |
+| Animation that runs by itself | Auto-animation in `ng_sprite.sv` | `ANIM` fields |
+| Ask memory for texels before the dot needs them | The hint in [`ps1_vram_ddr.sv`](../../../consoles/ps1/hdl/ps1_vram_ddr.sv); three overlapped stages in `ng_sprite.sv` | The dot FIFO |
+| Keep a whole tile when one of its rows is read | The Neo Geo's C ROM cache on the ZedBoard | Texture blocks |
+| An interrupt at a chosen line, instead of waiting for sprite 0 | Mega Drive, TurboGrafx-16 | `LINE_IRQ` |
+
+### Left out, and why
+
+| Idea | From | Why |
+| --- | --- | --- |
+| Sprites with four free corners, polygons, lines | VDP1, PS1 | They need a frame buffer (D1). Turning, slanting and scaling need only the matrix |
+| Gouraud shading | VDP1, PS1 | For lit polygons. `TINT` gives one shade a sprite |
+| Subtractive blending | PS1, SNES | Front to back, the colour to subtract from isn't known yet. A black see-through sprite darkens |
+| VDP1's hole-filling dots | VDP1 | They come from drawing along slanted lines, and see-through dots get blended twice. Here each screen dot is worked out once |
+| Shrink tables | Neo Geo | The step gives any size, larger as well as smaller |
+| End codes, high-speed shrink, run-length lines | VDP1, 32X | They save memory reads that the cache saves here |
+| Fixed cell sizes and planar patterns | NES to Neo Geo | They fit small video memories. A packed texel is read in one go |
+| Line table, mosaic, sprite-shaped window | 32X, SNES, VDP2 | Possible [later](#15-build-order); nothing in the list stands in the way |
+| Quirks games rely on: overflow scan, X = 0 masking, stale table cache | NES, Mega Drive | They stay in the consoles, where they are right |
+
+## 4. Architecture
+
+```text
+ external memory                      sprite_engine (i_clk, 100 MHz)
+ ───────────────   ┌──────────────────────────────────────────────────────────────────┐
+  sprite list ───> │ LIST: walks the links in vertical blank ──> TABLE (on chip)      │
+                   │                                               │                  │
+                   │ FIND: which sprites are on line L + 2 <───────┤                  │
+                   │   └─> line lists (2)                          │                  │
+                   │ SETUP: U, V, steps for line L + 1 <───────────┘                  │
+                   │   └─> WALK: one dot a clock ──> tags ──> dot FIFO ─┐             │
+  textures ──────> │                      misses ──> AXI ──> CACHE <─────┘             │
+                   │                                            │                     │
+  palette (APB) ─> │ COLOUR: format, palette, alpha, tint <─────┘                     │
+                   │   └─> COMPOSE: line buffer A or B (read, blend, write)           │
+  background ────> │ SHOW: line L from the other buffer, cleared ──> MIX ──> dots out │
+                   └──────────────────────────────────────────────────────────────────┘
+```
+
+Three lines are in work at once: line L is shown, L + 1 is drawn, and the sprites of L + 2 are found.
+Finding takes one clock a sprite and runs beside the drawing, so it costs no drawing time.
+
+Each stage is one module, named as `axim_xbar` names its parts:
+
+| Module | Does | Reuses |
+| --- | --- | --- |
+| `sprite_engine` | Top: ports and wiring | |
+| `sprite_engine_regs` | Registers, interrupts, palette writes | [`apb_register_bank`](../../../apb/apb_register_bank/README.md) |
+| `sprite_engine_list` | Walks the list, adds origins, picks animation frames, fills the table | |
+| `sprite_engine_find` | Tests Y and X of every table entry, writes the line lists | `true_dual_port_memory` (table) |
+| `sprite_engine_walk` | Setup and the dot-by-dot step | |
+| `sprite_engine_cache` | Tags, dot FIFO, AXI reads, texture data | `simple_dual_port_memory`, `fifo_synchronous` (its reset is asynchronous today) |
+| `sprite_engine_color` | Texel to colour | `true_dual_port_memory` (palette) |
+| `sprite_engine_line` | Line buffers, blending, collision | `simple_dual_port_memory` |
+| `sprite_engine_mix` | Priority against the background, dots out | |
+
+**Why a line buffer.** A 640 x 480 picture of 16 bits needs 150 block RAM tiles and two need 300; the
+ZedBoard has 140 in all. So frame buffers would be in DDR, and every see-through dot would have to
+read them there. [`SS_GATE6.md`](../../../consoles/ss/doc/SS_GATE6.md) measured that in simulation at
+the board's latency: a 320 x 224 polygon takes 72,700 clocks, and 412,500 when half see-through. A
+pair of line buffers takes three block RAMs, and the dot already there is one clock away.
+
+**What that costs.** A frame buffer spreads a crowded moment over the whole frame. Here each line
+must be done in its own time, so a row of many large sprites is the worst case.
+
+## 5. The sprite list
+
+Descriptors of 64 bytes, on 64-byte boundaries, 32-bit little-endian words. `LIST_ADR` gives the
+first. The loader reads them in vertical blank and stores the ones to draw, in order, in the table on
+chip: skips, jumps, origins and animation are settled there, and drawing never sees them.
+
+| Word | Name | Bits |
+| --- | --- | --- |
+| 0 | `CTRL` | Below |
+| 1 | `LINK` | 31:6 address for a jump or call |
+| 2 | `XY` | 31:16 Y, 15:0 X of the box's upper left dot, signed; for an origin, the origin |
+| 3 | `BOX` | 25:16 height - 1, 9:0 width - 1, on the screen |
+| 4 | `TEX_ADR` | 31:3 texture address (31:5 in blocks); for `SOLID`, not used |
+| 5 | `TEX_SIZE` | 25:16 height - 1, 9:0 width - 1, in texels |
+| 6 | `TEX_ROW` | 21:16 palette bank of 16 colours, 15:0 bytes from one row (or row of blocks) to the next, a multiple of 8 (32) |
+| 7 | `COLOR` | 28:24 `ALPHA`, 0 clear to 16 opaque; 23:0 `TINT`, 80h a channel leaves it as it is |
+| 8, 9 | `A`, `B` | U's step for a dot to the right, and for a line down; signed 16.16 |
+| 10, 11 | `C`, `D` | V's step for a dot to the right, and for a line down; signed 16.16 |
+| 12, 13 | `U0`, `V0` | Texture place of the box's upper left dot; signed 16.16 |
+| 14 | `ANIM_STEP` | 31:3 bytes from one animation frame to the next |
+| 15 | `ANIM` | 10:8 log2 of the number of frames (0 to 4), 3:0 log2 of the screen frames each lasts; the rest 0 |
+
+`CTRL`:
+
+| Bits | Name | Meaning |
+| --- | --- | --- |
+| 1:0 | `TYPE` | 0 sprite, 1 origin: `XY` is added to the sprites after it, 2 end of the list, 3 not allowed |
+| 2 | `SKIP` | Not drawn; its jump still counts |
+| 4:3 | `JUMP` | Next: 0 the next 64 bytes, 1 `LINK`, 2 call `LINK`, 3 return (one level, as the VDP1) |
+| 5, 6 | `HFLIP`, `VFLIP` | Mirror the texture |
+| 7 | `AFFINE` | 1: words 8 to 13 count. 0: one texel a dot from the corner, and they are ignored |
+| 10:8 | `FORMAT` | 0 `IDX4`, 1 `IDX8`, 2 `ARGB1555`, 3 `ARGB8888`, 4 `SOLID` (white, no texture; `TINT` 80h is full white) |
+| 11 | `BLOCK` | The texture is stored in blocks |
+| 12 | `WRAP` | The texture repeats; its sizes must be powers of two |
+| 13 | `KEY_OFF` | Colour 0 of a palette bank is drawn, not clear |
+| 14 | `ADD` | Added to what is beneath, instead of covering it |
+| 15 | `MESH` | Only dots with x + y even |
+| 18:16 | `PRI` | Priority against the incoming background |
+| 21:19 | `COLL` | 0 none, 1 to 4 collision group |
+| 23:22 | `WIN` | Clip window 0 to 3 |
+| 24 | `WIN_EN` | Use it |
+| 25 | `WIN_OUT` | Draw outside it instead of inside |
+| 31:26 | | 0 |
+
+**An origin replaces the one before**, and starts at (0, 0) for each list. A call to a list of parts
+after an origin draws the same object in many places. Sums past 16 bits stop at the largest value.
+
+**Textures.** Texel 0 is in the lowest bits of its byte or word. A block is 32 bytes, one cache line,
+and holds 8 x 8 texels of 4 bits, 8 x 4 of 8, 4 x 4 of 16 or 4 x 2 of 32, row by row.
+
+**Scaling** a texture W wide onto N dots, for each axis on its own: `A = (W << 16) / N`
+to the nearest, `U0 = A / 2`. Turning by an angle t at scale s, about the middle of the texture and the box:
+
+```text
+ A = cos t / s     B = sin t / s      U0 = TW / 2 - (A (BW - 1) + B (BH - 1)) / 2
+ C = -sin t / s    D = cos t / s      V0 = TH / 2 - (C (BW - 1) + D (BH - 1)) / 2
+ box: BW = s (TW |cos t| + TH |sin t|),  BH = s (TW |sin t| + TH |cos t|), rounded up
+```
+
+## 6. Which dots are drawn
+
+For a sprite whose box starts at (X, Y), the screen dot (x, y) is drawn when all of these hold:
+
+1. It is on the screen and in the box. With dx = x - X and dy = y - Y: 0 <= dx < width, 0 <= dy < height.
+2. It is inside the window, or outside it with `WIN_OUT`; the window's border counts as inside.
+3. With `MESH`, x + y is even.
+4. Its texel is in the texture. U = U0 + A dx + B dy and V = V0 + C dx + D dy, exactly in 16.16 with
+   34-bit sums; the texel is (U >> 16, V >> 16), rounding down. With `WRAP` its low bits are taken;
+   otherwise a texel outside 0 to TW - 1 or 0 to TH - 1 is not drawn. Then `HFLIP` takes TW - 1 - u
+   and `VFLIP` TH - 1 - v.
+5. The texel isn't clear ([section 7](#7-colour-blending-and-priority)).
+
+Every screen dot is worked out once for each sprite, so there are no holes and no dot is blended
+twice, whatever the turn. `A` to `D` may be from -32 to just under 32.
+
+**Accuracy** (*model*): against the exact rule for sizes 8 to 256 onto 1 to 640 dots, a 16.16 step
+takes the neighbouring texel at 0.45% of the dots and is never further off. With the 8 fraction bits
+of Mode 7 it would be 20%, and up to two texels.
+
+## 7. Colour, blending and priority
+
+**1. The texel** gives a colour and an alpha of 0 to 16:
+
+| Format | Colour | Alpha |
+| --- | --- | --- |
+| `IDX4`, `IDX8` | Palette entry: bank x 16 + index (modulo 1,024) | The entry's own; index 0 is clear unless `KEY_OFF` |
+| `ARGB1555` | 5 bits a channel, widened by repeating the top 3 | Bit 15: 0 clear, 1 opaque |
+| `ARGB8888` | 8 bits a channel, not multiplied by alpha | (A8 + 8) >> 4 |
+| `SOLID` | White | 16 |
+
+A palette entry is `{2'b0, ADD, ALPHA[4:0], R, G, B}`. An alpha above 16 counts as 16. A black entry
+with alpha 8 is the Mega Drive's shadow, and a grey one with `ADD` comes near its highlight.
+
+**2. Tint**, on each channel: `F = min(255, (texel * TINT + 64) >> 7)`.
+
+**3. Compose, front to back.** Each dot of the line buffer holds a colour C and how much of the dot is
+already covered, K, from 0 to 256; both start at 0. With `e = texel alpha * ALPHA` (0 to 256) and
+`t = 256 - K`:
+
+```text
+ C = min(255, C + ((F * t * e + 32768) >> 16))
+ K = K + ((t * e + 128) >> 8)                      not with ADD
+```
+
+So the first opaque dot settles the matter, and later ones add nothing. `ADD` in the descriptor or in
+the palette entry makes a dot additive.
+
+**4. Mix.** With background colour B: `out = min(255, C + ((B * (256 - K) + 128) >> 8))`.
+
+| To get | Set |
+| --- | --- |
+| PS1 mode 0, B/2 + F/2 | `ALPHA` 8 |
+| PS1 mode 1, B + F | `ADD`, `ALPHA` 16 |
+| PS1 mode 3, B + F/4 | `ADD`, `ALPHA` 4 |
+| A shadow in the sprite's shape | `TINT` 0, `ALPHA` 8 |
+| A fade of the whole screen | A `SOLID` sprite first in the list, its `ALPHA` changing |
+
+**Accuracy** (*model*, 50,000 random dots each): against exact arithmetic the result was at most 1.5
+steps of 255 away with two layers and 4 with eight. K has nine bits for this reason; with five it was up to 9 and 36 away.
+
+**Priority.** Between sprites only the list's order counts. A line-buffer dot also keeps the `PRI` of
+the first sprite drawn there. At the mixer the sprites show if that is at least the background dot's
+priority; otherwise the background dot does. A sprite with another `PRI` beneath a see-through dot is
+not drawn at that dot, since the background would belong between the two. When the backgrounds are
+sprites themselves, all have one `PRI` and none of this matters.
+
+**Collision.** Each dot has four flags, one a group. A drawn dot of group g is noted with every group
+already flagged there, its own included, and then sets its own flag. Dots hidden behind others count,
+as on the Mega Drive. The ten possible pairs are in `COLLISION` for the last whole frame.
+
+## 8. Registers
+
+On APB, 32 bits, zero wait states. The first eight words are `apb_register_bank`'s own.
+
+| Offset | Name | Access | Bits |
+| --- | --- | --- | --- |
+| 0x00 | `ID` | RO | Unit and version |
+| 0x04 | `CAP` | RO | `MAX_SPRITES`, `LINE_SPRITES`, `LINE_WIDTH`, cache size |
+| 0x08 | `IRQ_STATUS` | W1C | Below |
+| 0x0C | `IRQ_ENABLE` | RW | |
+| 0x10 | `IRQ_RAW` | RO | |
+| 0x20 | `CTRL` | RW | 0 enable, 1 show each line twice |
+| 0x24 | `LIST_ADR` | RW | 31:6 first descriptor |
+| 0x28 | `SCREEN` | RW | 25:16 height - 1, 9:0 width - 1 |
+| 0x2C | `BACKDROP` | RW | 23:0 colour where nothing is drawn and no background comes in |
+| 0x30 | `LINE_IRQ` | RW | 9:0 line that raises `LINE` |
+| 0x34 | `COLLISION` | RO | 9:0 pairs 11, 12, 13, 14, 22, 23, 24, 33, 34, 44, bit 0 first |
+| 0x38 | `FRAME` | RO | Frames since reset; drives the animation |
+| 0x40-0x5C | `WINn_MIN`, `WINn_MAX` | RW | Four windows, two words each: 25:16 Y, 9:0 X, both ends included |
+| 0x60 | `STAT_LIST` | RO | 31:16 most sprites on a line, 15:0 sprites loaded; last frame |
+| 0x64 | `STAT_LINE` | RO | 31:16 the busiest line, 15:0 its clocks; last frame |
+| 0x68 | `STAT_LOST` | RO | 31:16 lines with too many sprites, 15:0 lines not finished; last frame |
+| 0x6C | `PAL_ADR` | RW | 9:0 palette entry for the next write |
+| 0x70 | `PAL_DAT` | WO | Writes the entry and goes on to the next |
+
+Interrupts: 0 `LIST` the list is loaded and its memory is free, 1 `LINE`, 2 `FRAME` the last line has
+been drawn, 3 `OVER` too many sprites on a line, 4 `LATE` a line was not finished, 5 `COLL`,
+6 `LIST_ERR`, 7 `BUS_ERR`.
+
+**When a write counts.** `CTRL`, `LIST_ADR` and `SCREEN` at the start of vertical blank. Windows and
+`BACKDROP` at the start of each line drawn, so a `LINE` interrupt can change them part-way down.
+The palette at once: write it in vertical blank, or use a bank that isn't on screen.
+
+**A frame from software's side:** build a list in spare memory, write `LIST_ADR`, wait for `LIST`,
+then reuse the old list's memory. Without a new address the same list is loaded again each frame, so
+animation goes on by itself.
+
+## 9. Interfaces
+
+| Group | Signals | Notes |
+| --- | --- | --- |
+| Clock, reset | `i_clk`, `i_rst_n` | One clock for everything here |
+| Registers | APB4 slave, 12-bit address | `apb_register_bank`'s ports; `o_irq` |
+| Memory | AXI read master, 64 bits, 32-bit address | `AR` and `R` only. Aligned INCR bursts of 4 beats (textures) and 8 (list), one ID, up to 8 on their way. Fits AXI3 and AXI4 |
+| Raster | `i_frame_go`, `i_line_go`, `i_line` (signed) | From the video timing, brought into `i_clk`. `i_frame_go`: the picture has ended. `i_line_go`: show line `i_line`, draw the next, find the one after. It starts at line -2. With `CTRL` bit 1 a line's dots are sent twice |
+| Background | `i_bg_valid`, `o_bg_ready`, `i_bg_rgb`, `i_bg_pri` | Only with parameter `BG_IN` = 1; otherwise `BACKDROP` |
+| Picture | `o_pix_valid`, `i_pix_ready`, `o_pix_rgb`, `o_pix_last` | A line's dots, taken at the display's pace. An asynchronous FIFO outside takes them to the pixel clock |
+
+Parameters: `MAX_SPRITES` 256, `LINE_SPRITES` 128, `LINE_WIDTH` 640 (at most 1024), `CACHE_KB` 16,
+`DOT_FIFO` 64, `BG_IN` 0.
+
+## 10. Memory, clocks and budget
+
+At 25 MHz, a line of 640 x 480 is 800 pixel clocks, 32 us: **3,200 clocks at 100 MHz.** Showing each
+line twice gives 6,400.
+
+**The texture cache** is 16 KB: 512 lines of 32 bytes, one place for each address. The walker checks
+the tag of every dot and asks memory for the misses at once, while the dots wait in a FIFO of 64.
+Data is written into the cache only when its own dot leaves the FIFO, so an entry can't be
+replaced while an earlier dot still needs it, and every read asked for has its place kept (256 bytes). Memory delay then costs time once a line, not once a
+sprite. The tags are cleared at each list load, so textures may change in vertical blank.
+
+**A sprite costs its visible dots plus 4 clocks**, and at least 8, its setup.
+
+Clocks for the busiest line (*model*), by how long memory takes to a read's first beat:
+
+| Scene on one line | 247 ns (ZedBoard, measured) | 300 ns (Kintex-7, simulated) | 385 ns | Reads at most |
+| --- | ---: | ---: | ---: | ---: |
+| 80 sprites of 32 x 32, 8 bits | 2,918 | 2,923 | 2,932 | 80 MB/s |
+| 96 sprites of 16 x 16, 4 bits (a full Neo Geo line) | 1,958 | 1,963 | 1,972 | 96 MB/s |
+| 128 sprites of 8 x 8, 4 bits | 1,574 | 1,579 | 1,588 | 128 MB/s |
+| Full background and 64 of 32 x 32, all 8 bits | 2,986 | 2,991 | 3,000 | 84 MB/s |
+| The same, all 16 bits | 2,986 | 2,991 | 3,000 | 168 MB/s |
+| Full background and 32 of 32 x 32, all 32 bits | 1,834 | 1,839 | 1,848 | 208 MB/s |
+| Three full backgrounds and 24 of 32 x 32, 8 bits | 2,834 | 2,839 | 2,848 | 84 MB/s |
+| The same, textures in blocks | 2,834 | 2,839 | 2,848 | 336 MB/s |
+
+All fit in 3,200. A line has room for about **4 screens' width of sprite dots**. The Kintex-7's
+port gave 855 to 905 MB/s in simulation with two ports at 57 MHz, so bandwidth isn't the limit.
+The model has the memory port to itself; a CPU or a console on the same DDR will slow it.
+
+**Turned sprites** (*model*, eight of 64 x 64, clocks a dot, the worst line and the mean):
+
+| Format | Turn | In rows | In blocks |
+| --- | --- | --- | --- |
+| 8 bits | 0 | 1.15 / 1.15 | 1.15 / 1.14 |
+| 8 bits | 45 degrees | 2.00 / 1.47 | 1.14 / 1.11 |
+| 8 bits | 90 degrees | 4.33 / 2.84 | 1.18 / 1.15 |
+| 16 bits | 90 degrees | 4.33 / 2.48 | 1.18 / 1.15 |
+| 32 bits | 90 degrees | 4.33 / 3.63 | 2.21 / 1.80 |
+
+So sprites that turn belong in blocks. A turned box also has empty corners, and its dots there
+cost a clock each: at 45 degrees half the box.
+
+**Loading the list:** at most about 45 clocks a descriptor when every one is a jump, so 256 take about
+0.12 ms and 1,024 about 0.46 ms (*estimate*). Vertical blank is 45 lines, 1.44 ms.
+
+## 11. At the limits
+
+| When | What happens |
+| --- | --- |
+| More than `LINE_SPRITES` on a line | The first ones in the list are kept, `OVER` is raised, the line is counted. Sprites wholly off the screen or their line don't count, as they do on the Neo Geo |
+| A line isn't drawn in time | The rest of its sprites, the ones at the back, are left out; `LATE` is raised, the line counted. The next line starts on time |
+| Reads still on their way then | They are waited for and go into the cache, and no dot is drawn from them |
+| The list is longer than `MAX_SPRITES` | Loading stops there, `LIST_ERR` |
+| A list that never ends | Loading stops after 4 x `MAX_SPRITES` descriptors, `LIST_ERR` |
+| `TYPE` 3 or a format above 4 | `TYPE` 3 ends the list; the format makes the sprite clear. Both raise `LIST_ERR` |
+| The list isn't loaded by line -2 | What is loaded is shown, `LIST_ERR` |
+| A read is answered with an error | Its texels are clear, `BUS_ERR`; in the list, loading stops |
+| The display takes dots too slowly | The line that isn't shown yet is lost: the raster never waits |
+| Size 0 | Can't be written: sizes are stored less one |
+
+## 12. Size and boards
+
+All *estimates*, for the parameters above. For comparison, our VDP1 is 3,887 LUTs, 2 block RAMs and
+2 DSPs, synthesised alone.
+
+| Part | LUTs | Block RAM (36 Kb) | DSPs |
+| --- | ---: | ---: | ---: |
+| Registers, list, find | 1,200-1,700 | 4.5 (table, line lists) | 0 |
+| Setup, walk, cache, AXI | 1,600-2,400 | 4 (texture data) | 2 |
+| Colour, compose, collision, mix | 1,200-1,900 | 4 (1 palette, 3 line buffers) | 10 |
+| **Total** | **4,000-6,000** | **about 13** | **about 12** |
+
+| Board | Share of the chip | Fit |
+| --- | --- | --- |
+| [QMTECH XC7K325T](../../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/README.md) | 2-3% of the LUTs, 3% of the block RAM | **First target.** `qk7_ddr3_hp` takes this master as it is; DVI out |
+| [ZedBoard](../../../../../iadtm_fpga/xilinx/zedboard_xc7z020/README.md) | 8-11%, 9% | The same kind of port, its latency measured. 12-bit VGA |
+| [QMTECH EP4CGX150](../../../../../iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/README.md) | Logic fits | Later: 16-bit SDRAM, and its controller needs an AXI front. 320 x 240 is the sensible mode |
+
+A line-buffer dot is 41 bits: C 24, K 9, `PRI` 3, collision 4, and one that says something was drawn.
+Each buffer needs one read and one write a clock, whether it is being drawn or shown and cleared.
+
+## 13. The old README's open questions
+
+The [unit README](../README.md) describes an earlier design: 16 sprites, Wishbone, a frame buffer, a
+Spartan-3 and a chain of four scalers. This proposal keeps its aims (true colour, separate X and Y
+scale, alpha, turning, flips, an interrupt a frame) and replaces its structure.
+
+| Question | Proposed answer |
+| --- | --- |
+| **FIR weights C1, C2, C3** (`FEAT-057`) | **1, 2, 1**, sum 4, used only when making half-size copies of a picture. At half size a pattern of single dots should turn into even grey, and of the README's two candidates and the C model's weights only 1, 2, 1 does that. With 1, 1, 1 or 1, 4, 1 a third of the pattern is left. It needs no multiplier |
+| **Scale up in X and down in Y at once** (`FEAT-057`) | **Yes.** `A` and `D` are separate, and no stage has to come before another |
+| **The missing horizontal down-scaler** (`FEAT-057`) | **Not needed.** A step above 1 passes over texels. Below half size, use a half-size copy, so that fine detail doesn't flicker |
+| Largest sprite, 255? | 1,024 x 1,024 |
+| `SP_INDEX` past 15 | No index: the list is in memory |
+| Scale values 0 and 9 to 255 | No codes: a step from -32 to 32, negative ones mirror |
+| Priority between the 16 sprites | The order of the list |
+| Alpha, turning, flips: "not yet supported" | In [steps 4 to 6](#15-build-order) |
+| Buffer swap, bus thresholds, RS-232, SRAM timing | They belong to the old system around the engine, and go |
+
+**The C model** [`bmp_scaler.c`](../hvl/c_model/bmp_scaler.c) is where the half-size copies could come from. Compiled
+and run on small pictures, it has three faults to correct first:
+
+- Red and blue are swapped in what it writes: `RED` is 0 and `BLUE` 2, but a BMP starts with blue.
+- A vertical scale of -1 writes no rows, only a header; its usage text calls -1 a plain copy.
+- Scaling up treats the bottom edge differently from the top.
+
+## 14. Verification
+
+As the newest gates here do it: a model written from this document, never from the RTL, and every dot
+compared.
+
+- **Reference model** `sprite_engine_ref.py`: list walk, dots, colour, blending, collision,
+  registers. Checked by hand cases first: every example in this document, each blend, each edge.
+- **Bench:** the RTL in Verilator 5.052 with an AXI memory that answers after 20 to 60 clocks at
+  random, holds back at random, and is shared at times. Whole frames compared with the model.
+- **Scenes:** hand-made ones with a purpose (each format, flip, layout, window edge, box partly
+  off each side, 0, 45 and 90 degrees, steps at both ends of the range), then random ones.
+- **Limits:** every row of [section 11](#11-at-the-limits). Late lines depend on memory timing, so there
+  the bench checks that what is shown is the model's picture of the sprites that were drawn.
+- **Speed:** clocks a line against `sprite_engine_budget.py`; a large difference in either
+  direction is a fault in one of them.
+- **Planted faults:** at least 40 in copies of the RTL, all caught or explained.
+- **Synthesis:** Yosys for size and latches, Vivado for timing, once step 7 is through.
+
+## 15. Build order
+
+Each step ends with its own bench passing, the earlier ones still passing, and the documents updated.
+
+| Step | Adds | Closes when |
+| --- | --- | --- |
+| 1 | The reference model, its hand cases, and a tool that turns BMP pictures and a scene file into textures and a list | The hand cases pass, and the author has seen pictures from the model |
+| 2 | Registers, list loader, find | Random lists give the model's table and line lists, with links, calls, skips, origins and all list errors |
+| 3 | Line buffers, show, `SOLID` sprites, opaque only | Frames of coloured boxes match: the first picture |
+| 4 | Textures: cache, AXI, all formats, rows and blocks, flips, palette | Upright sprites match at every memory speed, and the clocks agree with the budget |
+| 5 | Scaling and turning, `WRAP` | Scaled and turned scenes match |
+| 6 | Alpha, `ADD`, tint, windows, mesh, priority with a background, collision, animation | Every blend and effect matches |
+| 7 | The limits, counters and errors; planted faults; random scenes in quantity | [Section 11](#11-at-the-limits) is checked row by row |
+| 8 | Synthesis, timing, and a demo on a board: moving, turning, see-through sprites | It runs on the board, and `STAT_LINE` agrees with the budget |
+
+Later, if wanted: a smooth-scaling filter (D2), two dots a clock through even and odd line-buffer
+halves as in `ng_sprite.sv`, tile maps, a line table for waves and mosaic, dithering for 12-bit
+VGA with the PS1's 4 x 4 pattern, and ending a line early once every dot is covered.
+
+## 16. Not checked
+
+- **100 MHz.** No RTL has been built. The cache and compose stages are the likely slow paths.
+- **The Kintex-7's memory.** Its 300 ns rests on an assumed delay inside AMD's controller, and the
+  board has not run. The table in [section 10](#10-memory-clocks-and-budget) shows that 385 ns changes little.
+- **Sharing the memory** with a CPU or a console.
+- **Sizes** in [section 12](#12-size-and-boards) are estimates by part, not synthesis.
+- **The consoles** were read as RTL. Several were written from documents or other models rather than
+  measured hardware (their own documents say which), so section 3 describes our versions of them.
+
+## 17. Found in the consoles while reading
+
+By reading only, not simulated, and neither touches this engine:
+
+- **TurboGrafx-16, `tg16_vdc_render.sv`:** its header says a 17th cell on a line sets `o_overflow`.
+  Once exactly 16 cells are kept, `r_ev_stop` ends the search, so the flag is set only when a sprite
+  two cells wide arrives with 15 kept. No bench checks the flag.
+- **Master System, `sms_vdp_render.sv`:** the sprite slots change at the end of the first clock of a
+  new line, the clock that already asks for slot 2's first pattern byte. So slot 2 gets that byte for the old
+  line's sprite on the first of the two VGA lines, and the right one on the second.
