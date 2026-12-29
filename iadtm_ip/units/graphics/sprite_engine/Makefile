@@ -6,12 +6,56 @@ IADTM_IP_DIRECTORY      := $(abspath $(THIS_MAKEFILE_DIRECTORY)/../../..)
 IP_NAME    := graphics
 UNIT_NAME  := sprite_engine
 TOP_NAME   := sprite_engine
+# No bench here uses UVM
+VERILATOR_USE_UVM := 0
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk)
-TOPS              := $(TOP_NAME)
+# sprite_engine_tb is the earlier design's placeholder and tests nothing. The reference
+# model's bench is what there is to run until step 2 of doc/SPRITE_ENGINE_SPEC.md.
+TOPS              := sprite_engine_model
 VERILOG_INCLUDE   := $(sort $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(sort $(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES := $(sort $(ALL_VERILOG_HVL_FILES))
+C_INCLUDE         := $(sort $(ALL_C_INCLUDE))
+C_FILES           := $(sort $(ALL_C_FILES))
+
+#----------------------------------------------------------------------------------------
+# The reference model by itself, without a simulator. Its output is in build/.
+#   make model          build/sprite_engine_model
+#   make model_test     its hand cases
+#   make pictures       draws every scene of hvl/scenes to build/<scene>.bmp
+#   make scene_check    each scene, drawn over DPI in Verilator and from its packed hex
+#                       files, has the CRC that the program printed
+#----------------------------------------------------------------------------------------
+MODEL_DIR   := $(SPRITE_ENGINE_HVL_DIRECTORY)/c_model
+MODEL       := build/sprite_engine_model
+MODEL_FILES := $(addprefix $(MODEL_DIR)/sprite_engine_,model.cpp scene.cpp cases.cpp main.cpp)
+SCENES      := $(sort $(basename $(notdir $(wildcard hvl/scenes/*.txt))))
+$(MODEL): $(MODEL_FILES) $(wildcard $(MODEL_DIR)/*.h)
+	mkdir -p build
+	$(CXX) -std=c++14 -O2 -Wall -Wextra -pedantic -o $@ $(MODEL_FILES)
+build/art/.done: scripts/sprite_engine_art.py
+	python3 scripts/sprite_engine_art.py build/art
+	touch $@
+model: $(MODEL)
+model_test: $(MODEL)
+	./$(MODEL) test
+pictures: $(MODEL) build/art/.done
+	@for s in $(SCENES); do ./$(MODEL) draw hvl/scenes/$$s.txt build/$$s.bmp || exit 1; done
+scene_check: $(MODEL) build/art/.done .verilator.compile.timestamp
+	@for s in $(SCENES); do \
+		crc=$$(./$(MODEL) draw hvl/scenes/$$s.txt build/$$s.bmp | sed 's/.*crc //'); \
+		./$(MODEL) pack hvl/scenes/$$s.txt build/$$s || exit 1; \
+		if ! ./$(MODEL) run build/$$s build/packed.bmp | grep -q "crc $$crc"; then \
+			echo "FAIL $$s: packed, it gives another picture"; exit 1; \
+		fi; \
+		./obj_dir_sprite_engine_model/Vsprite_engine_model_tb \
+			+SCENE=hvl/scenes/$$s.txt +CRC=$$crc > build/$$s.log; \
+		if ! grep -q '^PASS' build/$$s.log; then cat build/$$s.log; exit 1; fi; \
+		grep 'over DPI' build/$$s.log; \
+	done; \
+	echo "PASS: $(words $(SCENES)) scenes, the same over DPI and packed"
+
 clean:
 	-rm -rf obj_dir_*
 	-rm -f $(TOP_NAME)_tb
@@ -26,4 +70,4 @@ clean:
 verilator_all: .verilator.simulate.timestamp
 xilinx_all:   .xilinx.simulate.timestamp
 questa_all:   .questa.simulate.timestamp
-.PHONY: clean verilator_all xilinx_all questa_all
+.PHONY: clean verilator_all xilinx_all questa_all model model_test pictures scene_check

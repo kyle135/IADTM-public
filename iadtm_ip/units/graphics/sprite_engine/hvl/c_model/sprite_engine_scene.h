@@ -1,0 +1,45 @@
+// Copyright (c) 2026 It's All Digital to Me
+// SPDX-License-Identifier: CERN-OHL-P-2.0
+// Author: Kyle D. Gilsdorf
+//---------------------------------------------------------------------------------------
+// The scene tool: BMP pictures and a scene file in, textures, a palette and a sprite list
+// out, as the bytes and register writes the engine is given. The scene file's language is
+// described in sprite_engine_scene.cpp.
+//---------------------------------------------------------------------------------------
+#ifndef SPRITE_ENGINE_SCENE_H
+#define SPRITE_ENGINE_SCENE_H
+
+#include "sprite_engine_model.h"
+
+namespace sprite_engine {
+
+struct Bmp {                                    // {A, R, G, B} a dot, top row first
+    int w, h;
+    std::vector<uint32_t> dots;
+    Bmp() : w(0), h(0) {}
+};
+
+// These throw std::runtime_error with a sentence that says what is wrong
+Bmp read_bmp(const std::string& path);
+void write_bmp(const std::string& path, int w, int h, const std::vector<uint32_t>& dots);
+
+// Memory and registers as software would leave them before the first frame
+struct Image {
+    std::map<uint32_t, uint8_t> mem;
+    std::vector<std::pair<uint32_t, uint32_t> > regs;       // address, data; in order
+    // An incoming background, for an engine with BG_IN
+    Bmp back;
+    int back_pri;
+    Image() : back_pri(0) {}
+
+    void apply(Model& m) const;
+    // <prefix>_mem.hex for $readmemh, 64-bit words with their addresses / 8; <prefix>_reg.hex,
+    // an address and its data in each 64-bit word. The incoming background is not in them.
+    void save(const std::string& prefix) const;
+    static Image load(const std::string& prefix);
+};
+
+Image read_scene(const std::string& path);
+
+}  // namespace sprite_engine
+#endif

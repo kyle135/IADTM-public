@@ -1,0 +1,93 @@
+// Copyright (c) 2026 It's All Digital to Me
+// SPDX-License-Identifier: CERN-OHL-P-2.0
+// Author: Kyle D. Gilsdorf
+//---------------------------------------------------------------------------------------
+// The reference model's DPI front end; sprite_engine_model_pkg.sv imports it. Only integers,
+// strings and one pointer cross over, so no simulator's own header is needed.
+//---------------------------------------------------------------------------------------
+#include <cstdio>
+#include <exception>
+
+#include "sprite_engine_cases.h"
+#include "sprite_engine_scene.h"
+
+using namespace sprite_engine;
+
+static Model& model(void* h) { return *static_cast<Model*>(h); }
+
+extern "C" {
+
+void* sprite_engine_new(int max_sprites, int line_sprites, int line_width, int cache_kb, int bg_in) {
+    Params p;
+    p.max_sprites = max_sprites;
+    p.line_sprites = line_sprites;
+    p.line_width = line_width;
+    p.cache_kb = cache_kb;
+    p.bg_in = bg_in != 0;
+    return new Model(p);
+}
+void sprite_engine_free(void* h) { delete static_cast<Model*>(h); }
+void sprite_engine_reset(void* h) { model(h).reset(); }
+
+// Registers: 1 when the address is one of them, 0 for PSLVERR
+int sprite_engine_write(void* h, unsigned adr, unsigned data, unsigned strobes) {
+    return model(h).write(adr, data, strobes);
+}
+int sprite_engine_read(void* h, unsigned adr, unsigned* data) {
+    uint32_t d;
+    const bool ok = model(h).read(adr, d);
+    *data = d;
+    return ok;
+}
+int sprite_engine_irq(void* h) { return model(h).irq(); }
+
+// Memory
+void sprite_engine_poke(void* h, unsigned adr, unsigned data) { model(h).poke32(adr, data); }
+unsigned sprite_engine_peek(void* h, unsigned adr) { return model(h).peek32(adr); }
+void sprite_engine_bad_memory(void* h, unsigned adr, unsigned bytes) { model(h).bad_memory(adr, bytes); }
+
+// The raster
+void sprite_engine_frame_go(void* h, int descriptors) { model(h).frame_go(descriptors); }
+void sprite_engine_line_go(void* h, int line) { model(h).line_go(line); }
+void sprite_engine_cut(void* h, int line, int sprites, int dots) { model(h).cut(line, sprites, dots); }
+void sprite_engine_background(void* h, int x, int y, unsigned rgb, int pri) { model(h).background(x, y, rgb, pri); }
+int sprite_engine_width(void* h) { return model(h).width(); }
+int sprite_engine_height(void* h) { return model(h).height(); }
+
+// What came out; 0 past the end
+unsigned sprite_engine_shown(void* h, int x) {
+    const auto& v = model(h).shown();
+    return x >= 0 && size_t(x) < v.size() ? v[x] : 0;
+}
+unsigned sprite_engine_drawn(void* h, int x, int part) {
+    const auto& v = model(h).drawn();
+    if (x < 0 || size_t(x) >= v.size()) return 0;
+    const Dot& d = v[x];
+    if (part == 0) return unsigned(d.c[0] << 16 | d.c[1] << 8 | d.c[2]);
+    return unsigned(d.drawn) << 16 | unsigned(d.flags) << 12 | unsigned(d.pri) << 9 | unsigned(d.k);
+}
+unsigned sprite_engine_crc(void* h) { return model(h).crc(); }
+
+// The table and the line lists
+int sprite_engine_table_size(void* h) { return int(model(h).table().size()); }
+unsigned sprite_engine_table(void* h, int sprite, int word) {
+    const auto& t = model(h).table();
+    return sprite >= 0 && size_t(sprite) < t.size() && word >= 0 && word < WORDS ? t[sprite].w[word] : 0;
+}
+int sprite_engine_find(void* h, int line, int n) {
+    const std::vector<int> found = model(h).find(line);
+    return n < 0 ? int(found.size()) : size_t(n) < found.size() ? found[n] : -1;
+}
+
+// Files, and the hand cases
+int sprite_engine_scene(void* h, const char* path) {
+    try { read_scene(path).apply(model(h)); return 1; }
+    catch (const std::exception& e) { printf("%s\n", e.what()); return 0; }
+}
+int sprite_engine_picture(void* h, const char* path) {
+    try { write_bmp(path, model(h).width(), model(h).height(), model(h).picture()); return 1; }
+    catch (const std::exception& e) { printf("%s\n", e.what()); return 0; }
+}
+int sprite_engine_cases(int* checks) { return run_cases(*checks); }
+
+}

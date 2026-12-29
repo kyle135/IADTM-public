@@ -1,0 +1,53 @@
+# Turned and slanted sprites, sharp above and smooth below
+screen 640 480
+backdrop 24304A
+text sharp  FFFFFF "sharp"
+text smooth FFFFFF "smooth"
+text deg0   A8B8D8 "0"
+text deg15  A8B8D8 "15"
+text deg30  A8B8D8 "30"
+text deg45  A8B8D8 "45"
+text deg90  A8B8D8 "90"
+text deg200 A8B8D8 "200 degrees"
+text slant  A8B8D8 "slanted"
+picture gear  ../../build/art/gear.bmp argb8888 blocks
+picture robot ../../build/art/robot.bmp idx4 blocks
+sprite sharp  8 6 scale 2
+sprite smooth 8 246 scale 2
+sprite deg0   60 122 middle
+sprite deg15  160 122 middle
+sprite deg30  265 122 middle
+sprite deg45  370 122 middle
+sprite deg90  475 122 middle
+sprite deg200 580 122 middle
+
+# The upper half and the lower one hold the same sprites
+sprite gear 60 72 middle scale 1.25
+sprite gear 160 72 middle scale 1.25 turn 15
+sprite gear 265 72 middle scale 1.25 turn 30
+sprite gear 370 72 middle scale 1.25 turn 45
+sprite gear 475 72 middle scale 1.25 turn 90
+sprite gear 580 72 middle scale 1.25 turn 200
+sprite robot 60 180 middle scale 4
+sprite robot 160 180 middle scale 4 turn 15
+sprite robot 265 180 middle scale 3 turn 30
+sprite robot 370 180 middle scale 3 turn 45
+sprite robot 475 180 middle scale 4 turn 90
+sprite robot 580 180 middle scale 3 4 slant 0.4
+sprite slant 580 232 middle
+
+origin 0 240
+sprite gear 60 72 middle scale 1.25 smooth
+sprite gear 160 72 middle scale 1.25 turn 15 smooth
+sprite gear 265 72 middle scale 1.25 turn 30 smooth
+sprite gear 370 72 middle scale 1.25 turn 45 smooth
+sprite gear 475 72 middle scale 1.25 turn 90 smooth
+sprite gear 580 72 middle scale 1.25 turn 200 smooth
+sprite robot 60 180 middle scale 4 smooth
+sprite robot 160 180 middle scale 4 turn 15 smooth
+sprite robot 265 180 middle scale 3 turn 30 smooth
+sprite robot 370 180 middle scale 3 turn 45 smooth
+sprite robot 475 180 middle scale 4 turn 90 smooth
+sprite robot 580 180 middle scale 3 4 slant 0.4 smooth
+origin 0 0
+solid 0 240 640 1 color 4A5A80

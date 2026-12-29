@@ -3,15 +3,41 @@
 Real-time sprite rendering and scaling engine for FPGA, targeting vga display output over a Wishbone bus.
 
 **Maturity:** **Stub**. The document describes the intended architecture; there is no
-RTL yet (`hdl/sprite_engine.sv` declares ports only), and the bench drives a placeholder
-Wishbone slave. The regression skips the unit (`iadtm_ip/tools/regression_targets.txt`)
-until the RTL exists (`FEAT-057`); the open author decisions it needs first are under
-[Open Issues Requiring Author Action](#open-issues-requiring-author-action).
+RTL yet (`hdl/sprite_engine.sv` declares ports only; `FEAT-057`), and `hvl/sprite_engine_tb.sv` drives a
+placeholder Wishbone slave. The regression runs the reference model's bench only.
 
 **New design:** [`doc/SPRITE_ENGINE_SPEC.md`](doc/SPRITE_ENGINE_SPEC.md) (2026-12-29) specifies a
 new engine from the sprite hardware of the repository's consoles and answers those decisions. The author
-chose its line buffer with smooth scaling in hardware the same day. Until there is RTL for it, the rest
-of this README describes the earlier design.
+chose its line buffer with smooth scaling in hardware the same day. Its [reference model](#reference-model)
+is written. Until there is RTL for it, the rest of this README describes the earlier design.
+
+## Reference model
+
+A C++ model of the new design, written from the specification: registers and memory in, dots out. It runs
+by itself or from a SystemVerilog bench, and both draw with the same code.
+
+```sh
+make model_test      # the hand cases, 273 checks; needs only a C++14 compiler
+make pictures        # draws hvl/scenes/*.txt to build/*.bmp (python3 makes the art first)
+make verilator_all   # the DPI bench: 78 checks in SystemVerilog, then the hand cases again
+make scene_check     # every scene over DPI, and packed for $readmemh, against the program's CRC
+
+build/sprite_engine_model draw hvl/scenes/7_scene.txt out.bmp   # one scene
+build/sprite_engine_model list hvl/scenes/7_scene.txt           # the sprites the engine would load
+build/sprite_engine_model pack hvl/scenes/7_scene.txt out       # out_mem.hex and out_reg.hex
+```
+
+| File | Is |
+| --- | --- |
+| [`hvl/c_model/sprite_engine_model.cpp`](hvl/c_model/sprite_engine_model.cpp) | The model |
+| [`hvl/c_model/sprite_engine_cases.cpp`](hvl/c_model/sprite_engine_cases.cpp) | Its hand cases |
+| [`hvl/c_model/sprite_engine_scene.cpp`](hvl/c_model/sprite_engine_scene.cpp) | The scene tool: BMP pictures and a scene file into textures, a palette and a list. The language is described at its top |
+| [`hvl/c_model/sprite_engine_main.cpp`](hvl/c_model/sprite_engine_main.cpp) | The program |
+| [`hvl/c_model/sprite_engine_dpi.cpp`](hvl/c_model/sprite_engine_dpi.cpp), [`hvl/sprite_engine_model_pkg.sv`](hvl/sprite_engine_model_pkg.sv) | The DPI side; the package says how an RTL bench uses it |
+| [`hvl/sprite_engine_model_tb.sv`](hvl/sprite_engine_model_tb.sv) | A bench that proves the DPI side. No RTL is in it |
+| [`scripts/sprite_engine_art.py`](scripts/sprite_engine_art.py) | Draws the art that the scenes use |
+
+Run with g++ 13.3 and Verilator 5.020 (2026-12-29); not yet with Verilator 5.052, Questa or xsim.
 
 > Items marked **`[PLACEHOLDER]`** require verification or completion.
 

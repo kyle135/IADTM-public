@@ -1,0 +1,30 @@
+# Sprites cut by the screen's edges and by windows
+screen 640 480
+backdrop 24304A
+window 0 60 80 219 239
+window 1 380 100 519 219
+window 2 40 330 599 389
+text a A8B8D8 "inside a window"
+text b A8B8D8 "outside a window"
+text c A8B8D8 "one texture repeated and turned, through a window"
+picture gear  ../../build/art/gear.bmp argb8888 blocks
+picture ball  ../../build/art/ball.bmp argb8888 blocks
+picture robot ../../build/art/robot.bmp idx4 blocks
+picture card  ../../build/art/card.bmp idx4 blocks
+sprite a 140 66 middle
+sprite b 450 160 middle
+sprite c 320 318 middle
+# the four sides and the corners
+sprite ball 0 0 middle scale 1.5 smooth
+sprite ball 640 0 middle scale 1.5 smooth
+sprite ball 0 480 middle scale 1.5 smooth
+sprite ball 640 480 middle scale 1.5 smooth
+sprite robot 320 0 middle scale 4
+sprite robot 320 480 middle scale 4
+sprite robot 0 260 middle scale 4
+sprite robot 640 260 middle scale 4
+# windows
+sprite gear 140 160 middle scale 3.4 turn 20 smooth window 0
+solid 60 80 160 160 color 101828
+sprite gear 450 160 middle scale 3.4 turn 20 smooth outside 1
+sprite card 40 330 box 560 60 scale 1.5 turn 30 from 5 9 smooth wrap window 2

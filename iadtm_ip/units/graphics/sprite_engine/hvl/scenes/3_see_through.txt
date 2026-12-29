@@ -1,0 +1,54 @@
+# Every way of blending over the same bands
+screen 640 480
+text t1 FFFFFF "opaque"
+text t2 FFFFFF "3/4"
+text t3 FFFFFF "half"
+text t4 FFFFFF "1/4"
+text t5 FFFFFF "added"
+text t6 FFFFFF "added 1/4"
+text t7 FFFFFF "light: three glows added"
+text t8 FFFFFF "tints of one ball"
+text t9 FFFFFF "half over half"
+text t10 FFFFFF "mesh"
+picture ball    ../../build/art/ball.bmp argb8888 blocks
+picture red     ../../build/art/ball_red.bmp argb8888 blocks
+picture glow    ../../build/art/light.bmp argb8888 blocks
+picture stripes ../../build/art/stripes.bmp idx4
+sprite t1 55 116 middle
+sprite t2 160 116 middle
+sprite t3 265 116 middle
+sprite t4 370 116 middle
+sprite t5 475 116 middle
+sprite t6 580 116 middle
+solid 0 110 640 12 color 000000 alpha 11
+sprite ball 55 56 middle scale 1.5 smooth
+sprite ball 160 56 middle scale 1.5 smooth alpha 12
+sprite ball 265 56 middle scale 1.5 smooth alpha 8
+sprite ball 370 56 middle scale 1.5 smooth alpha 4
+sprite ball 475 56 middle scale 1.5 smooth add
+sprite ball 580 56 middle scale 1.5 smooth add alpha 4
+
+sprite t7 150 312 middle
+sprite t9 400 312 middle
+sprite t10 560 312 middle
+solid 0 306 640 12 color 000000 alpha 11
+sprite glow 110 190 middle scale 2.6 smooth add tint 800000
+sprite glow 190 190 middle scale 2.6 smooth add tint 008000
+sprite glow 150 245 middle scale 2.6 smooth add tint 000080
+solid 20 128 260 172 color 000000
+
+sprite ball 365 215 middle scale 2 smooth alpha 8
+sprite red  435 215 middle scale 2 smooth alpha 8
+sprite red  560 215 middle scale 2 mesh
+
+sprite t8 320 470 middle
+solid 0 464 640 12 color 000000 alpha 11
+sprite ball 55 390 middle scale 1.5 smooth
+sprite ball 160 390 middle scale 1.5 smooth tint 404040
+sprite ball 265 390 middle scale 1.5 smooth tint FFFFFF
+sprite ball 370 390 middle scale 1.5 smooth tint FF8040
+sprite ball 475 390 middle scale 1.5 smooth tint 80FF20
+sprite ball 580 390 middle scale 1.5 smooth tint 000000
+sprite stripes 0 0 box 640 128 wrap
+sprite stripes 0 128 box 640 192 wrap
+sprite stripes 0 320 box 640 160 wrap

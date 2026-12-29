@@ -1,0 +1,39 @@
+# Shadows: a sprite in black at half, slanted onto the ground; soft ones; one through the palette
+screen 640 480
+backdrop 9CC8E8
+text a 203050 "the sprite again, black and half see-through"
+text b 203050 "a soft round shadow"
+text c 203050 "a shadow colour in the palette, like the Mega Drive's"
+text d FFFFFF "a fade of everything beneath, by one sprite"
+picture robot ../../build/art/robot.bmp idx4 blocks
+picture same  ../../build/art/robot.bmp idx4 blocks entry 247890 8 entry 1A1C2C 16
+picture glow  ../../build/art/glow.bmp argb8888 blocks
+picture ball  ../../build/art/ball_red.bmp argb8888 blocks
+picture tile  ../../build/art/tile.bmp idx8 blocks
+sprite a 150 14 middle
+sprite b 480 14 middle
+sprite c 170 260 middle
+sprite d 500 260 middle
+# upper left
+sprite robot 60 110 middle scale 5 smooth
+sprite robot 89 150 middle scale 5 1.6 slant 1.5 smooth tint 000000 alpha 8
+sprite robot 240 110 middle scale 5
+sprite robot 269 150 middle scale 5 1.6 slant 1.5 tint 000000 alpha 8
+# upper right
+sprite ball 480 100 middle scale 1.5 smooth
+sprite glow 480 168 middle scale 3 0.7 smooth tint 000000 alpha 14
+sprite ball 590 70 middle scale 1 smooth
+sprite glow 590 168 middle scale 1.8 0.4 smooth tint 000000 alpha 8
+# lower left: the darker body colour is an entry that is black at half
+sprite same 90 360 middle scale 8
+sprite robot 260 360 middle scale 4
+# lower right
+solid 440 280 40 190 color 000000 alpha 4
+solid 480 280 40 190 color 000000 alpha 8
+solid 520 280 40 190 color 000000 alpha 12
+solid 560 280 40 190 color 000000 alpha 16
+sprite robot 420 370 middle scale 4 smooth
+sprite robot 500 370 middle scale 4 smooth
+sprite robot 580 370 middle scale 4 smooth
+solid 0 124 640 116 color 78B060
+sprite tile 0 430 box 640 50 scale 3.2 wrap

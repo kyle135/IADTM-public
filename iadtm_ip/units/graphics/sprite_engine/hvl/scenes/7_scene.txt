@@ -1,0 +1,45 @@
+# A whole picture: a 320 x 240 background at double size, and the engine's effects in use
+screen 640 480
+text title FFFFFF "it's all digital to me"
+text sub   FFE0A0 "sprite engine model"
+picture hills ../../build/art/hills.bmp argb8888 blocks
+picture robot ../../build/art/robot.bmp idx4 blocks
+picture blink ../../build/art/robot_blink.bmp idx4 blocks
+picture gear  ../../build/art/gear.bmp argb8888 blocks
+picture tile  ../../build/art/tile.bmp idx8 blocks
+picture cloud ../../build/art/cloud.bmp argb8888 blocks
+picture glow  ../../build/art/glow.bmp argb8888 blocks
+picture light ../../build/art/light.bmp argb8888 blocks
+picture ball  ../../build/art/ball.bmp argb8888 blocks
+picture burst ../../build/art/burst.bmp argb8888 blocks frames 4
+sprite title 320 26 middle scale 3 smooth
+sprite title 323 29 middle scale 3 smooth tint 000000 alpha 10
+sprite sub 320 52 middle scale 2 smooth
+# the robots and their shadows
+sprite robot 120 374 middle scale 4 smooth
+sprite blink 220 386 middle scale 3 smooth
+sprite robot 540 356 middle scale 5.5 smooth hflip
+sprite glow 120 422 middle scale 2 0.25 smooth tint 000000
+sprite glow 220 422 middle scale 1.5 0.25 smooth tint 000000
+sprite glow 540 422 middle scale 2.6 0.3 smooth tint 000000
+# what one of them throws
+sprite light 420 300 middle scale 3 smooth add tint 804020
+sprite burst 420 300 middle scale 1.6 smooth hold 0
+sprite ball 330 250 middle scale 0.5 smooth
+sprite ball 312 262 middle scale 0.5 smooth alpha 8
+sprite ball 296 276 middle scale 0.5 smooth alpha 4
+sprite ball 282 292 middle scale 0.5 smooth alpha 2
+# gears that turn
+sprite gear 60 120 middle scale 1.6 turn 10 smooth
+sprite gear 134 165 middle scale 1.1 turn 31 smooth
+sprite gear 588 150 middle scale 1.3 turn 5 smooth
+# lamps
+sprite light 120 328 middle scale 1.1 smooth add tint 806020
+sprite light 540 293 middle scale 1.5 smooth add tint 806020
+# clouds in front of the sun
+sprite cloud 250 110 middle scale 1.7 smooth alpha 11
+sprite cloud 470 214 middle scale 1.4 smooth alpha 9 tint 807060
+sprite cloud 400 90 middle scale 1.1 smooth alpha 7 hflip
+# the ground, one repeated tile, and the evening behind it all
+sprite tile 0 416 box 640 64 scale 4 wrap
+sprite hills 0 0 scale 2 smooth edge

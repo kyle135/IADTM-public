@@ -20,4 +20,16 @@ ALL_VERILOG_HDL_FILES += \
 #----------------------------------------------------------------------------------------
 # Specify Verilog HVL Files
 ALL_VERILOG_HVL_FILES += \
-	$(SPRITE_ENGINE_HVL_DIRECTORY)/sprite_engine_tb.sv
+	$(SPRITE_ENGINE_HVL_DIRECTORY)/sprite_engine_tb.sv \
+	$(SPRITE_ENGINE_HVL_DIRECTORY)/sprite_engine_model_pkg.sv \
+	$(SPRITE_ENGINE_HVL_DIRECTORY)/sprite_engine_model_tb.sv
+#----------------------------------------------------------------------------------------
+# Specific C-Model (DPI) Includes
+ALL_C_INCLUDE += $(SPRITE_ENGINE_HVL_DIRECTORY)/c_model
+#----------------------------------------------------------------------------------------
+# Specify all C-Model (DPI) files
+ALL_C_FILES += \
+	$(SPRITE_ENGINE_HVL_DIRECTORY)/c_model/sprite_engine_model.cpp \
+	$(SPRITE_ENGINE_HVL_DIRECTORY)/c_model/sprite_engine_scene.cpp \
+	$(SPRITE_ENGINE_HVL_DIRECTORY)/c_model/sprite_engine_cases.cpp \
+	$(SPRITE_ENGINE_HVL_DIRECTORY)/c_model/sprite_engine_dpi.cpp

@@ -2,7 +2,8 @@
 
 `FEAT-057` ([GitHub #33](https://github.com/kyle135/IADTM-public/issues/33)). Author: Kyle D. Gilsdorf.
 **Status (2026-12-29): the line-buffer design with smooth scaling in hardware is confirmed (D1, D2);
-the other choices stand as proposed. There is no RTL.** See [section 2](#2-decisions).
+the other choices stand as proposed, and D11 is open. The [reference model](#14-verification) is written
+and passes its hand cases; there is no RTL.** See [section 2](#2-decisions).
 
 This specifies a sprite engine for our own designs. It takes its ideas from the sprite hardware of
 the nine consoles in this repository, read in their RTL at commit `fac8858`. It does not replace any
@@ -63,6 +64,7 @@ not changed. The others follow the proposal unless changed.
 | D8 | Texture layout | Rows or 32-byte blocks, chosen for each sprite | Rows are simple to draw into. In blocks, turning costs almost nothing ([section 10](#10-memory-clocks-and-budget)) |
 | D9 | Colour order | 24-bit colour is `{R, G, B}` in bits 23:0, so blue is in the lowest byte | The byte order the README has, with a fourth byte for alpha |
 | D10 | Coding | `i_clk`, synchronous `i_rst_n`; the stub's ports go | [`CODING_STANDARDS.md`](../../../../doc/CODING_STANDARDS.md); the stub's 8-bit X cannot cross the screen |
+| D11 | Steps of a texel's alpha | **Open: 16, as specified, or 256 for `ARGB8888`** | The model's pictures show rings where 16 steps are spread over a large soft shadow (`8_alpha_steps`); a trial of the model with 256 had none. It would widen the filter: up to about 12 more DSPs (*estimate*). Lights don't need it: drawn dark to light with `ADD`, they have 256 steps already |
 
 ## 3. What the consoles teach
 
@@ -197,18 +199,18 @@ chip: skips, jumps, origins and animation are settled there, and drawing never s
 | Bits | Name | Meaning |
 | --- | --- | --- |
 | 1:0 | `TYPE` | 0 sprite, 1 origin: `XY` is added to the sprites after it, 2 end of the list, 3 not allowed |
-| 2 | `SKIP` | Not drawn; its jump still counts |
-| 4:3 | `JUMP` | Next: 0 the next 64 bytes, 1 `LINK`, 2 call `LINK`, 3 return (one level, as the VDP1) |
+| 2 | `SKIP` | Not drawn, and an origin isn't taken; its jump still counts |
+| 4:3 | `JUMP` | Next: 0 the next 64 bytes, 1 `LINK`, 2 call `LINK`, 3 return (one level, as our VDP1: a call inside a call replaces the return address, a return outside one goes on to the next 64 bytes) |
 | 5, 6 | `HFLIP`, `VFLIP` | Mirror the texture |
 | 7 | `AFFINE` | 1: words 8 to 13 count. 0: they are ignored, and the texture is shown one texel a dot (`A` = `D` = 1, `B` = `C` = 0, `U0` = `V0` = 0.5) |
-| 10:8 | `FORMAT` | 0 `IDX4`, 1 `IDX8`, 2 `ARGB1555`, 3 `ARGB8888`, 4 `SOLID` (white, no texture; `TINT` 80h is full white) |
+| 10:8 | `FORMAT` | 0 `IDX4`, 1 `IDX8`, 2 `ARGB1555`, 3 `ARGB8888`, 4 `SOLID` (white, no texture; `TINT` 80h is full white). `TEX_SIZE` still counts, so a `SOLID` sprite can be turned |
 | 11 | `BLOCK` | The texture is stored in blocks |
-| 12 | `WRAP` | The texture repeats; its sizes must be powers of two |
-| 13 | `KEY_OFF` | Colour 0 of a palette bank is drawn, not clear |
+| 12 | `WRAP` | The texture repeats; its sizes must be powers of two (the texel's place is ANDed with the size less one) |
+| 13 | `KEY_OFF` | Index 0 is drawn, not clear |
 | 14 | `ADD` | Added to what is beneath, instead of covering it |
 | 15 | `MESH` | Only dots with x + y even |
 | 18:16 | `PRI` | Priority against the incoming background |
-| 21:19 | `COLL` | 0 none, 1 to 4 collision group |
+| 21:19 | `COLL` | 1 to 4 collision group, otherwise none |
 | 23:22 | `WIN` | Clip window 0 to 3 |
 | 24 | `WIN_EN` | Use it |
 | 25 | `WIN_OUT` | Draw outside it instead of inside |
@@ -218,6 +220,10 @@ chip: skips, jumps, origins and animation are settled there, and drawing never s
 
 **An origin replaces the one before**, and starts at (0, 0) for each list. A call to a list of parts
 after an origin draws the same object in many places. Sums past 16 bits stop at the largest value.
+
+**Bits that don't count** are ignored, not checked: the low ones of an address or a row length, and bits
+31:22 of `A` to `D`. An `ALPHA` above 16 counts as 16, and more than 4 in `ANIM`'s 10:8 as 4. The
+animation frame is `FRAME` shifted down by bits 3:0, modulo the number of frames.
 
 **Textures.** Texel 0 is in the lowest bits of its byte or word. A block is 32 bytes, one cache line,
 and holds 8 x 8 texels of 4 bits, 8 x 4 of 8, 4 x 4 of 16 or 4 x 2 of 32, row by row.
@@ -266,7 +272,7 @@ of Mode 7 it would be 20%, and up to two texels.
 
 | Format | Colour | Alpha |
 | --- | --- | --- |
-| `IDX4`, `IDX8` | Palette entry: bank x 16 + index (modulo 1,024) | The entry's own; index 0 is clear unless `KEY_OFF` |
+| `IDX4`, `IDX8` | Palette entry: bank x 16 + index (modulo 1,024) | The entry's own; index 0 is clear unless `KEY_OFF` (with `IDX8` only 0, not 16, 32 and so on) |
 | `ARGB1555` | 5 bits a channel, widened by repeating the top 3 | Bit 15: 0 clear, 1 opaque |
 | `ARGB8888` | 8 bits a channel, not multiplied by alpha | (A8 + 8) >> 4 |
 | `SOLID` | White | 16 |
@@ -317,45 +323,51 @@ a trial with five was up to 9 steps away with two layers.
 **Priority.** Between sprites only the list's order counts. A line-buffer dot also keeps the `PRI` of
 the first sprite drawn there. At the mixer the sprites show if that is at least the background dot's
 priority; otherwise the background dot does. A sprite with another `PRI` beneath a see-through dot is
-not drawn at that dot, since the background would belong between the two. When the backgrounds are
+not drawn at that dot, since the background would belong between the two. A sprite with `ALPHA` 0 shows
+nothing and takes no part in this. When the backgrounds are
 sprites themselves, all have one `PRI` and none of this matters.
 
 **Collision.** Each dot has four flags, one a group. A drawn dot of group g is noted with every group
 already flagged there, its own included, and then sets its own flag. Dots hidden behind others count,
-as on the Mega Drive. With `SMOOTH` only the nearest texel decides whether a dot counts, so soft edges
+as on the Mega Drive, and so do those that priority or `ALPHA` 0 keeps from being seen: a sprite with
+`ALPHA` 0 is an invisible box to collide with. With `SMOOTH` only the nearest texel decides whether a dot counts, so soft edges
 don't change a collision. The ten possible pairs are in `COLLISION` for the last whole frame.
 
 ## 8. Registers
 
-On APB, 32 bits, zero wait states. The first eight words are `apb_register_bank`'s own.
+On APB, 32 bits, zero wait states. The first eight words are `apb_register_bank`'s own. Words not in the
+table up to 0x70 read 0, and past it an access is answered with `PSLVERR`. After reset `SCREEN` is
+640 x 480 and the other registers are 0.
 
 | Offset | Name | Access | Bits |
 | --- | --- | --- | --- |
-| 0x00 | `ID` | RO | Unit and version |
-| 0x04 | `CAP` | RO | `MAX_SPRITES`, `LINE_SPRITES`, `LINE_WIDTH`, cache size |
+| 0x00 | `ID` | RO | 0x53450001: "SE", version 1 |
+| 0x04 | `CAP` | RO | 31:24 `CACHE_KB`, 23:16 `MAX_SPRITES` / 8, 15:8 `LINE_SPRITES` / 8, 7:0 `LINE_WIDTH` / 8 |
 | 0x08 | `IRQ_STATUS` | W1C | Below |
 | 0x0C | `IRQ_ENABLE` | RW | |
 | 0x10 | `IRQ_RAW` | RO | |
-| 0x20 | `CTRL` | RW | 0 enable, 1 show each line twice |
+| 0x20 | `CTRL` | RW | 0 enable, 1 show each line twice. Not enabled, no list is loaded and only the background is shown |
 | 0x24 | `LIST_ADR` | RW | 31:6 first descriptor |
 | 0x28 | `SCREEN` | RW | 25:16 height - 1, 9:0 width - 1 |
 | 0x2C | `BACKDROP` | RW | 23:0 colour where nothing is drawn and no background comes in |
 | 0x30 | `LINE_IRQ` | RW | 9:0 line that raises `LINE` |
 | 0x34 | `COLLISION` | RO | 9:0 pairs 11, 12, 13, 14, 22, 23, 24, 33, 34, 44, bit 0 first |
-| 0x38 | `FRAME` | RO | Frames since reset; drives the animation |
+| 0x38 | `FRAME` | RO | Frames since reset, enabled or not; drives the animation. Counts at `i_frame_go`, before the list is loaded, so the first list has 1 |
 | 0x40-0x5C | `WINn_MIN`, `WINn_MAX` | RW | Four windows, two words each: 25:16 Y, 9:0 X, both ends included |
-| 0x60 | `STAT_LIST` | RO | 31:16 most sprites on a line, 15:0 sprites loaded; last frame |
+| 0x60 | `STAT_LIST` | RO | 31:16 most sprites kept for a line, 15:0 sprites loaded; last frame |
 | 0x64 | `STAT_LINE` | RO | 31:16 the busiest line, 15:0 its clocks; last frame |
 | 0x68 | `STAT_LOST` | RO | 31:16 lines with too many sprites, 15:0 lines not finished; last frame |
 | 0x6C | `PAL_ADR` | RW | 9:0 palette entry for the next write |
 | 0x70 | `PAL_DAT` | WO | Writes the entry and goes on to the next |
 
-Interrupts: 0 `LIST` the list is loaded and its memory is free, 1 `LINE`, 2 `FRAME` the last line has
-been drawn, 3 `OVER` too many sprites on a line, 4 `LATE` a line was not finished, 5 `COLL`,
-6 `LIST_ERR`, 7 `BUS_ERR`.
+Interrupts: 0 `LIST` loading has ended, with or without an error, and the list's memory is free,
+1 `LINE` the line of `LINE_IRQ` begins to be shown, 2 `FRAME` the last line has been drawn, 3 `OVER` too
+many sprites on a line, 4 `LATE` a line was not finished, 5 `COLL` with `FRAME`, when `COLLISION` isn't 0,
+6 `LIST_ERR`, 7 `BUS_ERR`. `COLLISION` and the `STAT` registers change with `FRAME`.
 
 **When a write counts.** `CTRL`, `LIST_ADR` and `SCREEN` at the start of vertical blank. Windows and
-`BACKDROP` at the start of each line drawn, so a `LINE` interrupt can change them part-way down.
+`BACKDROP` at the start of each line drawn, so a `LINE` interrupt can change them part-way down: when
+line n begins to be shown, n + 1 is being drawn, so a change counts from line n + 2.
 The palette at once: write it in vertical blank, or use a bank that isn't on screen.
 
 **A frame from software's side:** build a list in spare memory, write `LIST_ADR`, wait for `LIST`,
@@ -369,7 +381,7 @@ animation goes on by itself.
 | Clock, reset | `i_clk`, `i_rst_n` | One clock for everything here |
 | Registers | APB4 slave, 12-bit address | `apb_register_bank`'s ports; `o_irq` |
 | Memory | AXI read master, 64 bits, 32-bit address | `AR` and `R` only. Aligned INCR bursts of 4 beats (textures) and 8 (list), one ID, up to 8 on their way. Fits AXI3 and AXI4 |
-| Raster | `i_frame_go`, `i_line_go`, `i_line` (signed) | From the video timing, brought into `i_clk`. `i_frame_go`: the picture has ended. `i_line_go`: show line `i_line`, draw the next, find the one after. It starts at line -2. With `CTRL` bit 1 a line's dots are sent twice |
+| Raster | `i_frame_go`, `i_line_go`, `i_line` (signed) | From the video timing, brought into `i_clk`. `i_frame_go`: the picture has ended. `i_line_go`: show line `i_line`, draw the next, find the one after. It starts at line -2. With `CTRL` bit 1 a line's dots are sent twice; the display holds each dot for two pixel clocks |
 | Background | `i_bg_valid`, `o_bg_ready`, `i_bg_rgb`, `i_bg_pri` | Only with parameter `BG_IN` = 1; otherwise `BACKDROP` |
 | Picture | `o_pix_valid`, `i_pix_ready`, `o_pix_rgb`, `o_pix_last` | A line's dots, taken at the display's pace. An asynchronous FIFO outside takes them to the pixel clock |
 
@@ -456,6 +468,8 @@ cost a clock each: at 45 degrees half the box.
 | A read is answered with an error | Its texels are clear, `BUS_ERR`; in the list, loading stops |
 | The display takes dots too slowly | The line that isn't shown yet is lost: the raster never waits |
 | Size 0 | Can't be written: sizes are stored less one |
+| `SCREEN` wider than `LINE_WIDTH` | The width is `LINE_WIDTH` |
+| A window that ends before it starts | Nothing is inside it |
 
 ## 12. Size and boards
 
@@ -511,8 +525,11 @@ and run on small pictures, it has three faults to correct first:
 As the newest gates here do it: a model written from this document, never from the RTL, and every dot
 compared.
 
-- **Reference model** `sprite_engine_ref.py`: list walk, dots, colour, blending, collision,
-  registers. Checked by hand cases first: every example in this document, each blend, each edge.
+- **Reference model**, in C++ as the author chose (2026-12-29), in [`hvl/c_model`](../hvl/c_model): list walk,
+  dots, colour, blending, collision, registers. One core with two front ends: a program that needs no
+  simulator, and [`sprite_engine_model_pkg.sv`](../hvl/sprite_engine_model_pkg.sv), which a SystemVerilog
+  bench calls over DPI. Checked by hand cases first: every example in this document, each blend, each edge.
+  How to run both is in the [unit README](../README.md#reference-model).
 - **Bench:** the RTL in Verilator 5.052 with an AXI memory that answers after 20 to 60 clocks at
   random, holds back at random, and is shared at times. Whole frames compared with the model.
 - **Scenes:** hand-made ones with a purpose (each format, flip, layout, window edge, box partly
@@ -532,7 +549,7 @@ Each step ends with its own bench passing, the earlier ones still passing, and t
 
 | Step | Adds | Closes when |
 | --- | --- | --- |
-| 1 | The reference model, its hand cases, and a tool that turns BMP pictures and a scene file into textures and a list | The hand cases pass, and the author has seen pictures from the model |
+| 1 | The reference model, its hand cases, and a tool that turns BMP pictures and a scene file into textures and a list | The hand cases pass (2026-12-29: 273 checks), and the author has seen pictures from the model |
 | 2 | Registers, list loader, find | Random lists give the model's table and line lists, with links, calls, skips, origins and all list errors |
 | 3 | Line buffers, show, `SOLID` sprites, opaque only | Frames of coloured boxes match: the first picture |
 | 4 | Textures: cache, AXI, all formats, rows and blocks, flips, palette | Upright sprites match at every memory speed, and the clocks agree with the budget |
@@ -548,6 +565,8 @@ VGA with the PS1's 4 x 4 pattern, and ending a line early once every dot is cove
 
 ## 16. Not checked
 
+- **The reference model** has run in Verilator 5.020 only, not yet in 5.052 or Questa. It has no clocks:
+  `STAT_LINE` reads 0, and which lines are late is told to it.
 - **100 MHz.** No RTL has been built. The cache, filter and compose stages are the likely slow paths.
 - **The Kintex-7's memory.** Its 300 ns rests on an assumed delay inside AMD's controller, and the
   board has not run. The table in [section 10](#10-memory-clocks-and-budget) shows that 385 ns changes little.

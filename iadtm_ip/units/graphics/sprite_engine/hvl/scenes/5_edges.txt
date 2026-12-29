@@ -1,0 +1,38 @@
+# EDGE: soft edges for objects, whole ones for tiles that meet
+screen 640 480
+backdrop E8E4D8
+text a 202030 "soft edge"
+text b 202030 "edge repeated"
+text c 202030 "sharp"
+text d 202030 "tiles that meet, smooth: soft edges let the back through"
+text e 202030 "the same tiles with the edge repeated"
+picture card ../../build/art/card.bmp idx4 blocks
+picture tile ../../build/art/tile.bmp idx8 blocks
+sprite a 110 14 middle scale 2
+sprite b 320 14 middle scale 2
+sprite c 530 14 middle scale 2
+sprite card 110 120 middle scale 4 turn 12 smooth
+sprite card 320 120 middle scale 4 turn 12 smooth edge
+sprite card 530 120 middle scale 4 turn 12
+sprite d 320 234 middle
+sprite e 320 354 middle
+part row
+sprite tile 0 0 scale 5.5 smooth
+sprite tile 88 0 scale 5.5 smooth
+sprite tile 176 0 scale 5.5 smooth
+sprite tile 264 0 scale 5.5 smooth
+sprite tile 352 0 scale 5.5 smooth
+sprite tile 440 0 scale 5.5 smooth
+end
+part row_edge
+sprite tile 0 0 scale 5.5 smooth edge
+sprite tile 88 0 scale 5.5 smooth edge
+sprite tile 176 0 scale 5.5 smooth edge
+sprite tile 264 0 scale 5.5 smooth edge
+sprite tile 352 0 scale 5.5 smooth edge
+sprite tile 440 0 scale 5.5 smooth edge
+end
+origin 56 244
+call row
+origin 56 364
+call row_edge

@@ -1,0 +1,42 @@
+# The same textures at the same sizes, nearest texel on the left and filtered on the right
+screen 640 480
+backdrop 24304A
+text left  FFFFFF "sharp"
+text right FFFFFF "smooth"
+text big   A8B8D8 "8 times"
+text half  A8B8D8 "3 times"
+text small A8B8D8 "half"
+text size1 A8B8D8 "size 1"
+text odd   A8B8D8 "1.4 times"
+picture robot ../../build/art/robot.bmp idx4 blocks
+picture card  ../../build/art/card.bmp idx4 blocks
+picture ball  ../../build/art/ball.bmp argb8888 blocks
+
+sprite left  160 16 middle scale 2
+sprite right 480 16 middle scale 2
+sprite big   320 130 middle
+sprite half  320 300 middle
+sprite odd   320 370 middle
+sprite size1 320 410 middle
+sprite small 320 446 middle
+
+sprite robot 160 130 middle scale 8
+sprite robot 480 130 middle scale 8 smooth
+sprite card  80 300 middle scale 3
+sprite card  400 300 middle scale 3 smooth
+sprite ball  220 300 middle scale 1.5
+sprite ball  540 300 middle scale 1.5 smooth
+sprite card  80 378 middle scale 1.4
+sprite card  400 378 middle scale 1.4 smooth
+sprite robot 220 376 middle scale 1.4
+sprite robot 540 376 middle scale 1.4 smooth
+sprite card  80 422 middle
+sprite card  400 422 middle smooth
+sprite robot 220 412 middle
+sprite robot 540 412 middle smooth
+sprite card  80 452 middle scale 0.5
+sprite card  400 452 middle scale 0.5 smooth
+sprite ball  220 452 middle scale 0.5
+sprite ball  540 452 middle scale 0.5 smooth
+# a line between the halves, behind the words
+solid 320 0 1 480 color 4A5A80
