@@ -1,9 +1,9 @@
 # Sprite engine: design specification
 
 `FEAT-057` ([GitHub #33](https://github.com/kyle135/IADTM-public/issues/33)). Author: Kyle D. Gilsdorf.
-**Status (2026-12-29): the line-buffer design with smooth scaling in hardware is confirmed (D1, D2);
-the other choices stand as proposed, and D11 is open. The [reference model](#14-verification) is written
-and passes its hand cases; there is no RTL.** See [section 2](#2-decisions).
+**Status (2026-12-29): the line-buffer design with smooth scaling in hardware is confirmed (D1, D2),
+and so are the levels of alpha (D11). The other choices stand as proposed. The [reference
+model](#14-verification) is written and passes its hand cases; there is no RTL.** See [section 2](#2-decisions).
 
 This specifies a sprite engine for our own designs. It takes its ideas from the sprite hardware of
 the nine consoles in this repository, read in their RTL at commit `fac8858`. It does not replace any
@@ -55,7 +55,7 @@ not changed. The others follow the proposal unless changed.
 | # | Decision | Proposed choice | Why |
 | --- | --- | --- | --- |
 | **D1** | **Line buffer or frame buffer** | **Confirmed: line buffer**, as in the NES to the Neo Geo, with the free scaling and command list of the PS1 and Saturn | Blending has to read what is already there. In a line buffer that is one clock on chip; our VDP1 does it in DDR and takes 5.8 clocks a dot instead of 1. The cost: no four-corner sprites, and a limit on dots per line |
-| **D2** | **Scaling: nearest texel or a filter** | **Confirmed: a filter in hardware**, the weighted mean of the four nearest texels, switched on for each sprite. The first proposal was nearest texel only | Enlarged and turned sprites look smooth, and shrinking to half size needs no copies. It costs few clocks ([section 10](#10-memory-clocks-and-budget)), about 15 DSPs and 3 block RAMs. No console here filters a sprite, so pixel art can stay sharp |
+| **D2** | **Scaling: nearest texel or a filter** | **Confirmed: a filter in hardware**, the weighted mean of the four nearest texels, switched on for each sprite. The first proposal was nearest texel only | Enlarged and turned sprites look smooth, and shrinking to half size needs no copies. It costs few clocks ([section 10](#10-memory-clocks-and-budget)), 15 to 27 DSPs (*estimate*) and 3 block RAMs. No console here filters a sprite, so pixel art can stay sharp |
 | D3 | Buses | **APB for registers, AXI for memory**, in place of the README's Wishbone B3 | Every DDR console here uses AXI ports of 64 bits, and `apb_register_bank` is ready to use. No board image here uses Wishbone |
 | D4 | First target | 640 x 480 with a 100 MHz core clock on the QMTECH XC7K325T; the ZedBoard has the same kind of port | The Kintex-7 has the most room, and is taking over from the ZedBoard. 100 MHz is an *estimate* until a build |
 | D5 | Drawing order | First sprite in the list is in front, and lines are drawn front to back | If a line runs out of time, what is missing is at the back. The SNES draws back to front and loses its front sprites |
@@ -64,7 +64,7 @@ not changed. The others follow the proposal unless changed.
 | D8 | Texture layout | Rows or 32-byte blocks, chosen for each sprite | Rows are simple to draw into. In blocks, turning costs almost nothing ([section 10](#10-memory-clocks-and-budget)) |
 | D9 | Colour order | 24-bit colour is `{R, G, B}` in bits 23:0, so blue is in the lowest byte | The byte order the README has, with a fourth byte for alpha |
 | D10 | Coding | `i_clk`, synchronous `i_rst_n`; the stub's ports go | [`CODING_STANDARDS.md`](../../../../doc/CODING_STANDARDS.md); the stub's 8-bit X cannot cross the screen |
-| D11 | Steps of a texel's alpha | **Open: 16, as specified, or 256 for `ARGB8888`** | The model's pictures show rings where 16 steps are spread over a large soft shadow (`8_alpha_steps`); a trial of the model with 256 had none. It would widen the filter: up to about 12 more DSPs (*estimate*). Lights don't need it: drawn dark to light with `ADD`, they have 256 steps already |
+| **D11** | **Levels of a texel's alpha** | **Confirmed: 256 for `ARGB8888`.** The first proposal was 16 for every format. A palette entry keeps its 16, and `ALPHA` too | In the model's pictures 16 levels leave rings in large soft shadows and lights (scene `8_alpha_levels` has both). It costs up to about 12 more DSPs (*estimate*) |
 
 ## 3. What the consoles teach
 
@@ -268,14 +268,14 @@ of Mode 7 it would be 20%, and up to two texels.
 
 ## 7. Colour, blending and priority
 
-**1. The texel** gives a colour c and an alpha a of 0 to 16:
+**1. The texel** gives a colour c and an alpha a of 0 to 256:
 
 | Format | Colour | Alpha |
 | --- | --- | --- |
-| `IDX4`, `IDX8` | Palette entry: bank x 16 + index (modulo 1,024) | The entry's own; index 0 is clear unless `KEY_OFF` (with `IDX8` only 0, not 16, 32 and so on) |
-| `ARGB1555` | 5 bits a channel, widened by repeating the top 3 | Bit 15: 0 clear, 1 opaque |
-| `ARGB8888` | 8 bits a channel, not multiplied by alpha | (A8 + 8) >> 4 |
-| `SOLID` | White | 16 |
+| `IDX4`, `IDX8` | Palette entry: bank x 16 + index (modulo 1,024) | The entry's own, times 16; index 0 is clear unless `KEY_OFF` (with `IDX8` only 0, not 16, 32 and so on) |
+| `ARGB1555` | 5 bits a channel, widened by repeating the top 3 | Bit 15: 0 clear, 1 opaque (256) |
+| `ARGB8888` | 8 bits a channel, not multiplied by alpha | A8 + (A8 >> 7), so 255 is opaque |
+| `SOLID` | White | 256 |
 
 A palette entry is `{2'b0, ADD, ALPHA[4:0], R, G, B}`. An alpha above 16 counts as 16. A black entry
 with alpha 8 is the Mega Drive's shadow, and a grey one with `ADD` comes near its highlight.
@@ -284,8 +284,8 @@ with alpha 8 is the Mega Drive's shadow, and a grey one with `ADD` comes near it
 and fx fy, 65,536 together. Without `SMOOTH` one texel has it all.
 
 ```text
- P = (sum of w * c * a + 2048) >> 12       each channel, 0 to 65,280: colour times alpha
- S = (sum of w * a     + 2048) >> 12       0 to 256: alpha
+ P = (sum of w * c * a + 32768) >> 16      each channel, 0 to 65,280: colour times alpha
+ S = (sum of w * a     + 32768) >> 16      0 to 256: alpha
  V = as S, without the palette entries that have ADD: how much it covers
 ```
 
@@ -480,16 +480,18 @@ All *estimates*, for the parameters above. For comparison, our VDP1 is 3,887 LUT
 | --- | ---: | ---: | ---: |
 | Registers, list, find | 1,200-1,700 | 4.5 (table, line lists) | 0 |
 | Setup, walk, cache, AXI | 1,900-2,900 | 4 (texture data) | 2 |
-| Texels, palette, filter | 1,200-1,800 | 4 (the palette, four times) | 15 |
+| Texels, palette, filter | 1,200-1,800 | 4 (the palette, four times) | 15-27 |
 | Tint, compose, collision, mix | 1,200-1,600 | 3 (line buffers) | 10 |
-| **Total** | **5,500-8,000** | **about 16** | **about 27** |
+| **Total** | **5,500-8,000** | **about 16** | **27-39** |
 
-The filter is about 1,500 to 2,000 of those LUTs, 1,000 flip-flops, 3 block RAMs and 15 DSPs.
+The filter is about 1,500 to 2,000 of those LUTs, 1,000 flip-flops, 3 block RAMs and 15 to 27
+DSPs. With 256 levels of alpha (D11), colour times alpha is 8 x 9 bits for each of four texels and three
+channels: 12 multipliers more, if they don't fit in LUTs.
 
 | Board | Share of the chip | Fit |
 | --- | --- | --- |
-| [QMTECH XC7K325T](../../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/README.md) | 3-4% of the LUTs, 4% of the block RAM, 3% of the DSPs | **First target.** `qk7_ddr3_hp` takes this master as it is; DVI out |
-| [ZedBoard](../../../../../iadtm_fpga/xilinx/zedboard_xc7z020/README.md) | 10-15%, 11%, 12% | The same kind of port, its latency measured. 12-bit VGA |
+| [QMTECH XC7K325T](../../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/README.md) | 3-4% of the LUTs, 4% of the block RAM, 3-5% of the DSPs | **First target.** `qk7_ddr3_hp` takes this master as it is; DVI out |
+| [ZedBoard](../../../../../iadtm_fpga/xilinx/zedboard_xc7z020/README.md) | 10-15%, 11%, 12-18% | The same kind of port, its latency measured. 12-bit VGA |
 | [QMTECH EP4CGX150](../../../../../iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/README.md) | Logic fits | Later: 16-bit SDRAM, and its controller needs an AXI front. 320 x 240 is the sensible mode |
 
 A line-buffer dot is 41 bits: C 24, K 9, `PRI` 3, collision 4, and one that says something was drawn.
@@ -549,7 +551,7 @@ Each step ends with its own bench passing, the earlier ones still passing, and t
 
 | Step | Adds | Closes when |
 | --- | --- | --- |
-| 1 | The reference model, its hand cases, and a tool that turns BMP pictures and a scene file into textures and a list | The hand cases pass (2026-12-29: 273 checks), and the author has seen pictures from the model |
+| 1 | The reference model, its hand cases, and a tool that turns BMP pictures and a scene file into textures and a list | The hand cases pass (2026-12-29: 274 checks), and the author has seen pictures from the model |
 | 2 | Registers, list loader, find | Random lists give the model's table and line lists, with links, calls, skips, origins and all list errors |
 | 3 | Line buffers, show, `SOLID` sprites, opaque only | Frames of coloured boxes match: the first picture |
 | 4 | Textures: cache, AXI, all formats, rows and blocks, flips, palette | Upright sprites match at every memory speed, and the clocks agree with the budget |

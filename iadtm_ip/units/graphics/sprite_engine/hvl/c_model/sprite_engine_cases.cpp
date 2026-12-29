@@ -400,13 +400,13 @@ void formats() {                                            // 5, 7 step 1
     b.poke32(TEX + 4, (0x8000u | 1 << 10 | 16 << 5 | 31) << 16 | 0x83E0);
     b.show({D(ARGB1555).box(4, 1).tex(4, 1, 8)});
     check(b.row(0, 0, 4), {R, BLACK, G, 0x0884FF}, "ARGB1555");
-    // 8888: (A + 8) >> 4 gives 0 up to 7, 1 from 8, 8 at 0x80, 15 at 0xF7, 16 from 0xF8
+    // 8888: A, and one more from 0x80 on, of 256; so white over black comes to A itself
     b.write(BACKDROP, 0);
-    Row t = {0x07FFFFFF, 0x08FFFFFF, 0x80FFFFFF, 0xF7FFFFFF, 0xF8FFFFFF, 0xFF123456};
+    Row t = {0x00FFFFFF, 0x01FFFFFF, 0x40FFFFFF, 0x7FFFFFFF, 0x80FFFFFF, 0xFEFFFFFF, 0xFF123456};
     for (size_t i = 0; i < t.size(); i++) b.poke32(TEX + 4 * uint32_t(i), t[i]);
-    b.show({D(ARGB8888).box(6, 1).tex(6, 1, 24)});
-    // 255 x 1/16 = 15.94, 255 x 8/16 = 127.5, 255 x 15/16 = 239.06
-    check(b.row(0, 0, 6), {BLACK, grey(16), grey(128), grey(239), WHITE, 0x123456}, "ARGB8888 and its alpha");
+    b.show({D(ARGB8888).box(7, 1).tex(7, 1, 32)});
+    // 255 x 1/256 = 0.996, 64/256: 63.75, 127/256: 126.5, 129/256: 128.5, 255/256: 254.0
+    check(b.row(0, 0, 7), {BLACK, grey(1), grey(64), grey(127), grey(128), grey(254), 0x123456}, "ARGB8888 and its alpha");
     b.show({D(SOLID).box(3, 1).tex(3, 1, 0).set(W_TEX_ADR, 0xFFFFFFF8), D(SOLID).at(3, 0).box(1, 1).color(16, 0x804020)});
     check(b.row(0, 0, 5), {WHITE, WHITE, WHITE, 0xFF8040, BLACK}, "SOLID is white, and takes its colour from TINT");
 
@@ -631,14 +631,17 @@ void blending() {                                           // 7, steps 3 to 5
     // C = (255, 128, 0) / 2 + 64 x 1/2 x 1/2 = 143.5, 80, 16; K = 128: + 50, 100, 10
     check(b.row(0)[0], 0xC2B41A, "a filter between a covering and an additive texel");
     // The formulas by themselves, step by step
-    Texel four[4] = {{{200, 100, 0}, 16, false}, {{0, 0, 0}, 0, false}, {{200, 100, 0}, 16, false}, {{0, 0, 0}, 0, false}};
+    Texel four[4] = {{{200, 100, 0}, 256, false}, {{0, 0, 0}, 0, false}, {{200, 100, 0}, 256, false}, {{0, 0, 0}, 0, false}};
     Filtered f = filter(four, 128, 0);
     check({uint32_t(f.p[0]), uint32_t(f.p[1]), uint32_t(f.p[2]), uint32_t(f.s), uint32_t(f.v)},
           {25600, 12800, 0, 128, 128}, "filter: P = 200 x 128, S = V = 128");
-    const Texel w = {{255, 255, 255}, 16, false}, clear = {{0, 0, 0}, 0, false};
+    const Texel w = {{255, 255, 255}, 256, false}, clear = {{0, 0, 0}, 0, false};
     const Texel far[4] = {clear, clear, clear, w};          // 1/65536 of 255 x 256, rounded: 0.996
     f = filter(far, 1, 1);
     check({uint32_t(f.p[0]), uint32_t(f.s)}, {1, 0}, "filter: P is rounded");
+    const Filtered half = filter(far, 128, 1), less = filter(far, 127, 1);  // 128 and 127 of 65536, times 256
+    check({uint32_t(half.s), uint32_t(half.v), uint32_t(less.s), uint32_t(less.v)}, {1, 1, 0, 0},
+          "filter: S and V are rounded");
     Dot e = Dot();
     const Filtered low = {{255, 253, 0}, 256, 256};         // times 40h: 127.5 and 126.5
     compose(e, low, 0x404040, 16, false);
@@ -805,11 +808,11 @@ void arithmetic() {                                         // 5 to 7
                 double pp = 0, s = 0, v = 0;
                 for (int i = 0; i < 4; i++) {
                     four[i].c[0] = four[i].c[1] = four[i].c[2] = random(256);
-                    four[i].a = random(17);
+                    four[i].a = random(257);
                     four[i].add = random(10) == 0;
-                    pp += w[i] * four[i].c[0] * four[i].a / 16;
-                    s += w[i] * four[i].a / 16;
-                    v += four[i].add ? 0 : w[i] * four[i].a / 16;
+                    pp += w[i] * four[i].c[0] * four[i].a / 256;
+                    s += w[i] * four[i].a / 256;
+                    v += four[i].add ? 0 : w[i] * four[i].a / 256;
                 }
                 compose(d, filter(four, fx, fy), uint32_t(tint) * 0x10101, alpha, add);
                 c += t * std::min(255 * s, pp * tint / 128) * alpha / 16;

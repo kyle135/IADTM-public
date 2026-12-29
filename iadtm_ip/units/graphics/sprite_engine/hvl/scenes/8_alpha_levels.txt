@@ -1,0 +1,15 @@
+# Levels of alpha: a 32-bit texture has 256, a palette entry 16, which shows as rings where a
+# soft shadow or a light is large
+screen 640 480
+backdrop A8C8E0
+text a 202030 "32 bits: 256 levels"
+text b 202030 "palette: 16 levels"
+picture deep ../../build/art/glow.bmp argb8888 blocks
+picture flat ../../build/art/glow.bmp idx8 blocks
+sprite a 160 20 middle scale 2
+sprite b 480 20 middle scale 2
+sprite deep 160 135 middle scale 4.8 3 smooth tint 000000
+sprite flat 480 135 middle scale 4.8 3 smooth tint 000000
+sprite deep 160 360 middle scale 3.6 smooth add tint 806040
+sprite flat 480 360 middle scale 3.6 smooth add tint 806040
+solid 0 240 640 240 color 181820

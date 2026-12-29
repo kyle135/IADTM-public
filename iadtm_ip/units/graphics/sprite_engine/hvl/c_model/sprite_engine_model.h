@@ -70,7 +70,7 @@ struct Sprite {
     bool has(uint32_t bit) const { return (w[W_CTRL] & bit) != 0; }
 };
 
-struct Texel {                                  // (7) step 1: a colour and an alpha of 0 to 16
+struct Texel {                                  // (7) step 1: a colour and an alpha of 0 to 256
     int c[3], a;                                // c is R, G, B
     bool add;
 };

@@ -17,7 +17,7 @@ A C++ model of the new design, written from the specification: registers and mem
 by itself or from a SystemVerilog bench, and both draw with the same code.
 
 ```sh
-make model_test      # the hand cases, 273 checks; needs only a C++14 compiler
+make model_test      # the hand cases, 274 checks; needs only a C++14 compiler
 make pictures        # draws hvl/scenes/*.txt to build/*.bmp (python3 makes the art first)
 make verilator_all   # the DPI bench: 78 checks in SystemVerilog, then the hand cases again
 make scene_check     # every scene over DPI, and packed for $readmemh, against the program's CRC

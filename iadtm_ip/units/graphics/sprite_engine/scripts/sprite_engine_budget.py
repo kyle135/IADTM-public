@@ -219,10 +219,10 @@ def step():
 
 
 def texel(four, fx, fy):
-    """The filter: four texels (colour, alpha 0 to 16, additive) and the place between them, 0 to
+    """The filter: four texels (colour, alpha 0 to 256, additive) and the place between them, 0 to
     255 on each axis. Gives colour times alpha P (to 65,280), alpha S and covering alpha V (to 256)."""
     w = ((256 - fx) * (256 - fy), fx * (256 - fy), (256 - fx) * fy, fx * fy)
-    down = lambda n: (n + 2048) >> 12
+    down = lambda n: (n + 32768) >> 16
     return (down(sum(k * c * a for k, (c, a, _) in zip(w, four))),
             down(sum(k * a for k, (_, a, _) in zip(w, four))),
             down(sum(k * a for k, (_, a, add) in zip(w, four) if not add)))
@@ -244,9 +244,9 @@ def exact(layers, back):
     c, t = 0.0, 1.0
     for four, fx, fy, tint, alpha, add in layers:
         w = ((256 - fx) * (256 - fy), fx * (256 - fy), (256 - fx) * fy, fx * fy)
-        p = sum(k * col * a for k, (col, a, _) in zip(w, four)) / 65536 / 16
-        s = sum(k * a for k, (_, a, _) in zip(w, four)) / 65536 / 16
-        v = sum(k * a for k, (_, a, ad) in zip(w, four) if not ad) / 65536 / 16
+        p = sum(k * col * a for k, (col, a, _) in zip(w, four)) / 65536 / 256
+        s = sum(k * a for k, (_, a, _) in zip(w, four)) / 65536 / 256
+        v = sum(k * a for k, (_, a, ad) in zip(w, four) if not ad) / 65536 / 256
         c += t * min(255 * s, p * tint / 128) * alpha / 16
         if not add:
             t *= 1 - v * alpha / 16
@@ -259,7 +259,7 @@ def blend():
     for n in (1, 2, 4, 8):
         w = tot = 0
         for _ in range(40000):
-            l = [([(rnd.randrange(256), rnd.randrange(17), rnd.random() < 0.1) for _ in range(4)],
+            l = [([(rnd.randrange(256), rnd.randrange(257), rnd.random() < 0.1) for _ in range(4)],
                   rnd.randrange(256), rnd.randrange(256), rnd.choice((128, rnd.randrange(256))),
                   rnd.randrange(17), rnd.random() < 0.2) for _ in range(n)]
             b = rnd.randrange(256)
@@ -269,13 +269,13 @@ def blend():
         print(f"  {n} layers: mean {tot / 40000:4.2f}, worst {w:5.2f}")
     one = lambda four, fx, fy, b: compose([(texel(four, fx, fy), 128, 16, False)], b)
     places = [(0, 0), (1, 255), (128, 128), (255, 255), (77, 200)]
-    assert all(one([(v, 16, False)] * 4, x, y, b) == v for v in range(256) for x, y in places for b in (0, 255))
+    assert all(one([(v, 256, False)] * 4, x, y, b) == v for v in range(256) for x, y in places for b in (0, 255))
     assert all(one([(v, 0, False)] * 4, x, y, b) == b for v in (0, 255) for x, y in places for b in range(256))
     print("  an even opaque colour stays exact wherever the dot falls, and clear texels leave the background exact")
-    q, s, v = texel([(200, 16, False), (0, 0, False)] * 2, 128, 0)
+    q, s, v = texel([(200, 256, False), (0, 0, False)] * 2, 128, 0)
     assert q == 200 * s and s == v == 128
     print("  a clear neighbour thins a texel out and leaves its colour alone")
-    assert one([(0, 16, False), (255, 16, False), (255, 16, False), (0, 16, False)], 128, 128, 9) == 128
+    assert one([(0, 256, False), (255, 256, False), (255, 256, False), (0, 256, False)], 128, 128, 9) == 128
     print("  a pattern of single black and white dots at half size gives even grey")
 
 

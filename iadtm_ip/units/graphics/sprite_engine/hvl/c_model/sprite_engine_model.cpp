@@ -291,7 +291,7 @@ Texel Model::texel(const Sprite& s, int u, int v) {
     if (format > 4) return t;                               // clear (11)
     if (format == 4) {                                      // SOLID
         for (int i = 0; i < 3; i++) t.c[i] = 255;
-        t.a = 16;
+        t.a = 256;
         return t;
     }
     // Where the texel is (5): texel 0 in the lowest bits
@@ -320,13 +320,13 @@ Texel Model::texel(const Sprite& s, int u, int v) {
             if (format == 0) index = index >> (n % 2 * 4) & 15;
             if (index == 0 && !s.has(KEY_OFF)) return t;
             e = m_palette[((s.w[W_TEX_ROW] >> 16 & 63) * 16 + index) & 1023];
-            t.a = std::min(16, int(e >> 24 & 31));
+            t.a = 16 * std::min(16, int(e >> 24 & 31));
             t.add = e >> 29 & 1;
             break;
         }
         case 2:
             e = uint32_t(peek8(adr)) | uint32_t(peek8(adr + 1)) << 8;
-            t.a = e >> 15 & 1 ? 16 : 0;
+            t.a = e >> 15 & 1 ? 256 : 0;
             for (int i = 0; i < 3; i++) {
                 const int c = int(e >> (10 - 5 * i) & 31);
                 t.c[i] = c << 3 | c >> 2;
@@ -334,7 +334,7 @@ Texel Model::texel(const Sprite& s, int u, int v) {
             return t;
         default:
             e = peek32(adr);
-            t.a = int((e >> 24) + 8) >> 4;
+            t.a = int((e >> 24) + (e >> 31));               // 255 is 256: opaque
             break;
     }
     for (int i = 0; i < 3; i++) t.c[i] = channel(e, i);
@@ -424,16 +424,16 @@ void Model::draw(int line) {
 //---------------------------------------------------------------------------------------
 Filtered filter(const Texel four[4], int fx, int fy) {
     const int w[4] = {(256 - fx) * (256 - fy), fx * (256 - fy), (256 - fx) * fy, fx * fy};
-    int64_t p[3] = {2048, 2048, 2048}, s = 2048, v = 2048;
+    int64_t p[3] = {32768, 32768, 32768}, s = 32768, v = 32768;
     for (int i = 0; i < 4; i++) {
         for (int j = 0; j < 3; j++) p[j] += int64_t(w[i]) * four[i].c[j] * four[i].a;
         s += int64_t(w[i]) * four[i].a;
         if (!four[i].add) v += int64_t(w[i]) * four[i].a;
     }
     Filtered f;
-    for (int j = 0; j < 3; j++) f.p[j] = int(p[j] >> 12);
-    f.s = int(s >> 12);
-    f.v = int(v >> 12);
+    for (int j = 0; j < 3; j++) f.p[j] = int(p[j] >> 16);
+    f.s = int(s >> 16);
+    f.v = int(v >> 16);
     return f;
 }
 

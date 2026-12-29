@@ -138,8 +138,8 @@ def glow(size=64):
 
 
 def light(size=64):
-    """The glow for ADD: opaque, and its colour goes to black. Black adds nothing, and colour has
-    256 steps where alpha has 16."""
+    """The glow for ADD: opaque, and its colour goes to black. Black adds nothing, so it needs no
+    alpha, and in a palette it has more levels than the 16 an entry's alpha has."""
     out = []
     for y in range(size):
         for x in range(size):
