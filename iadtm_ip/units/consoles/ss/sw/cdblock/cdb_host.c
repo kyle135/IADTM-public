@@ -5,9 +5,11 @@
  * cdb.c for sw/tools/cdb_test.py, commands on stdin and answers on stdout (cdb_cmd.h). The
  * hardware is a list of the sectors asked for; `sector` hands the first over. The disc comes
  * with `disc`. After each command the books are checked: every slot held as often as it is
- * used. The same is compiled for mips32_1 (cdb_bare.h), to run in simulation.
+ * used. `cr A B` is a host's command, CR1-CR2 and CR3-CR4 as two numbers (cdb_cr.h), and gives
+ * the response; `own` the words of our own that it gave. The same is compiled for mips32_1 (cdb_bare.h), to run in simulation.
  */
 #include "cdb.c"
+#include "cdb_cr.h"
 #include "cdb_cmd.h"
 #ifdef __mips__
 #include "cdb_bare.h"
@@ -37,6 +39,14 @@ void hal_pace(int o, int f) { on = o; spd = f; }
 void hal_audio(u8 s) { aud_last = slot[s].fad; aud[an++] = s; if (an > 2) { u8 x = aud[0]; aud[0] = aud[1]; aud[1] = aud[2]; an = 2; cdb_audio_done(x); } }
 void hal_header(u8 s, u8 h[8]) { memcpy(h, slot[s].h, 8); }
 
+/* The data port: what runs, and how many words the host will have moved */
+static enum { H_NONE, H_GET, H_PUT, H_OWN } hw;
+static u32 hw_words, hw_own[102];
+static void cr_get(void) { hw = hw ? 9 : H_GET; }
+static void cr_put(void) { hw = hw ? 9 : H_PUT; }
+static void cr_own(const u32 *w, u16 n) { hw = hw ? 9 : H_OWN; memcpy(hw_own, w, (n + 1) / 2 * 4); }
+static u32  cr_stop(void) { hw = H_NONE; return hw_words; }
+
 static u32 t_name(u8 i) { return slot[e[i].slot].fad; }
 static u32 t_piece(u8 s, u16 ofs, u16 words) { (void)ofs; (void)words; return slot[s].fad; }
 static void t_filled(u32 first)
@@ -52,7 +62,7 @@ static void t_filled(u32 first)
 }
 static int t_own(const char *c, const long *a, long *r, char *x)
 {
-    if (IS("power")) { qn = on = an = 0; aud_last = 0; cdb_power_on(); }
+    if (IS("power")) { hw = H_NONE; own_n = 0; qn = on = an = 0; aud_last = 0; cdb_power_on(); }
     else if (IS("lid")) cdb_lid(a[0], a[1] ? &dsc : 0);
     else if (IS("sector")) {
         *r = on && qn;
@@ -64,6 +74,16 @@ static int t_own(const char *c, const long *a, long *r, char *x)
             cdb_sector(a[0]);
         }
     }
+    else if (IS("cr")) {                        /* a[2]: a put's first sector; the words for command 06 */
+        u8 b[8], v[8];
+        for (int i = 0; i < 4; i++) { b[i] = a[0] >> (24 - 8 * i); b[4 + i] = a[1] >> (24 - 8 * i); }
+        hw_words = a[2];
+        cr_command(b, v);
+        if (hw == H_PUT && b[0] == 0x64 && !(v[0] & 0x80)) t_filled(a[2]);
+        for (int i = 0; i < 8; i++) sprintf(x + 2 * i, "%02x", v[i]);
+        *r = hw;
+    }
+    else if (IS("own")) for (int i = 0; i < own_n; i += 2) x += sprintf(x, i + 1 < own_n ? "%08lx" : "%04lx", (long)(i + 1 < own_n ? hw_own[i / 2] : hw_own[i / 2] >> 16));
     else if (IS("audio")) sprintf(x, "%lu", (long)aud_last);
     else if (IS("period")) cdb_period();
     else if (IS("second")) for (long i = 0; i < a[0]; i++) cdb_second();

@@ -25,7 +25,7 @@ inventory, decisions, memory plan, fit budget and risks, and
 | [7](#gate-7-scsp-and-the-sound-cpu) | SCSP and the sound CPU | All 6 steps are built ([SS_GATE7.md](SS_GATE7.md)). In simulation every sample, the DSP's included, equals our model's. The board image meets timing (2026-12-25) at 93% of the LUTs and 99.6% of the slices, and on the ZedBoard (2026-12-26) the user heard the test tones, the US BIOS's menu sounds and its start-up chime. Left: the DSP on the board (off by default, since its instruction layout is ours) and the BIOS sound compared with our model sample for sample |
 | [8](#gate-8-vdp2-complete) | VDP2 complete | Not started |
 | [9](#gate-9-smpc-peripherals-and-backup-ram) | SMPC peripherals and backup RAM | The pad part, ahead of Gates 7 and 8: all 3 steps pass: INTBACK's peripheral data and the BIOS's language screen moved by a pad, in simulation; on the board (2026-12-23) every Saturn button from a USB controller in JC, and the US BIOS past its language screen at a press ([SS_GATE9.md](SS_GATE9.md)). Backup RAM kept on the SD card passes in simulation (2026-12-27). Left: a second controller and backup RAM on the board, and the port pins (the RTC and SMEM came with Gate 3) |
-| [10](#gate-10-cd-block-and-discs-from-the-sd-card) | CD block and discs from the SD card | Steps 1-4 of 7 done in simulation ([SS_GATE10.md](SS_GATE10.md)): disc images, the sector buffer, the CD block's firmware on `mips32_1`; the console can't send it commands yet |
+| [10](#gate-10-cd-block-and-discs-from-the-sd-card) | CD block and discs from the SD card | Steps 1-5 of 7 done in simulation ([SS_GATE10.md](SS_GATE10.md)): disc images, the sector buffer, the CD block's firmware on `mips32_1`, and the console's commands to it; the file commands and the disc check are missing |
 | [11](#gate-11-board-image) | Board image | Not started (the board runs the gates' test programs and the BIOS) |
 | [12](#gate-12-compatibility) | Compatibility | Not started |
 | [13](#gate-13-timing-accuracy) | Timing accuracy | Not started |
@@ -319,7 +319,7 @@ CD-DA tracks (D5).
 **Closes when** every command has a directed check, the test disc reads and plays
 exactly, and the BIOS boots it.
 
-**Plan.** [`SS_GATE10.md`](SS_GATE10.md), proposed 2026-12-27, in seven steps; 1-4 are done in simulation. The formats of the
+**Plan.** [`SS_GATE10.md`](SS_GATE10.md), proposed 2026-12-27, in seven steps; 1-5 are done in simulation. The formats of the
 commands are in [`SS_CD_COMMANDS.md`](SS_CD_COMMANDS.md) (its decision A).
 
 <a id="gate-11"></a>

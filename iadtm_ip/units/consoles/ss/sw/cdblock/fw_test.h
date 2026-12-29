@@ -72,8 +72,10 @@ static void test(void)
     if (waiting) {
         if ((int32_t)(REG(R_CLOCK) - t_until) < 0 && t_for != st) return;
         waiting = 0;
-        t_causes = cdb_hirq;
+        if (cdb_hirq) answer(0, 0);             /* To the host, before run_line clears them */
+        t_causes = t_sum;
         t_puts(run_line(line));
+        cdb_hirq = 0;                           /* It printed them only */
         t_for = 255;
         return;
     }
@@ -82,8 +84,10 @@ static void test(void)
         char *n = strchr(line, ' ');
         if (line[0] == 'w') { t_for = strtoul(n, &n, 10); }
         t_until = REG(R_CLOCK) + strtoul(n, 0, 10);
-        cdb_hirq = 0; waiting = 1;
+        if (cdb_hirq) answer(0, 0);
+        t_sum = 0; waiting = 1;
         return;
     }
+    if (cdb_hirq) answer(0, 0);
     t_puts(run_line(line));
 }

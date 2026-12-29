@@ -92,7 +92,7 @@ class CdBlock:
         self.cd = self.last = NUL
         self.range = [150, None]                # None: the disc's end
         self.kinds = [DFL, DFL]
-        self.rep = self.rep_max = self.err = self.size = self.tries = 0
+        self.rep = self.rep_max = self.size = self.tries = 0
         self.len = [0, 0]
         self.search_ = (0, 0, 0)
         self.flags, self.standby, self.retry = 0, 180, 0
@@ -414,7 +414,7 @@ class CdBlock:
     def put(self, i, num, secs):
         if i >= 24 or not 0 < num <= 200: return REJECT, ''
         if self.xfer: return WAIT, ''
-        if num > self.free(): self.h |= EHST; return OK, ''
+        if num > self.free(): return WAIT, ''   # 8.2.7 7.5
         k = self.len[1]
         self.xfer = dict(put=True, n=num, to=i, secs=secs(k),
                          pieces=[(s.name, {0: 24, 1: 16, 2: 12, 3: 0}[k], WORDS[k]) for s in secs(k)])
@@ -444,13 +444,12 @@ class CdBlock:
         r, w = self.pick(p, pos, num)
         if r: return r, ''
         if to >= 24: return REJECT, ''
+        if not move and len(w) > self.free(): return WAIT, ''   # 8.2.7 7.6
         secs = [self.parts[p][i] for i in w]
         if move: del self.parts[p][w.start:w.stop]
-        self.err = 0
         for s in secs:
             t = self.filter_(to, s)
             if t == NUL: continue
-            if not move and self.free() == 0: self.err = 1; break
             self.parts[t].append(s if move else replace(s))
         self.h |= ECPY
         self.room()
@@ -459,7 +458,8 @@ class CdBlock:
     # ---- 7.2.3 (TOC), 7.2.4 (report), 7.2.5 (subcode Q)
     def toc(self):
         d = self.disc
-        if not d: return WAIT, ''
+        if not d:                               # 8.2.1 1.5, 1.6
+            return (OK, 'ffffffff ffffffff') if self.st in (OPEN, NODISC) or self.lid else (WAIT, '')
         t = {n - 1: c << 24 | i[1] for n, c, i in d.tracks}
         c1, c2 = d.by[d.first][0] << 24, d.by[d.last][0] << 24
         t.update({99: c1 | d.first << 16, 100: c2 | d.last << 16, 101: c2 | d.leadout})
@@ -481,7 +481,7 @@ class CdBlock:
 
     def state(self):
         s, fr, c, t, x, a = self.report()
-        out = f'h{self.h:x} s{s} {fr:02x} {c:02x} {t} {x} {a} free{self.free()} cd{self.cd} last{self.last} err{self.err} size{self.size}'
+        out = f'h{self.h:x} s{s} {fr:02x} {c:02x} {t} {x} {a} free{self.free()} cd{self.cd} last{self.last} size{self.size}'
         for i, p in enumerate(self.parts):
             if p: out += f' |{i}:' + ''.join(f'{s.name},' for s in p)
         return out

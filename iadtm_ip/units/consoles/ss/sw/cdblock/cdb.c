@@ -374,7 +374,7 @@ void cdb_sector(int err)
 void cdb_audio_done(u8 slot) { s_ref[slot]--; if (st == ST_PLAY) fill(); }
 
 /* ==== Transfers (3.4, 8.2.7) ================================================================ */
-static u8  x_filter, x_putlen, len_get, len_put, copy_err;
+static u8  x_filter, x_putlen, len_get, len_put;
 static u32 act_size;
 static u8  q_buf; static u16 q_pos; static u32 q_fad;           /* The last search */
 static const u16 WORDS[5] = { 1024, 1168, 1170, 1176, 1162 };
@@ -413,11 +413,11 @@ cdb_ret cdb_put(u8 i, u16 num)
 {
     if (i >= CDB_SEL || !num || num > CDB_BUF) return CDB_REJECT;
     if (x_kind) return CDB_WAIT;
+    if (num > cdb_free()) return CDB_WAIT;                      /* 8.2.7 7.5 */
     x_n = 0;
-    if (num <= cdb_free())
-        for (int s; x_n < num && (s = slot_new()) >= 0; x_n++) {
-            x_slot[x_n] = s; x_len[x_n] = len_put; x_ofs[x_n] = len_put == 0 ? 24 : len_put == 1 ? 16 : len_put == 2 ? 12 : 0;
-        }
+    for (int s; x_n < num && (s = slot_new()) >= 0; x_n++) {
+        x_slot[x_n] = s; x_len[x_n] = len_put; x_ofs[x_n] = len_put == 0 ? 24 : len_put == 1 ? 16 : len_put == 2 ? 12 : 0;
+    }
     if (x_n < num) { x_drop(); cdb_hirq |= H_EHST; return CDB_OK; }     /* Table 3.3 */
     x_held = num; b_used += num; x_filter = i; x_putlen = len_put; x_kind = X_PUT;
     cdb_hirq |= H_DRDY;
@@ -474,14 +474,13 @@ cdb_ret cdb_copy(u8 p, u16 pos, u16 num, u8 to, int move)
     cdb_ret r = range(p, &pos, &num);
     if (r) return r;
     if (to >= CDB_SEL) return CDB_REJECT;
+    if (!move && num > cdb_free()) return CDB_WAIT;             /* 8.2.7 7.6 */
     /* A partition copied to itself grows only at its end, behind the range */
     for (u16 i = 0; i < num; i++) list[i] = move ? unlink_at(p, pos) : at(p, pos + i);
-    copy_err = 0;
     for (u16 i = 0; i < num; i++) {
         u8 k = list[i], b = route(to, &e[k]);
         if (move) { if (b != CDB_NUL) append(b, k); else e_drop(k); }
         else if (b != CDB_NUL) {
-            if (!cdb_free()) { copy_err = 1; break; }
             u8 n = e_new();
             e[n] = e[k]; s_ref[e[k].slot]++; append(b, n); b_used++;
         }
@@ -490,7 +489,6 @@ cdb_ret cdb_copy(u8 p, u16 pos, u16 num, u8 to, int move)
     room();
     return CDB_OK;
 }
-int cdb_copy_err(void) { return copy_err; }
 
 cdb_ret cdb_set_len(u8 g, u8 p)
 {
@@ -610,7 +608,7 @@ static void defaults(void)                      /* Host information (5.5) */
     cdb_reset_sel(0xFC, 0);
     last_buf = CDB_NUL;
     r_start = CDB_FAD0; r_end = CDB_NOFAD; r_atype = r_btype = POS_DFL;
-    rep = rep_max = 0; len_get = len_put = 0; copy_err = 0; act_size = 0;
+    rep = rep_max = 0; len_get = len_put = 0; act_size = 0;
     q_buf = 0; q_pos = 0; q_fad = 0;
     i_flags = i_ecc = i_retry = 0; i_standby = 180;
 }
@@ -682,9 +680,13 @@ cdb_ret cdb_subq(u8 q[10])                      /* 7.2.5 1) */
     return CDB_OK;
 }
 
+/* While the disc is looked at: WAIT. With the tray open or no disc all of it is FFh (8.2.1 1.5, 1.6) */
+static int looking(void) { return !disc && wait == W_NONE && st != ST_OPEN && st != ST_NODISC; }
+
 cdb_ret cdb_toc(u32 toc[102])                   /* 7.2.3 1) */
 {
-    if (!disc) return CDB_WAIT;
+    if (looking()) return CDB_WAIT;
+    if (!disc) { for (int t = 0; t < 102; t++) toc[t] = 0xFFFFFFFF; return CDB_OK; }
     for (int t = 1; t <= 99; t++) toc[t - 1] = t < disc->first || t > disc->last ? 0xFFFFFFFF : disc->track[t - 1] + CDB_FAD0;
     u32 c1 = disc->track[disc->first - 1] & 0xFF000000, c2 = disc->track[disc->last - 1] & 0xFF000000;
     toc[99]  = c1 | (u32)disc->first << 16;     /* PSEC and PFRAME: 0. VERIFY */
@@ -695,7 +697,7 @@ cdb_ret cdb_toc(u32 toc[102])                   /* 7.2.3 1) */
 
 cdb_ret cdb_session(u8 n, u32 *s)               /* 7.2.3 2): one session */
 {
-    if (!disc) return CDB_WAIT;
-    *s = n == 0 ? 1u << 24 | disc->leadout : n == 1 ? (u32)disc->first << 24 | CDB_FAD0 : 0xFFFFFFFF;
+    if (looking()) return CDB_WAIT;
+    *s = !disc ? 0xFFFFFFFF : n == 0 ? 1u << 24 | disc->leadout : n == 1 ? (u32)disc->first << 24 | CDB_FAD0 : 0xFFFFFFFF;
     return CDB_OK;
 }

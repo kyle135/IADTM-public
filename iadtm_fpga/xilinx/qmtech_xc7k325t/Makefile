@@ -109,7 +109,7 @@ include $(IP_ROOT)/units/cpu/mips32_1/inc/mips32_1_filelist.mk
 SOURCES_ss    := $(CONSOLE_SOURCES) $(SAVE_SOURCES) $(ALL_VERILOG_HDL_FILES) $(BOARD_ROOT)/hdl/qk7_axi_guard.sv \
 	$(BOARD_ROOT)/hdl/qk7_axi_merge.sv \
 	$(addprefix $(BOARD_ROOT)/ss/hdl/, ss_vga_doubler.sv ss_qk7_core.sv ss_qk7_card.sv ss_qk7_cdfw_pkg.sv \
-		ss_qk7_cdcpu.sv ss_qk7_cdbuf.sv ss_qk7_top.sv) \
+		ss_qk7_cdxfer.sv ss_qk7_cdcpu.sv ss_qk7_cdbuf.sv ss_qk7_top.sv) \
 	$(BOARD_ROOT)/tg16/hdl/tg16_sd_disc.sv
 INCLUDES_ss   := $(ALL_VERILOG_INCLUDE)
 endif

@@ -39,6 +39,8 @@ module ss
     parameter logic [3:0]  SMPC_AREA        = 4'h4,      // INTBACK's area code
     parameter int          CD_PERIOD        = 66_667,    // CD status report (16.7 ms)
     parameter int          CD_CMD_CLOCKS    = 200,       // CD command time (50 us)
+    parameter bit          CD_FIRMWARE      = 1'b0,      // The board's CD block (ss_cdblock's
+                                                         // o_cdb_*, i_cdb_*), else no disc
     parameter bit          SCSP_DSP         = 1'b0       // the SCSP's DSP runs (VERIFY layout)
 )
 (   //------------------------------------------//---------------------------------------
@@ -104,6 +106,24 @@ module ss
     input  wire           i_cdda_ce,            // One stereo sample, 44.1 kHz
     input  wire  [15:0]   i_cdda_l,             // Left
     input  wire  [15:0]   i_cdda_r,             // Right
+    //------------------------------------------//---------------------------------------
+    // The CD block's firmware (ss_cdblock)     // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic          o_cdb_on,             // It runs (the SMPC's CDON); 0: reset
+    output wire           o_cdb_cmd,            // A command waits for its response
+    output wire  [63:0]   o_cdb_cr,             // {CR1, CR2, CR3, CR4}
+    input  wire           i_cdb_set,            // Response, report, causes
+    input  wire           i_cdb_resp,
+    input  wire           i_cdb_peri,
+    input  wire  [63:0]   i_cdb_cr,
+    input  wire  [15:0]   i_cdb_hirq,
+    input  wire           i_cdb_rd_more,        // The data port, block to host
+    input  wire           i_cdb_rd_valid,
+    input  wire  [15:0]   i_cdb_rd_data,
+    output wire           o_cdb_rd_take,
+    output wire           o_cdb_wr_valid,       // and host to block
+    output wire  [15:0]   o_cdb_wr_data,
+    input  wire           i_cdb_wr_ready,
     //------------------------------------------//---------------------------------------
     // Video and audio out                      // Descriptions
     //------------------------------------------//---------------------------------------
@@ -456,7 +476,7 @@ module ss
     assign w_a_ready   = a_cd ? w_cd_ready : i_cart_ready;
     assign w_a_rdat    = a_cd ? w_cd_rdat  : i_cart_rdat;
 
-    ss_cdblock #(.PERIOD(CD_PERIOD), .CMD_CLOCKS(CD_CMD_CLOCKS)) u_cdblock
+    ss_cdblock #(.PERIOD(CD_PERIOD), .CMD_CLOCKS(CD_CMD_CLOCKS), .FIRMWARE(CD_FIRMWARE)) u_cdblock
     (   .i_clk          ( i_clk          ),
         .i_ce           ( i_ce_smpc      ),
         .i_rst_n        ( i_rst_n        ),
@@ -468,7 +488,22 @@ module ss
         .i_wdat         ( w_a_wdat       ),
         .o_ready        ( w_cd_ready     ),
         .o_rdat         ( w_cd_rdat      ),
-        .o_irq          ( w_cd_irq       ));
+        .o_irq          ( w_cd_irq       ),
+        .o_fw_cmd       ( o_cdb_cmd      ),
+        .o_fw_cr        ( o_cdb_cr       ),
+        .i_fw_set       ( i_cdb_set      ),
+        .i_fw_resp      ( i_cdb_resp     ),
+        .i_fw_peri      ( i_cdb_peri     ),
+        .i_fw_cr        ( i_cdb_cr       ),
+        .i_fw_hirq      ( i_cdb_hirq     ),
+        .i_rd_more      ( i_cdb_rd_more  ),
+        .i_rd_valid     ( i_cdb_rd_valid ),
+        .i_rd_data      ( i_cdb_rd_data  ),
+        .o_rd_take      ( o_cdb_rd_take  ),
+        .o_wr_valid     ( o_cdb_wr_valid ),
+        .o_wr_data      ( o_cdb_wr_data  ),
+        .i_wr_ready     ( i_cdb_wr_ready ));
+    assign o_cdb_on = i_rst_n && w_cd_on;
 
     //-----------------------------------------------------------------------------------
     // B-bus: SCSP, VDP1, VDP2

@@ -8,6 +8,8 @@ HOST is cdblock/cdb_host.c compiled. Two kinds of runs, both sent to the C and t
 (cdb_ref.py), whose answers and whole visible state must be the same after every command:
   - cases by hand, with what ST-38-R1 and ST-162 say must come out
   - random command sequences
+Each is done twice: with the C's functions called, and with the host's commands in CR1-CR4
+(cdblock/cdb_cr.h), packed here from doc/SS_CD_COMMANDS.md.
 """
 import argparse, collections, concurrent.futures, os, random, subprocess, sys
 import cdb_ref as R
@@ -104,22 +106,145 @@ class Run:
         return self
 
 
+def by(*parts):
+    """(value, bytes) ... in a row"""
+    return b''.join(v.to_bytes(n, 'big') for v, n in parts)
+
+def pos3(k, v): return {DFL: 0, FAD: 0x800000 | v, TNO: v, NOCHG: 0xFFFFFF}[k], 3
+
+
+class CrRun(Run):
+    """The same through CR1-CR4. A transfer of the CD block's own words (TOC, subcode) counts too"""
+    own = None
+
+    def report8(self, flags=0):
+        s, *r, fad = self.m.report()
+        return by((s | flags | (0x40 if not flags and (self.m.xfer or self.own) else 0), 1), *((v, 1) for v in r), (fad, 3))
+
+    def cr(self, cmd, r, data=None, extra=0):
+        """cmd: 8 bytes; r: OK, WAIT, REJECT; data: bytes 1-7 of a response that is not the report"""
+        assert len(cmd) == 8, cmd
+        m = self.m
+        a, b = (int.from_bytes(cmd[i:i + 4], 'big', signed=True) for i in (0, 4))
+        rep = self.report8(0x80 if r == WAIT else 0)
+        want = b'\xFF' * 8 if r == REJECT else rep if r == WAIT or data is None else rep[:1] + data
+        assert len(want) == 8, (cmd, want)
+        hw = 3 if self.own else 0 if not m.xfer else 2 if m.xfer['put'] else 1
+        self.lines.append(f'cr {a} {b} {extra}')
+        self.want.append(f'cr {hw} [{want.hex()}] {m.state()}')
+        self.seen = getattr(self, 'seen', collections.Counter())
+        self.seen[cmd[0], r] += 1
+        self.h, m.h = m.h, 0
+
+    def ownwords(self, w):
+        self.lines.append('own'); self.want.append(f'own 0 [{w}] {self.m.state()}')
+
+    def do(self, name, *a):
+        m, z = self.m, (0, 1)
+        if name == 'play': a = [v for k in (0, 2) for v in ((DFL, 0) if a[k:k + 2] == (TNO, 0) else a[k:k + 2])] + [a[4]]
+        if name == 'seek' and tuple(a) == (TNO, 0): a = DFL, 0      # The same bytes
+        cmd = {
+            'init': lambda f, s, e, r: by((4, 1), (f, 1), (s, 2), z, z, (e, 1), (r, 1)),
+            'open': lambda: by((5, 1), (0, 7)),
+            'play': lambda k1, v1, k2, v2, mode: by((0x10, 1), pos3(k1, v1), (mode, 1), pos3(k2, v2)),
+            'seek': lambda k, v: by((0x11, 1), pos3(k, v), (0, 4)),
+            'scan': lambda d: by((0x12, 1), (d, 1), (0, 6)),
+            'setcd': lambda i: by((0x30, 1), (0, 3), (i, 1), (0, 3)),
+            'range': lambda i, f, n: by((0x40, 1), (f, 3), (i, 1), (n, 3)),
+            'subh': lambda i, fn, cn, sm, sv, cm, cv: bytes((0x42, cn, sm, cm, i, fn, sv, cv)),
+            'mode': lambda i, m: bytes((0x44, m, 0, 0, i, 0, 0, 0)),
+            'con': lambda i, w, y, n: bytes((0x46, w, y, n, i, 0, 0, 0)),
+            'resetsel': lambda f, p: bytes((0x48, f, 0, 0, p, 0, 0, 0)),
+            'calc': lambda p, o, n: by((0x52, 1), z, (o, 2), (p, 1), z, (n, 2)),
+            'search': lambda p, o, f: by((0x55, 1), z, (o, 2), (p, 1), (f, 3)),
+            'len': lambda g, p: bytes((0x60, g, p, 0, 0, 0, 0, 0)),
+            'get': lambda p, o, n, d: by((0x63 if d else 0x61, 1), z, (o, 2), (p, 1), z, (n, 2)),
+            'del': lambda p, o, n: by((0x62, 1), z, (o, 2), (p, 1), z, (n, 2)),
+            'put': lambda i, n, s: by((0x64, 1), (0, 3), (i, 1), z, (n, 2)),
+            'copy': lambda p, o, n, t, mv: by((0x66 if mv else 0x65, 1), (t, 1), (o, 2), (p, 1), z, (n, 2)),
+        }.get(name)
+        if cmd:
+            if self.own and name in ('get', 'put'): r, x = WAIT, ''
+            elif name == 'put': r, x = m.put(a[0], a[1], host_sectors(a[2], a[1]))
+            else: r, x = getattr(m, {'range': 'range_', 'len': 'len_', 'del': 'del_'}.get(name, name))(*a)
+            if name == 'init' and a[0] & 0x81 == 1: self.own = None
+            self.cr(cmd(*a), r, extra=a[2] if name == 'put' else 0)
+            h = self.h
+            if name == 'calc': self.cr(by((0x53, 1), (0, 7)), OK, by((m.size, 3), (0, 4)))
+            if name == 'search': p, o, f = m.search_; self.cr(by((0x56, 1), (0, 7)), OK, by(z, (o, 2), (p, 1), (f, 3)))
+            self.h = h
+        elif name == 'end':
+            if self.own: r, x, self.own = min(a[0], self.own), '', None
+            else: r, x = m.end(*a)
+            self.cr(by((6, 1), (0, 7)), OK, by((r & 0xFFFFFF, 3), (0, 4)), a[0])
+        elif name in ('toc', 'subq'):
+            r, x = getattr(m, name)()
+            if self.own or m.xfer: r = WAIT
+            n = 204 if name == 'toc' else 5
+            if r == OK: self.own = n; m.h |= DRDY
+            self.cr(by((2 if name == 'toc' else 0x20, 1), (0, 7)), r, by((n, 3), (0, 4)))
+            h = self.h
+            if r == OK:
+                w = ['ffffffff'] * 102
+                for t in x.split() if name == 'toc' else ():
+                    if '=' in t: i, v = t.split('='); w[int(i)] = v
+                self.ownwords(''.join(w) if name == 'toc' else x)
+            if name == 'toc':
+                s = m.toc()
+                for i in range(4):
+                    v = 'ffffffff' if i > 1 or s[0] else s[1].split()[i - 2]
+                    self.cr(by((3, 1), (i, 1), (0, 6)), s[0], bytes(3) + bytes.fromhex(v))
+            self.h = h
+        elif name == 'filter':
+            r, x = m.filter(*a)
+            fad, num, fn, cn, sm, sv, cm, cv, mode, yes, no = map(int, x.split())
+            for c, d in ((0x41, by((fad, 3), z, (num, 3))), (0x43, bytes((cn, sm, cm, 0, fn, sv, cv))),
+                         (0x45, bytes((mode, 0, 0, 0, 0, 0, 0))), (0x47, bytes((0, yes, no, 0, 0, 0, 0)))):
+                self.cr(bytes((c, 0, 0, 0, a[0], 0, 0, 0)), r, d)
+        elif name == 'info':
+            r, x = m.info(*a)
+            fad, *s = map(int, x.split() or [0] * 5)
+            self.cr(by((0x54, 1), z, (a[1], 2), (a[0], 1), (0, 3)), r, by((fad, 3), *((v, 1) for v in s)))
+        else: return super().do(name, *a)
+        # What can be asked at any time
+        k, h = len(self.lines) % 11, self.h
+        if k == 0: self.cr(bytes(8), OK)
+        elif k == 1: self.cr(b'\x50' + bytes(7), OK, by(z, (m.free(), 2), (24, 1), z, (200, 2)))
+        elif k == 2:
+            p = len(self.lines) // 11 % 25
+            self.cr(bytes((0x51, 0, 0, 0, p, 0, 0, 0)), REJECT if p > 23 else OK, by((0, 5), (len(m.parts[p]) if p < 24 else 0, 2)))
+        elif k == 3: self.cr(b'\x31' + bytes(7), OK, bytes((0, 0, 0, m.cd, 0, 0, 0)))
+        elif k == 4: self.cr(b'\x32' + bytes(7), OK, bytes((0, 0, 0, m.last, 0, 0, 0)))
+        elif k == 5: self.cr(b'\x01' + bytes(7), OK, bytes((0, 2, 1, 0, 0, 4, 0)))
+        elif k == 6: self.cr(b'\x67' + bytes(7), OK, bytes(7))
+        elif k == 7:
+            c = (0x13, 0x33, 0x57, 0x70, 0x74, 0x90, 0x99, 0xA0, 0xE2, 0xFF)[len(self.lines) // 11 % 10]
+            self.cr(bytes((c, 1, 2, 3, 4, 5, 6, 7)), REJECT)
+        elif k == 8: m.h |= EFLS; self.cr(b'\x75' + bytes(7), OK)
+        elif k == 9: v = len(self.lines) // 11 % 2; m.h |= 0x800 if v else EFLS; self.cr(bytes((0xE0, 0, 0, v, 0, 0, 0, 0)), OK)
+        else: self.cr(b'\xE1' + bytes(7), OK, bytes(7))
+        self.r, self.x, self.h = r, x, h
+        return r
+
+
 # ==== By hand ====================================================================================
 FF = (255, 255, 255, 255, 0xFFFFFF)
 
 def lid(t):
     t.report('power on', BUSY)
+    t.ck('no TOC before the disc is looked at', t.do('toc'), WAIT)
     t.disc(DISCS[0])
     t.do('lid', 0, 1); t.report('disc in', BUSY)
     t.periods(2); t.report('after the TOC: PAUSE at 150', PAUSE, 0x80, 0x41, 1, 1, 150)
     t.do('lid', 1, 0); t.report('lid open', OPEN, *FF)
     t.ck('DCHG and EFLS', t.h, DCHG | EFLS)
-    t.ck('TOC with the lid open', t.do('toc'), WAIT)
+    t.ck('TOC with the lid open: all FFh', (t.do('toc'), t.x), (OK, 'ffffffff ffffffff'))
+    t.do('end', 0)
     t.do('play', FAD, 200, FAD, 5, 0); t.report('a command waits for the lid', BUSY)
     t.do('lid', 1, 0); t.report('told again that it is open', OPEN, *FF)
     t.do('lid', 0, 1); t.periods(30); t.report('then it runs', PLAY, 0x80, 0x41, 1, 1, 200)
     t.do('lid', 1, 0); t.do('lid', 0, 0); t.report('no disc', NODISC, *FF)
-    t.ck('TOC without a disc', t.do('toc'), WAIT)
+    t.ck('TOC without a disc: the same', (t.do('toc'), t.x), (OK, 'ffffffff ffffffff'))
     t.do('seek', FAD, 200); t.report('a command without a disc', BUSY)
     t.do('lid', 1, 0); t.report('and the tray is open', OPEN)
 
@@ -257,8 +382,8 @@ def buffer(t):
     t.do('con', 6, 1, NUL, 0); t.do('copy', 4, 0, END, 6, 1); t.ck('move to nowhere', (t.names(4), t.m.free()), ([], 197))
     t.do('put', 2, 197, 0); t.ck('put', t.h, DRDY); t.ck('its room', t.m.free(), 0); t.do('end', 5)
     t.ck('all of them, cut short too', len(t.m.parts[2]), 197)
-    t.do('put', 2, 1, 0); t.ck('no room: EHST, no DRDY', t.h, EHST)
-    t.do('copy', 0, 0, 1, 4, 0); t.ck('copy without room', (t.m.err, t.h), (1, ECPY))
+    t.ck('no room to put', (t.do('put', 2, 1, 0), t.h), (WAIT, 0))
+    t.ck('nor to copy', (t.do('copy', 0, 0, 1, 4, 0), t.h), (WAIT, 0)); t.ck('but to move', t.do('copy', 0, 0, 1, 0, 1), OK)
     t.do('resetsel', 0, 2); t.ck('one partition', t.m.free(), 197)
     t.do('play', FAD, 150, FAD, 9, 0); t.periods(12); t.do('sector'); t.do('put', 2, 196, 0)
     t.do('sector'); t.ck('a put took the room', (t.h, t.m.fad, t.m.free()), (BFUL, 151, 0)); t.do('end', 0)
@@ -281,8 +406,8 @@ HAND = [lid, toc, play, repeat, positions, audio, standby, full, errors, filters
 
 
 # ==== Random =====================================================================================
-def sequence(rng, steps):
-    t = Run()
+def sequence(rng, steps, kind=Run):
+    t = kind()
     t.disc(rng.choice(DISCS))
     if rng.random() < .9: t.do('lid', 0, 1)
     few = rng.choice([2, 4, 24])                # Partitions in use
@@ -340,20 +465,21 @@ def sequence(rng, steps):
 
 
 def hand(a):
-    host, i = a
-    t, err = Run(), None
+    host, i, kind = a
+    t, err = kind(), None
     try: HAND[i](t); t.finish(host)
     except Bad as e: err = str(e)
     return HAND[i].__name__, getattr(t, 'n', 0), err
 
 
 def job(a):
-    host, seed, steps = a
+    host, seed, steps, kind = a
     seen = collections.Counter()
-    t = sequence(random.Random(seed), steps)
+    t = sequence(random.Random(seed), steps, kind)
+    for (c, r), n in getattr(t, 'seen', {}).items(): seen[f'command {c:02x} {("done", "WAIT", "REJECT")[r]}'] += n
     for w in t.want:
         f = w[w.index(']') + 2:].split() if ']' in w else None
-        if f: seen['state ' + f[1][1:]] += 1; seen['free0'] += ' free0 ' in w; seen['copyerr'] += ' err1 ' in w
+        if f: seen['state ' + f[1][1:]] += 1; seen['free0'] += ' free0 ' in w
         if f:
             for b in range(1, 11): seen[f'hirq{b}'] += int(f[0][1:], 16) >> b & 1
     try: t.finish(host)
@@ -371,19 +497,24 @@ def main():
     o = ap.parse_args()
     host, bad, checks = os.path.abspath(o.host), 0, 0
     with concurrent.futures.ProcessPoolExecutor(o.jobs) as ex:
-        for name, n, err in ex.map(hand, [(host, i) for i in range(len(HAND))]):
+        for name, n, err in ex.map(hand, [(host, i, k) for i in range(len(HAND)) for k in (Run, CrRun)]):
             checks += n
             if err: bad += 1; print(f'FAIL {name}: {err}')
-    print(f'By hand: {len(HAND)} cases, {checks} checks, {bad} failed')
+    print(f'By hand: {len(HAND)} cases twice, {checks} checks, {bad} failed')
     seen, total, fails = collections.Counter(), 0, 0
     with concurrent.futures.ProcessPoolExecutor(o.jobs) as ex:
-        for seed, n, s, err in ex.map(job, [(host, o.seed + i, o.steps) for i in range(o.runs)]):
+        for seed, n, s, err in ex.map(job, [(host, o.seed + i, o.steps, k) for i in range(o.runs) for k in (Run, CrRun)]):
             total += n; seen += s
             if err:
                 fails += 1
                 if fails <= 2: print(f'FAIL seed {seed}: {err}')
-    print(f'Random: {o.runs} sequences, {total} commands, {fails} failed')
-    need = [f'state {i}' for i in range(10)] + ['free0', 'copyerr'] + [f'hirq{b}' for b in range(1, 11)]
+    print(f'Random: {o.runs} sequences twice, {total} commands, {fails} failed')
+    need = [f'state {i}' for i in range(10)] + ['free0'] + [f'hirq{b}' for b in range(1, 11)]
+    done = [0, 1, 2, 3, 4, 5, 6, 0x10, 0x11, 0x12, 0x20, 0x30, 0x31, 0x32, *range(0x40, 0x49), *range(0x50, 0x57), *range(0x60, 0x68),
+            0x75, 0xE0, 0xE1]
+    need += [f'command {c:02x} done' for c in done]
+    need += [f'command {c:02x} WAIT' for c in (2, 3, 0x20, 0x52, 0x54, 0x55, *range(0x61, 0x67))]
+    need += [f'command {c:02x} REJECT' for c in (0x10, 0x30, *range(0x40, 0x49), 0x51, 0x52, 0x54, 0x55, 0x60, *range(0x61, 0x67))]
     missing = [k for k in need if not seen[k]] if o.runs >= 100 else []
     if missing: print('Never happened:', ', '.join(missing))
     ok = not (bad or fails or missing)

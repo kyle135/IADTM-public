@@ -89,8 +89,8 @@ static const char *run_line(char *line)
     else { sprintf(o, "unknown %s\n", c); return o; }
     cdb_report p;
     cdb_get_report(&p);
-    o += sprintf(o, "%s %ld [%s] h%x s%d %02x %02x %d %d %lu free%d cd%d last%d err%d size%lu", c, r, x, cdb_hirq, p.status, p.flgrep,
-                 p.ctladr, p.tno, p.idx, (long)p.fad, cdb_free(), cdb_get_cd(), cdb_last_buf(), cdb_copy_err(), (long)cdb_get_size());
+    o += sprintf(o, "%s %ld [%s] h%x s%d %02x %02x %d %d %lu free%d cd%d last%d size%lu", c, r, x, cdb_hirq, p.status, p.flgrep,
+                 p.ctladr, p.tno, p.idx, (long)p.fad, cdb_free(), cdb_get_cd(), cdb_last_buf(), (long)cdb_get_size());
     for (int i = 0; i < CDB_SEL; i++) {
         u16 k; cdb_count(i, &k);
         if (!k) continue;

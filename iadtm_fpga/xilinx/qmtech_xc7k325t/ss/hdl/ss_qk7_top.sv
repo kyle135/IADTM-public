@@ -15,8 +15,8 @@
 //        JP5  an I2S DAC module that makes its own master clock (as a PCM5102A): pin 5 its
 //             SCK (held low), 7 BCK, 9 DIN, 11 LCK; ground on pin 1, 3.3 V on pin 3
 //      The CD block's processor (ss_qk7_cdcpu) finds a disc behind the card's image, reads it into
-//      the sector buffer (ss_qk7_cdbuf) and has the CD audio's way to the SCSP. The host registers
-//      do not reach it yet: the console is still told that there is no disc (Gate 10 step 5).
+//      the sector buffer (ss_qk7_cdbuf) and has the CD audio's way to the SCSP. It answers the
+//      console's commands (ss_cdblock's o_cdb_*, i_cdb_*) and works the data port.
 //
 //      Clocks: 57.2327 MHz for the console (50 MHz x 22.75 / 19.875), as on the ZedBoard. A
 //      console line of 3,640 of them is then exactly 2 x 795 pixels of 25 MHz, so
@@ -240,7 +240,11 @@ module ss_qk7_top
     wire  [15:0]          w_snd_l, w_snd_r, w_cdda_l, w_cdda_r;
     wire                  w_smp_ce, w_cdda_ce;
 
-    ss_qk7_core u_core (
+    wire                  h_on, h_cmd, h_set, h_resp, h_peri, h_more, h_rvalid, h_take, h_wvalid, h_wready;
+    wire  [63:0]          h_cr, h_ans;
+    wire  [15:0]          h_hirq, h_rdata, h_wdata;
+
+    ss_qk7_core #(.CD_FIRMWARE(1'b1)) u_core (
         .i_clk ( w_clk ), .i_rst_n ( r_go ), .i_reset_btn ( w_sw3 && w_usb_p1[11] ),
         .i_usb_p1 ( w_p1 ), .i_usb_p2 ( w_usb_p2 ),
         .i_usb_on ( {w_usb_two, (|w_usb_present) || w_remote[10]} ),
@@ -251,6 +255,10 @@ module ss_qk7_top
         .o_frames ( w_frames ), .o_vga_rgb ( w_vga_rgb ), .o_vga_de ( w_vga_de ),
         .o_vga_hs ( w_vga_hs ), .o_vga_vs ( w_vga_vs ), .o_snd_l ( w_snd_l ), .o_snd_r ( w_snd_r ),
         .o_smp_ce ( w_smp_ce ), .i_cdda_ce ( w_cdda_ce ), .i_cdda_l ( w_cdda_l ), .i_cdda_r ( w_cdda_r ),
+        .o_cdb_on ( h_on ), .o_cdb_cmd ( h_cmd ), .o_cdb_cr ( h_cr ), .i_cdb_set ( h_set ), .i_cdb_resp ( h_resp ),
+        .i_cdb_peri ( h_peri ), .i_cdb_cr ( h_ans ), .i_cdb_hirq ( h_hirq ), .i_cdb_rd_more ( h_more ),
+        .i_cdb_rd_valid ( h_rvalid ), .i_cdb_rd_data ( h_rdata ), .o_cdb_rd_take ( h_take ),
+        .o_cdb_wr_valid ( h_wvalid ), .o_cdb_wr_data ( h_wdata ), .i_cdb_wr_ready ( h_wready ),
         .o_araddr ( m0_araddr ), .o_arid ( m0_arid ), .o_arlen ( m0_arlen ),
         .o_arsize ( m0_arsize ), .o_arburst ( m0_arburst ), .o_arvalid ( m0_arvalid ),
         .i_arready ( m0_arready ), .i_rdata ( m0_rdata ), .i_rid ( m0_rid ),
@@ -291,10 +299,14 @@ module ss_qk7_top
     wire  [19:0]          c_rq_lba, c_dl_lba;
     wire  [7:0]           c_rq_slot, c_dl_slot;
     wire  [4:0]           c_asked, c_read;
-    wire  [1:0]           ch_valid, ch_ready, ch_dvalid, ch_last, ch_dready;
-    wire  [1:0][7:0]      ch_slot;
-    wire  [1:0][11:2]     ch_ofs, ch_len;
-    wire  [1:0][31:0]     ch_data;
+    wire  [2:0]           ch_valid, ch_ready, ch_dvalid, ch_last, ch_dready, ch_stop;
+    wire  [2:0][7:0]      ch_slot;
+    wire  [2:0][11:2]     ch_ofs, ch_len;
+    wire  [2:0][31:0]     ch_data;
+    wire                  s_valid, s_ready, s_busy;
+    wire  [7:0]           s_slot;
+    wire  [8:0]           s_beat;
+    wire  [63:0]          s_data;
     wire  [31:0]          w_cd_status;
     wire  [31:0]          b_araddr, b_awaddr, x2_araddr, x2_awaddr;
     wire  [63:0]          b_wdata, x2_wdata;
@@ -308,7 +320,7 @@ module ss_qk7_top
                           x2_wlast, x2_wvalid, x2_wready, x2_bvalid, x2_bready;
 
     ss_qk7_cdcpu u_cdcpu
-    (   .i_clk ( w_clk ), .i_rst_n ( r_go ),
+    (   .i_clk ( w_clk ), .i_rst_n ( r_go ), .i_on ( h_on ),
         .o_rq_valid ( c_rq_valid ), .o_rq_hdr ( c_rq_hdr ), .o_rq_now ( c_rq_now ), .o_rq_lba ( c_rq_lba ),
         .o_rq_slot ( c_rq_slot ), .i_rq_ready ( c_rq_ready ), .o_flush ( c_flush ), .o_recheck ( c_recheck ),
         .i_present ( c_present ), .i_asked ( c_asked ), .i_read ( c_read ), .o_play ( c_play ), .o_fast ( c_fast ),
@@ -316,7 +328,13 @@ module ss_qk7_top
         .i_dl_err ( c_dl_err ), .i_late ( c_late ),
         .o_ch_valid ( ch_valid ), .o_ch_slot ( ch_slot ), .o_ch_ofs ( ch_ofs ), .o_ch_len ( ch_len ),
         .i_ch_ready ( ch_ready ), .i_ch_valid ( ch_dvalid ), .i_ch_data ( ch_data ), .i_ch_last ( ch_last ),
-        .o_ch_ready ( ch_dready ),
+        .o_ch_ready ( ch_dready ), .o_ch_stop ( ch_stop ),
+        .o_wr_valid ( s_valid ), .o_wr_slot ( s_slot ), .o_wr_beat ( s_beat ), .o_wr_data ( s_data ),
+        .i_wr_ready ( s_ready ), .i_wr_busy ( s_busy ),
+        .i_cdb_cmd ( h_cmd ), .i_cdb_cr ( h_cr ), .o_cdb_set ( h_set ), .o_cdb_resp ( h_resp ), .o_cdb_peri ( h_peri ),
+        .o_cdb_cr ( h_ans ), .o_cdb_hirq ( h_hirq ), .o_cdb_rd_more ( h_more ), .o_cdb_rd_valid ( h_rvalid ),
+        .o_cdb_rd_data ( h_rdata ), .i_cdb_rd_take ( h_take ), .i_cdb_wr_valid ( h_wvalid ), .i_cdb_wr_data ( h_wdata ),
+        .o_cdb_wr_ready ( h_wready ),
         .i_smp ( w_smp_ce ), .o_cdda_ce ( w_cdda_ce ), .o_cdda_l ( w_cdda_l ), .o_cdda_r ( w_cdda_r ),
         .o_status ( w_cd_status ), .i_t_valid ( 1'b0 ), .i_t_data ( 8'h00 ), .o_t_ready ( ), .o_t_valid ( ),
         .o_t_data ( ), .i_t_ready ( 1'b1 ));
@@ -329,8 +347,10 @@ module ss_qk7_top
         .o_dl_valid ( c_dl_valid ), .o_dl_hdr ( c_dl_hdr ), .o_dl_lba ( c_dl_lba ), .o_dl_slot ( c_dl_slot ),
         .o_dl_err ( c_dl_err ), .o_late ( c_late ),
         .i_ch_valid ( ch_valid ), .i_ch_slot ( ch_slot ), .i_ch_ofs ( ch_ofs ), .i_ch_len ( ch_len ),
-        .o_ch_ready ( ch_ready ), .i_ch_stop ( 2'b00 ), .o_ch_valid ( ch_dvalid ), .o_ch_data ( ch_data ),
+        .o_ch_ready ( ch_ready ), .i_ch_stop ( ch_stop ), .o_ch_valid ( ch_dvalid ), .o_ch_data ( ch_data ),
         .o_ch_last ( ch_last ), .i_ch_ready ( ch_dready ), .o_err ( w_cd_err ),
+        .i_wr_valid ( s_valid ), .i_wr_slot ( s_slot ), .i_wr_beat ( s_beat ), .i_wr_data ( s_data ),
+        .o_wr_ready ( s_ready ), .o_wr_busy ( s_busy ),
         .o_disc_req ( w_dc_req ), .o_disc_hdr ( w_dc_hdr ), .o_disc_lba ( w_dc_lba ), .o_disc_rst_n ( w_dc_rst_n ),
         .i_disc_present ( w_dc_present ), .i_disc_valid ( w_dc_valid ), .i_disc_data ( w_dc_data ),
         .i_disc_busy ( w_dc_busy ), .i_disc_err ( w_dc_err ),

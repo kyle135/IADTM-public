@@ -1,9 +1,10 @@
 # Saturn Gate 10: CD block and discs from the SD card
 
 `FEAT-082`, Gate 10 of [`SS_GATES.md`](SS_GATES.md#gate-10). Author: Kyle D. Gilsdorf.
-**Status (2026-12-27): plan proposed, steps 1-4 done in simulation. Not run on a board, and the console still sees no disc (step 5). Decision A is made: the formats are in [`SS_CD_COMMANDS.md`](SS_CD_COMMANDS.md).**
+**Status (2026-12-29): plan proposed, steps 1-5 done in simulation: the console gives the CD block commands and reads sectors. Step 5 is not built in Vivado, nothing has run on a board, and no BIOS has run with step 5. Decision A is made: the formats are in [`SS_CD_COMMANDS.md`](SS_CD_COMMANDS.md).**
 
-Today [`ss_cdblock`](../hdl/ss_cdblock.sv) answers as a drive without a disc. This gate replaces it with our own CD block:
+Before this gate [`ss_cdblock`](../hdl/ss_cdblock.sv) answered as a drive without a disc (it still does with `FIRMWARE = 0`, for benches
+without a processor). This gate puts our own CD block behind it:
 firmware on `mips32_1` (decisions D2 and D4 of [`SS_SCOPE.md`](SS_SCOPE.md#3-decisions)), with sector movement, the
 data port and CD audio in RTL.
 
@@ -97,12 +98,12 @@ later sector was marked bad.
 
 Alone, for the XC7K160T, the two take 868 LUTs, 395 registers and no block RAM (synthesis only).
 
-Both are in the board's image since step 4. Writing sectors from the console into the buffer comes with the host interface (step 5).
+Both are in the board's image since step 4. The console writes sectors into the buffer since step 5.
 
 ### Step 3: the CD block's logic
 
 **Done on the host (2026-12-27).** [`sw/cdblock/cdb.c`](../sw/cdblock/cdb.c) has a function for each of the manuals' (its
-interface is [`cdb.h`](../sw/cdblock/cdb.h)), without the packing in CR1-CR4 (step 5) and the file commands (step 6). It
+interface is [`cdb.h`](../sw/cdblock/cdb.h)), without the packing in CR1-CR4 (step 5 added it) and the file commands (step 6). It
 reaches the hardware through five calls that match step 2's sector buffer. A copied sector shares its slot, so no sector is
 ever copied in the DDR3. It runs on `mips32_1` since step 4.
 
@@ -112,7 +113,7 @@ the manuals say.
 
 `make cdblock_test` (about a minute) compares every answer and the whole visible state after every command:
 
-- 13 cases by hand, 141 checks: the lid and no disc, TOC, play ranges, repeat, positions and their exceptions, audio, standby, a
+- 13 cases by hand, 141 checks (286 since step 5, which gives the same commands through CR1-CR4 too): the lid and no disc, TOC, play ranges, repeat, positions and their exceptions, audio, standby, a
   full buffer, retries, filters, the buffer commands, soft reset, scan.
 - 2,000 random sequences, 3.1 million commands on three made-up discs; also 3,000 others. Every drive state and every
   interrupt cause used here comes up. After each command the slots are counted: each is held as often as it is used.
@@ -123,7 +124,8 @@ playing let one more sector in. The drive now pauses with BFUL and reads that se
 
 **Ours, where the manuals leave it open** (marked VERIFY in `cdb.c`, for a console):
 
-- One transfer at a time; a second is answered WAIT.
+- One transfer at a time; a second is answered WAIT. (A put or a copy without room is answered WAIT too, by the manual; until
+  step 5 ours gave an error for it.)
 - A sector deleted while it is being transferred keeps its room until the transfer ends.
 - A new connection to a filter's input ends the old one.
 - A soft reset pauses a drive that is playing, seeking or scanning.
@@ -169,3 +171,43 @@ were run again with it, all but the planted faults.
 
 **Not covered:** the bench drives the audio from a sample clock of its own; that the SCSP plays what arrives at its
 input was checked in Gate 7 with random samples. A real card's delays, and a Saturn disc, are still to be tried.
+
+### Step 5: the host interface
+
+**Done in simulation (2026-12-29); not built in Vivado, not run with a BIOS or on a board.** The console's commands reach the firmware:
+
+- [`ss_cdblock`](../hdl/ss_cdblock.sv) (`FIRMWARE = 1`) has the registers. A write of CR4 hands CR1-CR4 to the firmware; its response, CMOK
+  and the command's interrupt causes come back in one clock. A periodic report never overwrites a response that the host has not read.
+- [`cdb_cr.h`](../sw/cdblock/cdb_cr.h) makes step 3's calls of CR1-CR4, after [`SS_CD_COMMANDS.md`](SS_CD_COMMANDS.md).
+- [`ss_qk7_cdxfer`](../../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/ss/hdl/ss_qk7_cdxfer.sv) moves the data between the port and the sector
+  buffer, from a list of up to 256 pieces, without the firmware's help. The TOC and the subcode go the same way, through a slot
+  of the firmware's own. The CPU and the SCU's DMA read the port; only the CPU writes it, since the SCU's DMA does not write to the A-bus.
+- The firmware is 18,532 bytes of program and 7,356 of data, of its 32 KB.
+
+Checks:
+
+| Command | Result |
+| --- | --- |
+| `ss_cdblock_tb` (in `make verilator_all`) | The registers with a firmware played by the bench: commands, reports, causes, the port as words and longwords, waiting at both ends; and the drive without a disc as before. All 13 planted faults are caught, two of them only after the bench was sharpened |
+| `make cdblock_test` | Every command also through CR1-CR4, against the model: 286 checks by hand; 2,000 random sequences, 6.1 million commands |
+| `make cdfw_sim` | The plan's directed check for every command, on the simulated processor, given and read over the host's bus: 707 checks (step 4's 105 and 602 new ones), the same with a jittering memory. The slowest response took 44,439 clocks, 0.8 ms, for a play command that uses the sectors already read ahead. Step 3's 286 checks and 12 random sequences with the C code compiled for the simulated processor |
+| `make cdbuf_sim` | Step 2's checks with whole slots written by a third party meanwhile, and read back: 943 checks on an SDHC card and 939 on an SDSC card; still no sector late |
+| `make top_sim` | An SH-2 program, [`cd.S`](../sw/cpu/cd.S), in the whole image: the status, the TOC, four sectors played and fetched by the SCU's DMA, a sector put by the CPU and got back |
+
+`make save_sim`, `card_sim`, `sim` and `ss_devregs` still pass. Ten faults planted in `ss_qk7_cdxfer`: eight are caught. One of the others can't
+occur, since every sector form ends on a whole beat; the other, starting before the last write has ended, needs a processor faster than this one.
+Five planted in the writes of `ss_qk7_cdbuf`: four are caught, the fifth changes nothing, since the card's writer waits for no answer then.
+
+**The plan's check was `ss_cdblock_tb` for every command.** That bench has no processor, so it checks the registers; the check for every
+command is in `cdfw_sim`, where the real firmware answers.
+
+**Ours, where the manuals and the BIOS's formats leave it open** (VERIFY):
+
+- Status bit 6 says that a transfer waits to be ended. WAIT is the status with bit 7, bits 4-6 zero, and the report.
+- Command 20 (subcode) has the TOC's form: 5 words for Q; R-W are never there, so WAIT.
+- Command 06 counts the words of the transfer, not reads past its end, which give FFFFh.
+- The hardware information is what the no-disc drive gave.
+
+**Not in it yet:** the file commands (70-74, step 6) and the MPEG card's (90-99, E2) are answered REJECT; the disc check (E0, E1)
+always says that it is not a Saturn disc (step 7), so a BIOS will not start one. An opened tray stays BUSY until the card is
+taken out, as there is no lid.

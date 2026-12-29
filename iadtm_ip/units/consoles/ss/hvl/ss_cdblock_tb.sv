@@ -27,6 +27,18 @@
 //        cdb_period  with nothing pending, a report every PERIOD i_ce: CR1 H'27FF,
 //                    CR2-CR4 H'FFFF, SCDQ
 //        cdb_off     CDOFF holds the reset values and answers at once
+//      ss_cdblock_fw_check does the same for FIRMWARE = 1 (Gate 10 step 5), with a stand-in for
+//      the firmware and for the data port's engine. What the commands do is tested with the
+//      real ones (cdfw_sim in qmtech_xc7k325t/ss, a check for every command).
+//        fw_reset    HIRQ H'0BE1, the mask 0, "CDBLOCK"; a report before it is read is dropped
+//        fw_cmd      200 commands: CR1-CR4 reach the firmware as written; CMOK clears at the
+//                    CR4 write; the response, CMOK and its causes come in one clock; reports
+//                    are dropped until CR4 has been read, their causes are not
+//        fw_hirq     the host clearing causes while others come at any clock: none is lost,
+//                    none comes twice
+//        fw_port     words read 16 and 32 bits at a time, at both addresses, while the engine
+//                    makes them wait; H'FFFF when none are to come; the same written
+//        fw_off      CDOFF: as after reset
 //      Failures accumulate; a nonzero count ends with $fatal.
 //  Date:        2026-12-16
 //---------------------------------------------------------------------------------------
@@ -57,7 +69,10 @@ module ss_cdblock_tb;
     ss_cdblock #(.PERIOD(PERIOD), .CMD_CLOCKS(CMD)) dut (
         .i_clk(clk), .i_ce(ce), .i_rst_n(rst_n), .i_cd_on(cd_on),
         .i_req(req), .i_ofs(ofs), .i_we(we), .i_be(be), .i_wdat(wdat),
-        .o_ready(ready), .o_rdat(rdat), .o_irq(irq));
+        .o_ready(ready), .o_rdat(rdat), .o_irq(irq), .o_fw_cmd(), .o_fw_cr(), .i_fw_set(1'b0), .i_fw_resp(1'b0),
+        .i_fw_peri(1'b0), .i_fw_cr('0), .i_fw_hirq('0), .i_rd_more(1'b0), .i_rd_valid(1'b0), .i_rd_data('0),
+        .o_rd_take(), .o_wr_valid(), .o_wr_data(), .i_wr_ready(1'b1));
+    ss_cdblock_fw_check u_fw (.clk(clk));
 
     int errors = 0;
     task automatic fail(input string s);
@@ -260,6 +275,8 @@ module ss_cdblock_tb;
         check_rd("cdb_off CR4", CR4, 16'h434B);
         check_rd("cdb_off HIRQ", HIRQ, 16'hFFFF);
 
+        wait (u_fw.done);
+        errors += u_fw.errors;
         if (errors != 0) $fatal(1, "ss_cdblock_tb: %0d failures", errors);
         $display("ss_cdblock_tb: PASS");
         $finish;
@@ -268,6 +285,212 @@ module ss_cdblock_tb;
     initial begin
         #5ms;
         $fatal(1, "ss_cdblock_tb: timeout");
+    end
+endmodule
+
+module ss_cdblock_fw_check (input wire clk);
+    localparam logic [19:0] HIRQ = 20'h90008, HMASK = 20'h9000C, CR1 = 20'h90018, CR4 = 20'h90024;
+    localparam logic [15:0] CMOK = 16'h0001, SCDQ = 16'h0400;
+    int errors = 0;
+    bit done = 0;
+    task automatic fail(input string s);
+        errors++;
+        if (errors <= 30) $display("FAIL %s at %0t", s, $time);
+    endtask
+
+    logic        rst_n = 1'b0, cd_on = 1'b1, req = 1'b0, we = 1'b0;
+    logic [19:0] ofs = '0;
+    logic [3:0]  be = '0;
+    logic [31:0] wdat = '0;
+    wire         ready, irq, cmd, take, wv;
+    wire  [31:0] rdat;
+    wire  [63:0] cr;
+    wire  [15:0] wd;
+    logic        set = 1'b0, resp = 1'b0, peri = 1'b0;
+    logic [63:0] fcr = '0;
+    logic [15:0] fhirq = '0;
+    ss_cdblock #(.FIRMWARE(1'b1)) dut (
+        .i_clk(clk), .i_ce(1'b1), .i_rst_n(rst_n), .i_cd_on(cd_on), .i_req(req), .i_ofs(ofs), .i_we(we), .i_be(be),
+        .i_wdat(wdat), .o_ready(ready), .o_rdat(rdat), .o_irq(irq), .o_fw_cmd(cmd), .o_fw_cr(cr), .i_fw_set(set),
+        .i_fw_resp(resp), .i_fw_peri(peri), .i_fw_cr(fcr), .i_fw_hirq(fhirq), .i_rd_more(more), .i_rd_valid(rv),
+        .i_rd_data(rd_d), .o_rd_take(take), .o_wr_valid(wv), .o_wr_data(wd), .i_wr_ready(wr));
+
+    // The engine: n_more words to come, word k being f(k); there at random times
+    function automatic logic [15:0] f(input int k); return 16'(k * 40503 + 77); endfunction
+    int          n_more = 0, k_rd = 0;
+    logic        r_there = 1'b0, wr = 1'b1;
+    wire         more = n_more > 0, rv = more && r_there;
+    wire  [15:0] rd_d = rv ? f(k_rd) : 16'hBAD0;
+    logic [15:0] got [$];
+    always @(posedge clk) begin
+        if (take) begin
+            if (!rv) fail("fw_port: a word taken that is not there");
+            k_rd <= k_rd + 1; n_more <= n_more - 1;
+        end
+        r_there <= (r_there && !take) || $urandom_range(3) == 0;
+        if (wv && wr) got.push_back(wd);
+        wr <= $urandom_range(2) != 0;
+    end
+
+    task automatic cyc(input logic w, input logic [19:0] a, input logic [3:0] b, input logic [31:0] d, output logic [31:0] q);
+        @(posedge clk);
+        req <= 1'b1; we <= w; ofs <= a; be <= b; wdat <= d;
+        do @(posedge clk); while (!ready);
+        q = rdat;
+        req <= 1'b0; we <= 1'b0;
+    endtask
+    task automatic wr16(input logic [19:0] a, input logic [15:0] d);
+        logic [31:0] q;
+        cyc(1'b1, a, 4'b1100, {d, 16'hDEAD}, q);
+    endtask
+    task automatic rd16(input logic [19:0] a, output logic [15:0] v);
+        logic [31:0] q;
+        cyc(1'b0, a, 4'b1100, 0, q);
+        v = q[31:16];
+    endtask
+    task automatic expect_rd(input string s, input logic [19:0] a, input logic [15:0] v);
+        logic [15:0] q;
+        rd16(a, q);
+        if (q !== v) fail($sformatf("%s: H'%05x read %04x, expected %04x", s, a, q, v));
+    endtask
+    task automatic expect_cr(input string s, input logic [63:0] v);
+        for (int i = 0; i < 4; i++) expect_rd(s, CR1 + 20'(4 * i), v[63 - 16*i -: 16]);
+    endtask
+    task automatic say(input logic r, input logic p, input logic [63:0] c, input logic [15:0] h);
+        @(posedge clk);
+        set <= 1'b1; resp <= r; peri <= p; fcr <= c; fhirq <= h;
+        @(posedge clk);
+        set <= 1'b0; resp <= 1'b0; peri <= 1'b0; fcr <= 64'hBAD1_BAD2_BAD3_BAD4; fhirq <= 16'hFFFF;
+    endtask
+
+    // Causes under way: HIRQ from what the host and the firmware do, on the clocks they do it
+    logic [15:0] m_hirq = 16'h0BE1;
+    logic        q_first = 1'b1, up = 1'b0;     // up: out of reset for a clock and more
+    always @(posedge clk) begin
+        automatic logic [15:0] n = m_hirq;
+        if (req && q_first && we && ofs == HIRQ) n &= wdat[31:16];
+        if (req && q_first && we && ofs == CR4)  n &= ~CMOK;
+        if (set) n |= fhirq | ((resp && cmd) ? CMOK : 16'h0);
+        if (!rst_n || !cd_on) n = 16'h0BE1;
+        if (up && dut.r_hirq !== m_hirq) begin fail($sformatf("fw_hirq: %04x, expected %04x", dut.r_hirq, m_hirq)); n = dut.r_hirq; end
+        m_hirq  <= n;
+        q_first <= !req || ready;
+    end
+    // A response is there at the clock CMOK is
+    logic [63:0] w_resp = '0;
+    logic        q_cmok = 1'b1;
+    always @(posedge clk) begin
+        if (up && dut.r_hirq[0] && !q_cmok && cr !== w_resp) fail("fw_cmd: CMOK before the response");
+        q_cmok <= dut.r_hirq[0];
+        up <= rst_n && cd_on;
+    end
+
+    initial begin
+        logic [63:0] c, a, p;
+        logic [31:0] q;
+        logic [15:0] v, h;
+        int n, k0;
+        bit wide, b;
+        repeat (4) @(posedge clk);
+        rst_n <= 1'b1;
+        @(posedge clk);
+        say(1'b0, 1'b1, 64'h1, SCDQ);
+        say(1'b1, 1'b0, 64'h2, 16'h0);          // An answer nobody waits for
+        expect_rd("fw_reset", HIRQ, 16'h0BE1 | SCDQ); expect_rd("fw_reset", HMASK, 16'h0000);
+        if (irq) fail("fw_reset: o_irq");
+        expect_cr("fw_reset", 64'h0043_4442_4C4F_434B);
+        say(1'b0, 1'b1, 64'h2712_3456_789A_BCDE, 16'h0);
+        expect_cr("fw_reset: a report after it", 64'h2712_3456_789A_BCDE);
+        wr16(HMASK, 16'h0400);
+        repeat (2) @(posedge clk);
+        if (!irq) fail("fw_reset: no o_irq with SCDQ let through");
+        wr16(HIRQ, 16'hFBFF);
+        repeat (2) @(posedge clk);
+        if (irq) fail("fw_reset: o_irq with SCDQ cleared");
+
+        for (int i = 0; i < 200; i++) begin
+            c = {$urandom, $urandom}; a = {$urandom, $urandom}; p = {$urandom, $urandom}; h = 16'($urandom) & 16'hFFFE;
+            wr16(HIRQ, CMOK);
+            for (int j = 0; j < 4; j++) begin
+                if (cmd) fail("fw_cmd: before CR4");
+                fork
+                    wr16(CR1 + 20'(4 * j), c[63 - 16*j -: 16]);
+                    if (j == 3) say(1'b0, 1'b0, p, 16'h0800);   // On the clock that clears CMOK
+                join
+                if (j == 0) say(1'b0, 1'b1, p, 16'h0);      // Between CR1 and CR4: dropped
+            end
+            if (!cmd || cr !== c) fail($sformatf("fw_cmd: the firmware sees %016x, expected %016x", cr, c));
+            expect_rd("fw_cmd: CMOK clear", HIRQ, 16'h0800);
+            if (i[0]) rd16(CR4, v);                     // Too early: ends nothing
+            say(1'b0, 1'b1, p, SCDQ);
+            say(1'b0, 1'b0, p, 16'h0004);
+            expect_rd("fw_cmd: causes while it waits", HIRQ, 16'h0C04);
+            if (cr !== c) fail("fw_cmd: the command changed while it waits");
+            w_resp = a;
+            repeat ($urandom_range(4)) @(posedge clk);
+            say(1'b1, 1'b0, a, h);
+            repeat (2) @(posedge clk);
+            if (cmd) fail("fw_cmd: still asked");
+            say(1'b0, 1'b1, p, SCDQ);
+            expect_rd("fw_cmd: causes", HIRQ, h | CMOK | 16'h0C04);
+            expect_cr("fw_cmd: the response", a);
+            say(1'b0, 1'b1, p, SCDQ);
+            expect_cr("fw_cmd: the next report", p);
+        end
+
+        fork
+            for (int i = 0; i < 2000; i++) begin
+                say(1'b0, 1'($urandom), {$urandom, $urandom}, 16'(1 << $urandom_range(1, 15)));
+                repeat ($urandom_range(3)) @(posedge clk);
+            end
+            for (int i = 0; i < 1000; i++) begin
+                b = 1'($urandom);
+                cyc(b, HIRQ, 4'b1100, {16'($urandom), 16'h0}, q);
+            end
+        join
+        rd16(CR4, v);
+
+        wr16(HIRQ, 16'h0);
+        say(1'b1, 1'b0, 64'h0, 16'h0);
+        expect_rd("fw_hirq: an answer nobody waits for", HIRQ, 16'h0);
+
+        // The port: a run of words of any length, in cycles of either width, some beyond its end
+        for (int i = 0; i < 300; i++) begin
+            n = $urandom_range(40); k0 = k_rd; n_more = n;
+            for (int j = 0; j < n + 4; ) begin
+                wide = 1'($urandom); b = 1'($urandom);
+                cyc(1'b0, wide ? 20'h98000 : b ? 20'h90002 : 20'h90000, wide ? 4'b1111 : b ? 4'b0011 : 4'b1100, 0, q);
+                if ((wide || !b) && q[31:16] !== (j < n ? f(k0 + j) : 16'hFFFF))
+                    fail($sformatf("fw_port: word %0d of %0d read %04x", j, n, q[31:16]));
+                if (wide) j++;
+                if ((wide || b) && q[15:0] !== (j < n ? f(k0 + j) : 16'hFFFF))
+                    fail($sformatf("fw_port: word %0d of %0d read %04x", j, n, q[15:0]));
+                j++;
+            end
+            if (k_rd != k0 + n) fail("fw_port: words lost");
+            got.delete();
+            for (int j = 0; j < n; ) begin
+                wide = 1'($urandom); b = 1'($urandom);
+                if (j == n - 1) wide = 1'b0;
+                cyc(1'b1, wide ? 20'h98000 : b ? 20'h90002 : 20'h90000, wide ? 4'b1111 : b ? 4'b0011 : 4'b1100,
+                    wide ? {f(j), f(j + 1)} : b ? {16'hBAD0, f(j)} : {f(j), 16'hBAD0}, q);
+                j += wide ? 2 : 1;
+            end
+            repeat (2) @(posedge clk);
+            if (got.size() != n) fail($sformatf("fw_port: %0d words written, %0d came", n, got.size()));
+            foreach (got[j]) if (got[j] !== f(j)) fail("fw_port: a wrong word written");
+        end
+
+        wr16(CR1, 16'h1234); wr16(CR4, 16'h5678); wr16(HMASK, 16'hFFFF);
+        cd_on <= 1'b0;
+        repeat (3) @(posedge clk);
+        if (cmd || irq) fail("fw_off: a command or an interrupt");
+        cd_on <= 1'b1;
+        @(posedge clk);
+        expect_rd("fw_off", HIRQ, 16'h0BE1); expect_rd("fw_off", HMASK, 16'h0);
+        expect_cr("fw_off", 64'h0043_4442_4C4F_434B);
+        $display("ss_cdblock_fw_check: %0d failures", errors);
+        done = 1;
     end
 endmodule
 `default_nettype wire

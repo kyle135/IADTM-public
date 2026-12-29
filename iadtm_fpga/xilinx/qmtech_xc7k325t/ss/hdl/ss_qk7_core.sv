@@ -32,8 +32,8 @@
 //      +5 MB (1 MB). ss_ddr has the C-bus (through ss_ddr_arb); VDP1 has an AXI master
 //      of its own, ss_v1_axi (o_h1_*, for port 1; Gate 6 step 2), and so has sound
 //      RAM, ss_smem_axi with its cache (o_h2_*, for port 2; Gate 7 step 6). The
-//      cartridge port reads H'FFFF_FFFF (no cartridge), the CD block's buffer answers at
-//      once with 0, and there is no disc. The SCSP's samples leave as o_snd_l / o_snd_r
+//      cartridge port reads H'FFFF_FFFF (no cartridge); the CD block's processor and sector
+//      buffer are outside (o_cdb_*, i_cdb_*). The SCSP's samples leave as o_snd_l / o_snd_r
 //      (the top sends them to the DAC).
 //
 //      The picture leaves line-doubled through ss_vga_doubler. o_crc is the CRC-32 (as zlib's)
@@ -58,7 +58,9 @@ module ss_qk7_core
     parameter logic [31:0] INC_SMPC    = 32'd300175736,    // 4 MHz / FAB_HZ x 2^32
     parameter int          SMPC_LONG_CLOCKS = 400_000,
     parameter int          CD_PERIOD        = 66_667,
-    parameter int          CD_CMD_CLOCKS    = 200
+    parameter int          CD_CMD_CLOCKS    = 200,
+    parameter bit          CD_FIRMWARE      = 1'b0         // The CD block is ss_qk7_cdcpu; else
+                                                           // ss_cdblock's drive without a disc
 )
 (   //------------------------------------------//---------------------------------------
     // Clock and reset                          // Descriptions
@@ -105,6 +107,24 @@ module ss_qk7_core
     input  wire           i_cdda_ce,            // CD audio: one sample (ss_qk7_cdcpu)
     input  wire  [15:0]   i_cdda_l,
     input  wire  [15:0]   i_cdda_r,
+    //------------------------------------------//---------------------------------------
+    // The CD block's firmware (ss_cdblock)     // Descriptions
+    //------------------------------------------//---------------------------------------
+    output wire           o_cdb_on,             // 0: reset
+    output wire           o_cdb_cmd,
+    output wire  [63:0]   o_cdb_cr,
+    input  wire           i_cdb_set,
+    input  wire           i_cdb_resp,
+    input  wire           i_cdb_peri,
+    input  wire  [63:0]   i_cdb_cr,
+    input  wire  [15:0]   i_cdb_hirq,
+    input  wire           i_cdb_rd_more,
+    input  wire           i_cdb_rd_valid,
+    input  wire  [15:0]   i_cdb_rd_data,
+    output wire           o_cdb_rd_take,
+    output wire           o_cdb_wr_valid,
+    output wire  [15:0]   o_cdb_wr_data,
+    input  wire           i_cdb_wr_ready,
     //------------------------------------------//---------------------------------------
     // AXI3 master, 64 bits (to port 0)         // Descriptions
     //------------------------------------------//---------------------------------------
@@ -294,7 +314,7 @@ module ss_qk7_core
     end
 
     ss #(.SMPC_LONG_CLOCKS(SMPC_LONG_CLOCKS), .CD_PERIOD(CD_PERIOD),
-         .CD_CMD_CLOCKS(CD_CMD_CLOCKS)) u_ss (
+         .CD_CMD_CLOCKS(CD_CMD_CLOCKS), .CD_FIRMWARE(CD_FIRMWARE)) u_ss (
         .i_clk(i_clk), .i_rst_n(i_rst_n), .i_ce_sys(r_ce_sys), .i_ce_dot(r_ce_dot),
         .i_ce_scsp(r_ce_scsp), .i_ce_68k(r_ce_68k), .i_ce_smpc(r_ce_smpc),
         .o_clk352(o_clk352),
@@ -311,6 +331,11 @@ module ss_qk7_core
         .o_smem_req(s_req), .o_smem_adr(s_adr), .o_smem_we(s_we), .o_smem_be(s_be),
         .o_smem_wdat(s_wdat), .i_smem_ready(s_ready), .i_smem_rdat(s_rdat),
         .i_cdda_ce(i_cdda_ce), .i_cdda_l(i_cdda_l), .i_cdda_r(i_cdda_r),
+        .o_cdb_on(o_cdb_on), .o_cdb_cmd(o_cdb_cmd), .o_cdb_cr(o_cdb_cr), .i_cdb_set(i_cdb_set),
+        .i_cdb_resp(i_cdb_resp), .i_cdb_peri(i_cdb_peri), .i_cdb_cr(i_cdb_cr), .i_cdb_hirq(i_cdb_hirq),
+        .i_cdb_rd_more(i_cdb_rd_more), .i_cdb_rd_valid(i_cdb_rd_valid), .i_cdb_rd_data(i_cdb_rd_data),
+        .o_cdb_rd_take(o_cdb_rd_take), .o_cdb_wr_valid(o_cdb_wr_valid), .o_cdb_wr_data(o_cdb_wr_data),
+        .i_cdb_wr_ready(i_cdb_wr_ready),
         .o_pix_ce(pix_ce), .o_r(r), .o_g(g), .o_b(b), .o_hs(hs), .o_vs(vs), .o_de(de),
         .o_smp_ce(o_smp_ce), .o_snd_l(o_snd_l), .o_snd_r(o_snd_r),
         .i_pad1(r_pad1), .i_pad2(r_pad2), .i_reset_btn(i_reset_btn),

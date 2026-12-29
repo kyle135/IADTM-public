@@ -28,7 +28,11 @@
 //      next. i_flush (a seek) drops everything not delivered; a sector being read is read to
 //      its end and dropped. i_recheck asks the card again (after o_present fell).
 //
-//      Reading (CH channels: the data port, CD audio): i_ch_* names a slot, the first byte
+//      Writing (i_wr_*): 8 bytes at a time from the host's data port or the firmware, beat
+//      i_wr_beat of a slot, the slot's first byte in bits 7-0. They share the memory port with
+//      the card's data, which goes first. o_wr_busy: not all of it is in the memory yet.
+//
+//      Reading (CH channels: CD audio, the firmware, the data port): i_ch_* names a slot, the first byte
 //      and the length in bytes (both multiples of 4); 32-bit words come out, the first byte in
 //      bits 31-24, o_ch_last with the last one. The next request is taken as soon as the
 //      last one's reads are out, so sectors follow each other closely. i_ch_stop drops what a
@@ -41,7 +45,7 @@ module ss_qk7_cdbuf
 #(  parameter logic [31:0] BASE    = 32'h0260_0000,     // On 512 bytes
     parameter int          AHEAD_W = 4,                 // 16 requests
     parameter int          PERIOD  = 763_224,           // 1x: 588 samples of 1,298 clocks; even
-    parameter int          CH      = 2
+    parameter int          CH      = 3
 )
 (   input  wire                 i_clk,
     input  wire                 i_rst_n,
@@ -77,6 +81,13 @@ module ss_qk7_cdbuf
     output wire  [CH-1:0][31:0] o_ch_data,
     output wire  [CH-1:0]       o_ch_last,
     input  wire  [CH-1:0]       i_ch_ready,
+    // Writing them
+    input  wire                 i_wr_valid,
+    input  wire  [7:0]          i_wr_slot,
+    input  wire  [8:0]          i_wr_beat,
+    input  wire  [63:0]         i_wr_data,
+    output wire                 o_wr_ready,
+    output wire                 o_wr_busy,
     output logic                o_err,          // The DDR3 answered with an error (sticky)
     // ss_qk7_card's disc port
     output logic                o_disc_req,
@@ -193,12 +204,51 @@ module ss_qk7_cdbuf
         end
     end : READER
 
+    // The writes of i_wr_* go between the card's: r_hs is their turn, one beat until its answer.
+    // The card's writer holds what it has meanwhile; its next 128 bytes take much longer to come.
+    logic                 r_hv, r_hs, r_haw, r_hw;  // A beat is there; its turn; address, data to go
+    logic                 r_herr;
+    logic [31:0]          r_hadr;
+    logic [63:0]          r_hdat;
+    wire  [31:0]          c_awaddr;
+    wire  [63:0]          c_wdata;
+    wire  [3:0]           c_awlen;
+    wire                  c_awvalid, c_wlast, c_wvalid, c_bready;
+    assign o_wr_ready = !r_hv;
+    assign o_wr_busy  = r_hv;
+    assign o_awaddr   = r_hs ? r_hadr : c_awaddr;
+    assign o_awlen    = r_hs ? 4'd0 : c_awlen;
+    assign o_awvalid  = r_hs ? r_haw : c_awvalid;
+    assign o_wdata    = r_hs ? r_hdat : c_wdata;
+    assign o_wlast    = r_hs || c_wlast;
+    assign o_wvalid   = r_hs ? r_hw : c_wvalid;
+    assign o_bready   = r_hs || c_bready;
+    always_ff @(posedge i_clk) begin : HOST_WRITES
+        if (i_wr_valid && !r_hv) begin
+            r_hv   <= 1'b1;
+            r_hadr <= BASE + {15'd0, 17'(i_wr_slot) * 17'd5} * 32'd512 + {20'd0, i_wr_beat, 3'd0};
+            r_hdat <= i_wr_data;
+        end
+        if (!r_hs) begin
+            if (r_hv && !w_wr_busy) begin r_hs <= 1'b1; r_haw <= 1'b1; r_hw <= 1'b1; end
+        end
+        else begin
+            if (i_awready) r_haw <= 1'b0;
+            if (i_wready)  r_hw  <= 1'b0;
+            if (i_bvalid && !r_haw && !r_hw) begin
+                r_hs <= 1'b0; r_hv <= 1'b0;
+                if (i_bresp != 2'b00) r_herr <= 1'b1;
+            end
+        end
+        if (!i_rst_n) begin r_hv <= 1'b0; r_hs <= 1'b0; r_haw <= 1'b0; r_hw <= 1'b0; r_herr <= 1'b0; end
+    end : HOST_WRITES
+
     zedboard_ddr_writer u_writer
     (   .i_clk ( i_clk ), .i_rst_n ( i_rst_n ), .i_we ( r_we ), .i_wadr ( r_wadr ), .i_wdat ( r_wdat ),
-        .o_busy ( w_wr_busy ), .o_err ( w_wr_err ), .o_awaddr ( o_awaddr ), .o_awlen ( o_awlen ),
-        .o_awvalid ( o_awvalid ), .i_awready ( i_awready ), .o_wdata ( o_wdata ), .o_wlast ( o_wlast ),
-        .o_wvalid ( o_wvalid ), .i_wready ( i_wready ), .i_bresp ( i_bresp ), .i_bvalid ( i_bvalid ),
-        .o_bready ( o_bready ));
+        .o_busy ( w_wr_busy ), .o_err ( w_wr_err ), .o_awaddr ( c_awaddr ), .o_awlen ( c_awlen ),
+        .o_awvalid ( c_awvalid ), .i_awready ( i_awready && !r_hs ), .o_wdata ( c_wdata ), .o_wlast ( c_wlast ),
+        .o_wvalid ( c_wvalid ), .i_wready ( i_wready && !r_hs ), .i_bresp ( i_bresp ), .i_bvalid ( i_bvalid && !r_hs ),
+        .o_bready ( c_bready ));
 
     //-----------------------------------------------------------------------------------
     // The pace
@@ -236,15 +286,16 @@ module ss_qk7_cdbuf
     wire  [CH-1:0][16:0]  w_adr;                // Its first beat, from BASE
     wire  [CH-1:0][3:0]   w_len1;               // Its beats - 1
     logic [CH-1:0]        w_grant;
-    logic                 r_turn;               // The channel that goes first (of two)
+    localparam int CW = (CH > 1) ? $clog2(CH) : 1;
+    logic [CW-1:0]        r_turn;               // The channel that goes first
     wire                  w_ar_free = !o_arvalid || i_arready;
     assign o_rready = 1'b1;
 
     always_comb begin
         w_grant = '0;
         if (w_ar_free) begin
-            for (int c = 0; c < CH; c++) if (w_want[c] && w_grant == '0) w_grant[c] = 1'b1;
-            if (CH > 1 && r_turn && w_want[CH-1]) begin w_grant = '0; w_grant[CH-1] = 1'b1; end
+            for (int k = 0; k < CH; k++)
+                if (w_want[(int'(r_turn) + k) % CH] && w_grant == '0) w_grant[(int'(r_turn) + k) % CH] = 1'b1;
         end
     end
     always_ff @(posedge i_clk) begin : AR
@@ -253,11 +304,11 @@ module ss_qk7_cdbuf
             o_araddr <= BASE + {12'd0, w_adr[c], 3'd0};
             o_arlen  <= w_len1[c];
             o_arid   <= 5'(c);
-            r_turn   <= (c == 0);
+            r_turn   <= (c == CH - 1) ? '0 : CW'(c + 1);
         end
         if (i_rvalid && i_rresp != 2'b00) o_err <= 1'b1;
-        if (w_wr_err) o_err <= 1'b1;
-        if (!i_rst_n) begin o_arvalid <= 1'b0; r_turn <= 1'b0; o_err <= 1'b0; end
+        if (w_wr_err || r_herr) o_err <= 1'b1;
+        if (!i_rst_n) begin o_arvalid <= 1'b0; r_turn <= '0; o_err <= 1'b0; end
     end : AR
 
     for (genvar c = 0; c < CH; c++) begin : GEN_CH

@@ -7,12 +7,12 @@ ZedBoard, up to Gate 9's pads, is in [SS_ZEDBOARD.md](doc/SS_ZEDBOARD.md).
 
 | Field | Value |
 | --- | --- |
-| Status | **Simulation Verified** on this board; it has not run on it yet. On the ZedBoard the US BIOS ran with its picture, sound and pads (2026-12-26). The CD block's processor reads a disc from the card in simulation; the console can't ask it yet (Gate 10 step 5) |
+| Status | **Simulation Verified** on this board; it has not run on it yet. On the ZedBoard the US BIOS ran with its picture, sound and pads (2026-12-26). In simulation the console asks the CD block for a disc's sectors and gets them; files and the disc check are missing (Gate 10 steps 6 and 7) |
 | FPGA | Kintex-7 `XC7K325T-1FFG676C` |
 | Top level | [`hdl/ss_qk7_top.sv`](hdl/ss_qk7_top.sv) around [`hdl/ss_qk7_core.sv`](hdl/ss_qk7_core.sv) (`ss`, its memory masters, the clock enables, the pads); image `IMAGE=ss` of the [board's Makefile](../Makefile) |
 | Constraints | [`ss_qk7.xdc`](ss_qk7.xdc) (two-clock paths inside each SH-2, D7), with the board's [`console.xdc`](../console.xdc), [`console_scaler.xdc`](../console_scaler.xdc) and [`ddr3_port.xdc`](../ddr3_port.xdc) |
 | Clocks | 57.2327 MHz for the console and its three memory ports, as on the ZedBoard. In the 320 mode the system clock's enable comes 427 times in 910 clocks: 26.855 MHz, 0.03 % above the Saturn's, so that a line is exactly 3,640 clocks, which DVI needs |
-| Resources and timing | Trial build for the XC7K160T (Vivado 2024.2, 2026-12-27, with Gate 10's CD processor): worst setup slack 0.870 ns, hold 0.052 ns; 74,286 LUTs, 38,570 registers, 283 block RAMs, 42 DSPs. Not yet built for the XC7K325T ([why](../README.md#vivado)) |
+| Resources and timing | Trial build for the XC7K160T (Vivado 2024.2, 2026-12-27, with Gate 10's CD processor, before the console's commands to it): worst setup slack 0.870 ns, hold 0.052 ns; 74,286 LUTs, 38,570 registers, 283 block RAMs, 42 DSPs. Not yet built for the XC7K325T ([why](../README.md#vivado)) |
 
 ## Build and run
 
@@ -62,7 +62,7 @@ user's own and is never stored in the repository; `build/` is not committed.
   give it with `SAVE=<file>`. A console started by `make load` saves nothing.
 - **CD block.** [`ss_qk7_cdcpu`](hdl/ss_qk7_cdcpu.sv), a `mips32_1` with our firmware, finds the disc behind the card's image
   (`make sd_card DISC=<image>`) and reads it into the sector buffer ([`ss_qk7_cdbuf`](hdl/ss_qk7_cdbuf.sv)), which shares port 2 with the
-  sound RAM. After a change of the firmware run `make cdb_fw` ([Gate 10](../../../../iadtm_ip/units/consoles/ss/doc/SS_GATE10.md#step-4-the-processor)).
+  sound RAM. [`ss_qk7_cdxfer`](hdl/ss_qk7_cdxfer.sv) moves the data between it and the console's data port. After a change of the firmware run `make cdb_fw` ([Gate 10](../../../../iadtm_ip/units/consoles/ss/doc/SS_GATE10.md#step-4-the-processor)).
 - **Picture without a frame buffer.** [`ss_vga_doubler`](hdl/ss_vga_doubler.sv) shows each line twice, and
   [`qk7_line_scaler`](../hdl/qk7_line_scaler.sv) moves it to DVI's 25 MHz clock: a doubled line is exactly 795 pixels.
 
@@ -71,11 +71,11 @@ user's own and is never stored in the repository; `build/` is not committed.
 | Target | What must hold |
 | --- | --- |
 | `make sim [SS_TEST=...]` | [`ss_qk7_core_tb`](hvl/ss_qk7_core_tb.sv): the core on a modelled memory runs the test program; the AXI rules on every port; the enables' rates |
-| `make top_sim` | [`ss_qk7_tb`](hvl/ss_qk7_tb.sv), the whole image with the card, the memory port and the DVI encoders: the dual test with SW2 pressed inside bursts; and the VDP2 test's first picture, by its CRC and then as decoded from DVI. The CD block finds the disc, or none |
+| `make top_sim` | [`ss_qk7_tb`](hvl/ss_qk7_tb.sv), the whole image with the card, the memory port and the DVI encoders: the dual test with SW2 pressed inside bursts; and the VDP2 test's first picture, by its CRC and then as decoded from DVI. The CD block finds the disc, or none; and `SS_TEST=cd`: an SH-2 program gives it commands, reads four sectors by DMA and writes one |
 | `make vga_sim`, `probe_sim` | The line doubler; the [latency probe](doc/SS_ZEDBOARD.md#the-hp0-latency-probe), which is now the board's image `IMAGE=probe` |
 | `make card_sim` | [`ss_qk7_card_tb`](hvl/ss_qk7_card_tb.sv): the loader, the save writer and the disc reader sharing a modelled card |
 | `make cdbuf_sim` | [`ss_qk7_cdbuf_tb`](hvl/ss_qk7_cdbuf_tb.sv): the disc's sectors through the buffer in the DDR3 at 1x and 2x (about three minutes; needs `card_sim`'s card image, which it makes) |
-| `make cdfw_sim` | [`ss_qk7_cdcpu_tb`](hvl/ss_qk7_cdcpu_tb.sv): the CD block's firmware on its processor and sector buffer, with our test disc: sectors by CRC, CD audio sample for sample; and the commands of `cdblock_test`. Needs `/NAS/tools/mips-elf` |
+| `make cdfw_sim` | [`ss_qk7_cdcpu_tb`](hvl/ss_qk7_cdcpu_tb.sv): the CD block's firmware on its processor and sector buffer, with our test disc: sectors by CRC, CD audio sample for sample; every command given through CR1-CR4; and the commands of `cdblock_test`. Needs `/NAS/tools/mips-elf` |
 | `make save_sim` | Backup RAM on a modelled card: four starts of the whole image (`sw/cpu/backup.S`), each checking what the last one left; SW2 with a save waiting; no save after a start over JTAG |
 | `make sim_check` | `sim`, `top_sim`, `save_sim`, `card_sim`, `cdbuf_sim`, `cdb_fw_check`, `cdfw_sim`, `vga_sim`, `probe_sim`, then `dual` in the 352 mode and with a jittering memory |
 

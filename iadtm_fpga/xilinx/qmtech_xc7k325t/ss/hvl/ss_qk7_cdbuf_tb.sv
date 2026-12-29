@@ -11,7 +11,8 @@
 //      qk7_axi_merge and the board's memory port on the timed model of the DDR3 controller.
 //      Two qk7_axi_traffic masters ask without pause, one as the merge's A, one on port 0,
 //      and check what they read. Every sector delivered is read back through both channels
-//      and compared with the image.
+//      and compared with the image. Meanwhile other slots are written through i_wr_*, as the
+//      host's data are, and read back through the third channel.
 //        * the header and the index table, unpaced
 //        * 2x with saves of backup RAM meanwhile; then 1x: every sector in order, exactly
 //          a period apart, none late
@@ -78,8 +79,15 @@ module ss_qk7_cdbuf_tb;
     logic [1:0]       ch_v = '0, ch_stop = '0, ch_r = '0;
     logic [1:0][7:0]  ch_slot = '0;
     logic [1:0][11:2] ch_ofs = '0, ch_len = '0;
-    wire  [1:0]       ch_rdy, ch_dv, ch_last;
-    wire  [1:0][31:0] ch_d;
+    logic             c2_v = 1'b0, c2_r = 1'b0;     // The third: whole slots
+    logic [7:0]       c2_slot = '0;
+    wire  [2:0]       ch_rdy, ch_dv, ch_last;
+    wire  [2:0][31:0] ch_d;
+    logic             wr_v = 1'b0;
+    logic [7:0]       wr_slot = '0;
+    logic [8:0]       wr_beat = '0;
+    logic [63:0]      wr_d = '0;
+    wire              wr_rdy, wr_busy;
     wire [31:0] b_araddr, b_awaddr;
     wire [63:0] b_wdata, p_rdata;
     wire [5:0]  p_rid, p_bid;
@@ -88,13 +96,14 @@ module ss_qk7_cdbuf_tb;
     wire [1:0]  p_rresp, p_bresp;
     wire b_arvalid, b_arready, b_rvalid, b_rready, b_awvalid, b_awready, b_wlast, b_wvalid, b_wready, b_bvalid, b_bready, p_rlast;
     wire a_rst_n;
-    ss_qk7_cdbuf #(.PERIOD(PERIOD)) dut (
+    ss_qk7_cdbuf #(.PERIOD(PERIOD), .CH(3)) dut (
+        .i_wr_valid(wr_v), .i_wr_slot(wr_slot), .i_wr_beat(wr_beat), .i_wr_data(wr_d), .o_wr_ready(wr_rdy), .o_wr_busy(wr_busy),
         .i_clk(clk), .i_rst_n(a_rst_n && run), .i_rq_valid(rq_v), .i_rq_hdr(rq_hdr), .i_rq_now(rq_now), .i_rq_lba(rq_lba),
         .i_rq_slot(rq_slot), .o_rq_ready(rq_rdy), .i_flush(flush), .i_recheck(recheck), .o_present(present),
         .o_asked(asked), .o_read(nread), .i_play(play), .i_fast(fast), .o_dl_valid(dl_v), .o_dl_hdr(dl_hdr),
-        .o_dl_lba(dl_lba), .o_dl_slot(dl_slot), .o_dl_err(dl_err), .o_late(late), .i_ch_valid(ch_v), .i_ch_slot(ch_slot),
-        .i_ch_ofs(ch_ofs), .i_ch_len(ch_len), .o_ch_ready(ch_rdy), .i_ch_stop(ch_stop), .o_ch_valid(ch_dv), .o_ch_data(ch_d),
-        .o_ch_last(ch_last), .i_ch_ready(ch_r), .o_err(buf_err), .o_disc_req(d_req), .o_disc_hdr(d_hdr), .o_disc_lba(d_lba),
+        .o_dl_lba(dl_lba), .o_dl_slot(dl_slot), .o_dl_err(dl_err), .o_late(late), .i_ch_valid({c2_v, ch_v}), .i_ch_slot({c2_slot, ch_slot}),
+        .i_ch_ofs({10'd0, ch_ofs}), .i_ch_len({10'd588, ch_len}), .o_ch_ready(ch_rdy), .i_ch_stop({1'b0, ch_stop}), .o_ch_valid(ch_dv), .o_ch_data(ch_d),
+        .o_ch_last(ch_last), .i_ch_ready({c2_r, ch_r}), .o_err(buf_err), .o_disc_req(d_req), .o_disc_hdr(d_hdr), .o_disc_lba(d_lba),
         .o_disc_rst_n(d_rst_n), .i_disc_present(d_present), .i_disc_valid(d_valid), .i_disc_data(d_data), .i_disc_busy(d_busy),
         .i_disc_err(d_err), .o_araddr(b_araddr), .o_arid(b_arid), .o_arlen(b_arlen), .o_arvalid(b_arvalid), .i_arready(b_arready),
         .i_rdata(p_rdata), .i_rid(p_rid[4:0]), .i_rresp(p_rresp), .i_rlast(p_rlast), .i_rvalid(b_rvalid), .o_rready(b_rready),
@@ -257,6 +266,48 @@ module ss_qk7_cdbuf_tb;
         n_read++;
     end
 
+    // The host's writes: a slot, then a part of it again; nothing else of it may change
+    bit w_run = 0, w_on = 0;
+    int n_wr = 0;                               // Slots written and read back
+    logic [80:0] wr_q [$];                      // Beats to write: slot, beat, data
+    always @(posedge clk) if (!wr_v || wr_rdy) begin
+        automatic bit go = wr_q.size() > 0 && $urandom_range(9) != 0;
+        wr_v <= go;
+        if (go) {wr_slot, wr_beat, wr_d} <= wr_q.pop_front();
+    end
+    initial forever begin
+        automatic logic [31:0] w [640];
+        automatic int sl, bad, n, from, cnt;
+        automatic logic [63:0] d;
+        while (!w_run || slots.size() < 4) @(posedge clk);
+        w_on = 1;
+        sl = slots.pop_front();
+        for (int k = 0; k < 2; k++) begin
+            from = k == 0 ? 0 : $urandom_range(293);
+            cnt  = k == 0 ? 294 : 1 + $urandom_range(293 - from);
+            for (int i = from; i < from + cnt; i++) begin
+                w[2*i] = $urandom; w[2*i+1] = $urandom;
+                d = {<<8{w[2*i], w[2*i+1]}};
+                wr_q.push_back({8'(sl), 9'(i), d});
+            end
+            do @(posedge clk); while (wr_q.size() > 0 || wr_v || wr_busy);
+        end
+        c2_v <= 1'b1; c2_slot <= 8'(sl);
+        do @(posedge clk); while (!ch_rdy[2]);
+        c2_v <= 1'b0; c2_r <= 1'b1;
+        n = 0; bad = 0;
+        while (n < 588) begin
+            @(posedge clk);
+            if (ch_dv[2]) begin if (ch_d[2] !== w[n]) bad++; n++; end
+        end
+        c2_r <= 1'b0;
+        check($sformatf("written slot %0d: %0d words wrong", sl, bad), bad == 0);
+        slots.push_back(sl);
+        n_wr++;
+        w_on = 0;
+        repeat (2) @(posedge clk);
+    end
+
     task automatic console_write(input int n);
         repeat (n) begin
             @(posedge clk); mem[$urandom_range(16383)] <= 16'($urandom); cwr <= 1'b1;
@@ -308,6 +359,7 @@ module ss_qk7_cdbuf_tb;
         wait (a_rst_n); repeat (10) @(posedge clk); run <= 1'b1;
         wait (loaded && !ld_busy && present);
         busy <= 1'b1;
+        w_run = 1;
         ask(1, 1, 0);
         for (int i = 0; i < 5; i++) ask(0, 1, sectors - 1 - i);
         settle();
@@ -386,6 +438,8 @@ module ss_qk7_cdbuf_tb;
         recheck <= 1'b1; @(posedge clk); recheck <= 1'b0;
         n_bad++; settle();
 
+        w_run = 0; wait (!w_on);
+        check($sformatf("%0d slots written", n_wr), n_wr > 100);
         busy <= 1'b0;
         wait (&idle); repeat (100) @(posedge clk);
         check("the other masters", u_t0.errors == 0 && u_t1.errors == 0 && u_t0.n_rd > 1000 && u_t1.n_rd > 1000);

@@ -5,8 +5,8 @@
  * The Saturn CD block's logic (Saturn Gate 10 step 3, doc/SS_GATE10.md): the drive's states,
  * play ranges and repeat, the 24 selectors, the 200-sector buffer, transfers to and from the
  * host. From Sega's ST-38-R1 ("ST-38") and ST-162 ("162"); what they leave open is marked
- * VERIFY in cdb.c. One function per function of theirs. How the host's CR1-CR4 become these
- * calls is not here (step 5), nor the file commands (step 6).
+ * VERIFY in cdb.c. One function per function of theirs; cdb_cr.h makes these calls of the
+ * host's CR1-CR4. The file commands are not here (step 6).
  *
  * The caller (the firmware, or cdb_host.c in the tests) reports what happens:
  *   cdb_sector     the sector asked for first was handed over (ss_qk7_cdbuf's delivery)
@@ -101,9 +101,8 @@ void    cdb_get_search(u8 *buf, u16 *pos, u32 *fad);
 cdb_ret cdb_set_len(u8 get, u8 put);            /* 0: 2048 bytes, 1: 2336, 2: 2340, 3: 2352, FFh: no change */
 cdb_ret cdb_get(u8 buf, u16 pos, u16 num, int del);
 cdb_ret cdb_del(u8 buf, u16 pos, u16 num);
-cdb_ret cdb_put(u8 filter, u16 num);            /* EHST without DRDY: no room */
+cdb_ret cdb_put(u8 filter, u16 num);
 cdb_ret cdb_copy(u8 buf, u16 pos, u16 num, u8 filter, int move);
-int     cdb_copy_err(void);
 /* The transfer that get or put prepared: n pieces, each `words` words from byte `ofs` of a slot */
 u16     cdb_xfer_n(void);
 void    cdb_xfer_piece(u16 i, u8 *slot, u16 *ofs, u16 *words);

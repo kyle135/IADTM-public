@@ -22,6 +22,8 @@
 #   SS_TEST=tone                 test tones (Saturn Gate 7 step 6): sw/cpu/snd_pcm.S starts the
 #                                68000's sw/snd/snd_tone.s (a scale, A4 middle / right / left, a
 #                                chord), round and round
+#   SS_TEST=cd                   the CD block asked by the SH-2 (sw/cpu/cd.S, Saturn Gate 10 step 5);
+#                                needs DISC=<our test disc>
 #   SS_TEST=scu_probe            the SCU probe (sw/scu_probe) in WRAM-H, started by
 #                                sw/cpu/wramh_boot.S; sim decodes its log
 #   make sim                     Verilator: ss_qk7_core with a modelled DDR running the
@@ -305,7 +307,8 @@ $(CDFW_SIM)/fwt.hex $(CDFW_SIM)/hostm.hex: $(CDFW_SIM)/%.hex: $(CDFW_SRC)
 	$(PYTHON) $(IADTM_ROOT)/iadtm_fpga/altera/cyclone_iv/a-e4gx75/sw/fw/tools/bin_to_word_hex.py \
 		--endian little $(CDFW_SIM)/$*.bin $@
 CDFW_SOURCES := $(MIPS_SOURCES) $(CDFW_PKG) \
-	$(addprefix $(SS_ROOT)/hdl/, ss_qk7_cdcpu.sv ss_qk7_cdbuf.sv) $(ZED_ROOT)/hdl/zedboard_ddr_writer.sv \
+	$(addprefix $(SS_ROOT)/hdl/, ss_qk7_cdxfer.sv ss_qk7_cdcpu.sv ss_qk7_cdbuf.sv) $(ZED_ROOT)/hdl/zedboard_ddr_writer.sv \
+	$(SS_CORE)/hdl/ss_cdblock.sv \
 	$(SS_CORE)/hvl/ss_axi_hp_model.sv $(SS_ROOT)/hvl/ss_qk7_cdcpu_tb.sv
 CDFW_BIN   := $(CDFW_SIM)/obj_dir/Vss_qk7_cdcpu_tb
 $(CDFW_BIN): $(CDFW_SOURCES)
@@ -329,14 +332,15 @@ cdfw_host: $(CDFW_BIN) $(CDFW_SIM)/hostm.hex
 cdfw_sim: $(CDFW_BIN) $(CDFW_SIM)/fwt.hex $(CDFW_SIM)/hostm.hex $(CARD_SIM)/card.img
 	@$(MAKE) -s --no-print-directory -j 3 cdfw_disc cdfw_jitter cdfw_host
 
-# Both runs at once
+# All runs at once
 top_sim: $(TOP_BIN) $(CARD_SIM)/card.img
 	$(MAKE) -s --no-print-directory sd_card SS_BIOS= SS_TEST=dual SAVE=none DISC=$(CARD_SIM)/disc.img SD_IMAGE=$(TOP_SIM)/dual.img
 	$(MAKE) -s --no-print-directory sd_card SS_BIOS= SS_TEST=vdp2 SAVE=none DISC= SD_IMAGE=$(TOP_SIM)/vdp2.img
-	@cd $(TOP_SIM); for t in dual vdp2; do ./obj_dir/Vss_qk7_tb +TEST=$$t +SD_IMAGE=$$t.img \
-		+CRC=$(VDP2_CRC) +PPM=top_$$t.ppm > top_$$t.log 2>&1 & done; wait; \
-		grep -hE '^(PASS|FAIL|\[FAIL\])' top_dual.log top_vdp2.log; \
-		grep -q '^PASS' top_dual.log && grep -q '^PASS' top_vdp2.log
+	$(MAKE) -s --no-print-directory sd_card SS_BIOS= SS_TEST=cd SAVE=none DISC=$(CARD_SIM)/disc.img SD_IMAGE=$(TOP_SIM)/cd.img
+	@cd $(TOP_SIM); for t in dual vdp2 cd; do ./obj_dir/Vss_qk7_tb +TEST=$$t +SD_IMAGE=$$t.img \
+		+DISC=$(CARD_SIM)/disc.img +CRC=$(VDP2_CRC) +PPM=top_$$t.ppm > top_$$t.log 2>&1 & done; wait; \
+		grep -hE '^(PASS|FAIL|\[FAIL\])' top_dual.log top_vdp2.log top_cd.log; \
+		grep -q '^PASS' top_dual.log && grep -q '^PASS' top_vdp2.log && grep -q '^PASS' top_cd.log
 
 VGA_SIM := $(BUILD_DIR)/vga_sim
 vga_sim:

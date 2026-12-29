@@ -75,7 +75,7 @@ The board image builds and runs from
 | `ss_vdp2_mem` | VDP2's VRAM and colour RAM in block RAM, with the CPU's access slots |
 | `ss_scsp` | Sound: the SCSP and `mot_68000` as the 68EC000 |
 | `ss_smpc` | System manager at the level of its command interface (decision D3) |
-| `ss_cdblock` | CD block host interface; it answers as a drive without a disc until Gate 10 step 5 connects our firmware, which runs on the board's `ss_qk7_cdcpu` |
+| `ss_cdblock` | CD block host interface; our firmware on the board's `ss_qk7_cdcpu` answers the commands (`FIRMWARE = 1`, since Gate 10 step 5), else a drive without a disc in RTL |
 | `ss_regfile` | A device's register area as memory, for the devices not yet built |
 | `ss_b16` | A 32-bit B-bus cycle onto a 16-bit memory (sound RAM) |
 | `ss_ddr`, `ss_ddr_arb` | The C-bus memories in an external DDR over one AXI3 port (and sound RAM, for a board without `ss_smem_axi`) |
@@ -123,7 +123,7 @@ part's clocks (decision D7).
 | `make vdp1_ref` | Gate 6: VDP1's reference model (`sw/tools/vdp1_ref.py`) against the manual's figures and command lists worked out by hand |
 | `make vdp1_scenes` | Gate 6: `ss_vdp1` on its DDR port (`hvl/ss_vdp1_tb.sv`): 300 random command tables, 60 erases and 149 drawings against `vdp1_ref.py`, and the frame control, at three memory speeds |
 | `make disc_test` | Gate 10 step 1: `sw/tools/ss_disc_image.py` (a CUE/BIN into an image for the SD card) on our own generated test disc and hand-made CUE sheets, 519 checks; `DISC_REAL=<images>` adds real discs' sectors |
-| `make cdblock_test` | Gate 10 step 3: the CD block's logic in C (`sw/cdblock/cdb.c`) on the host against our model `sw/tools/cdb_ref.py`: 141 checks by hand and 2,000 random command sequences (`CDB_RUNS=`, `CDB_SEED=`) |
+| `make cdblock_test` | Gate 10 step 3: the CD block's logic in C (`sw/cdblock/cdb.c`) on the host against our model `sw/tools/cdb_ref.py`, called directly and through CR1-CR4: 286 checks by hand and 2,000 random command sequences (`CDB_RUNS=`, `CDB_SEED=`) |
 | `make vdp2_scenes` | Gate 5: whole frames of `ss_vdp2` (`hvl/ss_vdp2_tb.sv`) against `vdp2_ref.py`, dot for dot: 1,101 hand-made and 120 random states; `VDP2_STATE=<file>` adds a saved one |
 | `make vdp2_frames` | Gate 5: four pictures that `sw/cpu/vdp2.S` sets up on the whole top, against `vdp2_ref.py` |
 | `make vdp2b_frames` | Gate 8: six more pictures (`sw/cpu/vdp2b.S`): windows and mosaic, special functions and cell scroll, RBG0, RBG0 with RBG1, 640 dots interlaced, 704 dots |
@@ -163,7 +163,7 @@ Full definitions, checks and exit criteria: [doc/SS_GATES.md](doc/SS_GATES.md).
 | 7 | SCSP and the sound CPU | All 6 steps are built ([SS_GATE7.md](doc/SS_GATE7.md)). In simulation every sample, the DSP's included, equals our model's. The board image meets timing (2026-12-25) at 93% of the LUTs and 99.6% of the slices, and on the ZedBoard (2026-12-26) the user heard the test tones, the US BIOS's menu sounds and its start-up chime. Left: the DSP on the board (off by default, since its instruction layout is ours) and the BIOS sound compared with our model sample for sample |
 | 8 | VDP2 complete | Not started |
 | 9 | SMPC peripherals and backup RAM | The pad part, ahead of Gates 7 and 8: steps 1 and 2 of 3 pass in simulation (INTBACK's peripheral data; the BIOS's language screen moved by a pad), and step 3 on the ZedBoard: all 13 buttons from a USB controller, and the US BIOS started from the pad, 2026-12-23 ([SS_GATE9.md](doc/SS_GATE9.md)); backup RAM and the port pins later |
-| 10 | CD block and discs from the SD card | Steps 1 and 2 of 7 (disc images, the disc reader with its sector buffer) pass in simulation, and step 3 (the CD block's logic in C) on the host; next is the firmware on `mips32_1`, on the XC7K325T board (D4) ([SS_GATE10.md](doc/SS_GATE10.md)) |
+| 10 | CD block and discs from the SD card | Steps 1-5 of 7 pass in simulation, on the XC7K325T board's image (D4): disc images, the sector buffer, the CD block's firmware on `mips32_1` and the console's commands to it; next are the file commands ([SS_GATE10.md](doc/SS_GATE10.md)) |
 | 11 | Board image | Not started |
 | 12 | Compatibility | Not started |
 | 13 | Timing accuracy | Not started |

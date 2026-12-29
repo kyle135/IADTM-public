@@ -23,7 +23,10 @@
 //                    starts the memory is overwritten, so start 2 has the data from the card.
 //                    SW2 then comes before start 2's save: it must be written before the card
 //                    is read for start 3. Last, a start over JTAG, which must save nothing
-//      Both: the I2S has 64 bits a frame and 1298 clocks, no error at the memory port.
+//        +TEST=cd    the CD block asked by the SH-2 (Gate 10 step 5, sw/cpu/cd.S) with the disc
+//                    +DISC (the image itself): the TOC, 4 sectors played and moved by the SCU's
+//                    DMA as in the image, a sector put and got back
+//      All: the I2S has 64 bits a frame and 1298 clocks, no error at the memory port.
 //      +PPM=<file> writes the frame that goes to DVI.
 //  Date:        2026-12-27
 //---------------------------------------------------------------------------------------
@@ -297,6 +300,34 @@ module ss_qk7_tb;
         #1us;
     endtask
 
+    bit [7:0] disc [1 << 21];
+    task automatic cd();
+        automatic int fd, n, bad = 0, t;
+        automatic logic [31:0] w;
+        automatic string s;
+        if (!$value$plusargs("DISC=%s", s)) $fatal(1, "need +DISC");
+        fd = $fopen(s, "rb"); n = $fread(disc, fd); $fclose(fd);
+        wait (dut.r_go);
+        while (wh(28'h10C) == 0) #10us;
+        check("the SH-2's program", wh(28'h10C) == 1, $sformatf("STAT_M %h, step %0d, response %h %h, due %h",
+              wh(28'h10C), wh(28'h110), wh(28'h114), wh(28'h118), wh(28'h11C)));
+        for (int i = 0; i < 8192; i++) begin        // FAD 200-203, user data of mode 1
+            w = wh(28'h1_0000 + 28'(i & ~3));
+            if (w[8 * (3 - (i & 3)) +: 8] !== disc[512 + 2560 * (50 + i / 2048) + 16 + i % 2048]) bad++;
+        end
+        check("the sectors the DMA moved", bad == 0 && n > 200000, $sformatf("%0d bytes wrong", bad));
+        bad = 0;
+        for (int i = 0; i < 99; i++) begin          // Tracks: the image's table, control and FAD
+            t = 32 + 4 * i;
+            w = {disc[t+3], disc[t+2], disc[t+1], disc[t]} + 32'd150;
+            if (i + 1 < int'(disc[9]) || i + 1 > int'(disc[10])) w = '1;
+            if (wh(28'h1000 + 28'(4 * i)) !== w) bad++;
+        end
+        w = {disc[15], disc[14], disc[13], disc[12]} + 32'd150;
+        check("the TOC", bad == 0 && (wh(28'h1194) & 32'hFF_FFFF) == w, $sformatf("%0d tracks wrong, lead-out %h", bad, wh(28'h1194)));
+        $display("done at %0t", $time);
+    endtask
+
     string test = "dual";
     initial if ($test$plusargs("PROGRESS")) forever begin
         #500us $display("%0t: go %b, M %h, STAT_M %h, start %0d, blocks read %0d %0d written %0d, saves %0d pend %b busy %b", $time,
@@ -308,7 +339,7 @@ module ss_qk7_tb;
         writable = (test == "backup");
         #1us;
         check("D2 is out while the console waits", d2_n);
-        if (test == "vdp2") vdp2(); else if (test == "backup") backup(); else dual();
+        if (test == "vdp2") vdp2(); else if (test == "backup") backup(); else if (test == "cd") cd(); else dual();
         check("64 bit clocks and 1298 clocks an I2S frame", lck_n > 20 && bck_frame == 64 && lck_clks == 1298,
               $sformatf("%0d frames, %0d, %0d", lck_n, bck_frame, lck_clks));
         if (test == "vdp2") check("no disc behind this image", dut.w_cd_status[31:24] == 8'd7, $sformatf("%h", dut.w_cd_status));

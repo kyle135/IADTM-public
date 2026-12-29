@@ -92,7 +92,9 @@ only the status.
 
 ## Open
 
-- Command 20, the subcode, is not in this library; the manuals describe the function. Its format is VERIFY.
+- Command 20, the subcode, is not in this library; the manuals describe the function. Its format is VERIFY: ours (step 5) is the
+  TOC's, B1 0 for Q, which has 5 words, and 1 for R-W.
+- Which status bit says that a transfer waits to be ended: ours is bit 6 (VERIFY).
 - What values E0's B4 and E1's B2-B3 take for a disc: read when step 7 needs them.
 - What the response has in the bytes the BIOS doesn't look at. Our firmware gives the report there where the manual says a
   function returns the status, else 0 (VERIFY).

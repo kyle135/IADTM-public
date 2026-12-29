@@ -7,13 +7,29 @@
 //  Module:      ss_cdblock
 //  Description:
 //      CD block (decision D2): the host interface the SH-2s see on A-bus CS2 (HIRQ,
-//      HIRQ mask, CR1-CR4, the data transfer port). The rest of the CD block is the
-//      board's: our own firmware on mips32_1, the disc image on the SD card, the 512 KB
-//      sector buffer and the CD audio (qmtech_xc7k325t/ss, Saturn Gate 10); this module
-//      gets its connection to them with Gate 10 step 5.
+//      HIRQ mask, CR1-CR4, the data transfer port).
 //
+//      FIRMWARE = 1 (Gate 10 step 5, doc/SS_GATE10.md): the commands are answered by our own
+//      firmware on the board's processor (ss_qk7_cdcpu, qmtech_xc7k325t/ss), through i_fw_*
+//      and o_fw_*:
+//        * A CR4 write clears CMOK and raises o_fw_cmd, with CR1-CR4 in o_fw_cr, until the
+//          response comes: i_fw_set with i_fw_resp puts i_fw_cr into CR1-CR4 and sets CMOK
+//          together with the causes in i_fw_hirq, so that whoever sees CMOK sees them too.
+//        * i_fw_set with i_fw_peri is the periodic report: it goes into CR1-CR4 only when no
+//          command is being given or answered, and its answer has been read (CR4 read).
+//        * Every i_fw_set sets the causes in i_fw_hirq. Only the host clears them.
+//        * The data port gives or takes 16-bit words, a longword two, the high half first.
+//          i_rd_more: there are words to come, so a read waits for i_rd_valid; without it a
+//          read gives H'FFFF at once. A write waits for i_wr_ready.
+//        * After reset: HIRQ H'0BE1 (CMOK, the command end flags; DCHG), the mask 0 (Sega's
+//          ST-162, 3.1), CR1-CR4 "CDBLOCK" until the host has read CR4, as below.
+//      Registers as below; the port answers at each address whose bits 5-2 are 0, H'98000
+//      among them, where the BIOS reads it.
+//
+//      FIRMWARE = 0: a drive with no disc, in RTL, for the benches without a CD block's
+//      processor.
 //      Gate 3 step 3 (doc/SS_GATE3.md): the host registers answer as a drive with no
-//      disc, in RTL; the firmware replaces this at Gate 10 step 5. The registers,
+//      disc. The registers,
 //      16 bits each at CS2 H'90000 (mirrored through H'9xxxx; the value is on both
 //      halves of the read data):
 //        DTR   H'00  data transfer: reads H'FFFF (there is no data)
@@ -48,7 +64,8 @@
 `default_nettype none
 module ss_cdblock
 #(  parameter int PERIOD     = 66_667,           // i_ce per status report (16.7 ms at 4 MHz)
-    parameter int CMD_CLOCKS = 200               // i_ce from CR4 to the response (VERIFY)
+    parameter int CMD_CLOCKS = 200,              // i_ce from CR4 to the response (VERIFY)
+    parameter bit FIRMWARE   = 1'b0              // The board's firmware answers
 )
 (   //------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
@@ -67,7 +84,24 @@ module ss_cdblock
     input  wire  [31:0]   i_wdat,               // Write data
     output logic          o_ready,              // Cycle done
     output logic [31:0]   o_rdat,               // Read data
-    output logic          o_irq                 // A-bus interrupt (HIRQ & mask)
+    output logic          o_irq,                // A-bus interrupt (HIRQ & mask)
+    //------------------------------------------//---------------------------------------
+    // The firmware's side (FIRMWARE = 1)       // Descriptions
+    //------------------------------------------//---------------------------------------
+    output wire           o_fw_cmd,             // A command waits for its response
+    output wire  [63:0]   o_fw_cr,              // {CR1, CR2, CR3, CR4}
+    input  wire           i_fw_set,             // One clock
+    input  wire           i_fw_resp,            // With it: the response to the command
+    input  wire           i_fw_peri,            // or the periodic report
+    input  wire  [63:0]   i_fw_cr,
+    input  wire  [15:0]   i_fw_hirq,            // Causes to set
+    input  wire           i_rd_more,            // The host may read: words are to come
+    input  wire           i_rd_valid,           // One is there
+    input  wire  [15:0]   i_rd_data,
+    output logic          o_rd_take,
+    output logic          o_wr_valid,           // The host writes a word
+    output logic [15:0]   o_wr_data,
+    input  wire           i_wr_ready
 );
     localparam logic [15:0] CMOK = 16'h0001, DRDY = 16'h0002, ESEL = 16'h0040,
                             EHST = 16'h0080, EFLS = 16'h0200, SCDQ = 16'h0400;
@@ -75,7 +109,7 @@ module ss_cdblock
     localparam int          PW = $clog2(PERIOD + 1);
     localparam int          CW = $clog2(CMD_CLOCKS + 1);
 
-    logic [15:0] r_hirq, r_mask, r_cr1, r_cr2, r_cr3, r_cr4, r_rd;
+    logic [15:0] r_hirq, r_mask, r_cr1, r_cr2, r_cr3, r_cr4, r_rd, r_rd2;
     logic        r_ack, r_pend, r_busy;
     logic [PW-1:0] r_per;
     logic [CW-1:0] r_cmd;
@@ -108,22 +142,47 @@ module ss_cdblock
         endcase
     endfunction
 
+    // The data port with FIRMWARE: a word a clock, the high half first.
+    wire        w_port = FIRMWARE && w_first && w_area && (w_reg == 4'd0);
+    logic       r_mid;                          // Inside a cycle, the first word done
+    wire        w_two  = (i_be[3:2] != 2'b00) && (i_be[1:0] != 2'b00);
+    wire        w_step = w_port && (i_we ? i_wr_ready : (i_rd_valid || !i_rd_more));
+    wire        w_end  = w_step && (!w_two || r_mid);
+    always_comb begin
+        o_rd_take  = w_step && !i_we && i_rd_valid;
+        o_wr_valid = w_port && i_we;
+        o_wr_data  = (i_be[3:2] != 2'b00 && !r_mid) ? i_wdat[31:16] : i_wdat[15:0];
+    end
+    wire [15:0] w_fw_hirq = (FIRMWARE && i_fw_set) ? i_fw_hirq | ((i_fw_resp && r_busy) ? CMOK : 16'h0) : 16'h0;
+    assign o_fw_cmd = FIRMWARE && r_busy;
+    assign o_fw_cr  = {r_cr1, r_cr2, r_cr3, r_cr4};
+
     logic [79:0] w_resp;
     assign w_resp = f_resp(r_c1);
 
     always_ff @(posedge i_clk) begin
         if (!w_on) begin
-            r_hirq <= 16'hFFFF; r_mask <= 16'hFFFF;
+            r_hirq <= FIRMWARE ? 16'h0BE1 : 16'hFFFF; r_mask <= FIRMWARE ? 16'h0000 : 16'hFFFF;
             r_cr1 <= 16'h0043; r_cr2 <= 16'h4442; r_cr3 <= 16'h4C4F; r_cr4 <= 16'h434B;
             // The signature counts as a result not yet read (decision M): no status
             // report overwrites it before the host's first CR4 read.
-            r_ack <= 1'b0; r_pend <= 1'b1; r_busy <= 1'b0; r_rd <= '0;
+            r_ack <= 1'b0; r_pend <= 1'b1; r_busy <= 1'b0; r_rd <= '0; r_rd2 <= '0; r_mid <= 1'b0;
             r_per <= '0; r_cmd <= '0; r_c1 <= '0;
         end else begin
-            r_ack <= i_req && !r_ack;
+            r_ack <= w_port ? w_end : w_first;
+            r_mid <= w_port && (w_step ? !w_end : r_mid);
+
+            // the firmware's answers. A HIRQ write in the same clock (below) clears what was
+            // set before it, not these.
+            if (FIRMWARE && i_fw_set) begin
+                r_hirq <= r_hirq | w_fw_hirq;
+                if (i_fw_resp ? r_busy : (i_fw_peri && !r_pend && !r_busy))
+                    {r_cr1, r_cr2, r_cr3, r_cr4} <= i_fw_cr;
+                if (i_fw_resp && r_busy) begin r_busy <= 1'b0; r_pend <= 1'b1; end
+            end
 
             // the command's end and the status report, on the timing enable
-            if (i_ce) begin
+            if (i_ce && !FIRMWARE) begin
                 if (r_busy) begin
                     if (r_cmd == CW'(CMD_CLOCKS - 1)) begin
                         r_busy <= 1'b0;
@@ -145,12 +204,16 @@ module ss_cdblock
             end
 
             // the host's cycle, on its first clock
-            if (w_first) begin
-                r_rd <= 16'hFFFF;
+            if (w_step && !i_we) begin
+                if (!r_mid) r_rd  <= i_rd_valid ? i_rd_data : 16'hFFFF;
+                r_rd2 <= i_rd_valid ? i_rd_data : 16'hFFFF;
+            end
+            else if (w_first && !w_port) begin
+                r_rd <= 16'hFFFF; r_rd2 <= 16'hFFFF;
                 if (w_area) begin
                     if (i_we) begin
                         unique case (w_reg)
-                            4'd2: r_hirq <= r_hirq & w_wd;
+                            4'd2: r_hirq <= (r_hirq & w_wd) | w_fw_hirq;
                             4'd3: r_mask <= w_wd;
                             4'd6: begin r_cr1 <= w_wd; r_c1 <= w_wd; r_pend <= 1'b1; end
                             4'd7: r_cr2 <= w_wd;
@@ -159,18 +222,18 @@ module ss_cdblock
                                 r_cr4  <= w_wd;
                                 r_busy <= 1'b1;
                                 r_cmd  <= '0;
-                                r_hirq <= r_hirq & ~CMOK;
+                                r_hirq <= (r_hirq & ~CMOK) | w_fw_hirq;
                             end
                             default: ;
                         endcase
                     end else begin
                         unique case (w_reg)
-                            4'd2: r_rd <= r_hirq;
-                            4'd3: r_rd <= r_mask;
-                            4'd6: r_rd <= r_cr1;
-                            4'd7: r_rd <= r_cr2;
-                            4'd8: r_rd <= r_cr3;
-                            4'd9: begin r_rd <= r_cr4; r_pend <= 1'b0; end
+                            4'd2: begin r_rd <= r_hirq; r_rd2 <= r_hirq; end
+                            4'd3: begin r_rd <= r_mask; r_rd2 <= r_mask; end
+                            4'd6: begin r_rd <= r_cr1; r_rd2 <= r_cr1; end
+                            4'd7: begin r_rd <= r_cr2; r_rd2 <= r_cr2; end
+                            4'd8: begin r_rd <= r_cr3; r_rd2 <= r_cr3; end
+                            4'd9: begin r_rd <= r_cr4; r_rd2 <= r_cr4; r_pend <= 1'b0; end
                             default: ;
                         endcase
                     end
@@ -180,9 +243,9 @@ module ss_cdblock
     end
 
     assign o_ready    = w_on ? r_ack : i_req;
-    assign o_rdat     = w_on ? {r_rd, r_rd} : '0;
+    assign o_rdat     = w_on ? {r_rd, r_rd2} : '0;
     assign o_irq      = w_on && |(r_hirq & r_mask);
 
-    wire unused = &{1'b0, i_ofs[15:6], i_ofs[1:0], i_be[1:0]};
+    wire unused = &{1'b0, i_ofs[15:6], i_ofs[1:0]};
 endmodule
 `default_nettype wire
