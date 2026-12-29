@@ -2,12 +2,12 @@
  * Copyright (c) 2026 It's All Digital to Me
  * SPDX-License-Identifier: CERN-OHL-P-2.0
  *
- * The host's commands (Saturn Gate 10 step 5): CR1-CR4 as eight bytes, the high byte of CR1
+ * The host's commands (Saturn Gate 10 steps 5 and 6): CR1-CR4 as eight bytes, the high byte of CR1
  * first, become calls of cdb.c, and their results the eight bytes of the response. The formats
  * are doc/SS_CD_COMMANDS.md's, which has the names of the functions; what they do is in Sega's
  * ST-162. VERIFY: what neither says. Included by fw.c and, for the tests, by cdb_host.c. They give:
  *   cr_get, cr_put   start the transfer of cdb_xfer_piece's pieces to or from the host
- *   cr_own           start one of these n 16-bit words of our own, the high half first
+ *   cr_own           start one of these n 16-bit words of our own, the high half first; 1524 at most
  *   cr_stop          end it; the 16-bit words the host has moved
  */
 static void cr_get(void);
@@ -61,6 +61,7 @@ static void cr_command(const u8 c[8], u8 r[8])
     u16 n = 0, pos = cr16(c + 2), num = cr16(c + 6);
     u32 a = 0, b = 0;
     cdb_subh s = { 0 };
+    const u32 *info;
 
     switch (c[0]) {
     /* Common */
@@ -145,8 +146,16 @@ static void cr_command(const u8 c[8], u8 r[8])
     case 0x65:
     case 0x66: data = 0; k = cdb_copy(c[4], pos, num, c[1], c[0] == 0x66); break;
     case 0x67: break;                           /* No copy fails halfway here */
-    /* Files: step 6. There is none to stop */
-    case 0x75: data = 0; cdb_hirq |= H_EFLS; break;
+    /* Files */
+    case 0x70: data = 0; k = cdb_chg_dir(c[4], cr24(c + 5)); break;
+    case 0x71: data = 0; k = cdb_read_dir(c[4], cr24(c + 5)); break;
+    case 0x72: k = cdb_file_scope(&a, &n, &d[4]); to16(d + 2, n); to24(d + 5, a); break;
+    case 0x73:
+        k = busy || cdb_xfer_n() ? CDB_WAIT : cdb_file_info(cr24(c + 5), &info, &n);
+        if (!k) k = cr_words(info, 6 * n, d);
+        break;
+    case 0x74: data = 0; k = cdb_read_file(c[4], cr24(c + 5), cr24(c + 1)); break;
+    case 0x75: data = 0; k = cdb_abort_file(); break;
     /* The disc check: step 7. As before step 5: done, and not a Saturn disc. VERIFY */
     case 0xE0: data = 0; cdb_hirq |= c[3] == 1 ? 0x800 : H_EFLS; break;
     case 0xE1: break;

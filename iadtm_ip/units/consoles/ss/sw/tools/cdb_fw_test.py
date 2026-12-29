@@ -13,7 +13,7 @@ move the data through its port: every command of doc/SS_CD_COMMANDS.md, with the
 out here from there and from ST-162.
 The groups run at the same time.
 """
-import concurrent.futures, re, struct, subprocess, sys, zlib
+import concurrent.futures, pathlib, re, struct, subprocess, sys, zlib
 
 DFL, FAD, TNO, NOCHG = range(4)
 PAUSE, STANDBY, PLAY, SEEK, OPEN, NODISC, RETRY, ERROR = 1, 2, 3, 4, 6, 7, 8, 9
@@ -234,7 +234,7 @@ def host_common(t):
     t.cr('session 2', '03 02', '01 000000 FFFFFFFF')
     t.cr('subcode Q', '20 00', '41 000005', DRDY); t.read('subcode Q', bytes.fromhex('41010100000000000096'), 'rd'); t.cr('its end', '06', '01 000005')
     t.cr('subcode R-W: none', '20 01', '81 80 41 01 01 000096'); t.cr('subcode 2', '20 02', 'FF' * 8)
-    for c in 0x13, 0x33, 0x57, 0x68, 0x70, 0x71, 0x72, 0x73, 0x74, 0x90, 0x93, 0x99, 0xE2, 0xFF: t.cr(f'{c:02x} is refused', f'{c:02x}01020304050607', 'FF' * 8)
+    for c in 0x13, 0x33, 0x57, 0x68, 0x6F, 0x76, 0x90, 0x93, 0x99, 0xE2, 0xFF: t.cr(f'{c:02x} is refused', f'{c:02x}01020304050607', 'FF' * 8)
     t.cr('stop a file', '75', '01 80 41 01 01 000096', EFLS)
     t.cr('check the disc', 'E0', '01 80 41 01 01 000096', EFLS); t.cr('check the MPEG card', 'E0 00 00 01', '01 80 41 01 01 000096', MPED)
     t.cr('its result', 'E1', '01')
@@ -353,8 +353,78 @@ def host_buffer(t):
     t.cr('get still right', '60 00 00', rep, ESEL); t.cr('get', '61 00 0000 00 00 FFFF', '41 80 41 01 01 0000CE', DRDY); t.read('nothing else changed', sec(203, 204)); t.cr('its end', '06', '01 000800', EHST)
 
 
-# Every command of the table; the file commands and the MPEG card's are refused so far
+# Every command of the table; the MPEG card's are refused
 COMMANDS = {*range(7), 0x10, 0x11, 0x12, 0x20, 0x30, 0x31, 0x32, *range(0x40, 0x49), *range(0x50, 0x57), *range(0x60, 0x68), *range(0x70, 0x76), 0xE0, 0xE1, 0xE2}
+
+def host_files(t):
+    """Commands 70-75 (step 6): every file of the test disc, byte for byte as ss_test_disc.py wrote it. The
+    CD block gives no names: a directory's files come in their names' order"""
+    d = t.disc; t.ready()
+    src = pathlib.Path(t.args[2]).parent / 'files'
+    rep = lambda fad, st='01': f'{st} 80 41 01 01 {fad:06x}'
+    last = [150]
+    def job(what, cmd, first):                  # Given, and waited for
+        t.cr(what, cmd, rep(first, '00'))
+        t.ck(f'{what}: EFLS is clear meanwhile', t.h & EFLS, 0)
+        h = int(t.host('until', f'{EFLS:x}', 400 * SECTOR), 16); t.ck(f'{what}: its end', h & EFLS, EFLS)
+    root = d.raw(166)[16:2064]; at = int.from_bytes(root[156 + 6:][:4], 'big') + 150
+    t.cr('scope before there is one', '72', 'FF' * 8); t.cr('a file', '74 000000 00 000002', 'FF' * 8); t.cr('all files', '73 000000 00 FFFFFF', 'FF' * 8)
+    t.cr('the root', '70 000000 00 FFFFFF', rep(166, '00')); t.cr('its scope meanwhile', '72', '80 80 41 01 01 0000A6')
+    h = int(t.host('until', f'{EFLS:x}', 400 * SECTOR), 16); t.ck('the root: its end', h & EFLS, EFLS)
+    n_files = 0
+    def tree(where, me, up):
+        nonlocal n_files
+        names = sorted(where.iterdir(), key=lambda p: p.name + ('' if p.is_dir() else ';1'))
+        t.cr(f'{where.name}: scope', '72', f'01 00 {len(names):04x} 01 000002')
+        t.cr('all of it', '73 000000 00 FFFFFF', f'41 {6 * len(names):06x}', DRDY)
+        crc = t.host('rdl', 6 * len(names)).split()[1]; t.cr('its end', '06', f'01 {6 * len(names):06x}')
+        got = []
+        for i in range(len(names)):             # One by one: the same
+            t.cr('one', f'73 000000 00 {i + 2:06x}', '41 000006', DRDY)
+            got.append(bytes.fromhex(''.join(t.host('rd', 6).split()[2:]))); t.cr('its end', '06', '01 000006')
+        t.ck(f'{where.name}: all at once', crc, f'{zlib.crc32(b"".join(got)):08x}')
+        for i, who in enumerate((me, up)):
+            t.cr('itself, its parent', f'73 000000 00 {i:06x}', '41 000006', DRDY)
+            t.read('itself, its parent', who, 'rd'); t.cr('its end', '06', '01 000006')
+        for i, (p, g) in enumerate(zip(names, got)):
+            fad, size = int.from_bytes(g[:4], 'big'), int.from_bytes(g[4:8], 'big')
+            t.ck(f'{p.name}: attributes', g[8:], bytes((0, 0, 0, 2 if p.is_dir() else 0)))
+            if p.is_dir(): continue
+            b = p.read_bytes(); secs = (len(b) + 2047) // 2048
+            t.ck(f'{p.name}: size', size, len(b)); n_files += 1
+            if not b: t.cr(p.name, f'74 000000 05 {i + 2:06x}', '01 80 41 01 01 ??????', EFLS)
+            else: job(p.name, f'74 000000 05 {i + 2:06x}', fad)
+            t.cr('its sectors', '51 000000 05', f'01 000000 00 00 {secs:04x}')
+            if b:
+                t.cr('get and delete', '63 00 0000 05 00 FFFF', f'41 80 41 01 01 {fad + secs:06x}', DRDY)
+                t.read(p.name, b.ljust(2048 * secs, b'\0')); t.cr('its end', '06', f'01 {1024 * secs:06x}', EHST)
+        return names, got
+    me = lambda g: g[:8] + bytes((0, 0, 0, 2))
+    r = at.to_bytes(4, 'big') + root[156 + 14:][:4] + bytes((0, 0, 0, 2))
+    names, got = tree(src, r, r)
+    k = [p.name for p in names].index('MANY'); many = got[k]
+    job('MANY', f'70 000000 00 {k + 2:06x}', int.from_bytes(many[:4], 'big'))
+    names2, got2 = tree(src / 'MANY', many, r)
+    k2 = [p.name for p in names2].index('DEEP'); deep = got2[k2]
+    job('DEEP', f'70 000000 00 {k2 + 2:06x}', int.from_bytes(deep[:4], 'big')); tree(src / 'MANY' / 'DEEP', deep, many)
+    t.ck('47 files', n_files, 47)
+    job('back up', '70 000000 00 000001', int.from_bytes(many[:4], 'big')); t.cr('MANY again', '72', '01 00 0029 01 000002')
+    job('from its 30th', '71 000000 00 00001E', int.from_bytes(many[:4], 'big')); t.cr('12 more', '72', '01 00 000D 01 00001E')
+    t.cr('not a directory', '70 000000 00 00001E', 'FF' * 8); t.cr('no longer held', '73 000000 00 00001D', 'FF' * 8)
+    # The biggest from its 11th sector on, into a buffer with room for 60; then stopped
+    job('the root', '70 000000 00 FFFFFF', 166)
+    k = [p.name for p in names].index('BIG.BIN'); b = names[k].read_bytes(); fad = int.from_bytes(got[k][:4], 'big')
+    t.do('put', 9, 140, 0); t.do('end', 0); t.do('run', 1)
+    t.cr('BIG.BIN', f'74 00000A 05 {k + 2:06x}', rep(fad + 10, '00')); h = int(t.host('until', f'{BFUL:x}', 100 * SECTOR), 16); t.ck('full', h & (BFUL | EFLS), BFUL)
+    t.cr('another meanwhile', f'74 000000 05 {k + 2:06x}', f'81 80 41 01 01 {fad + 70:06x}'); t.do('resetsel', 0, 9)
+    h = int(t.host('until', f'{EFLS:x}', 200 * SECTOR), 16); t.ck('and to its end', h & EFLS, EFLS)
+    want = b[10 * 2048:]; secs = (len(want) + 2047) // 2048
+    t.cr('get', '63 00 0000 05 00 FFFF', f'41 80 41 01 01 {fad + 10 + secs:06x}', DRDY); t.read('BIG.BIN from its 11th', want.ljust(2048 * secs, b'\0')); t.cr('its end', '06', f'01 {1024 * secs:06x}', EHST)
+    t.cr('BIG.BIN again', f'74 000000 05 {k + 2:06x}', rep(fad, '00')); t.wait(PLAY, 20, 'BIG.BIN again'); t.do('run', 6 * SECTOR)
+    t.cr('stopped', '75', '00 80 41 01 01 ??????', EFLS); t.do('run', 1); t.wait(PAUSE, 5, 'stopped'); t.do('run', 1); n = len(t.parts[5]); t.ck('about 12 sectors', 9 <= n <= 14, True)
+    t.data('those before it', 5, list(range(fad, fad + n))); t.do('run', 1); t.cr('the files are still held', '72', f'01 00 {len(names):04x} 01 000002')
+    t.do('run', 1); t.ck('none late', t.x, '0')
+    print(f'  {n_files} files of the test disc, byte for byte')
 
 def run(a):
     f, args = a
@@ -366,7 +436,7 @@ def main():
     n = bad = 0; slow = 0, ''
     told, only = set(), [a[7:] for a in sys.argv if a.startswith('--only=')]
     if only: sys.argv = [a for a in sys.argv if not a.startswith('--only=')]
-    groups = [f for f in (disc, data, full, errors, audio, mixed, host_common, host_drive, host_select, host_buffer) if not only or f.__name__ in only]
+    groups = [f for f in (disc, data, full, errors, audio, mixed, host_common, host_drive, host_select, host_buffer, host_files) if not only or f.__name__ in only]
     with concurrent.futures.ThreadPoolExecutor(6) as ex:
         for name, k, fails, c, sl in ex.map(run, [(f, sys.argv[1:]) for f in groups]):
             print(f'{name}: {k} checks, {len(fails)} failed')

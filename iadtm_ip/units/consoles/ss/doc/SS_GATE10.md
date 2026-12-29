@@ -1,7 +1,7 @@
 # Saturn Gate 10: CD block and discs from the SD card
 
 `FEAT-082`, Gate 10 of [`SS_GATES.md`](SS_GATES.md#gate-10). Author: Kyle D. Gilsdorf.
-**Status (2026-12-29): plan proposed, steps 1-5 done in simulation: the console gives the CD block commands and reads sectors. Step 5 is not built in Vivado, nothing has run on a board, and no BIOS has run with step 5. Decision A is made: the formats are in [`SS_CD_COMMANDS.md`](SS_CD_COMMANDS.md).**
+**Status (2026-12-29): plan proposed, steps 1-6 done in simulation: the console gives the CD block commands and reads sectors and files. Steps 5 and 6 are not built in Vivado, nothing has run on a board, and no BIOS has run with them. Decision A is made: the formats are in [`SS_CD_COMMANDS.md`](SS_CD_COMMANDS.md).**
 
 Before this gate [`ss_cdblock`](../hdl/ss_cdblock.sv) answered as a drive without a disc (it still does with `FIRMWARE = 0`, for benches
 without a processor). This gate puts our own CD block behind it:
@@ -103,7 +103,7 @@ Both are in the board's image since step 4. The console writes sectors into the 
 ### Step 3: the CD block's logic
 
 **Done on the host (2026-12-27).** [`sw/cdblock/cdb.c`](../sw/cdblock/cdb.c) has a function for each of the manuals' (its
-interface is [`cdb.h`](../sw/cdblock/cdb.h)), without the packing in CR1-CR4 (step 5 added it) and the file commands (step 6). It
+interface is [`cdb.h`](../sw/cdblock/cdb.h)), without the packing in CR1-CR4 (step 5 added it) and the file commands (step 6 did). It
 reaches the hardware through five calls that match step 2's sector buffer. A copied sector shares its slot, so no sector is
 ever copied in the DDR3. It runs on `mips32_1` since step 4.
 
@@ -208,6 +208,39 @@ command is in `cdfw_sim`, where the real firmware answers.
 - Command 06 counts the words of the transfer, not reads past its end, which give FFFFh.
 - The hardware information is what the no-disc drive gave.
 
-**Not in it yet:** the file commands (70-74, step 6) and the MPEG card's (90-99, E2) are answered REJECT; the disc check (E0, E1)
+**Not in it yet:** the file commands (70-74) came with step 6. The MPEG card's (90-99, E2) are answered REJECT; the disc check (E0, E1)
 always says that it is not a Saturn disc (step 7), so a BIOS will not start one. An opened tray stays BUSY until the card is
 taken out, as there is no lid.
+
+### Step 6: the file commands
+
+**Done in simulation (2026-12-29); not built in Vivado, not run with a BIOS, a Saturn disc or a board.** `cdb.c` has the manual's six
+functions (ST-162, 6 and 8.2.8), commands 70-75. The CD block reads the disc's ISO 9660 directories itself:
+
+- **Directory.** Command 70 goes to the root, through the volume descriptor at FAD 166, or to a directory whose information is held. Its records
+  are read as they come from the disc and take no room in the buffer. The CD block holds the information of the directory, its parent and 254 more
+  files; 71 holds those from another one on. 72 says which are held and 73 gives them, 12 bytes a file: frame address, size, interleave,
+  file number, attributes. CD-ROM XA's entries are understood.
+- **File.** Command 74 connects the drive to the filter it names, that to the partition of the same number, and reads the file from any of its
+  sectors on. A full buffer pauses it, as in play.
+- EFLS comes at the end, however it ends; 75 stops either. The play range is the whole disc afterwards.
+- The firmware is now 30,120 bytes of its 32 KB (2 KB of them kept for the stack). It fits since it is compiled as one
+  program (`-fwhole-program`), which took 2.5 KB off.
+- "Get and delete" of many sectors was slow: 25 ms for 147 of them, 1.4 ms now.
+
+| Command | Result |
+| --- | --- |
+| `make cdblock_test` | 508 checks by hand (222 of them new) and 2,000 random sequences, 6.1 million commands, now with file commands among them, on made-up discs: 560 files in a directory, exactly 254, interleaved files, damaged directories and ones beyond the disc, no volume, audio only. 28 planted faults are all caught, six of them only after new checks by hand or a longer random run |
+| `make disc_check` (the board's `ss/Makefile`; part of `cdfw_sim`) | The plan's check: all 47 files of the test disc read with command 74 on the simulated processor and fetched over the host's bus, byte for byte as `ss_test_disc.py` wrote them; the three directories' information; a file through a full buffer, stopped, and from its 11th sector. 918 checks, the same with a jittering memory |
+| `make cdfw_sim` | 1,619 checks without and with memory jitter, 707 before; and the host tests' commands on the simulated processor: the 508 checks by hand and 36,640 random commands |
+| `make top_sim` | The SH-2 program `cd.S` goes on to the root directory, asks for a file's information, and reads the file with the SCU's DMA, in the whole image |
+
+**Ours, where the manual leaves it open** (VERIFY):
+
+- A file command while another is at work, or without a disc, is answered WAIT; so is a question for files while a directory is read.
+- A drive command (play, seek, scan, initialise) ends a file command, with EFLS.
+- An offset at or beyond the file's end is REJECT; an empty file ends at once. Asking for all files when none are held is REJECT.
+- The filter keeps its settings afterwards: the range, and for a file its file number. PEND does not come at a file's end.
+- A read error that ends the drive's retries ends the file command, with EFLS and the status ERROR.
+
+**Not covered:** a real Saturn disc; its CUE/BIN is still to be tried (step 7).

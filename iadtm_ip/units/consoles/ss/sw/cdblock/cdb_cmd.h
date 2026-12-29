@@ -21,7 +21,7 @@ static u32  t_name(u8 i);
 static u32  t_piece(u8 slot, u16 ofs, u16 words);
 static void t_filled(u32 first);
 
-static char t_out[6000];
+static char t_out[8000];
 
 static char *put_num(char *o, u32 v)            /* v and a comma; on mips32_1 much faster than sprintf */
 {
@@ -36,7 +36,7 @@ static char *put_num(char *o, u32 v)            /* v and a comma; on mips32_1 mu
 static const char *run_line(char *line)
 {
     char c[32], *t = strtok(line, " \n"), *o = t_out;
-    static char x[4400];
+    static char x[6200];
     long a[8] = { 0 }, r = 0;
     int n = 0;
     if (!t) return "\n";
@@ -86,6 +86,17 @@ static const char *run_line(char *line)
         if (!r) { cdb_session(0, &s0); cdb_session(1, &s1); sprintf(p, "%08lx %08lx", (long)s0, (long)s1); }
     }
     else if (IS("subq")) { u8 b[10]; char *p = x; cdb_subq(b); for (int i = 0; i < 10; i++) p += sprintf(p, "%02x", b[i]); }
+    else if (IS("chdir")) r = cdb_chg_dir(a[0], a[1]);
+    else if (IS("rddir")) r = cdb_read_dir(a[0], a[1]);
+    else if (IS("rdfile")) r = cdb_read_file(a[0], a[1], a[2]);
+    else if (IS("abort")) r = cdb_abort_file();
+    else if (IS("scope")) { u32 s = 0; u16 k = 0; u8 q = 0; r = cdb_file_scope(&s, &k, &q); if (!r) sprintf(x, "%lu %d %d", (long)s, k, q); }
+    else if (IS("finfo")) {
+        const u32 *w; u16 k; char *p = x;
+        r = cdb_file_info(a[0], &w, &k);
+        if (!r) for (int i = 0; i < 3 * k; i++) for (int b = 28; b >= 0; b -= 4) *p++ = "0123456789abcdef"[w[i] >> b & 15];
+        *p = 0;
+    }
     else { sprintf(o, "unknown %s\n", c); return o; }
     cdb_report p;
     cdb_get_report(&p);

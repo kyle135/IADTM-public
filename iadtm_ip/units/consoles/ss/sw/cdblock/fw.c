@@ -24,7 +24,7 @@ enum { A_RESPONSE = 0x80000000, A_REPORT = 0x40000000 };
 enum { X_TO_HOST = 1, X_FROM_HOST = 2, X_OWN = 4, X_STOP = 8 };
 enum { X_IDLE = 1, X_TAKES = 2 };
 enum { C_PLAY = 1, C_FAST = 2, C_FLUSH = 0x100, C_RECHECK = 0x200 };
-enum { MY_SLOT = 255, OWN_SLOT = 254 };          /* cdb.c takes the lowest free one, never these (215 at most) */
+enum { MY_SLOT = 255, OWN_SLOT = 253, OWN_WORDS = 1024 };       /* And 254. cdb.c takes the lowest free one, never these (215 at most) */
 enum { MAX_INDEX = 588 };                       /* What the index table's first sector holds */
 
 static u32 ctl;
@@ -52,6 +52,7 @@ void hal_header(u8 slot, u8 h[8])
     words(slot, 3, 2);
     for (int i = 0; i < 2; i++, h += 4) { u32 w = word(); h[0] = w >> 24; h[1] = w >> 16; h[2] = w >> 8; h[3] = w; }
 }
+void hal_words(u8 slot, u16 first, u32 *w, u16 n) { words(slot, first, n); while (n--) *w++ = word(); }
 
 /* ==== The host ============================================================================== */
 static void piece(u8 slot, u16 ofs, u16 n) { REG(R_PIECE) = (u32)slot << 20 | (u32)ofs / 4 << 10 | n / 2; }
@@ -71,18 +72,22 @@ static u32 cr_stop(void)
     while (!(REG(R_XFER) & X_IDLE)) ;
     return REG(R_ANSWER);
 }
-/* Our own words go into a slot, and from there as a sector does. An odd one more fills the longword */
+/* Our own words go into a slot or two, and from there as a sector does. An odd one more fills the longword */
+static void own_pieces(u16 n)
+{
+    for (u8 s = OWN_SLOT; n; s++) { u16 k = n < OWN_WORDS ? n : OWN_WORDS; piece(s, 0, k); n -= k; }
+}
 static void cr_own(const u32 *w, u16 n)
 {
     u16 even = (n + 1) & ~1;
-    piece(OWN_SLOT, 0, even);
+    own_pieces(even);
     REG(R_XFER) = X_OWN;
     for (u16 i = 0; i < even; i++) {
         while (!(REG(R_XFER) & X_TAKES)) ;
         REG(R_OWN) = i & 1 ? w[i / 2] : w[i / 2] >> 16;
     }
     cr_stop();
-    piece(OWN_SLOT, 0, even);
+    own_pieces(even);
     REG(R_XFER) = X_TO_HOST;
 }
 

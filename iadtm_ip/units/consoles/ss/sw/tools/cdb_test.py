@@ -15,14 +15,61 @@ import argparse, collections, concurrent.futures, os, random, subprocess, sys
 import cdb_ref as R
 from cdb_ref import *
 
+# ==== Discs ======================================================================================
+def rec(name, fad, size, flags=0, xar=0, unit=0, gap=0, xa=None):
+    """A directory record (ECMA-119 9.1), with CD-ROM XA's system use: xa = (attributes' high byte, file number)"""
+    lba = max(fad - 150 - xar, 0)
+    r = bytes((0, xar)) + lba.to_bytes(4, 'little') + lba.to_bytes(4, 'big') + size.to_bytes(4, 'little') + size.to_bytes(4, 'big')
+    r += bytes(7) + bytes((flags, unit, gap, 1, 0, 0, 1, len(name))) + name + bytes((len(name) + 1) % 2)
+    if xa: r += bytes((0, 0, 0, 0, xa[0], 0x55)) + b'XA' + bytes((xa[1], 0, 0, 0, 0, 0))
+    r += bytes(len(r) % 2)
+    return bytes((len(r),)) + r[1:]
+
+def use(b):                                     # Something else in the system use
+    r = rec(b'USE.BIN;1', 700, 1)
+    return bytes((len(r) + len(b),)) + r[1:] + b
+
+def directory(at, sectors, up, files):
+    """{FAD: bytes}; its size is all its sectors'"""
+    out, now = {}, b''
+    for r in [rec(b'\0', at, 2048 * sectors, 2), rec(b'\1', *up, 2), *files]:
+        if len(now) + len(r) > 2048: out[at + len(out)] = now.ljust(2048, b'\0'); now = b''
+        now += r
+    out[at + len(out)] = now.ljust(2048, b'\0')
+    assert len(out) <= sectors
+    return out
+
+def volume(root, size, ident=b'\1CD001\1\0'):
+    return {166: (ident.ljust(156, b'\0') + rec(b'\0', root, size, 2)).ljust(2048, b'\0')}
+
+def many(n): return [rec(b'%c' % (65 + i % 26), 300 + i, 100 * i) for i in range(n)]
+
+BIG = {**volume(170, 4096), **directory(170, 2, (170, 4096), [
+    rec(b'EMPTY.BIN;1', 400, 0), rec(b'ONE.BIN;1', 400, 1), rec(b'TWO.BIN;1', 404, 2049),           # fid 2-4
+    rec(b'INTER.XA;1', 410, 10 * 2048, unit=2, gap=1, xa=(0x38, 1)),                                # 5: every 4th sector is its
+    rec(b'XAR.BIN;1', 430, 3 * 2048, xar=2), rec(b'FORM2.XA;1', 440, 7 * 2048, xa=(0x10, 2)),       # 6, 7
+    rec(b'MANY', 175, 20480, 2), rec(b'FULL', 190, 5 * 2048, 2), rec(b'NOTHING', 200, 0, 2),        # 8-10
+    rec(b'RUBBISH', 198, 2048, 2), rec(b'FAR', 5000, 2048, 2), rec(b'ALONE', 199, 2048, 2),         # 11-13
+    rec(b'XADIR', 172, 2048, 0, xa=(0x88, 0)), rec(b'NOTDIR', 172, 2048, 2, xa=(0x08, 0)),          # 14, 15
+    rec(b'PAST.BIN;1', 790, 100000), rec(b'GONE.BIN;1', 9000, 5000), rec(b'HUGE.BIN;1', 500, 0xFFFFFFFF),  # 16-18
+    *(rec(b'LONGNAME%02d.TXT;1' % i, 600 + i, 2000 * i) for i in range(40)),
+    rec(b'CROSS', 174, 2048, 2), use(b'\0\0\0\0\x88\x55XB\1\0\0\0\0\0'), use(b'\0\0\0\0\x88\x55XA\1\0')]),                                                                  # 59: its last record crosses the sector's end
+    174: b''.join([rec(b'\0', 174, 2048, 2), rec(b'\1', 170, 4096, 2), *many(57), bytes((44, 0))]).ljust(2048, b'\7'),
+    **directory(172, 1, (170, 4096), many(3)), **directory(175, 10, (170, 4096), many(560)), **directory(190, 5, (170, 4096), many(254)),
+    198: bytes((40, 0)) + bytes(range(1, 39)) + bytes((33,)) + b'\xFF' * 2007, 199: rec(b'\0', 199, 2048, 2).ljust(2048, b'\0')}
+SMALL = {**volume(170, 2048), **directory(170, 1, (170, 2048), [rec(b'A.BIN;1', 200, 5000), rec(b'SUB', 171, 2048, 2), rec(b'SOUND.DA;1', 560, 20480, xa=(0x40, 0)),
+                                                                rec(b'BIG.BIN;1', 210, 250 * 2048)]),
+         **directory(171, 1, (170, 2048), [rec(b'B.BIN;1', 205, 2048)])}
+
 DISCS = [
     # Data, then audio with pauses and indexes
     Disc([(1, 0x41, {1: 150}), (2, 0x01, {0: 500, 1: 530, 2: 560, 3: 575}), (3, 0x01, {1: 600}),
-          (4, 0x01, {0: 640, 1: 645, 2: 660})], 700),
+          (4, 0x01, {0: 640, 1: 645, 2: 660})], 700, SMALL),
     # Audio only, first track 3
     Disc([(3, 0x01, {1: 150, 2: 170}), (4, 0x01, {0: 200, 1: 210})], 260),
-    # One data track
-    Disc([(1, 0x41, {1: 150})], 800),
+    # One data track: without a volume, and with many files
+    Disc([(1, 0x41, {1: 150})], 800, volume(170, 2048, b'\1CD-01\1\0')),
+    Disc([(1, 0x41, {1: 150})], 800, BIG),
 ]
 
 
@@ -66,6 +113,9 @@ class Run:
     def disc(self, d):
         self.cur = d
         self.lines.append(disc_line(d)); self.want.append('disc')
+        for fad, b in d.fs.items():
+            for i in range(0, 2048, 512):
+                if any(b[i:i + 512]): self.lines.append(f'fs {fad} {i} {b[i:i + 512].hex()}'); self.want.append('fs')
 
     def do(self, name, *a):
         m = self.m
@@ -161,6 +211,10 @@ class CrRun(Run):
             'get': lambda p, o, n, d: by((0x63 if d else 0x61, 1), z, (o, 2), (p, 1), z, (n, 2)),
             'del': lambda p, o, n: by((0x62, 1), z, (o, 2), (p, 1), z, (n, 2)),
             'put': lambda i, n, s: by((0x64, 1), (0, 3), (i, 1), z, (n, 2)),
+            'chdir': lambda i, f: by((0x70, 1), (0, 3), (i, 1), (f, 3)),
+            'rddir': lambda i, f: by((0x71, 1), (0, 3), (i, 1), (f, 3)),
+            'rdfile': lambda i, f, o: by((0x74, 1), (o, 3), (i, 1), (f, 3)),
+            'abort': lambda: by((0x75, 1), (0, 7)),
             'copy': lambda p, o, n, t, mv: by((0x66 if mv else 0x65, 1), (t, 1), (o, 2), (p, 1), z, (n, 2)),
         }.get(name)
         if cmd:
@@ -177,6 +231,18 @@ class CrRun(Run):
             if self.own: r, x, self.own = min(a[0], self.own), '', None
             else: r, x = m.end(*a)
             self.cr(by((6, 1), (0, 7)), OK, by((r & 0xFFFFFF, 3), (0, 4)), a[0])
+        elif name == 'scope':
+            r, x = m.scope()
+            first, n, end = map(int, x.split() or (0, 0, 0))
+            self.cr(by((0x72, 1), (0, 7)), r, by(z, (n, 2), (end, 1), (first, 3)))
+        elif name == 'finfo':
+            r, x = m.finfo(*a)
+            if self.own or m.xfer: r = WAIT
+            if r == OK: self.own = len(x) // 4; m.h |= DRDY
+            self.cr(by((0x73, 1), (0, 4), (a[0], 3)), r, by((len(x) // 4, 3), (0, 4)))
+            h = self.h
+            if r == OK: self.ownwords(x)
+            self.h = h
         elif name in ('toc', 'subq'):
             r, x = getattr(m, name)()
             if self.own or m.xfer: r = WAIT
@@ -218,9 +284,9 @@ class CrRun(Run):
         elif k == 5: self.cr(b'\x01' + bytes(7), OK, bytes((0, 2, 1, 0, 0, 4, 0)))
         elif k == 6: self.cr(b'\x67' + bytes(7), OK, bytes(7))
         elif k == 7:
-            c = (0x13, 0x33, 0x57, 0x70, 0x74, 0x90, 0x99, 0xA0, 0xE2, 0xFF)[len(self.lines) // 11 % 10]
+            c = (0x13, 0x33, 0x57, 0x69, 0x76, 0x90, 0x99, 0xA0, 0xE2, 0xFF)[len(self.lines) // 11 % 10]
             self.cr(bytes((c, 1, 2, 3, 4, 5, 6, 7)), REJECT)
-        elif k == 8: m.h |= EFLS; self.cr(b'\x75' + bytes(7), OK)
+        elif k == 8 and not m.job: m.h |= EFLS; self.cr(b'\x75' + bytes(7), OK)
         elif k == 9: v = len(self.lines) // 11 % 2; m.h |= 0x800 if v else EFLS; self.cr(bytes((0xE0, 0, 0, v, 0, 0, 0, 0)), OK)
         else: self.cr(b'\xE1' + bytes(7), OK, bytes(7))
         self.r, self.x, self.h = r, x, h
@@ -402,7 +468,76 @@ def scan(t):
     t.do('play', FAD, 200, FAD, 100, 0); t.periods(12); t.do('scan', 1); t.periods(1); t.do('period')
     t.report('back past the start', PAUSE, 0x80, 0x41, 1, 1, 200); t.ck('PEND', t.h, PEND | SCDQ)
 
-HAND = [lid, toc, play, repeat, positions, audio, standby, full, errors, filters, buffer, reset, scan]
+def files(t):
+    def go(name, *a, n=12):                     # Until it has ended
+        r = t.do(name, *a); h = t.h
+        for _ in range(3 * n):
+            if h & EFLS: break
+            if t.m.st in (PLAY, RETRY): t.do('sector')
+            else: t.do('period')
+            h |= t.h
+        t.ck(f'{name} {a}: it ends', (r, h & (EFLS | PEND), t.m.st), (OK, EFLS, PAUSE))
+    root = 0xFFFFFF
+    t.ready(DISCS[3])
+    t.ck('nothing held at first', t.do('scope'), REJECT); t.ck('no file to read', t.do('rdfile', 0, 2, 0), REJECT)
+    t.ck('no directory', (t.do('chdir', 0, 0), t.do('rddir', 0, 2)), (REJECT, REJECT))
+    t.do('chdir', 2, root); t.report('it goes to the volume descriptor', BUSY, 0x80, 0x41, 1, 1, 166)
+    t.ck('while it reads', (t.do('scope'), t.do('finfo', 0), t.do('chdir', 0, root)), (WAIT, WAIT, WAIT))
+    t.periods(12); t.do('sector'); t.report('then to the root', BUSY, 0x80, 0x41, 1, 1, 170); t.ck('not the end', t.h, CSCT)
+    t.periods(12); t.do('sector'); t.do('sector'); t.ck('EFLS', t.h, CSCT | EFLS); t.report('PAUSE behind it', PAUSE, 0x80, 0x41, 1, 1, 172)
+    t.do('scope'); t.ck('60 files, all', t.x, '2 60 1'); t.ck('nothing stored', t.m.free(), 200)
+    t.do('filter', 2); t.ck('the filter', t.x, '170 2 0 0 0 0 0 0 64 2 255'); t.ck('gets the CD', t.m.cd, 2)
+    t.do('finfo', 0); t.ck('the directory', t.x, '000000aa' '00001000' '00000002'); t.do('end', 0)
+    t.do('finfo', 4); t.ck('a file', t.x, '00000194' '00000801' '00000000'); t.do('end', 0)
+    t.do('finfo', 5); t.ck('CD-ROM XA', t.x, '0000019a' '00005000' '02010138'); t.do('end', 0)
+    for i in 60, 61: t.do('finfo', i); t.ck('not its system use', t.x[16:], '0' * 8); t.do('end', 0)
+    t.do('finfo', 6); t.ck('behind its extended attributes', t.x[:8], '000001ae'); t.do('end', 0)
+    t.do('finfo', root); t.ck('all of them', len(t.x), 60 * 24); t.do('end', 0)
+    t.ck('beyond', (t.do('finfo', 62), t.do('rdfile', 0, 62, 0)), (REJECT, REJECT)); t.ck('no such filter', t.do('rdfile', 24, 2, 0), REJECT)
+    t.ck('a file is no directory', t.do('chdir', 0, 4), REJECT); t.ck('nor is one that XA says is none', t.do('chdir', 0, 15), REJECT)
+    # Files
+    go('rdfile', 1, 4, 0); t.ck('two sectors', t.names(1), [404, 405]); t.report('PAUSE behind it', PAUSE, 0x80, 0x41, 1, 1, 406)
+    t.do('filter', 1); t.ck('its filter', t.x, '404 2 0 0 0 0 0 0 65 1 255')
+    t.do('resetsel', 4, 0); go('rdfile', 1, 6, 1); t.ck('from its second', t.names(1), [432])              # (431 has another file number)
+    t.do('resetsel', 4, 0)
+    go('rdfile', 1, 2, 0); t.ck('an empty one', t.m.free(), 200); t.ck('not from there', (t.do('rdfile', 1, 2, 1), t.do('rdfile', 1, 3, 1)), (REJECT, REJECT))
+    go('rdfile', 1, 5, 3, n=20); t.ck('interleaved, from its fourth', (t.names(1), t.m.fad), ([s for s in range(414, 424) if s % 3 and s % 4 == 1], 424))
+    for k, a in (0, 410), (1, 411), (5, 417), (9, 423): go('rdfile', 1, 5, k, n=20); t.do('filter', 1); t.ck(f'from sector {k}', t.x.split()[:2], [str(a), str(424 - a)])
+    t.do('resetsel', 4, 0); go('rdfile', 1, 16, 5); t.report('the disc ends first', PAUSE, 0x80, 0x41, 0xAA, 1, 800)
+    go('rdfile', 1, 17, 0); t.ck('not on the disc', t.m.free(), 200 - len(t.names(1)))
+    # Directories
+    go('chdir', 0, 8, n=30); t.do('scope'); t.ck('254 of 560', t.x, '2 254 0'); t.do('finfo', 255); t.ck('the last', t.x[:8], '%08x' % 553); t.do('end', 0)
+    t.ck('no more', t.do('finfo', 256), REJECT)
+    go('rddir', 0, 300, n=30); t.do('scope'); t.ck('from 300 on', t.x, '300 254 0'); t.do('finfo', 299); t.ck('not 299', t.r, REJECT)
+    t.do('finfo', 553); t.ck('553', t.x[:8], '%08x' % (300 + 551)); t.do('end', 0); t.do('finfo', 1); t.ck('its parent all the same', t.x[:8], '000000aa'); t.do('end', 0)
+    go('rddir', 0, 1, n=30); t.do('scope'); t.ck('the first two are held anyway', t.x, '2 254 0')
+    go('rddir', 0, 308, n=30); t.do('scope'); t.ck('just to the end', t.x, '308 254 1')
+    go('rddir', 0, 561, n=30); t.do('scope'); t.ck('one', t.x, '561 1 1'); go('rddir', 0, 9999, n=30); t.do('scope'); t.ck('none', t.x, '9999 0 1')
+    t.ck('none of them to get', t.do('finfo', root), REJECT); t.ck('no fid', t.do('rddir', 0, root), REJECT)
+    go('chdir', 0, 1); t.do('scope'); t.ck('back up', t.x, '2 60 1')
+    go('chdir', 0, 9, n=20); t.do('scope'); t.ck('exactly 254', t.x, '2 254 1'); go('chdir', 0, 1); go('chdir', 0, 14); t.do('scope'); t.ck('a directory of XA', t.x, '2 3 1')
+    go('chdir', 0, 1); go('chdir', 0, 59); t.do('scope'); t.ck('a record across the end of a sector', t.x, '2 57 1')
+    for bad in 10, 11, 12, 13:
+        go('chdir', 0, root); go('chdir', 0, bad); t.ck('no good directory: nothing held', t.do('scope'), REJECT)
+    # Broken off
+    go('chdir', 0, root); t.do('rdfile', 3, 18, 0); t.periods(12); t.sectors(5); t.ck('again meanwhile', t.do('rdfile', 3, 4, 0), WAIT); n = len(t.names(3))
+    t.do('abort'); t.ck('stopped', (t.h, t.names(3) == [], n), (EFLS, False, len(t.names(3)))); t.periods(); t.report('PAUSE', PAUSE, 0x80, 0x41, 1, 1, 505)
+    t.ck('the files stay held', t.do('scope'), OK); t.do('chdir', 0, 8); t.periods(12); t.do('sector'); t.do('abort'); t.ck('but not then', t.do('scope'), REJECT)
+    go('chdir', 0, root); t.do('rdfile', 3, 18, 0); t.do('play', FAD, 200, FAD, 2, 0); t.ck('another drive command ends it', t.h, EFLS)
+    t.do('init', 1, 0, 0, 0); t.ck('a soft reset forgets them', t.do('scope'), REJECT)
+    go('chdir', 0, root); t.do('play', FAD, 200, FAD, 2, 1); t.periods(12); go('rdfile', 0, 4, 0); t.do('play', NOCHG, 0, NOCHG, 0, 0x7F)
+    t.ck('the play range is the whole disc', t.m.range, [150, None])
+    # A full buffer
+    t.do('init', 1, 0, 0, 0); go('chdir', 0, root); t.do('put', 5, 199, 0); t.do('end', 0); t.do('rdfile', 0, 18, 0); t.periods(12); t.sectors(20)
+    t.ck('full', (t.m.free(), t.m.st), (0, PAUSE)); t.do('resetsel', 0, 5); t.report('and on', PLAY); t.do('sector', 1); t.ck('an error ends it', t.h, EFLS)
+    # Other discs
+    t.do('lid', 1, 0); t.ck('no disc, no files', (t.do('scope'), t.do('chdir', 0, root)), (REJECT, WAIT))
+    t.disc(DISCS[1]); t.do('lid', 0, 1); t.periods(12); t.do('chdir', 0, root); t.ck('audio only: at once', (t.h, t.do('scope')), (EFLS, REJECT))
+    t.do('lid', 1, 0); t.disc(DISCS[2]); t.do('lid', 0, 1); t.periods(12); go('chdir', 0, root); t.ck('no ISO 9660', t.do('scope'), REJECT)
+    t.do('lid', 1, 0); t.disc(DISCS[0]); t.do('lid', 0, 1); t.periods(12); go('chdir', 0, root); t.do('rdfile', 0, 4, 0); t.periods(12)
+    t.report('a file of CD audio plays', PLAY, 0, 1, 2, 2, 560); t.sectors(10); t.ck('EFLS at its end', (t.h, t.m.st), (EFLS, PAUSE))
+
+HAND = [lid, toc, play, repeat, positions, audio, standby, full, errors, filters, buffer, reset, scan, files]
 
 
 # ==== Random =====================================================================================
@@ -457,9 +592,26 @@ def sequence(rng, steps, kind=Run):
         elif k == 7: t.do('put', P(), rng.choice([0, 1, 2, 30, 200, 201]), rng.randrange(1000))
         elif k == 8: t.do('calc', P(), N(), many())
         else: t.do('search', P(), N(), rng.randrange(140, 820)); t.do('info', P(), N())
+    def fid():
+        f = t.m.files
+        return rng.choice([0xFFFFFF, 0xFFFFFF, 0, 1, rng.randrange(20), *([f['first'] + rng.randrange(-1, len(f['held']) + 2)] * 4 if f else [])])
+    def file():
+        f = t.m.files
+        dirs = [i + f['first'] for i, d in enumerate(f['held']) if d[5] & 0x82] if f else []
+        k = rng.randrange(11)
+        if k == 0 and rng.random() < .5: t.do('abort')
+        elif k < 4: t.do('chdir', P(), rng.choice([0xFFFFFF, fid(), *dirs]))
+        elif k == 4: t.do('rddir', P(), rng.choice([2, 2, 100, 300, 308, fid()]))
+        elif k < 8: t.do('rdfile', P(), fid(), rng.choice([0, 0, 0, 1, 5]))
+        elif k == 8: t.do('scope')
+        else: t.do('finfo', fid())
+        if k < 8 and t.m.job:
+            for _ in range(rng.choice([0, 1, 2, 4])):
+                if t.m.st == SEEK or t.m.st == BUSY: t.periods(12)
+                for _ in range(rng.choice([1, 3, 12])): t.do('sector', int(rng.random() < .01))
     def ask(): t.do(rng.choice(['toc', 'subq', 'audio', 'audio']))
     while len(t.lines) < steps:
-        rng.choices([go, drive, lid, read, select, buf, ask], [2, 2, .3, 5, 4, 8, .5])[0]()
+        rng.choices([go, drive, lid, read, select, buf, file, ask], [2, 2, .3, 5, 4, 8, 3, .5])[0]()
         if rng.random() < .1 and t.m.cd == NUL: t.do('setcd', rng.randrange(few))
     return t
 
@@ -511,10 +663,10 @@ def main():
     print(f'Random: {o.runs} sequences twice, {total} commands, {fails} failed')
     need = [f'state {i}' for i in range(10)] + ['free0'] + [f'hirq{b}' for b in range(1, 11)]
     done = [0, 1, 2, 3, 4, 5, 6, 0x10, 0x11, 0x12, 0x20, 0x30, 0x31, 0x32, *range(0x40, 0x49), *range(0x50, 0x57), *range(0x60, 0x68),
-            0x75, 0xE0, 0xE1]
+            *range(0x70, 0x76), 0xE0, 0xE1]
     need += [f'command {c:02x} done' for c in done]
-    need += [f'command {c:02x} WAIT' for c in (2, 3, 0x20, 0x52, 0x54, 0x55, *range(0x61, 0x67))]
-    need += [f'command {c:02x} REJECT' for c in (0x10, 0x30, *range(0x40, 0x49), 0x51, 0x52, 0x54, 0x55, 0x60, *range(0x61, 0x67))]
+    need += [f'command {c:02x} WAIT' for c in (2, 3, 0x20, 0x52, 0x54, 0x55, *range(0x61, 0x67), *range(0x70, 0x75))]
+    need += [f'command {c:02x} REJECT' for c in (0x10, 0x30, *range(0x40, 0x49), 0x51, 0x52, 0x54, 0x55, 0x60, *range(0x61, 0x67), *range(0x70, 0x75))]
     missing = [k for k in need if not seen[k]] if o.runs >= 100 else []
     if missing: print('Never happened:', ', '.join(missing))
     ok = not (bad or fails or missing)

@@ -4,7 +4,7 @@
  *
  * cdb.c for sw/tools/cdb_test.py, commands on stdin and answers on stdout (cdb_cmd.h). The
  * hardware is a list of the sectors asked for; `sector` hands the first over. The disc comes
- * with `disc`. After each command the books are checked: every slot held as often as it is
+ * with `disc`, and what is in some of its sectors with `fs FAD OFFSET HEX`. After each command the books are checked: every slot held as often as it is
  * used. `cr A B` is a host's command, CR1-CR2 and CR3-CR4 as two numbers (cdb_cr.h), and gives
  * the response; `own` the words of our own that it gave. The same is compiled for mips32_1 (cdb_bare.h), to run in simulation.
  */
@@ -38,10 +38,21 @@ void hal_flush(void) { qn = 0; }
 void hal_pace(int o, int f) { on = o; spd = f; }
 void hal_audio(u8 s) { aud_last = slot[s].fad; aud[an++] = s; if (an > 2) { u8 x = aud[0]; aud[0] = aud[1]; aud[1] = aud[2]; an = 2; cdb_audio_done(x); } }
 void hal_header(u8 s, u8 h[8]) { memcpy(h, slot[s].h, 8); }
+static struct { u32 fad; u8 b[2048]; } fs[24];  /* User data; other sectors have zeros */
+static int fs_n;
+void hal_words(u8 s, u16 first, u32 *w, u16 n)
+{
+    int k = 0, at_ = (first - (slot[s].h[3] == 2 ? 6 : 4)) * 4;
+    while (k < fs_n && fs[k].fad != slot[s].fad) k++;
+    for (; n--; at_ += 4) {
+        const u8 *b = fs[k].b + at_;
+        *w++ = k < fs_n && at_ >= 0 && at_ < 2048 ? (u32)b[0] << 24 | b[1] << 16 | b[2] << 8 | b[3] : 0;
+    }
+}
 
 /* The data port: what runs, and how many words the host will have moved */
 static enum { H_NONE, H_GET, H_PUT, H_OWN } hw;
-static u32 hw_words, hw_own[102];
+static u32 hw_words, hw_own[762];
 static void cr_get(void) { hw = hw ? 9 : H_GET; }
 static void cr_put(void) { hw = hw ? 9 : H_PUT; }
 static void cr_own(const u32 *w, u16 n) { hw = hw ? 9 : H_OWN; memcpy(hw_own, w, (n + 1) / 2 * 4); }
@@ -124,8 +135,20 @@ int main(void)
             memset(trk, 0, sizeof trk);
             for (int i = v[0]; i <= v[1]; i++) trk[i - 1] = strtoul(strtok(0, " \n"), 0, 10);
             for (int i = 0; i < v[3]; i++) ind[i] = strtoul(strtok(0, " \n"), 0, 10);
+            fs_n = 0;
             dsc = (cdb_disc){ v[0], v[1], v[2], trk, ind, v[3] };
             fputs("disc\n", stdout);
+            continue;
+        }
+        if (!strncmp(line, "fs ", 3)) {
+            strtok(line, " \n");
+            u32 fd = strtoul(strtok(0, " \n"), 0, 10), of = strtoul(strtok(0, " \n"), 0, 10);
+            const char *h = strtok(0, " \n");
+            int k = 0;
+            while (k < fs_n && fs[k].fad != fd) k++;
+            if (k == fs_n) { fs_n++; fs[k].fad = fd; memset(fs[k].b, 0, 2048); }
+            for (; *h > ' '; h += 2) fs[k].b[of++] = (h[0] % 32 + 9 * (h[0] > '9')) % 16 << 4 | (h[1] % 32 + 9 * (h[1] > '9')) % 16;
+            fputs("fs\n", stdout);
             continue;
         }
         fputs(run_line(line), stdout);

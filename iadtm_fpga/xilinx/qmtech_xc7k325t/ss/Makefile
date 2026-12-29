@@ -22,7 +22,7 @@
 #   SS_TEST=tone                 test tones (Saturn Gate 7 step 6): sw/cpu/snd_pcm.S starts the
 #                                68000's sw/snd/snd_tone.s (a scale, A4 middle / right / left, a
 #                                chord), round and round
-#   SS_TEST=cd                   the CD block asked by the SH-2 (sw/cpu/cd.S, Saturn Gate 10 step 5);
+#   SS_TEST=cd                   the CD block asked by the SH-2 (sw/cpu/cd.S, Saturn Gate 10 steps 5, 6);
 #                                needs DISC=<our test disc>
 #   SS_TEST=scu_probe            the SCU probe (sw/scu_probe) in WRAM-H, started by
 #                                sw/cpu/wramh_boot.S; sim decodes its log
@@ -285,7 +285,7 @@ CDFW_SRC   := $(wildcard $(CDFW_DIR)/*)
 CDFW_PKG   := $(SS_ROOT)/hdl/ss_qk7_cdfw_pkg.sv
 CDFW_SIM   := $(BUILD_DIR)/cdfw_sim
 CDFW_CC     = $(MIPS_CROSS)gcc -EL -std=gnu11 -Wall -Wextra -G0 -mips32r2 -msoft-float -mno-abicalls -fno-pic \
-	-nostartfiles -I$(CDFW_DIR) -Wl,--defsym=RAM_SIZE=$(1),--defsym=ALLOW_DATA=$(2),-T,$(CDFW_DIR)/fw.ld
+	-nostartfiles -fwhole-program -I$(CDFW_DIR) -Wl,--defsym=RAM_SIZE=$(1),--defsym=ALLOW_DATA=$(2),-T,$(CDFW_DIR)/fw.ld
 $(CDFW_SIM)/fw.sv: $(CDFW_SRC) $(SS_CORE)/sw/tools/mk_cdb_fw.py
 	mkdir -p $(CDFW_SIM)
 	$(call CDFW_CC,32768,0) -Os -o $(CDFW_SIM)/fw.elf $(CDFW_DIR)/fw_start.S $(CDFW_DIR)/fw.c -lc -lgcc
@@ -297,11 +297,11 @@ cdb_fw: $(CDFW_SIM)/fw.sv
 cdb_fw_check: $(CDFW_SIM)/fw.sv
 	@tr -d '\r' < $(CDFW_PKG) | cmp $< - && echo "PASS: ss_qk7_cdfw_pkg.sv is fw.c's program"
 
-# On the simulated processor, with 128 KB: the firmware with its test port, against our test disc,
+# On the simulated processor, with 256 KB: the firmware with its test port, against our test disc,
 # without and with jitter; and the step 3 command checks (cdb_test.py), compiled for it
 $(CDFW_SIM)/fwt.hex $(CDFW_SIM)/hostm.hex: $(CDFW_SIM)/%.hex: $(CDFW_SRC)
 	mkdir -p $(CDFW_SIM)
-	$(call CDFW_CC,131072,1) $(if $(filter fwt,$*),-Os -DCDB_TEST -DPERIOD=47040u,-O2) -o $(CDFW_SIM)/$*.elf \
+	$(call CDFW_CC,262144,1) $(if $(filter fwt,$*),-Os -DCDB_TEST -DPERIOD=47040u,-O2) -o $(CDFW_SIM)/$*.elf \
 		$(CDFW_DIR)/fw_start.S $(CDFW_DIR)/$(if $(filter fwt,$*),fw,cdb_host).c -lc -lgcc
 	$(MIPS_CROSS)objcopy -O binary $(CDFW_SIM)/$*.elf $(CDFW_SIM)/$*.bin
 	$(PYTHON) $(IADTM_ROOT)/iadtm_fpga/altera/cyclone_iv/a-e4gx75/sw/fw/tools/bin_to_word_hex.py \
@@ -328,6 +328,11 @@ cdfw_host: $(CDFW_BIN) $(CDFW_SIM)/hostm.hex
 	chmod +x $(CDFW_SIM)/host.sh
 	@cd $(CDFW_SIM) && $(PYTHON) $(SS_CORE)/sw/tools/cdb_test.py ./host.sh --runs 12 > $@.log 2>&1; r=$$?; \
 		echo "$@: $$(tail -n 1 $@.log)"; exit $$r
+# The disc's files, byte for byte (Gate 10 step 6): a part of cdfw_disc and cdfw_jitter
+.PHONY: disc_check
+disc_check: $(CDFW_BIN) $(CDFW_SIM)/fwt.hex $(CARD_SIM)/card.img
+	mkdir -p $(CDFW_SIM)/$@
+	@$(CDFW_TEST) $@ --only=host_files
 # All three side by side
 cdfw_sim: $(CDFW_BIN) $(CDFW_SIM)/fwt.hex $(CDFW_SIM)/hostm.hex $(CARD_SIM)/card.img
 	@$(MAKE) -s --no-print-directory -j 3 cdfw_disc cdfw_jitter cdfw_host

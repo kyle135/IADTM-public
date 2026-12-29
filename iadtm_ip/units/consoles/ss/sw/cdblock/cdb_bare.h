@@ -22,5 +22,5 @@ static char *t_gets(char *s, int n)
 static void t_puts(const char *s) { for (; *s; s++) { while (!(T_ST & 64)) ; T_BYTE = (u8)*s; } }
 #define fgets(s, n, f) t_gets(s, n)
 #define fputs(s, f)    t_puts(s)
-void *sbrk(int n);
+__attribute__((externally_visible)) void *sbrk(int n);
 void *sbrk(int n) { (void)n; return (void *)-1; }

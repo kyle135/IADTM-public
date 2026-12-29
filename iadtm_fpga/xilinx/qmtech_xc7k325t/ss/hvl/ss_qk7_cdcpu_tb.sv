@@ -69,7 +69,7 @@ module ss_qk7_cdcpu_tb;
     wire  [7:0]  o_d;
     logic        smp = 1'b0;
 
-    ss_qk7_cdcpu #(.RAM_AW(15)) dut (
+    ss_qk7_cdcpu #(.RAM_AW(16)) dut (
         .i_on(cd_on), .o_ch_stop(ch_stop), .o_wr_valid(wr_v), .o_wr_slot(wr_slot), .o_wr_beat(wr_beat), .o_wr_data(wr_d),
         .i_wr_ready(wr_rdy), .i_wr_busy(wr_busy), .i_cdb_cmd(h_cmd), .i_cdb_cr(h_cr), .o_cdb_set(h_set), .o_cdb_resp(h_resp),
         .o_cdb_peri(h_peri), .o_cdb_cr(f_cr), .o_cdb_hirq(h_hirq), .o_cdb_rd_more(h_more), .o_cdb_rd_valid(h_rv),

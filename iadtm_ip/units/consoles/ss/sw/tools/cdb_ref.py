@@ -50,9 +50,10 @@ class Filter:
 
 
 class Disc:
-    """tracks: (number, control/ADR, {index: FAD}); index 0 is the track's pause"""
-    def __init__(self, tracks, leadout):
-        self.tracks, self.leadout = tracks, leadout
+    """tracks: (number, control/ADR, {index: FAD}); index 0 is the track's pause
+    fs: {FAD: a data sector's 2048 bytes}, those that are not all zeros"""
+    def __init__(self, tracks, leadout, fs=None):
+        self.tracks, self.leadout, self.fs = tracks, leadout, fs or {}
         self.first, self.last = tracks[0][0], tracks[-1][0]
         self.by = {t: (c, i) for t, c, i in tracks}
 
@@ -81,6 +82,7 @@ class CdBlock:
         self.aud = self.idle = 0
         self.full = False
         self.h = 0
+        self.job = self.files = None            # A file command at work; the files held
         self.defaults()
         self.h = 0
 
@@ -130,8 +132,10 @@ class CdBlock:
         return {1: 16, 2: 12, 3: 0}[g], WORDS[g]
 
     # ---- The drive
-    def lo(self): return min(max(self.range[0], 150), self.disc.leadout)
-    def hi(self): return self.disc.leadout - 1 if self.range[1] is None else min(self.range[1], self.disc.leadout - 1)
+    def lo(self): return min(max(self.job['at'] if self.job else self.range[0], 150), self.disc.leadout)
+    def hi(self):
+        last = self.job['at'] + self.job['n'] - 1 if self.job else self.range[1]
+        return self.disc.leadout - 1 if last is None else min(last, self.disc.leadout - 1)
     def in_range(self): return self.lo() <= self.fad <= self.hi()
 
     def start_pos(self, kind, v):               # 6.4 4), 5)
@@ -183,9 +187,13 @@ class CdBlock:
                 went = self.told = True
         elif op == 'scan':
             end, self.back = SCAN, c[1]
+        elif op == 'file':
+            self.range, self.kinds, self.rep, self.rep_max = [150, None], [DFL, DFL], 0, 0
+            self.fad, went, end = self.lo(), True, PLAY
         self.plan = [(1, SEEK), (SEEK_PERIODS, end)] if went else [(1, end)]
 
     def drive(self, *c):
+        self.break_off()
         if self.st == OPEN or self.lid == 'close': self.later, self.lid, self.st = c, 'close', BUSY
         elif self.st == NODISC or self.lid == 'open': self.lid, self.st = 'open', BUSY
         elif self.disc: self.begin(c)
@@ -210,6 +218,7 @@ class CdBlock:
                 self.tries = 0
                 self.play_on()
                 return
+            self.break_off()
             what = PAUSE
         if what == PAUSE:
             self.pause()
@@ -225,6 +234,7 @@ class CdBlock:
     def power(self): self.__init__(); return OK, ''
 
     def lid_(self, is_open, disc):
+        self.job = self.files = None
         if is_open:
             if self.lid != 'close': self.later = None
             self.disc, self.lid, self.plan, self.st, self.home, self.full = None, None, [], OPEN, False, False
@@ -249,17 +259,24 @@ class CdBlock:
                 self.st = RETRY
                 return 1, out
             if not self.retry & 0x40:
+                self.break_off()
                 self.st = ERROR
                 return 1, out
         self.tries = 0
         if self.disc.data(self.fad):
-            s = make(self.fad)
-            self.last = self.filter_(self.cd, s)
-            if self.last != NUL: self.parts[self.last].append(s)
             self.h |= CSCT
+            if self.job and self.job['what'] != 'file':
+                if self.directory(): return 1, out
+            else:
+                s = make(self.fad)
+                self.last = self.filter_(self.cd, s)
+                if self.last != NUL: self.parts[self.last].append(s)
         else: self.aud = self.fad
         self.fad += 1
-        if self.fad <= self.hi(): self.play_on()
+        if self.job and (self.fad > self.hi() or self.job.get('done')):
+            self.job, self.h = None, self.h | EFLS
+            self.pause()
+        elif self.fad <= self.hi(): self.play_on()
         elif self.rep < self.rep_max:
             self.rep = min(self.rep + 1, 14)
             self.fad, self.st, self.told, self.plan = self.lo(), SEEK, True, [(SEEK_PERIODS, PLAY)]
@@ -294,6 +311,8 @@ class CdBlock:
     # ---- Commands
     def init(self, flags, standby, _ecc, retry):
         if flags & 0x81 == 1:
+            self.break_off()
+            self.files = None
             self.defaults()
             self.full = False
             if self.disc and self.lid is None and (self.st not in (PAUSE, STANDBY, ERROR)): self.begin(('init',))
@@ -305,6 +324,7 @@ class CdBlock:
         return self.drive('init'), ''
 
     def open(self):
+        if self.st != OPEN: self.break_off()
         if self.st != OPEN: self.st, self.lid, self.later, self.plan, self.full = BUSY, 'open', None, [], False
         return OK, ''
 
@@ -453,6 +473,121 @@ class CdBlock:
             self.parts[t].append(s if move else replace(s))
         self.h |= ECPY
         self.room()
+        return OK, ''
+
+    # ---- 6, 8.2.8: files. A file is (FAD, bytes, unit, gap, file number, attributes)
+    def break_off(self):
+        if not self.job: return
+        if self.job['what'] != 'file': self.files = None
+        self.job, self.h = None, self.h | EFLS
+
+    @staticmethod
+    def one_record(b):
+        """ECMA-119 9.1, and CD-ROM XA's system use after the name"""
+        big = lambda i: int.from_bytes(b[i:i + 4], 'big')
+        use = b[33 + b[32] + (b[32] + 1) % 2:]
+        fn, atr = 0, b[25] & 2
+        if len(use) >= 14 and use[6:8] == b'XA': fn, atr = use[8], atr | use[4] & 0xF8
+        return big(6) + b[1] + 150, big(14), b[26], b[27], fn, atr
+
+    def records(self, fad):
+        b, out = self.disc.fs.get(fad, bytes(2048)), []
+        while len(b) >= 34 and 34 <= b[0] <= len(b): out.append(self.one_record(b[:b[0]])); b = b[b[0]:]
+        return out
+
+    def begin_job(self, what, fad, n, **more):
+        self.job = dict(what=what, at=fad, n=n, **more)
+        self.begin(('file',))
+
+    def directory(self):
+        """The sector at self.fad is a volume descriptor's or a directory's. True: the drive goes elsewhere"""
+        j = self.job
+        if j['what'] == 'volume':
+            b = self.disc.fs.get(self.fad, bytes(2048))
+            j['done'] = True
+            if b[:6] != b'\1CD001': return False
+            root = self.one_record(b[156:190])
+            n = -(-root[1] // 2048)
+            if self.cd != NUL: self.filters[self.cd].fad, self.filters[self.cd].num = root[0], n
+            self.begin_job('directory', root[0], n, first=2, got=[])
+            return True
+        j['got'] += self.records(self.fad)
+        more = len(j['got']) > j['first'] + 254
+        if more or self.fad == self.hi():
+            j['done'] = True
+            if len(j['got']) >= 2:
+                self.files = dict(two=j['got'][:2], first=j['first'], held=j['got'][j['first']:][:254], end=int(not more))
+        return False
+
+    def select(self, i, first, n, fn=None):
+        self.own_input(i)
+        self.cd, q = i, self.filters[i]
+        q.yes, q.no, q.fad, q.num, q.mode = i, NUL, first, n, 0x40
+        if fn is not None: q.mode, q.sub = 0x41, (fn, *q.sub[1:])
+
+    def cannot(self, i):
+        if i >= 24: return REJECT
+        return WAIT if not self.disc or self.lid or self.job else OK
+
+    def file(self, fid):
+        f = self.files
+        if not f: return None
+        if fid < 2: return f['two'][fid]
+        return f['held'][fid - f['first']] if 0 <= fid - f['first'] < len(f['held']) else None
+
+    def open_directory(self, i, d, first):
+        n = -(-d[1] // 2048)
+        self.select(i, d[0], n)
+        self.files = None
+        if n: self.begin_job('directory', d[0], n, first=first, got=[])
+        else: self.h |= EFLS
+        return OK, ''
+
+    def chdir(self, i, fid):
+        r = self.cannot(i)
+        if r: return r, ''
+        if fid == 0xFFFFFF:
+            self.select(i, 166, 1)
+            self.files = None
+            if self.disc.data(166): self.begin_job('volume', 166, 1)
+            else: self.h |= EFLS
+            return OK, ''
+        d = self.file(fid)
+        if not d or not (d[5] & 0x80 if d[5] & 0xF8 else d[5] & 2): return REJECT, ''
+        return self.open_directory(i, d, 2)
+
+    def rddir(self, i, fid):
+        r = self.cannot(i)
+        if r or not self.files or fid == 0xFFFFFF: return r or REJECT, ''
+        return self.open_directory(i, self.files['two'][0], max(fid, 2))
+
+    def scope(self):
+        if self.job and self.job['what'] != 'file': return WAIT, ''
+        f = self.files
+        return (OK, f"{f['first']} {len(f['held'])} {f['end']}") if f else (REJECT, '')
+
+    def finfo(self, fid):
+        if self.job and self.job['what'] != 'file': return WAIT, ''
+        l = (self.files['held'] if self.files else []) if fid == 0xFFFFFF else [f for f in [self.file(fid)] if f]
+        return OK if l else REJECT, ''.join('%08x%08x%02x%02x%02x%02x' % f for f in l)
+
+    def rdfile(self, i, fid, offset):
+        r = self.cannot(i)
+        f = self.file(fid)
+        if r or not f: return r or REJECT, ''
+        fad, size, unit, gap, fn, _ = f
+        where = [s + s // unit * gap if unit and gap else s for s in (offset, -(-size // 2048) - 1)]
+        if size == 0 == offset: where = [0, -1]
+        elif offset >= -(-size // 2048): return REJECT, ''
+        first, n = fad + where[0], where[1] - where[0] + 1
+        self.select(i, first, n, fn)
+        if n: self.begin_job('file', first, n)
+        else: self.h |= EFLS
+        return OK, ''
+
+    def abort(self):
+        if self.job: self.break_off(); self.begin(('init',))
+        self.h |= EFLS
         return OK, ''
 
     # ---- 7.2.3 (TOC), 7.2.4 (report), 7.2.5 (subcode Q)

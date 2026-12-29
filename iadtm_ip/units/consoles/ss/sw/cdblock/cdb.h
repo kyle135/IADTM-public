@@ -6,7 +6,7 @@
  * play ranges and repeat, the 24 selectors, the 200-sector buffer, transfers to and from the
  * host. From Sega's ST-38-R1 ("ST-38") and ST-162 ("162"); what they leave open is marked
  * VERIFY in cdb.c. One function per function of theirs; cdb_cr.h makes these calls of the
- * host's CR1-CR4. The file commands are not here (step 6).
+ * host's CR1-CR4.
  *
  * The caller (the firmware, or cdb_host.c in the tests) reports what happens:
  *   cdb_sector     the sector asked for first was handed over (ss_qk7_cdbuf's delivery)
@@ -23,6 +23,7 @@ typedef uint16_t u16;
 typedef uint32_t u32;
 
 enum { CDB_SEL = 24, CDB_BUF = 200, CDB_SLOTS = 256, CDB_AHEAD = 12, CDB_NUL = 0xFF };
+enum { CDB_FILES = 254, CDB_NOFID = 0xFFFFFF };  /* Files held, besides the directory and its parent */
 enum { CDB_END = 0xFFFF };                      /* A sector position: the last; a count: to the last */
 enum { CDB_FAD0 = 150, CDB_NOFAD = 0xFFFFFF };
 enum { CDB_SEEK_PERIODS = 10, CDB_SCAN_STEP = 12 };     /* Ours: the manuals give no times */
@@ -57,6 +58,8 @@ void hal_flush(void);                           /* Forget what was asked for and
 void hal_pace(int on, int fast);                /* Deliver the sectors asked for, at 1x or 2x */
 void hal_audio(u8 slot);                        /* Play the slot; then cdb_audio_done */
 void hal_header(u8 slot, u8 h[8]);              /* The slot's bytes 12-19: header and subheader */
+
+void hal_words(u8 slot, u16 first, u32 *w, u16 n);  /* n longwords of it, the first byte highest */
 
 /* ---- Events ----------------------------------------------------------------------------- */
 void cdb_power_on(void);                        /* The lid closed, no disc looked for yet: BUSY */
@@ -107,4 +110,11 @@ cdb_ret cdb_copy(u8 buf, u16 pos, u16 num, u8 filter, int move);
 u16     cdb_xfer_n(void);
 void    cdb_xfer_piece(u16 i, u8 *slot, u16 *ofs, u16 *words);
 int32_t cdb_xfer_end(u32 host_words);           /* Words transferred that count; -1: there was no transfer */
+/* ---- 8.2.8: the disc's files (ISO 9660). fid: 0 the directory, 1 its parent, then its records in order */
+cdb_ret cdb_chg_dir(u8 filter, u32 fid);        /* CDB_NOFID: the root */
+cdb_ret cdb_read_dir(u8 filter, u32 fid);       /* Hold the files from fid on */
+cdb_ret cdb_file_scope(u32 *first, u16 *n, u8 *end);
+cdb_ret cdb_file_info(u32 fid, const u32 **w, u16 *files);      /* Three longwords a file; CDB_NOFID: all */
+cdb_ret cdb_read_file(u8 filter, u32 fid, u32 offset);
+cdb_ret cdb_abort_file(void);
 #endif

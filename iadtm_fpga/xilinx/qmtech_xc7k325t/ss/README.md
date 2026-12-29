@@ -7,7 +7,7 @@ ZedBoard, up to Gate 9's pads, is in [SS_ZEDBOARD.md](doc/SS_ZEDBOARD.md).
 
 | Field | Value |
 | --- | --- |
-| Status | **Simulation Verified** on this board; it has not run on it yet. On the ZedBoard the US BIOS ran with its picture, sound and pads (2026-12-26). In simulation the console asks the CD block for a disc's sectors and gets them; files and the disc check are missing (Gate 10 steps 6 and 7) |
+| Status | **Simulation Verified** on this board; it has not run on it yet. On the ZedBoard the US BIOS ran with its picture, sound and pads (2026-12-26). In simulation the console asks the CD block for a disc's sectors and files and gets them; the disc check is missing (Gate 10 step 7) |
 | FPGA | Kintex-7 `XC7K325T-1FFG676C` |
 | Top level | [`hdl/ss_qk7_top.sv`](hdl/ss_qk7_top.sv) around [`hdl/ss_qk7_core.sv`](hdl/ss_qk7_core.sv) (`ss`, its memory masters, the clock enables, the pads); image `IMAGE=ss` of the [board's Makefile](../Makefile) |
 | Constraints | [`ss_qk7.xdc`](ss_qk7.xdc) (two-clock paths inside each SH-2, D7), with the board's [`console.xdc`](../console.xdc), [`console_scaler.xdc`](../console_scaler.xdc) and [`ddr3_port.xdc`](../ddr3_port.xdc) |
@@ -71,11 +71,12 @@ user's own and is never stored in the repository; `build/` is not committed.
 | Target | What must hold |
 | --- | --- |
 | `make sim [SS_TEST=...]` | [`ss_qk7_core_tb`](hvl/ss_qk7_core_tb.sv): the core on a modelled memory runs the test program; the AXI rules on every port; the enables' rates |
-| `make top_sim` | [`ss_qk7_tb`](hvl/ss_qk7_tb.sv), the whole image with the card, the memory port and the DVI encoders: the dual test with SW2 pressed inside bursts; and the VDP2 test's first picture, by its CRC and then as decoded from DVI. The CD block finds the disc, or none; and `SS_TEST=cd`: an SH-2 program gives it commands, reads four sectors by DMA and writes one |
+| `make top_sim` | [`ss_qk7_tb`](hvl/ss_qk7_tb.sv), the whole image with the card, the memory port and the DVI encoders: the dual test with SW2 pressed inside bursts; and the VDP2 test's first picture, by its CRC and then as decoded from DVI. The CD block finds the disc, or none; and `SS_TEST=cd`: an SH-2 program gives it commands, reads four sectors by DMA, writes one, and reads a file |
 | `make vga_sim`, `probe_sim` | The line doubler; the [latency probe](doc/SS_ZEDBOARD.md#the-hp0-latency-probe), which is now the board's image `IMAGE=probe` |
 | `make card_sim` | [`ss_qk7_card_tb`](hvl/ss_qk7_card_tb.sv): the loader, the save writer and the disc reader sharing a modelled card |
 | `make cdbuf_sim` | [`ss_qk7_cdbuf_tb`](hvl/ss_qk7_cdbuf_tb.sv): the disc's sectors through the buffer in the DDR3 at 1x and 2x (about three minutes; needs `card_sim`'s card image, which it makes) |
 | `make cdfw_sim` | [`ss_qk7_cdcpu_tb`](hvl/ss_qk7_cdcpu_tb.sv): the CD block's firmware on its processor and sector buffer, with our test disc: sectors by CRC, CD audio sample for sample; every command given through CR1-CR4; and the commands of `cdblock_test`. Needs `/NAS/tools/mips-elf` |
+| `make disc_check` | Of those, all files of the test disc, read with the file commands, byte for byte |
 | `make save_sim` | Backup RAM on a modelled card: four starts of the whole image (`sw/cpu/backup.S`), each checking what the last one left; SW2 with a save waiting; no save after a start over JTAG |
 | `make sim_check` | `sim`, `top_sim`, `save_sim`, `card_sim`, `cdbuf_sim`, `cdb_fw_check`, `cdfw_sim`, `vga_sim`, `probe_sim`, then `dual` in the 352 mode and with a jittering memory |
 

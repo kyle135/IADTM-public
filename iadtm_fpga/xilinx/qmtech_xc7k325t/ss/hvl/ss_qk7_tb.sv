@@ -325,6 +325,13 @@ module ss_qk7_tb;
         end
         w = {disc[15], disc[14], disc[13], disc[12]} + 32'd150;
         check("the TOC", bad == 0 && (wh(28'h1194) & 32'hFF_FFFF) == w, $sformatf("%0d tracks wrong, lead-out %h", bad, wh(28'h1194)));
+        t = int'(wh(28'h3_0000)) - 150; bad = 0;    // The file's two sectors, from its information
+        for (int i = 0; i < 4096; i++) begin
+            w = wh(28'h3_1000 + 28'(i & ~3));
+            if (w[8 * (3 - (i & 3)) +: 8] !== disc[512 + 2560 * (t + i / 2048) + 16 + i % 2048]) bad++;
+        end
+        check("the file", bad == 0 && t > 20 && wh(28'h3_0004) == 2049 && wh(28'h3_0008) == 0,
+              $sformatf("%0d bytes wrong, sector %0d, %0d bytes, %h", bad, t, wh(28'h3_0004), wh(28'h3_0008)));
         $display("done at %0t", $time);
     endtask
 
@@ -350,7 +357,7 @@ module ss_qk7_tb;
         $finish;
     end
     initial begin
-        #800ms;
+        #1200ms;
         $display("FAIL: ss_qk7_tb %s, no end: %0d frames, %0d blocks, go %b, word 110h %h, M %h S %h", test, frames, sd_reads,
                  dut.r_go, wh(28'h110), dut.w_m_pc, dut.w_s_pc);
         $finish;

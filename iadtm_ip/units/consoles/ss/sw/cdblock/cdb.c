@@ -127,7 +127,7 @@ static void header(entry *x)
 }
 
 /* ==== The drive (4) ========================================================================= */
-enum { D_INIT, D_PLAY, D_SEEK, D_SCAN };
+enum { D_INIT, D_PLAY, D_SEEK, D_SCAN, D_FILE };
 typedef struct { u8 op, mode, rev; cdb_pos a, b; } command;
 static const cdb_disc *disc;
 static u8  st, next, after;                     /* Now; when the timer ends; then after a seek */
@@ -140,6 +140,13 @@ static u8  rep, rep_max;
 static u32 seconds;
 static u8  i_flags, i_ecc, i_retry; static u16 i_standby;
 static u8  ring[CDB_AHEAD], ring_n; static u32 rd_fad;  /* Asked for ahead */
+/* A file command at work reads sectors f_from to f_to, whatever the play range is */
+static enum { F_NONE, F_VOLUME, F_DIR, F_FILE } f_op;
+static u32 f_from, f_to;
+static u8  f_held;                              /* The table has a directory's files */
+static int  f_sector(const entry *x);
+static void f_done(void);
+static void f_stop(void);
 
 /* The track and index at a FAD: the index table's entry before it */
 static void place(u32 a, u8 *ctl, u8 *tno, u8 *idx)
@@ -195,8 +202,12 @@ static u32 end_of(cdb_pos p)
     return index_at(t, 100) - 1;
 }
 static u32 hold(u32 a) { return a < CDB_FAD0 ? CDB_FAD0 : a > disc->leadout ? disc->leadout : a; }
-static u32 first_fad(void) { return hold(r_start); }
-static u32 last_fad(void)  { return r_end >= disc->leadout ? disc->leadout - 1 : r_end; }
+static u32 first_fad(void) { return hold(f_op ? f_from : r_start); }
+static u32 last_fad(void)
+{
+    u32 a = f_op ? f_to : r_end;
+    return a >= disc->leadout ? disc->leadout - 1 : a;
+}
 static int inside(void)    { return fad >= first_fad() && fad <= last_fad(); }
 
 static void pace(int on) { hal_pace(on, on && is_data(fad) && !(i_flags & 0x10)); }
@@ -240,7 +251,8 @@ static void enter(u8 to)
     case ST_SEEK: st = ST_SEEK; timer = CDB_SEEK_PERIODS; next = after; break;
     case ST_PLAY:
         if (inside()) { rd_fad = fad; tries = 0; go_on(); break; }
-        check = 1;                              /* fall through */
+        if (f_op) f_stop(); else check = 1;     /* A file that isn't on this disc */
+        /* fall through */
     case ST_PAUSE:
         st = ST_PAUSE; seconds = 0;
         if (check && !inside()) cdb_hirq |= H_PEND;
@@ -276,6 +288,10 @@ static void begin(const command *c)
         fad = hold(start_of(c->a)); moved = 1; check = 1;
         break;
     case D_SCAN: after = ST_SCAN; scan_rev = c->rev; break;
+    case D_FILE:                                /* The play range becomes the whole disc (6.2) */
+        r_start = CDB_FAD0; r_end = CDB_NOFAD; r_atype = r_btype = POS_DFL; rep = rep_max = 0;
+        fad = first_fad(); moved = 1; after = ST_PLAY;
+        break;
     }
     next = moved ? ST_SEEK : after;
 }
@@ -283,6 +299,7 @@ static void begin(const command *c)
 /* 4.1: a command is answered BUSY and done later; a new one takes the last one's place */
 static cdb_ret drive(command c)
 {
+    f_stop();                                   /* The drive is wanted for something else. VERIFY */
     if (st == ST_OPEN || wait == W_CLOSE) { pend = c; have_pend = 1; st = ST_BUSY; wait = W_CLOSE; }
     else if (st == ST_NODISC || wait == W_OPEN) { st = ST_BUSY; wait = W_OPEN; }    /* Table 4.4 */
     else if (disc) begin(&c);
@@ -294,12 +311,14 @@ cdb_ret cdb_open(void)
 {
     if (st == ST_OPEN) return CDB_OK;
     if (disc) stop_reading();
+    f_stop();
     have_pend = 0; timer = 0; st = ST_BUSY; wait = W_OPEN;
     return CDB_OK;
 }
 
 void cdb_lid(int open, const cdb_disc *d)
 {
+    f_op = F_NONE; f_held = 0;                  /* Another disc's */
     if (open) {
         if (disc) stop_reading();
         if (wait != W_CLOSE) have_pend = 0;
@@ -345,24 +364,30 @@ void cdb_sector(int err)
     if (err && !(i_retry & 0x40 && !(i_retry & 0x80) && tries >= (i_retry & 15))) {
         s_ref[slot]--;
         stop_reading();
-        if (!(i_retry & 0x80) && tries >= (i_retry & 15)) { st = ST_ERROR; return; }
+        if (!(i_retry & 0x80) && tries >= (i_retry & 15)) { f_stop(); st = ST_ERROR; return; }
         if (tries < 255) tries++;
         st = ST_RETRY; rd_fad = fad; fill(); pace(1);
         return;
     }
     tries = 0; st = ST_PLAY;
+    int enough = 0;                             /* A directory needs to be read no further */
     if (is_data(fad)) {
         entry x;
         x.fad = fad; x.slot = slot; header(&x);
-        last_buf = route(cd_con, &x);
-        if (last_buf != CDB_NUL) { u8 i = e_new(); e[i] = x; append(last_buf, i); b_used++; }
-        else s_ref[slot]--;
         cdb_hirq |= H_CSCT;
+        if (f_op == F_VOLUME || f_op == F_DIR) { enough = f_sector(&x); s_ref[slot]--; }
+        else {
+            last_buf = route(cd_con, &x);
+            if (last_buf != CDB_NUL) { u8 i = e_new(); e[i] = x; append(last_buf, i); b_used++; }
+            else s_ref[slot]--;
+        }
     }
     else hal_audio(slot);
-    if (++fad > last_fad()) {                   /* Repeat (4.2) */
+    if (enough == 2) return;                    /* It has begun to read the root */
+    if (++fad > last_fad() || enough) {         /* Repeat (4.2) */
         stop_reading();
-        if (rep < rep_max) {
+        if (f_op) { st = ST_PAUSE; seconds = 0; f_done(); }
+        else if (rep < rep_max) {
             if (rep < 14) rep++;
             fad = first_fad(); after = ST_PLAY; check = 1; enter(ST_SEEK);
         }
@@ -398,13 +423,17 @@ cdb_ret cdb_get(u8 p, u16 pos, u16 num, int del)
     cdb_ret r = range(p, &pos, &num);
     if (r) return r;
     if (x_kind) return CDB_WAIT;                                /* VERIFY: one at a time */
-    for (x_n = 0; x_n < num; x_n++) {
-        entry *x = &e[x_e[x_n] = at(p, pos + x_n)];
+    u8 i = at(p, pos);
+    for (x_n = 0; x_n < num; x_n++, i = e[i].next) {
+        entry *x = &e[x_e[x_n] = i];
         x_slot[x_n] = x->slot; s_ref[x->slot]++;
         x_len[x_n] = length(x, &x_ofs[x_n]);
     }
+    if (del) for (u16 k = 0; k < num; k++) {    /* They keep their room, as in e_drop, which would look for each */
+        e_drop(unlink_at(p, pos));
+        x_e[k] = CDB_NUL; x_held++; b_used++;
+    }
     x_kind = X_GET;
-    if (del) for (u16 i = 0; i < num; i++) e_drop(unlink_at(p, pos));
     cdb_hirq |= H_DRDY;
     return CDB_OK;
 }
@@ -601,6 +630,162 @@ cdb_ret cdb_reset_sel(u8 flags, u8 buf)
     return set_done();
 }
 
+/* ==== The disc's files (6, 8.2.8): ISO 9660 ================================================= */
+static u32 f_tab[CDB_FILES + 2][3];             /* As the host gets them (7.2.6 6.7): FAD, bytes, unit | gap | FN | attributes */
+static u32 f_first, f_at; static u16 f_n; static u8 f_end;      /* fid of the third entry; the record's now; held; the last is */
+
+static u32 sectors(u32 bytes) { return bytes / 2048 + (bytes % 2048 != 0); }
+static void f_begin(u8 op, u32 from, u32 n)
+{
+    static const command file = { .op = D_FILE };
+    f_op = op; f_from = from > disc->leadout ? disc->leadout : from;
+    f_to = f_from + n - 1;
+    begin(&file);
+}
+static void f_done(void)                        /* The end of what there was to read */
+{
+    if (f_op == F_DIR) f_held = f_at >= 2;      /* A volume not found leaves nothing held */
+    f_op = F_NONE; cdb_hirq |= H_EFLS;
+}
+static void f_stop(void)
+{
+    if (!f_op) return;                          /* A directory's leaves nothing held (8.6) */
+    f_op = F_NONE; cdb_hirq |= H_EFLS;
+}
+
+static u32 f_buf[16]; static u16 f_line;        /* 64 bytes of the sector */
+static u8 byte(const entry *x, u32 a)
+{
+    if (a / 64 != f_line) { f_line = a / 64; hal_words(x->slot, (x->mode == 2 ? 6 : 4) + f_line * 16, f_buf, 16); }
+    return f_buf[a / 4 % 16] >> (24 - a % 4 * 8);
+}
+static u32 four(const entry *x, u32 a)
+{
+    u32 v = 0;
+    for (int i = 0; i < 4; i++) v = v << 8 | byte(x, a + i);
+    return v;
+}
+/* The directory record (ECMA-119 9.1) at byte a, as the host gets it */
+static void record(const entry *x, u32 a, u32 w[3])
+{
+    u8 len = byte(x, a), name = byte(x, a + 32), atr = byte(x, a + 25) & 2, fn = 0;
+    u32 xa = 33 + name + (~name & 1);
+    w[0] = four(x, a + 6) + byte(x, a + 1) + CDB_FAD0;
+    w[1] = four(x, a + 14);
+    w[2] = byte(x, a + 26) << 8 | byte(x, a + 27);
+    if (xa + 14 <= len && byte(x, a + xa + 6) == 'X' && byte(x, a + xa + 7) == 'A') {   /* CD-ROM XA's system use */
+        atr |= byte(x, a + xa + 4) & 0xF8; fn = byte(x, a + xa + 8);
+    }
+    w[2] = w[2] << 16 | fn << 8 | atr;
+}
+static int is_dir(const u32 w[3]) { return (w[2] & 0xF8 ? w[2] & 0x80 : w[2] & 2) != 0; }
+
+static int f_sector(const entry *x)             /* 1: no more of them are needed */
+{
+    f_line = 0xFFFF;
+    if (f_op == F_VOLUME) {
+        if (four(x, 0) != 0x01434430 || byte(x, 4) != '0' || byte(x, 5) != '1') return 1;
+        record(x, 156, f_tab[0]);
+        f_first = 2; f_at = f_n = 0;
+        if (cd_con != CDB_NUL) { f[cd_con].fad = f_tab[0][0]; f[cd_con].num = sectors(f_tab[0][1]); }
+        f_begin(F_DIR, f_tab[0][0], sectors(f_tab[0][1]));
+        return 2;
+    }
+    for (u32 a = 0, n; a + 34 <= 2048 && (n = byte(x, a)) >= 34 && a + n <= 2048; a += n, f_at++) {
+        if (f_at < 2) record(x, a, f_tab[f_at]);
+        else if (f_at < f_first) ;
+        else if (f_n == CDB_FILES) { f_end = 0; return 1; }
+        else record(x, a, f_tab[2 + f_n++]);
+    }
+    return 0;
+}
+
+/* The filter gets the CD, and gives to the partition of its number (6.2, table 6.1) */
+static void f_select(u8 i, u32 from, u32 n, u8 fn, u8 mode)
+{
+    input_to(i); cd_con = i;
+    f[i].yes = i; f[i].no = CDB_NUL;
+    f[i].fad = from; f[i].num = n; f[i].mode = mode;
+    if (mode & 1) f[i].s.fn = fn;
+}
+static cdb_ret f_ready(u8 i)
+{
+    if (i >= CDB_SEL) return CDB_REJECT;
+    return !disc || wait != W_NONE || f_op ? CDB_WAIT : CDB_OK;         /* One at a time. VERIFY */
+}
+static const u32 *f_get(u32 fid)
+{
+    if (!f_held) return 0;
+    if (fid < 2) return f_tab[fid];
+    return fid >= f_first && fid - f_first < f_n ? f_tab[2 + fid - f_first] : 0;
+}
+static cdb_ret f_dir(u8 i, u32 from, u32 bytes, u32 first)
+{
+    u32 n = sectors(bytes);
+    f_select(i, from, n, 0, 0x40);
+    f_first = first < 2 ? 2 : first; f_at = f_n = 0; f_end = 1; f_held = 0;
+    if (n) f_begin(F_DIR, from, n); else cdb_hirq |= H_EFLS;
+    return CDB_OK;
+}
+
+cdb_ret cdb_chg_dir(u8 i, u32 fid)
+{
+    cdb_ret r = f_ready(i);
+    if (r) return r;
+    if (fid == CDB_NOFID) {
+        f_select(i, CDB_FAD0 + 16, 1, 0, 0x40);
+        f_end = 1; f_held = 0;
+        if (is_data(CDB_FAD0 + 16)) f_begin(F_VOLUME, CDB_FAD0 + 16, 1);
+        else cdb_hirq |= H_EFLS;                /* An audio disc has no files */
+        return CDB_OK;
+    }
+    const u32 *w = f_get(fid);
+    return w && is_dir(w) ? f_dir(i, w[0], w[1], 2) : CDB_REJECT;
+}
+cdb_ret cdb_read_dir(u8 i, u32 fid)
+{
+    cdb_ret r = f_ready(i);
+    if (r) return r;
+    return f_held && fid != CDB_NOFID ? f_dir(i, f_tab[0][0], f_tab[0][1], fid) : CDB_REJECT;
+}
+cdb_ret cdb_file_scope(u32 *first, u16 *n, u8 *end)
+{
+    if (f_op == F_VOLUME || f_op == F_DIR) return CDB_WAIT;
+    if (!f_held) return CDB_REJECT;             /* 6.2 */
+    *first = f_first; *n = f_n; *end = f_end;
+    return CDB_OK;
+}
+cdb_ret cdb_file_info(u32 fid, const u32 **w, u16 *files)
+{
+    if (f_op == F_VOLUME || f_op == F_DIR) return CDB_WAIT;
+    *files = fid == CDB_NOFID ? f_n : 1;
+    *w = fid == CDB_NOFID ? f_held && f_n ? f_tab[2] : 0 : f_get(fid);
+    return *w ? CDB_OK : CDB_REJECT;
+}
+cdb_ret cdb_read_file(u8 i, u32 fid, u32 offset)
+{
+    cdb_ret r = f_ready(i);
+    if (r) return r;
+    const u32 *w = f_get(fid);
+    if (!w) return CDB_REJECT;
+    u32 n = sectors(w[1]), unit = w[2] >> 24, gap = w[2] >> 16 & 0xFF;
+    if (offset >= n && (offset || n)) return CDB_REJECT;                /* VERIFY */
+    if (unit && gap && n) {                     /* Interleaved: its sectors come in units with gaps between */
+        n += (n - 1) / unit * gap;
+        offset += offset / unit * gap;
+    }
+    f_select(i, w[0] + offset, n - offset, w[2] >> 8, 0x41);
+    if (n) f_begin(F_FILE, w[0] + offset, n - offset); else cdb_hirq |= H_EFLS;
+    return CDB_OK;
+}
+cdb_ret cdb_abort_file(void)                    /* 8.6 */
+{
+    static const command pause = { .op = D_INIT };
+    if (f_op) { f_stop(); begin(&pause); }
+    cdb_hirq |= H_EFLS;
+    return CDB_OK;
+}
+
 /* ==== Common (8.2.1), and the subcode ======================================================= */
 static void defaults(void)                      /* Host information (5.5) */
 {
@@ -618,7 +803,7 @@ void cdb_power_on(void)
     for (int i = 0; i < CDB_SLOTS; i++) s_ref[i] = 0;
     for (int i = 0; i < CDB_BUF; i++) e[i].next = i + 1 < CDB_BUF ? i + 1 : CDB_NUL;
     for (int i = 0; i < CDB_SEL; i++) part[i].n = 0;
-    e_free = 0; b_used = 0; ring_n = 0; x_kind = X_NONE; x_n = x_held = 0;
+    e_free = 0; b_used = 0; ring_n = 0; f_op = F_NONE; f_held = 0; x_kind = X_NONE; x_n = x_held = 0;
     disc = 0; st = ST_BUSY; wait = W_NONE; have_pend = timer = home = full = 0; seconds = 0; fad = CDB_FAD0;
     defaults();
     cdb_hirq = 0;
@@ -628,6 +813,7 @@ cdb_ret cdb_init(u8 flags, u16 standby, u8 ecc, u8 retry)
 {
     static const command pause = { .op = D_INIT };
     if ((flags & 0x81) == 1) {                  /* Soft reset: the rest is ignored, no drive command */
+        f_stop(); f_held = 0;                   /* 5.5 */
         full = 0;
         defaults();
         if (disc && wait == W_NONE && st != ST_PAUSE && st != ST_STANDBY && st != ST_ERROR) begin(&pause);  /* VERIFY */

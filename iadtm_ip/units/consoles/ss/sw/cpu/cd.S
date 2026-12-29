@@ -12,6 +12,8 @@
     3. The CD device to filter 0; play 4 sectors from FAD 200; wait for PEND
     4. The 4 sectors by the SCU's DMA, level 0, to H'0601_0000
     5. A sector put by the CPU into partition 1, got back by DMA to H'0602_0000 and compared
+    6. Step 6: the root directory; the information of its seventh file (SIZE2049.BIN) to
+       H'0603_0000; the file read through filter 2, and fetched to H'0603_1000
   Results in WRAM-H: STAT_M (H'10C) = 1 at the end, H'100 + step when a response or the data
   are wrong, H'7E for an exception; H'110 = the step; H'114, H'118 the last response, H'11C
   what CR1 and CR2 should have been.
@@ -57,6 +59,13 @@
 804:    mov.w   @(8, r13), r0
         tst     #\bits, r0
         bt      804b
+.endm
+/* Until EFLS, bit 9: a file command has ended */
+.macro FILED
+        LI      0x200, r1
+806:    mov.w   @(8, r13), r0
+        tst     r1, r0
+        bt      806b
 .endm
 /* bytes from the data port to WRAM-H, level 0 of the SCU's DMA */
 .macro DMA to, bytes
@@ -155,6 +164,28 @@ _start:
         dt      r3
         bf/s    4b
         add     r6, r2
+
+        STEP    6
+        CMD     0x70000000, 0x02FFFFFF, 0x00804101
+        FILED
+        CMD     0x72000000, 0, 0x01000007
+        CMD     0x73000000, 0x00000008, 0x41000006
+        UNTIL   2
+        LI      PORT, r1
+        LI      0x26030000, r2
+        mov     #3, r3
+5:      mov.l   @r1, r0
+        mov.l   r0, @r2
+        dt      r3
+        bf/s    5b
+        add     #4, r2
+        CMD     0x06000000, 0, 0x01000006
+        CMD     0x74000000, 0x02000008, 0x00804101
+        FILED
+        CMD     0x63000000, 0x02000002, 0x41804101
+        UNTIL   2
+        DMA     0x06031000, 4096
+        CMD     0x06000000, 0, 0x01000800
 
         mov     #1, r0
         mov.l   r0, @(0x0C, r14)
