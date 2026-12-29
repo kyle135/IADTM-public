@@ -102,11 +102,11 @@ DDR_TRACE_MEM_SEEDS ?= 1-10
 DDR_TRACE_TESTS    := $(filter-out timers gpu_timing,$(CPU_TRACE_TESTS)) $(SYSTEM_ONLY_TESTS)
 DDR_TRACE_DIRECTED  = $(addprefix $(PS1_DIRECTORY)/sw/cpu/,$(addsuffix .S,$(DDR_TRACE_TESTS)))
 
-.PHONY: mdec_model mdec_smoke mdec_system scanout_smoke gpu_wait_smoke vram_ddr_smoke perf_smoke ddr_smoke cpu_smoke memory_smoke io_smoke cdrom_smoke cdrom_system cpu_trace_build cpu_trace cpu_cycles_build system_trace_build system_trace \
+.PHONY: mdec_model mdec_smoke mdec_system scanout_smoke gpu_wait_smoke vram_ddr_smoke perf_smoke ddr_smoke cpu_smoke memory_smoke io_smoke card_smoke cdrom_smoke cdrom_system cpu_trace_build cpu_trace cpu_cycles_build system_trace_build system_trace \
 	ddr_trace_build ddr_trace ddr_trace_big_build ddr_trace_big cpu_trace_fpa_build cpu_trace_fpa cpu_trace_tlb_build cpu_trace_tlb \
 	top_lint sim clean
 
-sim: top_lint mdec_model mdec_smoke mdec_system scanout_smoke gpu_wait_smoke vram_ddr_smoke perf_smoke ddr_smoke cpu_smoke memory_smoke io_smoke cdrom_smoke cdrom_system cpu_trace system_trace ddr_trace ddr_trace_big \
+sim: top_lint mdec_model mdec_smoke mdec_system scanout_smoke gpu_wait_smoke vram_ddr_smoke perf_smoke ddr_smoke cpu_smoke memory_smoke io_smoke card_smoke cdrom_smoke cdrom_system cpu_trace system_trace ddr_trace ddr_trace_big \
 	cpu_trace_fpa cpu_trace_tlb
 
 # FEAT-085 step 1: the MDEC's reference model and its test-stream encoder check themselves
@@ -150,6 +150,18 @@ io_smoke:
 		$(PS1_DIRECTORY)/hdl/ps1_io.sv $(PS1_DIRECTORY)/hdl/ps1_digital_pad.sv \
 		$(PS1_DIRECTORY)/hvl/$(IO_TB_NAME).sv
 	./obj_dir_$(IO_TB_NAME)/V$(IO_TB_NAME)
+
+# The memory card: ps1_io with a pad and a ps1_memory_card on each port, three seeds
+CARD_SEEDS ?= 1 2 3
+card_smoke:
+	$(VERILATOR) --binary --sv --timing -O3 --top-module ps1_memory_card_tb \
+		-Wno-fatal -Wno-TIMESCALEMOD -Wno-MULTITOP -j $(VERILATOR_BUILD_JOBS) \
+		--Mdir obj_dir_ps1_memory_card_tb -o Vps1_memory_card_tb \
+		$(PS1_DIRECTORY)/hdl/ps1_io.sv $(PS1_DIRECTORY)/hdl/ps1_digital_pad.sv \
+		$(PS1_DIRECTORY)/hdl/ps1_memory_card.sv $(PS1_DIRECTORY)/hvl/ps1_memory_card_tb.sv
+	set -e; for s in $(CARD_SEEDS); do \
+		./obj_dir_ps1_memory_card_tb/Vps1_memory_card_tb +SEED=$$s +verilator+seed+$$s; \
+	done
 
 # The CD-ROM drive: ps1_cdrom with a modelled disc
 cdrom_smoke:

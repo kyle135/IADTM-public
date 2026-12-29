@@ -294,7 +294,18 @@ stub that reads 0 and drops writes.
 `ps1_digital_pad` is the other end: a digital pad (ID 5A41h) for a port, with its buttons given
 as a vector. It answers `01 42 00 00 00` with `FF 41 5A` and the two button bytes (0 = pressed),
 and pulls `/ACK` low 7 us after every byte but the last, for 3 us. It ignores any other first byte
-(81h addresses the memory card, which is not modeled).
+(81h addresses the memory card).
+
+`ps1_memory_card` is a card on the same port, whose data and `/ACK` lines are the AND of the
+pad's and the card's: 128 KB in block RAM, 1024 sectors of 128 bytes, answering as psx-spx
+describes an original Sony card. It takes the read (52h), write (57h) and ID (53h) commands,
+pulls `/ACK` low 14 us after each byte but the last, and makes a read wait 0.9 ms more before
+its data (`READ_DELAY`; 0 for a quick card). The flag byte's bit 3 is set from power-up or insertion until a
+write succeeds, which is how games notice another card. A written sector waits in a buffer and
+goes to the memory only if its sum and number are right: a bad sum ends in 4Eh, a sector above
+3FFh in FFh, and a write cut short changes nothing. VERIFY: what a Sony card keeps of a bad
+write, and flag bit 2 (a write error), always 0 here. A second port lets a board load and save
+the contents, with `o_dirty` telling it when. The memory starts as zeros, an unformatted card.
 
 `ps1_cpu` issues word-aligned addresses with byte enables, so `ps1_spu`, `ps1_cdrom`
 and `ps1_io` take the word address, the byte enables and the whole data bus and pick
@@ -1130,6 +1141,8 @@ psx-spx and marks each rounding psx-spx leaves open (VERIFY V1 of
 
 - **XA-ADPCM on the board.** The drive decodes it in simulation
   ([The CD-ROM drive](#the-cd-rom-drive)). No build or board run has played it yet.
-- **Memory cards** and **SIO1**: nothing answers the card's address, and SIO1 is a stub (Gate 7).
+- **Memory cards on the board**: `ps1_memory_card` runs in simulation only. No board image has
+  one, and nothing keeps its contents on the SD card yet (Gate 7).
+- **SIO1** is a stub (Gate 7).
 - **A GTE conformance ROM** has not been run (Gate 4).
 - **The instruction cache** differs from the PS1's in size and line length (section 4).
