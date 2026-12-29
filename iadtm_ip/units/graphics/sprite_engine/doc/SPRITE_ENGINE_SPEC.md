@@ -1,8 +1,8 @@
 # Sprite engine: design specification
 
 `FEAT-057` ([GitHub #33](https://github.com/kyle135/IADTM-public/issues/33)). Author: Kyle D. Gilsdorf.
-**Status (2026-12-29): proposed. Nothing here is confirmed yet, and there is no RTL.** The three
-choices to settle first are in [section 2](#2-decisions).
+**Status (2026-12-29): the line-buffer design with smooth scaling in hardware is confirmed (D1, D2);
+the other choices stand as proposed. There is no RTL.** See [section 2](#2-decisions).
 
 This specifies a sprite engine for our own designs. It takes its ideas from the sprite hardware of
 the nine consoles in this repository, read in their RTL at commit `fac8858`. It does not replace any
@@ -37,6 +37,7 @@ its arithmetic; no RTL stands behind them.
 - **640 x 480 at 60 Hz**, or 320 x 240 with every line shown twice.
 - **256 sprites a frame, 128 on a line** (parameters), each up to 1024 x 1024 dots.
 - **Any size, turn or slant for each sprite**, with its own step in X and Y; both flips.
+- **Smooth or sharp scaling**, chosen for each sprite; smooth sprites can have soft edges.
 - **Textures of 4, 8, 16 or 32 bits a dot** in external memory; 1,024 palette colours on chip.
 - **See-through and additive sprites**, a tint, shadows, clip windows, collision groups.
 - **Backgrounds are sprites too:** a full-screen picture is one large sprite at the end of the list.
@@ -47,14 +48,14 @@ It doesn't draw polygons, lines or sprites with four free corners, and it has no
 
 ## 2. Decisions
 
-The first three are the author's to make, since they change what gets built. The others follow the
-proposal unless changed.
+**Confirmed** rows were decided by the author on 2026-12-29. D3 was put to the author with them and was
+not changed. The others follow the proposal unless changed.
 
 | # | Decision | Proposed choice | Why |
 | --- | --- | --- | --- |
-| **D1** | **Line buffer or frame buffer** | **Line buffer**, as in the NES to the Neo Geo, with the free scaling and command list of the PS1 and Saturn | Blending has to read what is already there. In a line buffer that is one clock on chip; our VDP1 does it in DDR and takes 5.8 clocks a dot instead of 1. The cost: no four-corner sprites, and a limit on dots per line |
-| **D2** | **Scaling: nearest texel or a filter** | **Nearest texel** in hardware, with smaller copies of a picture made beforehand using weights 1, 2, 1 | None of the consoles filters a sprite. A filter in hardware reads four texels a dot. It can be added later without changing the list |
-| **D3** | **Buses** | **APB for registers, AXI for memory**, in place of the README's Wishbone B3 | Every DDR console here uses AXI ports of 64 bits, and `apb_register_bank` is ready to use. No board image here uses Wishbone |
+| **D1** | **Line buffer or frame buffer** | **Confirmed: line buffer**, as in the NES to the Neo Geo, with the free scaling and command list of the PS1 and Saturn | Blending has to read what is already there. In a line buffer that is one clock on chip; our VDP1 does it in DDR and takes 5.8 clocks a dot instead of 1. The cost: no four-corner sprites, and a limit on dots per line |
+| **D2** | **Scaling: nearest texel or a filter** | **Confirmed: a filter in hardware**, the weighted mean of the four nearest texels, switched on for each sprite. The first proposal was nearest texel only | Enlarged and turned sprites look smooth, and shrinking to half size needs no copies. It costs few clocks ([section 10](#10-memory-clocks-and-budget)), about 15 DSPs and 3 block RAMs. No console here filters a sprite, so pixel art can stay sharp |
+| D3 | Buses | **APB for registers, AXI for memory**, in place of the README's Wishbone B3 | Every DDR console here uses AXI ports of 64 bits, and `apb_register_bank` is ready to use. No board image here uses Wishbone |
 | D4 | First target | 640 x 480 with a 100 MHz core clock on the QMTECH XC7K325T; the ZedBoard has the same kind of port | The Kintex-7 has the most room, and is taking over from the ZedBoard. 100 MHz is an *estimate* until a build |
 | D5 | Drawing order | First sprite in the list is in front, and lines are drawn front to back | If a line runs out of time, what is missing is at the back. The SNES draws back to front and loses its front sprites |
 | D6 | Turning | Four step values for each sprite, computed by software; no angle in hardware | One multiplier a sprite, as in the SNES's Mode 7. The CORDIC the README planned would do once a frame what software does in a few lines |
@@ -108,6 +109,8 @@ Two families, and one console with no sprite hardware at all.
 | Keep a whole tile when one of its rows is read | The Neo Geo's C ROM cache on the ZedBoard | Texture blocks |
 | An interrupt at a chosen line, instead of waiting for sprite 0 | Mega Drive, TurboGrafx-16 | `LINE_IRQ` |
 
+The smooth filter is not from a console: all of them take the nearest texel.
+
 ### Left out, and why
 
 | Idea | From | Why |
@@ -135,7 +138,7 @@ Two families, and one console with no sprite hardware at all.
                    │   └─> WALK: one dot a clock ──> tags ──> dot FIFO ─┐             │
   textures ──────> │                      misses ──> AXI ──> CACHE <─────┘             │
                    │                                            │                     │
-  palette (APB) ─> │ COLOUR: format, palette, alpha, tint <─────┘                     │
+  palette (APB) ─> │ COLOUR: 4 texels, palette, filter, tint <──┘                     │
                    │   └─> COMPOSE: line buffer A or B (read, blend, write)           │
   background ────> │ SHOW: line L from the other buffer, cleared ──> MIX ──> dots out │
                    └──────────────────────────────────────────────────────────────────┘
@@ -153,8 +156,8 @@ Each stage is one module, named as `axim_xbar` names its parts:
 | `sprite_engine_list` | Walks the list, adds origins, picks animation frames, fills the table | |
 | `sprite_engine_find` | Tests Y and X of every table entry, writes the line lists | `true_dual_port_memory` (table) |
 | `sprite_engine_walk` | Setup and the dot-by-dot step | |
-| `sprite_engine_cache` | Tags, dot FIFO, AXI reads, texture data | `simple_dual_port_memory`, `fifo_synchronous` (its reset is asynchronous today) |
-| `sprite_engine_color` | Texel to colour | `true_dual_port_memory` (palette) |
+| `sprite_engine_cache` | Tags, dot FIFO, AXI reads, texture data, the four lines kept for the filter | `simple_dual_port_memory`, `fifo_synchronous` (its reset is asynchronous today) |
+| `sprite_engine_color` | Four texels to colours, the filter, tint | `simple_dual_port_memory` (four copies of the palette) |
 | `sprite_engine_line` | Line buffers, blending, collision | `simple_dual_port_memory` |
 | `sprite_engine_mix` | Priority against the background, dots out | |
 
@@ -197,7 +200,7 @@ chip: skips, jumps, origins and animation are settled there, and drawing never s
 | 2 | `SKIP` | Not drawn; its jump still counts |
 | 4:3 | `JUMP` | Next: 0 the next 64 bytes, 1 `LINK`, 2 call `LINK`, 3 return (one level, as the VDP1) |
 | 5, 6 | `HFLIP`, `VFLIP` | Mirror the texture |
-| 7 | `AFFINE` | 1: words 8 to 13 count. 0: one texel a dot from the corner, and they are ignored |
+| 7 | `AFFINE` | 1: words 8 to 13 count. 0: they are ignored, and the texture is shown one texel a dot (`A` = `D` = 1, `B` = `C` = 0, `U0` = `V0` = 0.5) |
 | 10:8 | `FORMAT` | 0 `IDX4`, 1 `IDX8`, 2 `ARGB1555`, 3 `ARGB8888`, 4 `SOLID` (white, no texture; `TINT` 80h is full white) |
 | 11 | `BLOCK` | The texture is stored in blocks |
 | 12 | `WRAP` | The texture repeats; its sizes must be powers of two |
@@ -209,7 +212,9 @@ chip: skips, jumps, origins and animation are settled there, and drawing never s
 | 23:22 | `WIN` | Clip window 0 to 3 |
 | 24 | `WIN_EN` | Use it |
 | 25 | `WIN_OUT` | Draw outside it instead of inside |
-| 31:26 | | 0 |
+| 26 | `SMOOTH` | Filter the texture |
+| 27 | `EDGE` | With `SMOOTH`: 1 repeats the texture's edge texels outwards, for backgrounds and tiles that meet; 0 takes what is beyond them as clear, for soft edges |
+| 31:28 | | 0 |
 
 **An origin replaces the one before**, and starts at (0, 0) for each list. A call to a list of parts
 after an origin draws the same object in many places. Sums past 16 bits stop at the largest value.
@@ -226,6 +231,8 @@ to the nearest, `U0 = A / 2`. Turning by an angle t at scale s, about the middle
  box: BW = s (TW |cos t| + TH |sin t|),  BH = s (TW |sin t| + TH |cos t|), rounded up
 ```
 
+A soft edge reaches half a texel past the texture. To show all of it, add s to BW and BH.
+
 ## 6. Which dots are drawn
 
 For a sprite whose box starts at (X, Y), the screen dot (x, y) is drawn when all of these hold:
@@ -237,7 +244,14 @@ For a sprite whose box starts at (X, Y), the screen dot (x, y) is drawn when all
    34-bit sums; the texel is (U >> 16, V >> 16), rounding down. With `WRAP` its low bits are taken;
    otherwise a texel outside 0 to TW - 1 or 0 to TH - 1 is not drawn. Then `HFLIP` takes TW - 1 - u
    and `VFLIP` TH - 1 - v.
-5. The texel isn't clear ([section 7](#7-colour-blending-and-priority)).
+5. Its texel isn't clear ([section 7](#7-colour-blending-and-priority)).
+
+**With `SMOOTH`** a dot takes four texels. With U' = U - 0.5 and V' = V - 0.5, and u and v those rounded
+down, they are (u, v), (u + 1, v), (u, v + 1) and (u + 1, v + 1). The next 8 bits of U' and V' say where
+the dot falls between them: fx and fy. A neighbour whose fx or fy is 0 has no weight and is not read, so
+at size 1 upright the picture is the same as without. `WRAP` and the flips act on each texel by itself.
+In place of rule 4: with `EDGE`, the dot is drawn where the nearest texel is in the texture, and texels
+beyond the edge repeat it; without, texels beyond the edge are clear, and rule 5 decides.
 
 Every screen dot is worked out once for each sprite, so there are no holes and no dot is blended
 twice, whatever the turn. `A` to `D` may be from -32 to just under 32.
@@ -248,7 +262,7 @@ of Mode 7 it would be 20%, and up to two texels.
 
 ## 7. Colour, blending and priority
 
-**1. The texel** gives a colour and an alpha of 0 to 16:
+**1. The texel** gives a colour c and an alpha a of 0 to 16:
 
 | Format | Colour | Alpha |
 | --- | --- | --- |
@@ -260,21 +274,32 @@ of Mode 7 it would be 20%, and up to two texels.
 A palette entry is `{2'b0, ADD, ALPHA[4:0], R, G, B}`. An alpha above 16 counts as 16. A black entry
 with alpha 8 is the Mega Drive's shadow, and a grey one with `ADD` comes near its highlight.
 
-**2. Tint**, on each channel: `F = min(255, (texel * TINT + 64) >> 7)`.
-
-**3. Compose, front to back.** Each dot of the line buffer holds a colour C and how much of the dot is
-already covered, K, from 0 to 256; both start at 0. With `e = texel alpha * ALPHA` (0 to 256) and
-`t = 256 - K`:
+**2. Filter.** The four texels have the weights w = (256 - fx)(256 - fy), fx (256 - fy), (256 - fx) fy
+and fx fy, 65,536 together. Without `SMOOTH` one texel has it all.
 
 ```text
- C = min(255, C + ((F * t * e + 32768) >> 16))
- K = K + ((t * e + 128) >> 8)                      not with ADD
+ P = (sum of w * c * a + 2048) >> 12       each channel, 0 to 65,280: colour times alpha
+ S = (sum of w * a     + 2048) >> 12       0 to 256: alpha
+ V = as S, without the palette entries that have ADD: how much it covers
 ```
 
-So the first opaque dot settles the matter, and later ones add nothing. `ADD` in the descriptor or in
-the palette entry makes a dot additive.
+The palette is looked up before the filter, since a mean of two indices means nothing. The colours are
+weighted by their alpha, so a clear texel thins its neighbour out but never tints it: no dark rims.
 
-**4. Mix.** With background colour B: `out = min(255, C + ((B * (256 - K) + 128) >> 8))`.
+**3. Tint**, each channel: `Q = min(255 * S, (P * TINT + 64) >> 7)`.
+
+**4. Compose, front to back.** Each dot of the line buffer holds a colour C and how much of the dot is
+already covered, K, from 0 to 256; both start at 0. With `t = 256 - K`:
+
+```text
+ C = min(255, C + ((Q * ALPHA * t + 524288) >> 20))
+ K = K + ((V * ALPHA * t + 2048) >> 12)            not with the descriptor's ADD
+```
+
+So the first opaque dot settles the matter, and later ones add nothing. A dot whose S is 0 is clear
+and changes nothing at all.
+
+**5. Mix.** With background colour B: `out = min(255, C + ((B * (256 - K) + 128) >> 8))`.
 
 | To get | Set |
 | --- | --- |
@@ -284,8 +309,10 @@ the palette entry makes a dot additive.
 | A shadow in the sprite's shape | `TINT` 0, `ALPHA` 8 |
 | A fade of the whole screen | A `SOLID` sprite first in the list, its `ALPHA` changing |
 
-**Accuracy** (*model*, 50,000 random dots each): against exact arithmetic the result was at most 1.5
-steps of 255 away with two layers and 4 with eight. K has nine bits for this reason; with five it was up to 9 and 36 away.
+**Accuracy** (*model*, 40,000 random dots each, steps 2 to 5 together): against exact arithmetic the
+result was about 2 steps of 255 away at most with one or two layers, and about 4 with eight. An even
+opaque colour comes out exactly, wherever the dot falls between texels. K has nine bits for this reason;
+a trial with five was up to 9 steps away with two layers.
 
 **Priority.** Between sprites only the list's order counts. A line-buffer dot also keeps the `PRI` of
 the first sprite drawn there. At the mixer the sprites show if that is at least the background dot's
@@ -295,7 +322,8 @@ sprites themselves, all have one `PRI` and none of this matters.
 
 **Collision.** Each dot has four flags, one a group. A drawn dot of group g is noted with every group
 already flagged there, its own included, and then sets its own flag. Dots hidden behind others count,
-as on the Mega Drive. The ten possible pairs are in `COLLISION` for the last whole frame.
+as on the Mega Drive. With `SMOOTH` only the nearest texel decides whether a dot counts, so soft edges
+don't change a collision. The ten possible pairs are in `COLLISION` for the last whole frame.
 
 ## 8. Registers
 
@@ -356,10 +384,14 @@ line twice gives 6,400.
 **The texture cache** is 16 KB: 512 lines of 32 bytes, one place for each address. The walker checks
 the tag of every dot and asks memory for the misses at once, while the dots wait in a FIFO of 64.
 Data is written into the cache only when its own dot leaves the FIFO, so an entry can't be
-replaced while an earlier dot still needs it, and every read asked for has its place kept (256 bytes). Memory delay then costs time once a line, not once a
-sprite. The tags are cleared at each list load, so textures may change in vertical blank.
+replaced while an earlier dot still needs it, and every read asked for has its place kept (256 bytes).
+Memory delay then costs time once a line, not once a sprite. The tags are cleared at each list load, so textures may change in vertical blank.
 
 **A sprite costs its visible dots plus 4 clocks**, and at least 8, its setup.
+
+**A smooth dot** can need four cache lines, and the cache gives one a clock. So the lines the last dots
+used are kept in four registers of 32 bytes, and a dot costs one clock for each line that is new, at
+least one. The next dot mostly needs the same lines, so the filter needs no second cache.
 
 Clocks for the busiest line (*model*), by how long memory takes to a read's first beat:
 
@@ -387,6 +419,22 @@ The model has the memory port to itself; a CPU or a console on the same DDR will
 | 8 bits | 90 degrees | 4.33 / 2.84 | 1.18 / 1.15 |
 | 16 bits | 90 degrees | 4.33 / 2.48 | 1.18 / 1.15 |
 | 32 bits | 90 degrees | 4.33 / 3.63 | 2.21 / 1.80 |
+
+**Smooth sprites** (*model*, the same eight in blocks, clocks a dot, the worst line and the mean):
+
+| Format | Size and turn | Nearest | Smooth |
+| --- | --- | --- | --- |
+| 8 bits | 2, upright | 1.07 / 1.07 | 1.14 / 1.09 |
+| 8 bits | 2, 45 degrees | 1.05 / 1.04 | 1.12 / 1.05 |
+| 8 bits | 1, 45 degrees | 1.14 / 1.11 | 1.35 / 1.15 |
+| 8 bits | 1/2, upright | 1.29 / 1.29 | 1.29 / 1.29 |
+| 8 bits | 1/2, 45 degrees | 1.52 / 1.30 | 1.88 / 1.41 |
+| 16 bits | 1, 45 degrees | 1.37 / 1.13 | 1.86 / 1.23 |
+| 32 bits | 1, 45 degrees | 1.73 / 1.31 | 2.32 / 1.56 |
+| 32 bits | 1/2, 45 degrees | 3.01 / 1.93 | 4.14 / 2.43 |
+
+A smooth 320 x 240 background at double size with 32 smooth sprites, 32 x 32 at double size, takes
+2,991 of a line's 3,200 clocks, all of 8 bits. The case to avoid is many 32-bit sprites, turned and shrunk.
 
 So sprites that turn belong in blocks. A turned box also has empty corners, and its dots there
 cost a clock each: at 45 degrees half the box.
@@ -417,14 +465,17 @@ All *estimates*, for the parameters above. For comparison, our VDP1 is 3,887 LUT
 | Part | LUTs | Block RAM (36 Kb) | DSPs |
 | --- | ---: | ---: | ---: |
 | Registers, list, find | 1,200-1,700 | 4.5 (table, line lists) | 0 |
-| Setup, walk, cache, AXI | 1,600-2,400 | 4 (texture data) | 2 |
-| Colour, compose, collision, mix | 1,200-1,900 | 4 (1 palette, 3 line buffers) | 10 |
-| **Total** | **4,000-6,000** | **about 13** | **about 12** |
+| Setup, walk, cache, AXI | 1,900-2,900 | 4 (texture data) | 2 |
+| Texels, palette, filter | 1,200-1,800 | 4 (the palette, four times) | 15 |
+| Tint, compose, collision, mix | 1,200-1,600 | 3 (line buffers) | 10 |
+| **Total** | **5,500-8,000** | **about 16** | **about 27** |
+
+The filter is about 1,500 to 2,000 of those LUTs, 1,000 flip-flops, 3 block RAMs and 15 DSPs.
 
 | Board | Share of the chip | Fit |
 | --- | --- | --- |
-| [QMTECH XC7K325T](../../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/README.md) | 2-3% of the LUTs, 3% of the block RAM | **First target.** `qk7_ddr3_hp` takes this master as it is; DVI out |
-| [ZedBoard](../../../../../iadtm_fpga/xilinx/zedboard_xc7z020/README.md) | 8-11%, 9% | The same kind of port, its latency measured. 12-bit VGA |
+| [QMTECH XC7K325T](../../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/README.md) | 3-4% of the LUTs, 4% of the block RAM, 3% of the DSPs | **First target.** `qk7_ddr3_hp` takes this master as it is; DVI out |
+| [ZedBoard](../../../../../iadtm_fpga/xilinx/zedboard_xc7z020/README.md) | 10-15%, 11%, 12% | The same kind of port, its latency measured. 12-bit VGA |
 | [QMTECH EP4CGX150](../../../../../iadtm_fpga/altera/cyclone_iv/qmtech_ep4cgx150/README.md) | Logic fits | Later: 16-bit SDRAM, and its controller needs an AXI front. 320 x 240 is the sensible mode |
 
 A line-buffer dot is 41 bits: C 24, K 9, `PRI` 3, collision 4, and one that says something was drawn.
@@ -438,14 +489,14 @@ scale, alpha, turning, flips, an interrupt a frame) and replaces its structure.
 
 | Question | Proposed answer |
 | --- | --- |
-| **FIR weights C1, C2, C3** (`FEAT-057`) | **1, 2, 1**, sum 4, used only when making half-size copies of a picture. At half size a pattern of single dots should turn into even grey, and of the README's two candidates and the C model's weights only 1, 2, 1 does that. With 1, 1, 1 or 1, 4, 1 a third of the pattern is left. It needs no multiplier |
+| **FIR weights C1, C2, C3** (`FEAT-057`) | **No fixed weights in hardware:** the filter weighs two texels on each axis by where the dot falls between them. For smaller copies of a picture made beforehand, **1, 2, 1**, sum 4: at half size a pattern of single dots should turn into even grey, and of the README's two candidates and the C model's weights only this one does that. With 1, 1, 1 or 1, 4, 1 a third of the pattern is left |
 | **Scale up in X and down in Y at once** (`FEAT-057`) | **Yes.** `A` and `D` are separate, and no stage has to come before another |
-| **The missing horizontal down-scaler** (`FEAT-057`) | **Not needed.** A step above 1 passes over texels. Below half size, use a half-size copy, so that fine detail doesn't flicker |
+| **The missing horizontal down-scaler** (`FEAT-057`) | **Not needed.** A step above 1 passes over texels, and at half size the filter gives the mean of 2 x 2. Below half size, use a half-size copy, so that fine detail doesn't flicker |
 | Largest sprite, 255? | 1,024 x 1,024 |
 | `SP_INDEX` past 15 | No index: the list is in memory |
 | Scale values 0 and 9 to 255 | No codes: a step from -32 to 32, negative ones mirror |
 | Priority between the 16 sprites | The order of the list |
-| Alpha, turning, flips: "not yet supported" | In [steps 4 to 6](#15-build-order) |
+| Alpha, turning, flips: "not yet supported" | In [steps 4 to 7](#15-build-order) |
 | Buffer swap, bus thresholds, RS-232, SRAM timing | They belong to the old system around the engine, and go |
 
 **The C model** [`bmp_scaler.c`](../hvl/c_model/bmp_scaler.c) is where the half-size copies could come from. Compiled
@@ -465,13 +516,15 @@ compared.
 - **Bench:** the RTL in Verilator 5.052 with an AXI memory that answers after 20 to 60 clocks at
   random, holds back at random, and is shared at times. Whole frames compared with the model.
 - **Scenes:** hand-made ones with a purpose (each format, flip, layout, window edge, box partly
-  off each side, 0, 45 and 90 degrees, steps at both ends of the range), then random ones.
+  off each side, 0, 45 and 90 degrees, steps at both ends of the range; smooth sprites
+  beside clear texels, at every edge with and without `EDGE`, and at size 1, where they must equal sharp
+  ones), then random ones.
 - **Limits:** every row of [section 11](#11-at-the-limits). Late lines depend on memory timing, so there
   the bench checks that what is shown is the model's picture of the sprites that were drawn.
 - **Speed:** clocks a line against `sprite_engine_budget.py`; a large difference in either
   direction is a fault in one of them.
 - **Planted faults:** at least 40 in copies of the RTL, all caught or explained.
-- **Synthesis:** Yosys for size and latches, Vivado for timing, once step 7 is through.
+- **Synthesis:** Yosys for size and latches, Vivado for timing, once step 8 is through.
 
 ## 15. Build order
 
@@ -484,17 +537,18 @@ Each step ends with its own bench passing, the earlier ones still passing, and t
 | 3 | Line buffers, show, `SOLID` sprites, opaque only | Frames of coloured boxes match: the first picture |
 | 4 | Textures: cache, AXI, all formats, rows and blocks, flips, palette | Upright sprites match at every memory speed, and the clocks agree with the budget |
 | 5 | Scaling and turning, `WRAP` | Scaled and turned scenes match |
-| 6 | Alpha, `ADD`, tint, windows, mesh, priority with a background, collision, animation | Every blend and effect matches |
-| 7 | The limits, counters and errors; planted faults; random scenes in quantity | [Section 11](#11-at-the-limits) is checked row by row |
-| 8 | Synthesis, timing, and a demo on a board: moving, turning, see-through sprites | It runs on the board, and `STAT_LINE` agrees with the budget |
+| 6 | The filter: four texels a dot, the kept lines, `EDGE` | Smooth scenes match, and at size 1 upright they equal step 4's pictures |
+| 7 | Alpha, `ADD`, tint, windows, mesh, priority with a background, collision, animation | Every blend and effect matches |
+| 8 | The limits, counters and errors; planted faults; random scenes in quantity | [Section 11](#11-at-the-limits) is checked row by row |
+| 9 | Synthesis, timing, and a demo on a board: moving, turning, smooth and see-through sprites | It runs on the board, and `STAT_LINE` agrees with the budget |
 
-Later, if wanted: a smooth-scaling filter (D2), two dots a clock through even and odd line-buffer
+Later, if wanted: two dots a clock through even and odd line-buffer
 halves as in `ng_sprite.sv`, tile maps, a line table for waves and mosaic, dithering for 12-bit
 VGA with the PS1's 4 x 4 pattern, and ending a line early once every dot is covered.
 
 ## 16. Not checked
 
-- **100 MHz.** No RTL has been built. The cache and compose stages are the likely slow paths.
+- **100 MHz.** No RTL has been built. The cache, filter and compose stages are the likely slow paths.
 - **The Kintex-7's memory.** Its 300 ns rests on an assumed delay inside AMD's controller, and the
   board has not run. The table in [section 10](#10-memory-clocks-and-budget) shows that 385 ns changes little.
 - **Sharing the memory** with a CPU or a console.

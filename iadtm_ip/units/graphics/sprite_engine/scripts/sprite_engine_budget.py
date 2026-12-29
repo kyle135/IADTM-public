@@ -7,9 +7,11 @@ pipeline the specification proposes, and a check of its arithmetic.
 
   clocks  clocks a line takes: spans in list order, one dot a clock into a direct-mapped
           texture cache whose misses are asked for ahead of the dots (a dot FIFO hides the
-          memory's latency), answered in order over one 64-bit port
+          memory's latency), answered in order over one 64-bit port. A smooth dot needs the
+          cache lines of up to four texels; the four lines of the last dots are kept, so it
+          takes a clock for each line that is new, and at least one
   step    a fixed-point step against the exact choice of ss_vdp1_pick
-  blend   front-to-back composition with coverage of 0 to 16 and of 0 to 256, against exact arithmetic
+  blend   filter, tint and front-to-back composition against exact arithmetic
 
   python3 sprite_engine_budget.py [clocks] [step] [blend]        (all three by default)
 """
@@ -34,11 +36,13 @@ BLOCK       = {4: (8, 8), 8: (8, 4), 16: (4, 4), 32: (4, 2)}   # texels in a 32-
 class Sprite:
     """A sprite as the descriptor gives it: a box on the screen and a step through a texture."""
 
-    def __init__(self, x, y, w, h, bpp, adr, tw=None, th=None, angle=0.0, scale=1.0, block=False):
+    def __init__(self, x, y, w, h, bpp, adr, tw=None, th=None, angle=0.0, scale=1.0, block=False,
+                 smooth=False):
         self.x, self.y, self.bpp, self.adr = x, y, bpp, adr
         self.tw, self.th = tw or w, th or h
         c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
-        if angle:                                   # the box round the turned texture
+        self.smooth = smooth
+        if angle or scale != 1.0:                   # the box round the turned texture
             w = math.ceil(scale * (abs(self.tw * c) + abs(self.th * s)) - 1e-9)
             h = math.ceil(scale * (abs(self.tw * s) + abs(self.th * c)) - 1e-9)
         self.w, self.h = w, h
@@ -51,26 +55,29 @@ class Sprite:
         self.stride = (self.tw * bpp // 8 + 7) & ~7         # bytes a row (a row's share, in blocks)
 
     def where(self, tu, tv):
-        if not self.block:
-            return self.adr + tv * self.stride + tu * self.bpp // 8
-        bw, bh = BLOCK[self.bpp]
-        return self.adr + (tv // bh) * self.stride * bh + (tu // bw) * LINE_BYTES
+        """Cache line of a texel, and which of the four kept lines it goes to."""
+        bw, bh = BLOCK[self.bpp] if self.block else (LINE_BYTES * 8 // self.bpp, 1)
+        adr = self.adr + (tv // bh) * self.stride * bh + (tu // bw) * LINE_BYTES
+        return adr // LINE_BYTES, (tu // bw & 1) + 2 * (tv // bh & 1)
 
     def dots(self, line):
-        """Byte address of each dot on this line, None where the box is outside the texture."""
+        """For each dot on this line its texels' cache lines: none where all are outside."""
         dy = line - self.y
         if not 0 <= dy < self.h:
             return None
         lo, hi = max(self.x, 0), min(self.x + self.w, WIDTH)
         if lo >= hi:
             return None
-        u = self.u0 + self.b * dy + self.a * (lo - self.x)
-        v = self.v0 + self.d * dy + self.c * (lo - self.x)
+        half = (1 << FRAC) // 2 if self.smooth else 0
+        u = self.u0 + self.b * dy + self.a * (lo - self.x) - half
+        v = self.v0 + self.d * dy + self.c * (lo - self.x) - half
         out = []
         for _ in range(hi - lo):
             tu, tv = u >> FRAC, v >> FRAC
-            ok = 0 <= tu < self.tw and 0 <= tv < self.th
-            out.append(self.where(tu, tv) if ok else None)
+            us = (tu, tu + 1) if self.smooth and u >> (FRAC - 8) & 255 else (tu,)
+            vs = (tv, tv + 1) if self.smooth and v >> (FRAC - 8) & 255 else (tv,)
+            out.append({self.where(p, q) for q in vs for p in us
+                        if 0 <= p < self.tw and 0 <= q < self.th})
             u += self.a
             v += self.c
         return out
@@ -87,28 +94,36 @@ def line_clocks(sprites, line, tags, latency):
         setup += SETUP
         walk = max(walk + GAP, setup)
         setup = max(setup, walk - 2 * SETUP)        # two set-up sprites wait at most
-        for adr in dots:
-            walk += 1
-            while fifo and fifo[0] <= walk:
-                fifo.popleft()
-            if len(fifo) >= FIFO:                   # full: wait for the oldest to leave
-                walk = fifo.popleft()
-            ready = 0
-            if adr is not None:
-                tag = adr // LINE_BYTES
-                if tags[tag % CACHE_LINES] != tag:
-                    tags[tag % CACHE_LINES] = tag
-                    while data and data[0] <= walk:
-                        data.popleft()
-                    if len(data) >= READS:
-                        walk = max(walk, data.popleft())
-                    bus = max(walk + latency, bus) + BEATS
-                    data.append(bus)
-                    ready = bus + 1                 # written into the cache whole
-                    reads += 1
-            head = max(head + 1, walk + 3, ready)
-            fifo.append(head)
+        kept = [None] * 4
+        for lines in dots:
+            new = [(tag, k) for tag, k in sorted(lines) if kept[k] != tag] or [(None, 0)]
+            for tag, k in new:
+                walk += 1
+                while fifo and fifo[0] <= walk:
+                    fifo.popleft()
+                if len(fifo) >= FIFO:               # full: wait for the oldest to leave
+                    walk = fifo.popleft()
+                ready = 0
+                if tag is not None:
+                    kept[k] = tag
+                    if tags[tag % CACHE_LINES] != tag:
+                        tags[tag % CACHE_LINES] = tag
+                        while data and data[0] <= walk:
+                            data.popleft()
+                        if len(data) >= READS:
+                            walk = max(walk, data.popleft())
+                        bus = max(walk + latency, bus) + BEATS
+                        data.append(bus)
+                        ready = bus + 1             # written into the cache whole
+                        reads += 1
+                head = max(head + 1, walk + 3, ready)
+                fifo.append(head)
     return head + GAP, reads * LINE_BYTES
+
+
+def grown(tw, th, scale, bpp, block):
+    s = Sprite(0, 0, tw, th, bpp, 0x4000000, scale=scale, block=block, smooth=True)
+    return s
 
 
 def scene_clocks(sprites, latency, lines):
@@ -145,13 +160,34 @@ def clocks():
         ("full background 32 bpp + 32 of 32x32, 32 bpp", lambda: place(32, 32, 32, 32) + full(32)),
         ("3 full backgrounds 8 bpp + 24 of 32x32", lambda: place(24, 32, 32, 8) +
          [Sprite(0, 0, 640, 480, 8, 0x4000000 + k * 0x100000 + k * 0x1540) for k in range(3)]),
-        ("the same, textures in blocks",        lambda: place(24, 32, 32, 8, block=True) +
+        ("  the same, textures in blocks",      lambda: place(24, 32, 32, 8, block=True) +
          [Sprite(0, 0, 640, 480, 8, 0x4000000 + k * 0x100000 + k * 0x1540, block=True) for k in range(3)]),
     ]
     for name, make in rows:
         r = [scene_clocks(make(), lat, lines) for lat in (25, 30, 39)]
         print(f"  {name:46s} worst {r[0][0]:5d} {r[1][0]:5d} {r[2][0]:5d}   "
               f"{r[1][2] * 31.25 / 1000:6.0f} MB/s at most")
+    smooth = [
+        ("smooth: 320x240 background doubled, 8 bpp",  lambda b: [grown(320, 240, 2.0, 8, b)]),
+        ("  and 32 sprites of 32x32 doubled",          lambda b: place(32, 32, 32, 8, scale=2.0, block=b,
+                                                                       smooth=True)),
+        ("  both",                                     lambda b: place(32, 32, 32, 8, scale=2.0, block=b,
+                                                                       smooth=True) + [grown(320, 240, 2.0, 8, b)]),
+    ]
+    for name, make in smooth:
+        r = [scene_clocks(make(b), 30, range(100, 164))[0] for b in (False, True)]
+        print(f"  {name:46s} rows {r[0]:5d}, blocks {r[1]:5d}")
+    print("Eight sprites of 64x64, nearest and smooth, clocks a dot of their boxes at 30 clocks, in blocks")
+    for bpp in (4, 8, 16, 32):
+        for what, kw in (("size 2, upright", dict(scale=2.0)), ("size 2, 45 deg", dict(scale=2.0, angle=45.0)),
+                         ("size 1, 45 deg", dict(angle=45.0)), ("size 1/2, upright", dict(scale=0.5)),
+                         ("size 1/2, 45 deg", dict(scale=0.5, angle=45.0))):
+            out = []
+            for sm in (False, True):
+                s = place(8, 64, 64, bpp, block=True, smooth=sm, **kw)
+                w, m, _ = scene_clocks(s, 30, range(100, 100 + s[0].h))
+                out.append(f"{w / (8 * s[0].w):6.2f} / {m / (8 * s[0].w):4.2f}")
+            print(f"  {bpp:2d} bpp {what:18s}" + "   ".join(out))
     print("Eight sprites of 64x64 turned, clocks a dot of their boxes at 30 clocks: worst line / mean")
     print("              " + "".join(f"{t:>26s}" for t in ("rows, 16 KB", "blocks, 16 KB")))
     for bpp in (4, 8, 16, 32):
@@ -182,43 +218,65 @@ def step():
               f"{100 * off / total:5.2f}% of the dots take a neighbour, {worst} away at most")
 
 
-def compose(layers, back, bits=8):
-    """Front to back as the specification does it: colour, and coverage K of 0 to 2 ** bits."""
-    one = 1 << bits
+def texel(four, fx, fy):
+    """The filter: four texels (colour, alpha 0 to 16, additive) and the place between them, 0 to
+    255 on each axis. Gives colour times alpha P (to 65,280), alpha S and covering alpha V (to 256)."""
+    w = ((256 - fx) * (256 - fy), fx * (256 - fy), (256 - fx) * fy, fx * fy)
+    down = lambda n: (n + 2048) >> 12
+    return (down(sum(k * c * a for k, (c, a, _) in zip(w, four))),
+            down(sum(k * a for k, (_, a, _) in zip(w, four))),
+            down(sum(k * a for k, (_, a, add) in zip(w, four) if not add)))
+
+
+def compose(layers, back):
+    """Front to back as the specification does it: colour C, and coverage K of 0 to 256."""
     c, k = 0, 0
-    for col, eff, add in layers:                    # eff 0 to 256
-        t = one - k
-        c = min(255, c + ((col * t * eff + (one << 7)) >> (bits + 8)))
+    for (p, s, v), tint, alpha, add in layers:
+        t = 256 - k
+        q = min(255 * s, (p * tint + 64) >> 7)
+        c = min(255, c + ((q * alpha * t + (1 << 19)) >> 20))
         if not add:
-            k += (t * eff + 128) >> 8
-    return min(255, c + ((back * (one - k) + one // 2) >> bits))
+            k += (v * alpha * t + 2048) >> 12
+    return min(255, c + ((back * (256 - k) + 128) >> 8))
 
 
 def exact(layers, back):
     c, t = 0.0, 1.0
-    for col, eff, add in layers:
-        c += t * col * eff / 256
+    for four, fx, fy, tint, alpha, add in layers:
+        w = ((256 - fx) * (256 - fy), fx * (256 - fy), (256 - fx) * fy, fx * fy)
+        p = sum(k * col * a for k, (col, a, _) in zip(w, four)) / 65536 / 16
+        s = sum(k * a for k, (_, a, _) in zip(w, four)) / 65536 / 16
+        v = sum(k * a for k, (_, a, ad) in zip(w, four) if not ad) / 65536 / 16
+        c += t * min(255 * s, p * tint / 128) * alpha / 16
         if not add:
-            t *= 1 - eff / 256
+            t *= 1 - v * alpha / 16
     return min(255.0, c + t * back)
 
 
 def blend():
     rnd = random.Random(7)
-    print("Composition against exact arithmetic, in steps of 1/255, 50,000 random dots each")
-    for bits in (4, 8):
-        for n in (1, 2, 4, 8):
-            w = tot = 0
-            for _ in range(50000):
-                l = [(rnd.randrange(256), 16 * rnd.randrange(17), rnd.random() < 0.2) for _ in range(n)]
-                b = rnd.randrange(256)
-                e = abs(compose(l, b, bits) - exact(l, b))
-                w = max(w, e)
-                tot += e
-            print(f"  coverage of 0 to {1 << bits:3d}, {n} layers: mean {tot / 50000:4.2f}, worst {w:5.2f}")
-    assert all(compose([(v, 256, False)], b) == v for v in range(256) for b in (0, 255))
-    assert all(compose([(v, 0, False)], b) == b for v in (0, 255) for b in range(256))
-    print("  an opaque dot gives its own colour exactly, and a clear one leaves the background exactly")
+    print("Filter, tint and composition against exact arithmetic, in steps of 1/255, 40,000 random dots each")
+    for n in (1, 2, 4, 8):
+        w = tot = 0
+        for _ in range(40000):
+            l = [([(rnd.randrange(256), rnd.randrange(17), rnd.random() < 0.1) for _ in range(4)],
+                  rnd.randrange(256), rnd.randrange(256), rnd.choice((128, rnd.randrange(256))),
+                  rnd.randrange(17), rnd.random() < 0.2) for _ in range(n)]
+            b = rnd.randrange(256)
+            e = abs(compose([(texel(f, x, y), t, a, d) for f, x, y, t, a, d in l], b) - exact(l, b))
+            w = max(w, e)
+            tot += e
+        print(f"  {n} layers: mean {tot / 40000:4.2f}, worst {w:5.2f}")
+    one = lambda four, fx, fy, b: compose([(texel(four, fx, fy), 128, 16, False)], b)
+    places = [(0, 0), (1, 255), (128, 128), (255, 255), (77, 200)]
+    assert all(one([(v, 16, False)] * 4, x, y, b) == v for v in range(256) for x, y in places for b in (0, 255))
+    assert all(one([(v, 0, False)] * 4, x, y, b) == b for v in (0, 255) for x, y in places for b in range(256))
+    print("  an even opaque colour stays exact wherever the dot falls, and clear texels leave the background exact")
+    q, s, v = texel([(200, 16, False), (0, 0, False)] * 2, 128, 0)
+    assert q == 200 * s and s == v == 128
+    print("  a clear neighbour thins a texel out and leaves its colour alone")
+    assert one([(0, 16, False), (255, 16, False), (255, 16, False), (0, 16, False)], 128, 128, 9) == 128
+    print("  a pattern of single black and white dots at half size gives even grey")
 
 
 if __name__ == "__main__":

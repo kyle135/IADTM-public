@@ -8,9 +8,10 @@ Wishbone slave. The regression skips the unit (`iadtm_ip/tools/regression_target
 until the RTL exists (`FEAT-057`); the open author decisions it needs first are under
 [Open Issues Requiring Author Action](#open-issues-requiring-author-action).
 
-**Proposed design:** [`doc/SPRITE_ENGINE_SPEC.md`](doc/SPRITE_ENGINE_SPEC.md) (2026-12-29) specifies a
-new engine from the sprite hardware of the repository's consoles and answers those decisions. It waits
-for the author's approval. Until then this README describes the earlier design.
+**New design:** [`doc/SPRITE_ENGINE_SPEC.md`](doc/SPRITE_ENGINE_SPEC.md) (2026-12-29) specifies a
+new engine from the sprite hardware of the repository's consoles and answers those decisions. The author
+chose its line buffer with smooth scaling in hardware the same day. Until there is RTL for it, the rest
+of this README describes the earlier design.
 
 > Items marked **`[PLACEHOLDER]`** require verification or completion.
 
