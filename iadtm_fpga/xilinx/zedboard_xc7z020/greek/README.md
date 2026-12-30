@@ -6,7 +6,7 @@ and no controllers yet.
 
 | Field | Value |
 | --- | --- |
-| Status | **Hardware Verified** for the demo without DDR (2026-12-30): its picture seen on a VGA monitor, LD1 and LD2 off. The fight from DDR: loaded over JTAG and its picture seen by the author (2026-12-30), LD1 and LD2 off |
+| Status | **Hardware Verified** for the demo without DDR (2026-12-30): its picture seen on a VGA monitor, LD1 and LD2 off. The fight from DDR: loaded over JTAG and its picture seen by the author (2026-12-30), LD1 and LD2 off. With the zoom: loaded without errors, not yet confirmed on the monitor |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`) |
 | Top level | [`hdl/greek_zedboard_top.sv`](hdl/greek_zedboard_top.sv) |
@@ -30,7 +30,7 @@ programmer has to be handed over by Windows first: `usbipd bind --busid <id>` on
 
 ## What it shows
 
-A fight of 34 seconds on a road at night, which fades out and starts again. With `PROGRAM=demo`: a dark blue screen with a colour-gradient square and a red box that go left and right, a small striped sprite that goes
+A fight of 72 seconds on a road at night, which fades out and starts again. With `PROGRAM=demo`: a dark blue screen with a colour-gradient square and a red box that go left and right, a small striped sprite that goes
 up and down, and a see-through green bar that stands still in front of the red box.
 
 | Control or light | Meaning |

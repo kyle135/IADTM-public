@@ -97,12 +97,19 @@ def lab(on, maker="crate"):
             d = math.hypot(x, y)
             if d < 7.3: c.v[16 + x, 72 + y, 44 + int(d * d / 14)] = MATS.index("bone" if d < 6 else "steel") + 1
     c.box(15, 18, 71, 74, 40, 45, "steel"); c.box(16, 17, 72, 73, 45, 50, "lamp" if on else "night"); lights(c, 94, 31, on, "orange", "orange"); c.wheels(16, 32, 100); return c
+LENGTH = {"ambulance": 80, "government": 68, "army": 84, "lab": 114}
+def wreck(c, seed):
+    """Burnt out: black and rust, the glass gone, holes in the roof."""
+    g = np.random.default_rng(seed); name = np.array([""] + MATS); m = c.v > 0; x, y, z = np.mgrid[0:c.w, 0:c.l, 0:c.h]; at = lambda n: MATS.index(n) + 1; n = np.zeros(c.v.shape)
+    for _ in range(9): k = g.normal(0, .17, 3); n += np.sin(k[0] * x + k[1] * y + k[2] * z * 1.6 + g.uniform(0, 6.28))                         # Soft patches
+    n += g.normal(0, .5, n.shape); glass = np.isin(name[c.v], ("glass", "glow", "lamp", "blue", "orange", "bone"))
+    c.v[m] = at("night"); c.v[m & (n > 1.6)] = at("hair"); c.v[m & (n > 3.4)] = at("rust"); c.v[m & (n < -2.2)] = at("black"); c.v[m & glass] = at("black"); c.v[(z > c.h * .5) & (n < -3.6)] = 0; return c
 KINDS = {"ambulance": ambulance, "government": government, "army": army, "lab": lab}
 
 _kept = {}
 def car(kind, turn, on=0, **k):
     key = (kind, turn, on, *k.items())
-    if key not in _kept: _kept[key] = KINDS[kind](on, **k).draw(turn)
+    if key not in _kept: _kept[key] = (wreck(KINDS[kind](0, **k), 3) if on == 2 else KINDS[kind](on, **k)).draw(turn)       # on 2: a wreck
     return _kept[key]
 
 if __name__ == "__main__":

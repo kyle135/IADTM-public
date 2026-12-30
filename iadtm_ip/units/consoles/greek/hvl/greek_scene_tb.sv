@@ -7,10 +7,10 @@
 //  Module:      greek_scene_tb
 //  Description:
 //      Greek runs sw/greek_scene.c with the recorded scene in a DDR model (build/scene/scene.bin). It
-//      begins at three places of the scene, one after the other, and every pixel of two pictures
-//      each is held against sw/art/greek_scene_image.py's own calculation: an explosion, the
-//      busiest line, and the end, where it starts again. Also: no dot too late, no bus cycle to
-//      nowhere, nothing that the AXI port doesn't allow.
+//      begins at four places of the scene, one after the other, and every pixel of two pictures
+//      each is held against sw/art/greek_scene_image.py's own calculation: while the view zooms, the
+//      most sprites, the busiest line, and the end, where it starts again. Also: no dot too late, no
+//      bus cycle to nowhere, nothing that the AXI port doesn't allow.
 //
 //      +FIRST=<picture> does one of the places only; +PICTURE=<name> writes <name><n>.ppm.
 //
@@ -19,8 +19,8 @@
 `timescale 1ns/1ps
 `default_nettype none
 module greek_scene_tb;
-    localparam int PLACES = 3, PICTURES = 2;
-    int           places [PLACES] = '{216, 1541, 2077};
+    localparam int PLACES = 4, PICTURES = 2;
+    int           places [PLACES] = '{1916, 3682, 3665, 4325};
 
     logic         clk = 1'b0, rst_n = 1'b0;
     wire          pix_ce, hs_n, vs_n, de, underflow, fault, retire;
@@ -61,7 +61,7 @@ module greek_scene_tb;
     //-----------------------------------------------------------------------------------
     // The display. Picture 0 is the one before the program's first
     //-----------------------------------------------------------------------------------
-    logic [7:0] want [0:PICTURES*320*240*3-1];
+    logic [7:0] want [0:PICTURES*640*240*3-1];
     int         picture, x, y, at, ppm, first;
     bit         de_before;
     string      name = "";
@@ -72,7 +72,7 @@ module greek_scene_tb;
     else if (pix_ce && picture <= PICTURES) begin : DISPLAY
         if (de) begin
             if (picture > 0) begin
-                at = 3 * ((picture - 1) * 320 * 240 + (y / 2) * 320 + x / 2);
+                at = 3 * ((picture - 1) * 640 * 240 + (y / 2) * 640 + x);
                 check({8'd0, rgb}, {8'd0, want[at], want[at + 1], want[at + 2]},
                       $sformatf("picture %0d, dot (%0d, %0d)", first + picture - 1, x, y));
                 if (name != "") $fwrite(ppm, "%0d %0d %0d\n", rgb[23:16], rgb[15:8], rgb[7:0]);
@@ -109,7 +109,7 @@ module greek_scene_tb;
         f = $fopen($sformatf("build/scene/want_%0d.rgb", n), "rb");
         if (f == 0) begin $display("SIMULATION FAIL: no build/scene/want_%0d.rgb", n); $finish; end
         got = $fread(want, f); $fclose(f);
-        check(got, PICTURES * 320 * 240 * 3, "bytes to compare with");
+        check(got, PICTURES * 640 * 240 * 3, "bytes to compare with");
         rst_n <= 1'b1;
         @(posedge clk);
         fork

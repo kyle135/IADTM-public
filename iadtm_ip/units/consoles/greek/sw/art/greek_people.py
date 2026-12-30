@@ -137,7 +137,7 @@ def lost(f, p, a, b, r, mat):
     f.rod((9 + 9 * min(t, .6), y - 6 * math.cos(q), z), (9 + 9 * min(t, .6), y + 6 * math.cos(q), z + 4 * math.sin(q) * (z > 2)), r, mat, loose=True)
 
 # ---- The survivor ------------------------------------------------------------------------------------
-def survivor(turn, act, t, parts="both"):
+def survivor(turn, act, t, parts="both", gun="rifle"):
     p = Pose(act, t); f = figure(turn, p, .1); b = p.b; fl = p.flail; w = p.w
     rec = keys(t, (0, 0), (.12, 4.2), (.4, 1.6), (1, 0)) if act == "fire" else 0; f.lean -= rec * .018; g = -rec + (.6 * math.sin(w * 2) if p.run else 0) + .4 * p.breath
     if parts != "top":
@@ -154,7 +154,14 @@ def survivor(turn, act, t, parts="both"):
     f.limb((6.6, .4, 29 + up), mix(R, (13, -4, 37 + b), fl), 6.6, 6.4, (1, -.7, -.6), 2.6, "sand", 2.2, 1.9); f.limb((-6.6, .4, 29 + up), mix(L, (-13, 2, 39 + b), fl), 7.6, 7.6, (-1, .2, -.7), 2.6, "sand", 2.2, 1.8)
     f.ball(mix(R, (13, -4, 38 + b), fl), 1.9, "skin"); f.ball(mix(L, (-13, 2, 40 + b), fl), 1.9, "skin")
     if fl < .3:
-        rise = rec * .35; f.rod((3.8, -1 + g, 24.5 + up), (3.8, 9 + g, 25.5 + up + rise * .5), 2.0, "gun"); f.rod((3.8, 9 + g, 25.5 + up + rise * .5), (3.8, 18 + g, 26 + up + rise), 1.4, "gun", lift=.12); f.rod((3.8, 5 + g, 24 + up), (3.8, 6.5 + g, 19.5 + up), 1.5, "gun")
+        rise = rec * .35; q = lambda y, z, k=0: (3.8, y + g, z + up + rise * k)
+        if gun == "scatter": f.rod(q(-2, 24.3), q(7, 25.2, .4), 2.3, "dark"); f.rod(q(7, 25.4, .4), q(17, 26, 1), 2.1, "gun", lift=.1); f.rod(q(9.5, 24, .5), q(13, 24.2, .7), 2.0, "dark")
+        elif gun == "repeater":
+            f.rod(q(-1, 24.8), q(8, 25.4, .4), 3.0, "gun"); f.rod((6, 3 + g, 22 + up), (7.5, 3.5 + g, 18 + up), 2.3, "yellow")
+            for k in range(3): a = 2 * math.pi * (k / 3 + 2 * t); f.rod((3.8 + 1.5 * math.cos(a), 8 + g, 25.6 + up + 1.5 * math.sin(a)), (3.8 + 1.5 * math.cos(a), 18.5 + g, 26 + up + rise + 1.5 * math.sin(a)), 1.1, "steel")
+        elif gun == "flamer": f.rod(q(-2, 24.5), q(16, 25.4, .8), 1.8, "gun"); f.rod(q(-1, 28), q(7, 28.4, .3), 2.5, "red"); f.ball(q(18, 25.8, 1), 2.2, "gun"); f.ball(q(20, 26.8, 1), 1.4 + .4 * math.sin(w * 3), "fire", lift=.2)
+        elif gun == "rocket": f.rod((6.4, -10 + g, 33 + up), (5.6, 14 + g, 33 + up + rise), 2.9, "olive"); f.rod((5.6, 14 + g, 33 + up + rise), (5.5, 18 + g, 33 + up + rise), 2.7, "red", 1.0); f.rod((6.4, -11 + g, 33 + up), (6.4, -10 + g, 33 + up), 3.4, "gun")
+        else: f.rod((3.8, -1 + g, 24.5 + up), (3.8, 9 + g, 25.5 + up + rise * .5), 2.0, "gun"); f.rod((3.8, 9 + g, 25.5 + up + rise * .5), (3.8, 18 + g, 26 + up + rise), 1.4, "gun", lift=.12); f.rod((3.8, 5 + g, 24 + up), (3.8, 6.5 + g, 19.5 + up), 1.5, "gun")
         if act == "fire" and .1 < t < .75: q = (t - .1) / .65; f.rod((6 + 9 * q, 3 - 2 * q, 27 + 9 * q - 22 * q * q), (7.2 + 9 * q, 3 - 2 * q, 27 + 9 * q - 22 * q * q), .9, "yellow", loose=False)
     else: lost(f, p, 0, 0, 1.7, "gun")
     n = up - .35 * (2 * abs(math.sin(w - .1)) if p.run else 0) - .5 * rec * .2                       # The head stays calmer than the body
@@ -289,9 +296,62 @@ def hound(turn, act, t):
     for x in (-1, 1): f.rod(P(x * 2.4, 12.6, 21 + n), P(x * 3.4, 10.6 - (1.6 if run else 0), 24 + n), 1.5, "fur", .7); f.ball(P(x * 1.9, 16.6, 20 + n), 1.0, "fire", lift=.1)
     return f.done()
 
+def rat(turn, act, t):
+    """They come in packs, out of the sewers. Run: a scurry, the tail whips behind."""
+    p = Pose(act, t); w = p.w; run = act != "die"; f = Figure(44, 40, 24, turn); hop = 1.4 * max(0, math.sin(w)) if run else 0; side = keys(t, (0, 0), (.3, .4), (.6, 1), (1, 1)) if not run else 0
+    if act == "attack": hop = 7 * max(0, math.sin(math.pi * min(t * 1.6, 1)))
+    P = lambda x, y, z: (x + side * z * .5, y, max(1.2, z * (1 - .4 * side) + hop))
+    for x, y, h in ((-2, 4, 0), (2, 4, 2.6), (-2.2, -3.6, 3.4), (2.2, -3.6, .8)): d = 2.6 * math.sin(w + h) if run else 0; f.rod(P(x, y, 3), (x * 1.3 + side * 4, y + d, 1), 1.1, "skin", .8)
+    f.rod(P(0, -4, 4.2), P(0, 2, 4.4), 3.3, "hair", 2.9); f.rod(P(0, 4, 4.8), P(0, 8.4, 4), 2.4, "hair", 1.1); f.ball(P(0, 9.4, 4), .9, "skin")
+    q = P(0, -6.5, 4)
+    for i in range(1, 6): e = P(.55 * i * math.sin(w * 1 - i * .9), -6.5 - 2 * i, 3.4 - .3 * i); f.rod(q, e, 1.0, "skin", .8); q = e
+    for x in (-1, 1): f.ball(P(x * 2.1, 4, 7), 1.3, "skin"); f.ball(P(x * 1.4, 6.6, 5.6), .9, "glow", lift=.2)
+    f.ball(P(0, -2, 7.2), 1.2, "glow")
+    return f.done()
+
+def hydra(turn, act, t, heads=3):
+    """The Hydra: necks out of a manhole, on the spot. Rise: up they come. Attack: each strikes and spits in
+    its turn. Die: they fall over the rim. (0, 0) is the middle of the hole."""
+    f = Figure(128, 128, 92, turn); w = 2 * math.pi * t; up = keys(t, (0, .02), (.7, 1.12), (1, 1)) if act == "rise" else 1; fall = keys(t, (0, 0), (.25, .12), (.7, 1), (.82, .9), (1, 1)) if act == "die" else 0
+    for n, i in enumerate({3: (-1, 1, 0), 2: (-1, 1), 1: (0,)}[heads]):
+        ph = 2.1 * n; q = keys((t - n * .22) % 1, (0, 0), (.16, -.6), (.3, 1), (.42, .8), (.6, 0), (1, 0)) if act == "attack" else 0; k = 1 if i else 1.18; pts = []
+        for j in range(15):
+            u = j / 14; s = math.sin(w - 3 * u + ph) * (1 - .6 * fall)
+            x = i * (3 + 15 * u ** 1.2) + 3.2 * u * s; y = -2 + 3 * math.sin(3.1 * u) * -1.6 + 15 * u * u + 17 * q * u * u + 1.6 * u * s; z = 46 * k * (u - .16 * u ** 4) - 13 * max(q, 0) * u * u
+            z = z * up - 7 * (1 - up)
+            a = (i * 1.0 if i else .35) ; L = 38 * u * k; z2 = max(2.6, 9 * math.sin(math.pi * min(1, u * 1.7)) if u < .6 else 2.6)          # Fallen: over the rim, flat on the road
+            pts.append((x + (L * math.sin(a) - x) * fall, y + (L * math.cos(a) * .9 - y) * fall, z + (z2 - z) * fall))
+        for j in range(14):
+            if pts[j + 1][2] < -1: continue
+            r0, r1 = (5.2 - 2.0 * v / 14 for v in (j, j + 1)); f.rod(pts[j], pts[j + 1], r0, "cloth", r1)
+            a = np.array(pts[j + 1]); f.ball(tuple(a + (0, 2.2, -.4)), r1 * .72, "bone", lift=-.12)                                             # The belly
+            if j % 2 == 0: f.rod(tuple(a + (0, -r1 * .8, 1)), tuple(a + (0, -r1 - 2.2, 2.6)), 1.1, "bone", .6)
+        h = np.array(pts[-1])
+        if h[2] < 0: continue
+        o = max(q, 0) * 3.4 + (1.6 if act == "rise" and t > .5 else .7) - .4 * fall; H = lambda x, y, z: tuple(h + (x, y, z))
+        f.ball(H(0, 1, 1), 4.6, "cloth", lift=.05); f.rod(H(0, 3, 1.4), H(0, 9.5, .4 + o * .25), 3.1, "cloth", 2.0); f.rod(H(0, 3, -1), H(0, 8.2, -1.6 - o), 2.3, "cloth", 1.5)
+        if o > 1: f.rod(H(0, 4, -.4), H(0, 8, -.6 - o * .5), 1.5, "glow")
+        for x in (-1.5, 1.5): f.rod(H(x, 8.6, -.6 + o * .2), H(x, 8.8, -2.8 + o * .2), .8, "bone", .5); f.ball(H(x * 1.7, 4.6, 3.8), 1.3, "fire" if fall < .5 else "black", lift=.15); f.rod(H(x * 1.8, -1, 3.6), H(x * 3, -6, 6.5), 1.5, "bone", .6)
+    return f.done()
+def hydra2(turn, act, t): return hydra(turn, act, t, 2)
+def hydra1(turn, act, t): return hydra(turn, act, t, 1)
+
+def hole():
+    """An open manhole: a rim of iron, bricks inside, and something that glows below."""
+    im = np.zeros((26, 36, 4), np.uint8); y, x = np.mgrid[0:26, 0:36] + .5; d = np.hypot((x - 18) / 17, (y - 13) / 12.4); e = np.hypot((x - 18) / 14.2, (y - 13) / 10); i = np.hypot((x - 18) / 14.2, (y - 18) / 10)
+    for m, c in ((d <= 1, RAMPS["steel"][0]), (d <= .95, RAMPS["steel"][1]), ((d <= .95) & (y > 13), RAMPS["steel"][2]), (e <= 1, RAMPS["gun"][0]), ((e <= 1) & (i > 1), RAMPS["hair"][1]), ((e <= 1) & (i > 1) & ((y.astype(int) % 3 == 0) | (x.astype(int) % 6 == 0)), RAMPS["hair"][0]), ((e <= 1) & (i < .6), RAMPS["olive"][0]), ((e <= .96) & (i < .35), RAMPS["glow"][0])): im[m] = (*c, 255)
+    return Image.fromarray(im, "RGBA")
+def lid(k=0):
+    """Its cover, in five steps from flat to on edge."""
+    h = max(3, round(20 * math.cos(k * math.pi / 9))); im = np.zeros((h + 3, 30, 4), np.uint8); y, x = np.mgrid[0:h + 3, 0:30] + .5; d = np.hypot((x - 15) / 15, (y - h / 2) / (h / 2)); q = np.hypot((x - 15) / 15, (y - 3 - h / 2) / (h / 2))
+    im[q <= 1] = (18, 14, 18, 255); im[d <= 1] = (*RAMPS["steel"][1], 255); im[d <= .86] = (*RAMPS["gun"][2], 255)
+    v = ((y - h / 2) * 20 / h).astype(int); m = d <= .78; im[m & ((x.astype(int) % 4 == 0) ^ (v % 4 == 0))] = (*RAMPS["gun"][1], 255); im[(d <= 1) & (d > .86) & (y < h / 2)] = (*RAMPS["steel"][2], 255); im[(d < .16)] = (18, 14, 18, 255)
+    return Image.fromarray(im, "RGBA")
+
 # The companies whose drugs ended the world. All are invented, with names from Greek; a mark is drawn
 # with #, and + is a second colour.
 FONT = {k: v.split() for k, v in {
+    "D": "##. #.# #.# #.# ##.", "F": "### #.. ##. #.. #..", "I": "### .#. .#. .#. ###",
     "A": ".#. #.# ### #.# #.#", "E": "### #.. ##. #.. ###", "K": "#.# #.# ##. #.# #.#", "B": "##. #.# ##. #.# ##.", "M": "#.# ### ### #.# #.#", "U": "#.# #.# #.# #.# ###", "C": ".## #.. #.. #.. .##", "G": ".## #.. #.# #.# .##", "O": "### #.# #.# #.# ###", "V": "#.# #.# #.# #.# .#.", "H": "#.# #.# ### #.# #.#", "L": "#.. #.. #.. #.. ###",
     "N": "#.# ### ### ### #.#", "P": "##. #.# ##. #.. #..", "R": "##. #.# ##. #.# #.#", "S": ".## #.. .#. ..# ##.",
     "T": "### .#. .#. .#. .#.", "X": "#.# #.# .#. #.# #.#", "Y": "#.# #.# .#. .#. .#."}.items()}
@@ -337,17 +397,19 @@ def solid(kind):
     return a.done()
 
 
-WHO = {"survivor": survivor, "scrapper": scrapper, "burner": burner, "lethe": lethe, "lyssa": lyssa, "ghoul": ghoul, "hound": hound, "brute": brute}
-FOOT = {"survivor": 62, "scrapper": 62, "burner": 62, "lethe": 62, "lyssa": 62, "ghoul": 62, "hound": 46, "brute": 80}
+WHO = {"survivor": survivor, "scrapper": scrapper, "burner": burner, "lethe": lethe, "lyssa": lyssa, "ghoul": ghoul, "hound": hound, "brute": brute, "rat": rat, "hydra": hydra, "hydra2": hydra2, "hydra1": hydra1}
+FOOT = {"survivor": 62, "scrapper": 62, "burner": 62, "lethe": 62, "lyssa": 62, "ghoul": 62, "hound": 46, "brute": 80, "rat": 24, "hydra": 92, "hydra2": 92, "hydra1": 92}
+WIDE = {"hound": 80, "brute": 112, "rat": 44, "hydra": 128, "hydra2": 128, "hydra1": 128}                             # And 88 for all others
 ACTS = {"idle": (8, 110), "run": (12, 45), "attack": (12, 55), "die": (14, 65)}      # Frames, and milliseconds each
-def acts(n): return {**ACTS, "fire": (6, 40)} if n == "survivor" else ACTS
+def big(n): return n == "brute" or n.startswith("hydra")
+def acts(n): return {**ACTS, "fire": (6, 40)} if n.startswith("survivor") else {**ACTS, "rise": (12, 55)} if n == "hydra" else ACTS
 
 _kept = {}
 def frame(n, turn, act, i, parts="both"):
     turn %= 8; d = turn if turn < 5 else 8 - turn; key = (n, d, act, i, parts)
     if key not in _kept:
-        c = acts(n)[act][0]; t = i / (c - 1) if act == "die" else i / c
-        _kept[key] = WHO[n](d, act, t, parts) if n == "survivor" else WHO[n](d, act, t)
+        c = acts(n)[act][0]; t = i / (c - 1) if act in ("die", "rise") else i / c; who, _, gun = n.partition(":")     # survivor:scatter has another gun
+        _kept[key] = WHO[who](d, act, t, parts, gun or "rifle") if who == "survivor" else WHO[n](d, act, t)
     p = _kept[key]; return p if turn < 5 else p.transpose(Image.FLIP_LEFT_RIGHT)
 
 def gif(path, ims, ms, zoom):
@@ -359,7 +421,7 @@ def gif(path, ims, ms, zoom):
 
 def show(n):
     """All acts of one character: a row each, five directions."""
-    a = acts(n); w, h = (112, 100) if n == "brute" else (72, 66); T = 40; out = []
+    a = acts(n); w, h = (112, 100) if n == "brute" or n.startswith("hydra") else (72, 66); T = 40; out = []
     for tick in range(72):
         im = Image.new("RGBA", (5 * w, len(a) * h), (58, 56, 62, 255)); ms = tick * T
         for r, (act, (c, d)) in enumerate(a.items()):
@@ -379,13 +441,13 @@ if __name__ == "__main__":
     def one(n):
         ims, ms = show(n); gif(f"{out}/{n}.gif", ims, ms, 3 if n != "brute" else 2)
         a = acts(n); b = 0; cut = 0; c = 0
-        im = Image.new("RGB", (14 * (96 if n == "brute" else 60), len(a) * (96 if n == "brute" else 76)), (58, 56, 62))
+        im = Image.new("RGB", (14 * (96 if big(n) else 60), len(a) * (96 if big(n) else 76)), (58, 56, 62))
         for r, (act, (k, _)) in enumerate(a.items()):
             if n == "survivor" and act == "attack": continue
             for i in range(k):
                 for d in range(5):
                     p = frame(n, d, act, i); x0, y0, x1, y1 = p.getchannel("A").getbbox(); b += (x1 - x0 + 15) // 16 * 8 * (y1 - y0); c += 1; cut += x0 == 0 or y0 == 0 or x1 == p.width or y1 == p.height
-                p = frame(n, 2 if act != "die" else 3, act, i); W, H = (96, 96) if n == "brute" else (60, 76); im.paste(p.convert("RGB"), (i * W + (W - p.width) // 2, r * H + H - 20 - FOOT[n]), p)
+                p = frame(n, 2 if act != "die" else 3, act, i); W, H = (96, 96) if big(n) else (60, 76); im.paste(p.convert("RGB"), (i * W + (W - p.width) // 2, r * H + H - 20 - FOOT[n]), p)
         im.resize((im.width * 2, im.height * 2), Image.NEAREST).save(f"{out}/{n}_strip.png"); print(f"{n}: {c} frames, {b // 1024} KB of textures" + (f", {cut} cut off" if cut else ""))
     ps = [mp.Process(target=one, args=(n,)) for n in WHO]
     for p in ps: p.start()

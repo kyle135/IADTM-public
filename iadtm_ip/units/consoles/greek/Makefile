@@ -36,7 +36,7 @@ sw/greek_%.hex: sw/greek_%.c sw/greek_crt0.S sw/greek.h sw/greek.ld sw/greek_hex
 # The places that greek_scene_tb looks at
 scene: build/scene/scene.bin
 build/scene/scene.bin: $(wildcard sw/art/*.py)
-	python3 sw/art/greek_scene_image.py build/scene 216:2 1541:2 2077:2
+	python3 sw/art/greek_scene_image.py build/scene 1916:2 3682:2 3665:2 4325:2
 .verilator.simulate.timestamp .questa.simulate.timestamp .xilinx.simulate.timestamp: build/scene/scene.bin
 
 VIVADO ?= /NAS/tools/xilinx/Vivado/2024.2/Vivado/2024.2/bin/vivado
