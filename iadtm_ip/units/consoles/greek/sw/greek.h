@@ -1,0 +1,48 @@
+/* Author: Kyle D. Gilsdorf */
+/* Greek's hardware for a C program. The registers and the list are those of the sprite engine's
+   specification (units/graphics/sprite_engine/doc/SPRITE_ENGINE_SPEC.md, sections 5 and 8). */
+#ifndef GREEK_H
+#define GREEK_H
+typedef unsigned int u32;
+
+/* The sprite engine's registers, past the cache */
+#define SE(offset)      (*(volatile u32 *)(0x22000000u + (offset)))
+#define SE_IRQ_STATUS   SE(0x08)
+#define SE_IRQ_ENABLE   SE(0x0C)
+#define SE_CTRL         SE(0x20)
+#define SE_LIST_ADR     SE(0x24)
+#define SE_SCREEN       SE(0x28)
+#define SE_BACKDROP     SE(0x2C)
+#define SE_PAL_ADR      SE(0x6C)
+#define SE_PAL_DAT      SE(0x70)
+#define SE_IRQ_LIST     1u                  /* The list has been loaded: its memory is free */
+
+/* CTRL of a sprite */
+#define SPR_END         2u
+#define SPR_AFFINE      (1u << 7)
+#define SPR_IDX8        (1u << 8)
+#define SPR_ARGB8888    (3u << 8)
+#define SPR_SOLID       (4u << 8)
+
+/* A descriptor. Always write it as whole words: they are the same for the SH-2 and the engine */
+typedef struct {
+    u32 ctrl, link, xy, box, tex_adr, tex_size, tex_row, color;
+    u32 a, b, c, d, u0, v0, anim_step, anim;
+} __attribute__((aligned(64))) sprite_t;
+
+#define XY(x, y)        (((u32)(y) << 16) | ((u32)(x) & 0xFFFFu))
+#define SIZE(w, h)      ((((u32)(h) - 1u) << 16) | ((u32)(w) - 1u))
+#define COLOR(alpha, tint) (((u32)(alpha) << 24) | (tint))
+
+/* Shows a list from the next picture on. Always use this, not SE_LIST_ADR alone: the compiler can't see
+   that the engine reads the list and its textures, and would leave out what the program itself never
+   reads. The cache needs nothing, since the SH-2's writes go through it to memory. */
+static inline void show_list(const sprite_t *list)
+{
+    __asm__ volatile ("" : : "r" (list) : "memory");
+    SE_LIST_ADR = (u32)list;
+}
+
+/* Lets interrupts of level 1 and up in */
+static inline void irq_on(void) { u32 sr = 0; __asm__ volatile ("ldc %0, sr" : : "r" (sr)); }
+#endif

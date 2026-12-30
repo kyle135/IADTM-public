@@ -1,0 +1,56 @@
+# Greek: Gate Definitions
+
+Each gate names its scope and what must be true for it to close. Only Gates 1 and 2 have been worked on. The
+later gates are a **proposal**; their order and content are the author's to decide.
+
+| Gate | Scope | Closes when | Status |
+| --- | --- | --- | --- |
+| 1 | SH-2, sprite engine, on-chip memory, 640 x 480 raster | A C program moves sprites and every pixel of several pictures is right, in Questa and Verilator | Criteria met 2026-12-30 |
+| 2 | First board, still without DDR: the ZedBoard | Timing is met and the demo is seen on a display | Criteria met 2026-12-30 |
+| 3 | DDR for lists, textures and programs | The demo runs from DDR with real textures and no dot is late under load | Proposed |
+| 4 | Controllers | A program follows the pads | Proposed |
+| 5 | Sound | A program plays music and effects | Proposed |
+| 6 | Programs from a card | A game starts from the card | Proposed |
+
+## Gate 1
+
+**Built.** `greek`, `greek_bus`, `greek_ram`, `greek_video`; a C start-up, header and demo.
+
+**Checked.** `greek_tb`: 1,376,810 checks, 0 failures in Questa 2021.1 and Verilator 5.052
+(2026-12-30). Three pictures of four sprites: 32-bit colour scaled by 4, 8-bit palette colour, one
+opaque and one see-through box.
+
+**Not checked.** A list with many sprites from this RAM. The other interrupts.
+
+## Gate 2
+
+**Built.** [`greek_zedboard_top`](../../../../../iadtm_fpga/xilinx/zedboard_xc7z020/greek/README.md): Greek with its picture on the VGA port and its state on the lights.
+
+**Timing.** Met by 0.663 ns at 100 MHz, the SH-2 at 33.3 MHz. The first try, with the SH-2 at 50 MHz, missed by 7.3 ns:
+with its cache the CPU needs about 27 ns. The bus then got registers on both sides of the SH-2, the RAM one towards
+the sprite engine, and the engine's colour stage lost an adder.
+
+**Checked.** The top in Verilator against the console's own output. On the board, loaded over JTAG: the author saw the
+demo's picture on a VGA monitor, with LD1 (a dot too late) and LD2 (a bus cycle to nowhere) off.
+
+**Not checked.** How long it runs without a fault. HDMI: it isn't driven.
+
+## Decided
+
+| What | Decision |
+| --- | --- |
+| CPU | `hit_sh2` (2026-12-30) |
+| Name | Greek, as a working name (2026-12-30) |
+| Pictures | `sprite_engine` |
+| First board | The ZedBoard (2026-12-30) |
+
+## Open
+
+| What | Notes |
+| --- | --- |
+| Next board | The sprite engine's specification names the QMTECH XC7K325T, which our Vivado 2024.2 has no device files for |
+| Number of SH-2s | One so far. `hit_sh2` can also be a slave, as in the 32X and Saturn |
+| Sound | Nothing chosen |
+| Byte order of textures | Words, as Gate 1 has it, or bytes: [Byte order](GREEK_HARDWARE.md#byte-order) |
+| Where games come from | SD card is likely, as in the other consoles |
+| Theme and games | Nothing chosen. The demo's boxes are test pictures only |

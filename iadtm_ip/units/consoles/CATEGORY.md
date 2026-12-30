@@ -32,12 +32,13 @@ Open work is tracked in [`ISSUES.md`](../../../ISSUES.md).
 | [Neo Geo](ng/README.md) | `mot_68000`, `zil_z80` | Hardware Verified (ZedBoard: `Samurai Shodown IV`, `Garou`, `Metal Slug X` and `Metal Slug 3` from the SD card); all 18 ngdevkit examples match MAME, and six commercial games run in simulation | ZedBoard: runs | None of its own; `BUG-101` (the shared SD card loader) has a board run left on it | [hardware](ng/doc/NG_HARDWARE.md), [gates](ng/doc/NG_GATES.md) |
 | [Mega Drive](md/README.md) | `mot_68000`, `zil_z80` | Hardware Verified | ZedBoard | None | [hardware](md/doc/MD_HARDWARE.md), [gates](md/doc/MD_GATES.md) |
 | [32X](s32x/README.md) | `hit_sh2` ×2, with the Mega Drive's `mot_68000` and `zil_z80` | Hardware Verified (ZedBoard); Gates 0-7 closed, Gate 8 (commercial games) open: four play from the DDR, none yet from the SD card | [ZedBoard](../../../iadtm_fpga/xilinx/zedboard_xc7z020/s32x/README.md): runs our demo, `After Burner Complete`, `Knuckles' Chaotix`, `NBA Jam Tournament Edition` and `Star Wars Arcade` | `FEAT-095` | [scope](s32x/doc/S32X_SCOPE.md), [gates](s32x/doc/S32X_GATES.md) |
+| [Greek](greek/README.md) | `hit_sh2` | Hardware Verified for its demo (ZedBoard): a console of our own around `sprite_engine`; a C program moves sprites. Gates 1 and 2 have met their criteria. No DDR, sound or controllers yet | [ZedBoard](../../../iadtm_fpga/xilinx/zedboard_xc7z020/greek/README.md): runs the demo | None filed | [hardware](greek/doc/GREEK_HARDWARE.md), [gates](greek/doc/GREEK_GATES.md) |
 
 ## Board Targets
 
 | Board | Device | Consoles |
 | --- | --- | --- |
-| ZedBoard | XC7Z020 | SNES, TG16 (HuCard), NES, SMS, Mega Drive, 32X and Neo Geo run |
+| ZedBoard | XC7Z020 | SNES, TG16 (HuCard), NES, SMS, Mega Drive, 32X and Neo Geo run; Greek's demo runs |
 | QMTECH XC7K325T | XC7K325T | PS1, Saturn, TurboDuo and SuperGrafx, moved from the ZedBoard on 2026-12-27 where they ran; simulated, not run on this board yet |
 | QMTECH EP4CGX150 | EP4CGX150DF27I7 | SNES built and timed; console images not required (the ZedBoard is the sign-off board) |
 | RZRD EP4CE6 | EP4CE6E22C8 | None: too small for the consoles |

@@ -1,0 +1,157 @@
+//---------------------------------------------------------------------------------------
+//  Copyright (c) 2026 It's All Digital to Me
+//  SPDX-License-Identifier: CERN-OHL-P-2.0
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf
+//  File:        greek.sv
+//  Module:      greek
+//  Description:
+//      Greek, a console of our own: an SH-2, the sprite engine, work RAM and a 640 x 480 picture.
+//      doc/GREEK_GATES.md says what is built and what isn't; this is Gate 1, all of it on chip.
+//
+//      One clock of 100 MHz. The SH-2 moves in one of every CPU_DIV, so it runs at 33.3 MHz: with
+//      its cache it needs about 27 ns a clock in the ZedBoard's part. greek_bus has the address map. The sprite engine's interrupt comes at level 8, vector 68.
+//
+//  Date:        2026-12-30
+//---------------------------------------------------------------------------------------
+`default_nettype none
+module greek
+#(  //------------------------------------------//---------------------------------------
+    // Parameters                               // Descriptions
+    //------------------------------------------//---------------------------------------
+    parameter              HEX_FILE = "greek_demo.hex", // The program (greek_bus)
+    parameter int          CPU_DIV  = 3         // Clocks for one of the SH-2's, 2 to 8
+)  (//------------------------------------------//---------------------------------------
+    // Clocks and resets                        // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire            i_clk,               // Clock, 100 MHz
+    input  wire            i_rst_n,             // Active-low synchronous reset
+    //------------------------------------------//---------------------------------------
+    // Display                                  // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic           o_pix_ce,            // The outputs below are a new pixel's
+    output logic           o_hs_n,              // Horizontal sync, active low
+    output logic           o_vs_n,              // Vertical sync, active low
+    output logic           o_de,                // The pixel is in the picture
+    output logic [23:0]    o_rgb,               // {R, G, B}
+    //------------------------------------------//---------------------------------------
+    // Monitor                                  // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic           o_underflow,         // Stays 1: a dot came too late
+    output logic           o_fault,             // Stays 1: a bus cycle to where nothing is
+    output logic [31:0]    o_pc,                // The SH-2's last instruction
+    output logic           o_retire             // One clock an instruction
+);
+    //-----------------------------------------------------------------------------------
+    // Local nets
+    //-----------------------------------------------------------------------------------
+    logic            r_ce;                      // The SH-2's clocks
+    logic [2:0]      r_div;
+    logic            r_sh2_rst_n;               // Its reset, which ends just after one of them
+    logic [3:0]      r_irl;
+    wire             w_req, w_we, w_burst, w_ready;
+    wire  [26:0]     w_adr;
+    wire  [3:0]      w_be;
+    wire  [31:0]     w_wdat, w_rdat;
+    wire  [26:0]     w_cyc_adr;                 // The cycle that greek_bus has taken
+    wire             w_cyc_we;
+    wire  [3:0]      w_cyc_be;
+    wire  [31:0]     w_cyc_wdat;
+    wire             w_ram_ena;
+    wire  [31:0]     w_ram_rdat;
+    wire             w_psel, w_penable, w_pready, w_pslverr;
+    wire  [31:0]     w_prdata;
+    wire             w_irq;
+    wire  [31:0]     w_araddr;
+    wire  [3:0]      w_arlen;
+    wire  [2:0]      w_arsize;
+    wire  [1:0]      w_arburst;
+    wire             w_arvalid, w_arready, w_rlast, w_rvalid, w_rready;
+    wire  [63:0]     w_rdata;
+    wire  [1:0]      w_rresp;
+    wire             w_frame_go, w_line_go;
+    wire  signed [10:0] w_line;
+    wire             w_dot_valid, w_dot_ready, w_dot_last, w_bg_ready;
+    wire  [23:0]     w_dot_rgb;
+    wire             w_iack, w_txd, w_sck, w_sck_oe;
+    wire  [3:0]      w_iack_lvl;
+    wire             w_unused = &{1'b0, w_burst, w_arsize, w_arburst, w_dot_last, w_bg_ready,
+                                  w_iack, w_iack_lvl, w_txd, w_sck, w_sck_oe};
+
+    always_ff @(posedge i_clk) begin : ENABLE
+        if (!i_rst_n) begin
+            r_ce  <= 1'b0;
+            r_div <= 3'd0;
+            r_irl <= 4'd0;
+            r_sh2_rst_n <= 1'b0;
+        end
+        else begin
+            r_ce  <= (r_div == 3'(CPU_DIV - 1));
+            r_div <= (r_div == 3'(CPU_DIV - 1)) ? 3'd0 : r_div + 3'd1;
+            if (r_ce) begin
+                r_irl       <= w_irq ? 4'd8 : 4'd0;
+                r_sh2_rst_n <= 1'b1;
+            end
+        end
+    end : ENABLE
+
+    //-----------------------------------------------------------------------------------
+    // Module instances
+    //-----------------------------------------------------------------------------------
+    hit_sh2 #( .MASTER ( 1'b1 ) ) u_sh2 (
+        .i_clk        ( i_clk       ), .i_ce         ( r_ce        ), .i_rst_n      ( r_sh2_rst_n),
+        .o_bus_req    ( w_req       ), .o_bus_adr    ( w_adr       ), .o_bus_we     ( w_we       ),
+        .o_bus_be     ( w_be        ), .o_bus_wdat   ( w_wdat      ), .o_bus_burst  ( w_burst    ),
+        .i_bus_ready  ( w_ready     ), .i_bus_rdat   ( w_rdat      ),
+        .i_irl        ( r_irl       ), .o_iack       ( w_iack      ), .o_iack_lvl   ( w_iack_lvl ),
+        .i_ivec_ready ( 1'b1        ), .i_ivec       ( 8'd0        ),   // The SH-2's own vectors
+        .i_nmi        ( 1'b1        ), .i_fti        ( 1'b1        ), .i_dreq       ( 2'b00      ),
+        .i_rxd        ( 1'b1        ), .i_sck        ( 1'b1        ),
+        .o_txd        ( w_txd       ), .o_sck        ( w_sck       ), .o_sck_oe     ( w_sck_oe   ),
+        .o_pc         ( o_pc        ), .o_retire     ( o_retire    ));
+
+    greek_bus #( .HEX_FILE ( HEX_FILE ) ) u_bus (
+        .i_clk        ( i_clk       ), .i_ce         ( r_ce        ), .i_rst_n      ( i_rst_n    ),
+        .i_req        ( w_req       ), .i_adr        ( w_adr       ), .i_we         ( w_we       ),
+        .i_be         ( w_be        ), .i_wdat       ( w_wdat      ),
+        .o_ready      ( w_ready     ), .o_rdat       ( w_rdat      ),
+        .o_adr        ( w_cyc_adr   ), .o_we         ( w_cyc_we    ), .o_be         ( w_cyc_be   ),
+        .o_wdat       ( w_cyc_wdat  ),
+        .o_ram_ena    ( w_ram_ena   ), .i_ram_rdat   ( w_ram_rdat  ),
+        .o_psel       ( w_psel      ), .o_penable    ( w_penable   ), .i_pready     ( w_pready   ),
+        .i_prdata     ( w_prdata    ), .i_pslverr    ( w_pslverr   ),
+        .o_fault      ( o_fault     ));
+
+    greek_ram u_ram (
+        .i_clk        ( i_clk       ), .i_rst_n      ( i_rst_n     ),
+        .i_ena        ( w_ram_ena   ), .i_we         ( w_cyc_we    ), .i_adr        ( w_cyc_adr[16:2] ),
+        .i_be         ( w_cyc_be    ), .i_wdat       ( w_cyc_wdat  ), .o_rdat       ( w_ram_rdat ),
+        .i_araddr     ( w_araddr    ), .i_arlen      ( w_arlen     ), .i_arvalid    ( w_arvalid  ),
+        .o_arready    ( w_arready   ), .o_rdata      ( w_rdata     ), .o_rresp      ( w_rresp    ),
+        .o_rlast      ( w_rlast     ), .o_rvalid     ( w_rvalid    ), .i_rready     ( w_rready   ));
+
+    sprite_engine u_sprites (
+        .i_clk        ( i_clk       ), .i_rst_n      ( i_rst_n     ),
+        .i_psel       ( w_psel      ), .i_penable    ( w_penable   ), .i_pwrite     ( w_cyc_we   ),
+        .i_paddr      ( w_cyc_adr[11:0] ), .i_pwdata ( w_cyc_wdat  ), .i_pstrb      ( w_cyc_be   ),
+        .o_pready     ( w_pready    ), .o_prdata     ( w_prdata    ), .o_pslverr    ( w_pslverr  ),
+        .o_irq        ( w_irq       ),
+        .o_araddr     ( w_araddr    ), .o_arlen      ( w_arlen     ), .o_arsize     ( w_arsize   ),
+        .o_arburst    ( w_arburst   ), .o_arvalid    ( w_arvalid   ), .i_arready    ( w_arready  ),
+        .i_rdata      ( w_rdata     ), .i_rresp      ( w_rresp     ), .i_rlast      ( w_rlast    ),
+        .i_rvalid     ( w_rvalid    ), .o_rready     ( w_rready    ),
+        .i_frame_go   ( w_frame_go  ), .i_line_go    ( w_line_go   ), .i_line       ( w_line     ),
+        .i_bg_valid   ( 1'b0        ), .o_bg_ready   ( w_bg_ready  ),
+        .i_bg_rgb     ( 24'd0       ), .i_bg_pri     ( 3'd0        ),
+        .o_pix_valid  ( w_dot_valid ), .i_pix_ready  ( w_dot_ready ),
+        .o_pix_rgb    ( w_dot_rgb   ), .o_pix_last   ( w_dot_last  ));
+
+    greek_video u_video (
+        .i_clk        ( i_clk       ), .i_rst_n      ( i_rst_n     ),
+        .o_frame_go   ( w_frame_go  ), .o_line_go    ( w_line_go   ), .o_line       ( w_line     ),
+        .i_pix_valid  ( w_dot_valid ), .o_pix_ready  ( w_dot_ready ), .i_pix_rgb    ( w_dot_rgb  ),
+        .o_pix_ce     ( o_pix_ce    ), .o_hs_n       ( o_hs_n      ), .o_vs_n       ( o_vs_n     ),
+        .o_de         ( o_de        ), .o_rgb        ( o_rgb       ), .o_underflow  ( o_underflow ));
+
+endmodule : greek
+`default_nettype wire
