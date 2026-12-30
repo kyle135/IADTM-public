@@ -809,12 +809,12 @@ VGA with the PS1's 4 x 4 pattern, and ending a line early once every dot is cove
 
 ## 16. Not checked
 
-- **The reference model** has run in Verilator 5.020 only, not yet in 5.052 or Questa. It has no clocks:
+- **The reference model** has run in Verilator 5.020 and 5.052 and in Questa 2021.1. It has no clocks:
   `STAT_LINE` reads 0, and which lines are late is told to it.
-- **The RTL** has run in Verilator 5.020 only as well.
+- **The RTL** has run in the same three.
 - **A background from a real source.** The benches' source and a second sprite engine have been behind it, but no tile plane,
   camera or console yet.
-- **100 MHz.** Vivado 2024.2 meets it for the ZedBoard's part, the engine alone and without `BG_IN`, by 0.054 ns (2026-12-30), since the
+- **100 MHz.** Vivado 2024.2 meets it for the ZedBoard's part, the engine alone and without `BG_IN`, by 0.127 ns (2026-12-30), since the
   line buffer's dot is held before the mix multiplies. A design around it, `BG_IN` and the Kintex-7 are open. Slow paths are picking a texel's 32 bits out of the four
   kept lines, one level of the filter in a clock, 25 x 9 bits and an addition, and the products of the blending. With
   `BG_IN` there is one from `i_pix_ready` through `o_bg_ready` into the source, longer with each engine in a chain.

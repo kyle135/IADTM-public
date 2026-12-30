@@ -10,6 +10,8 @@ TOP_NAME   := sprite_engine
 VERILATOR_USE_UVM := 0
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk)
+# The model is C++, whose library Questa's link has with g++ only. Other units have models in C
+QUESTA_DPI_CC     := $(patsubst %gcc.exe,%g++.exe,$(QUESTA_DPI_CC))
 # The RTL against the reference model: full size, small, small with a background that comes in, one
 # whole scene without and one with a background, and two engines one behind the other; and the
 # model's own bench

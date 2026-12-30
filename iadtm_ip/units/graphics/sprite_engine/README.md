@@ -76,9 +76,9 @@ ZedBoard's part without `BG_IN` (2026-12-30):
 
 | | Before | With the mix's first register |
 | --- | --- | --- |
-| Worst setup slack | -1.255 ns, 31 endpoints fail | **+0.054 ns**, none fail |
-| Worst hold slack | +0.036 ns | +0.045 ns |
-| LUTs, registers | 5,436, 5,664 | 5,388, 5,736 |
+| Worst setup slack | -1.255 ns, 31 endpoints fail | **+0.127 ns**, none fail |
+| Worst hold slack | +0.036 ns | +0.037 ns |
+| LUTs, registers | 5,436, 5,664 | 5,396, 5,753 |
 | Block RAMs, DSPs | 16, 38 | 16, 38 |
 
 So 100 MHz is met, but with next to nothing to spare: the slowest path is now in `sprite_engine_color`, through two DSPs, and

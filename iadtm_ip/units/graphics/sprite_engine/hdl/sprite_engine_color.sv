@@ -244,7 +244,9 @@ module sprite_engine_color
         for (int i = 0; i < 4; i++) begin
             r1_rgb[i]   <= c_rgb[i];
             r1_alpha[i] <= c_alpha[i];
-            r2_rgb[i]   <= r1_index ? w_entry[i][23:0] : r1_rgb[i];
+            // Without a texel its colour is 0, not what happens to be there: times alpha 0 that is the
+            // same, but in simulation what is unknown would stay so
+            r2_rgb[i]   <= !r1_has[i] ? 24'd0 : r1_index ? w_entry[i][23:0] : r1_rgb[i];
             r2_alpha[i] <= !r1_has[i] ? 9'd0 : r1_index ? c_entry_alpha[i] : r1_alpha[i];
             r2_add[i]   <= r1_index && w_entry[i][29];
             r3_rgb[i]   <= times(r2_rgb[i], r2_alpha[i]);

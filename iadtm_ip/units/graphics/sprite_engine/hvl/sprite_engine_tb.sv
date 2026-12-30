@@ -2611,7 +2611,8 @@ module sprite_engine_tb
                             u = u >>> 16;
                             v = v >>> 16;
                             if (!ctrl[12] && (u < 0 || u > 7 || v < 0 || v > 7)) there = 1'b0;
-                            else there = alphas[3'(ctrl[6] ? 7 - v : v)][3'(ctrl[5] ? 7 - u : u)] != 8'd0 &&
+                            // A size cast stays signed, and 3'(4) would be -4
+                            else there = alphas[unsigned'(3'(ctrl[6] ? 7 - v : v))][unsigned'(3'(ctrl[5] ? 7 - u : u))] != 8'd0 &&
                                          !(faint && ctrl[26] && weight < 32768);
                         end
                         if (there) begin
