@@ -20,7 +20,7 @@
 `default_nettype none
 module greek_scene_tb;
     localparam int PLACES = 3, PICTURES = 2;
-    int           places [PLACES] = '{216, 1186, 2044};
+    int           places [PLACES] = '{216, 1541, 2077};
 
     logic         clk = 1'b0, rst_n = 1'b0;
     wire          pix_ce, hs_n, vs_n, de, underflow, fault, retire;

@@ -7,7 +7,7 @@ later gates are a **proposal**; their order and content are the author's to deci
 | --- | --- | --- | --- |
 | 1 | SH-2, sprite engine, on-chip memory, 640 x 480 raster | A C program moves sprites and every pixel of several pictures is right, in Questa and Verilator | Criteria met 2026-12-30 |
 | 2 | First board, still without DDR: the ZedBoard | Timing is met and the demo is seen on a display | Criteria met 2026-12-30 |
-| 3 | DDR for lists, textures and programs | The demo runs from DDR with real textures and no dot is late under load | Textures and a recorded scene come from DDR in simulation and on the ZedBoard (seen 2026-12-30). Open: lists are still in work RAM, programs in the boot ROM |
+| 3 | DDR for lists, textures and programs | The demo runs from DDR with real textures and no dot is late under load | Textures and a recorded scene come from DDR in simulation and on the ZedBoard (seen 2026-12-30, LD1 and LD2 off). Open: lists are still in work RAM, programs in the boot ROM |
 | 4 | Controllers | A program follows the pads | Proposed |
 | 5 | Sound | A program plays music and effects | Proposed |
 | 6 | Programs from a card | A game starts from the card | Proposed |
@@ -48,7 +48,7 @@ every pixel of six pictures in three places of the scene: an explosion, the busi
 
 **Timing.** The ZedBoard's image meets 100 MHz by 0.493 ns.
 
-**Not checked.** The other 2,039 pictures in the RTL. On the board, whether LD1 (a dot too late) stayed off. Programs and lists from DDR.
+**Not checked.** The other 2,072 pictures in the RTL. Programs and lists from DDR.
 
 ## Decided
 
@@ -68,4 +68,4 @@ every pixel of six pictures in three places of the scene: an explosion, the busi
 | Sound | Nothing chosen |
 | Byte order of textures | Words, as Gate 1 has it, or bytes: [Byte order](GREEK_HARDWARE.md#byte-order) |
 | Where games come from | SD card is likely, as in the other consoles |
-| Theme and games | A top-down shooter after the end of the world; its art is a draft |
+| Theme and games | A top-down shooter after the end of the world; its art and its [rules](GREEK_GAME.md) are a draft |

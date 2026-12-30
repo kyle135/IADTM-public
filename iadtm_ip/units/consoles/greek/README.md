@@ -63,11 +63,12 @@ python3 sw/art/greek_scene.py build/scene     # a fight that plays by itself: op
 python3 sw/art/greek_people.py build/people   # every character's movements, as GIFs
 ```
 
-`greek_people.py` poses six characters as figures of rods and balls and draws them for eight
-directions; `greek_art.py` has the scenery, fire and ground. The scene is a list of sprites for each
-picture, of kinds that the sprite engine has: up to 109 at once, about 510 KB of textures at 4 bits
+[doc/GREEK_GAME.md](doc/GREEK_GAME.md) has the makers, the points and what is open. `greek_people.py`
+poses eight characters as figures of rods and balls and draws them for eight directions; `greek_cars.py`
+has the vehicles; `greek_art.py` the scenery, fire and ground. The scene is a list of sprites for each
+picture, of kinds that the sprite engine has: up to 188 at once, about 700 KB of textures at 4 bits
 a texel. `greek_scene_image.py` packs it for
-the DDR, at 8 bits a texel: 2.3 MB with the recording. They need Python 3 with NumPy and Pillow.
+the DDR, at 8 bits a texel: 3.3 MB with the recording. They need Python 3 with NumPy and Pillow.
 
 ## Checks
 
@@ -75,7 +76,7 @@ the DDR, at 8 bits a texel: 2.3 MB with the recording. They need Python 3 with N
 checks the length of lines and frames, that no dot comes too late and that no bus cycle goes where
 nothing is: 1,376,811 checks, 0 failures in Questa 2021.1 and in Verilator 5.052 (2026-12-30).
 
-`greek_scene_tb` does the same for six pictures of the fight, up to 110 sprites each, against
+`greek_scene_tb` does the same for six pictures of the fight, up to 186 sprites in a list, against
 `sw/art/greek_scene_image.py`'s own calculation: 2,769,135 checks. `greek_ddr_tb` has random traffic for
 `greek_ddr`: 285,000 checks. Both have 0 failures in both simulators (2026-12-30).
 

@@ -31,6 +31,7 @@ RAMPS = {k: [tuple(int(c[i:i+2], 16) for i in (0, 2, 4)) for c in v.split()] for
     "ghoul": "2c4026 4f6e3c 7f9d58 b4c983",  "cloth": "2b2036 4b3a5c 705a86 9883a8",
     "bone":  "6b5c49 a08e72 cdbd9a ebdfc0",  "glow":  "2c7a26 62c437 b6f05c f0ffb0",
     "fire":  "a02a12 ee6a1e fcb73a fff0a0",  "steel": "2c333a 535e66 838e94 b1bab9",
+    "white": "666c76 a0a8ae d3d8d8 f5f7f2",  "visor": "34200a 8a4a12 e08c22 ffd67a",
     "fur":   "2b1c16 4b3225 72503a 957257"}.items()}
 VIEW = np.array([-.42, -.55, .72]); VIEW /= np.linalg.norm(VIEW)
 
@@ -205,6 +206,26 @@ def burner(turn, act, t):
     for x in (-2.1, 2.1): f.ball((x, y + 5.4, 38 + n), 1.5, "fire")
     return f.done()
 
+def employee(turn, act, t, color="red"):
+    """One of the makers' own: a white hazmat suit with a hood, a wide visor and the maker's colour, and a
+    gun that shoots syringes. Attack: it takes aim, shoots twice, and the gun kicks."""
+    p = Pose(act, t); f = figure(turn, p, .06); b, w, fl = p.b, p.w, p.flail; g = .5 * math.sin(w * 2) if p.run else 0
+    if act == "attack": k = max(keys(t, (0, 0), (.4, 0), (.44, 1), (.6, 0), (1, 0)), keys(t, (0, 0), (.64, 0), (.68, 1), (.86, 0), (1, 0))); g = -3 * k; f.lean = .05 - .05 * k
+    legs(f, p, "white", color, 7.5, 3.4, 3.1, 17, 7); j = b - (.7 * math.sin(w * 2 - .9) if p.run else 0)
+    f.rod((0, 0, 18 + b), (0, .4, 28 + b), 5.2, "white", 5.8 + .4 * p.breath); f.rod((-4.4, .8, 19.5 + b), (4.4, .8, 19.5 + b), 3.8, color); f.rod((-5.6, .4, 29 + b), (5.6, .4, 29 + b), 3.4, "white")
+    f.rod((-3.6, 3.6, 30 + b), (3.2, 4.6, 21 + b), 1.5, color)                                                                # The maker's stripe
+    f.rod((0, -6.8, 21 + j), (0, -6.8, 30 + j), 3.7, color); f.ball((0, -6.8, 32.6 + j), 2, "steel"); f.rod((1.6, -7, 32 + j), (3.4, -2, 35 + b), 1.0, "black")    # Air
+    R, L = (4.8, 5.2 + g, 25 + b), (2.8, 11.2 + g, 25.4 + b)
+    f.ball(f.limb((6.8, .4, 29 + b), mix(R, (14, -3, 37 + b), fl), 6.7, 6.5, (1, -.7, -.6), 2.8, "white", 2.4, 2.1), 2.2, color); f.ball(f.limb((-6.8, .4, 29 + b), mix(L, (-14, 1, 38 + b), fl), 7.7, 7.5, (-1, .2, -.7), 2.8, "white", 2.4, 2.1), 2.2, color)
+    if fl < .3: f.rod((4, -1 + g, 25 + b), (4, 11 + g, 25.6 + b), 1.9, "gun"); f.rod((4, 11 + g, 25.6 + b), (4, 17.5 + g, 26 + b), 1.1, "steel"); f.rod((4, 3 + g, 28 + b), (4, 7 + g, 28 + b), 1.7, "glow")
+    else: lost(f, p, 0, 0, 1.7, "gun")
+    n = b - .3 * (2 * abs(math.sin(w)) if p.run else 0); y = .8 + 2 * p.hit
+    f.ball((0, y, 37.4 + n), 5.5, "white"); f.rod((0, y - 4.6, 33 + n), (0, y - 4.2, 37 + n), 2.6, "white")
+    f.rod((-2.7, y + 3.5, 37.6 + n), (2.7, y + 3.5, 37.6 + n), 2.5, "visor"); f.rod((-1.4, y + 5.2, 33.6 + n), (1.4, y + 5.2, 33.6 + n), 1.5, "black")
+    return f.done()
+def lethe(turn, act, t): return employee(turn, act, t, "red")
+def lyssa(turn, act, t): return employee(turn, act, t, "teal")
+
 def ghoul(turn, act, t):
     """Bent and thin; it limps, and its arms hang and reach. Attack: a lunge with both claws."""
     p = Pose(act, t); f = figure(turn, p, .46); b, w, fl = p.b, p.w, p.flail; s = math.sin(w) if p.run else .25 * math.sin(w)
@@ -268,15 +289,42 @@ def hound(turn, act, t):
     for x in (-1, 1): f.rod(P(x * 2.4, 12.6, 21 + n), P(x * 3.4, 10.6 - (1.6 if run else 0), 24 + n), 1.5, "fur", .7); f.ball(P(x * 1.9, 16.6, 20 + n), 1.0, "fire", lift=.1)
     return f.done()
 
+# The companies whose drugs ended the world. All are invented, with names from Greek; a mark is drawn
+# with #, and + is a second colour.
+FONT = {k: v.split() for k, v in {
+    "A": ".#. #.# ### #.# #.#", "E": "### #.. ##. #.. ###", "K": "#.# #.# ##. #.# #.#", "B": "##. #.# ##. #.# ##.", "M": "#.# ### ### #.# #.#", "U": "#.# #.# #.# #.# ###", "C": ".## #.. #.. #.. .##", "G": ".## #.. #.# #.# .##", "O": "### #.# #.# #.# ###", "V": "#.# #.# #.# #.# .#.", "H": "#.# #.# ### #.# #.#", "L": "#.. #.. #.. #.. ###",
+    "N": "#.# ### ### ### #.#", "P": "##. #.# ##. #.. #..", "R": "##. #.# ##. #.# #.#", "S": ".## #.. .#. ..# ##.",
+    "T": "### .#. .#. .#. .#.", "X": "#.# #.# .#. #.# #.#", "Y": "#.# #.# .#. .#. .#."}.items()}
+MAKERS = {
+    "fuel":   ("ATE", "bone", "fire",     "....#.... ...##.... ..####.#. ..######. .###+###. .##+++##. ..#+++#.. ...###..."),            # Ruin: a fire
+    "toxic":  ("KER", "black", "black",   "..#####.. .#######. .#..#..#. .#..#..#. .###.###. ..#####.. ..#.#.#.."),                    # Violent death: a skull
+    "rust":   ("ARA", "bone", "sand",     "...###... .##...##. #...+...# #..+++..# #...+...# .##...##. ...###..."),                    # A curse: an eye
+    "crate":  ("LETHE", "red",  "bone",     "...####++++... ..#####+++++.. .######++++++. .######++++++. ..#####+++++.. ...####++++..."),   # A capsule
+    "crate2": ("LYSSA", "teal", "bone",     "#...##...# ##.####.## .########. .##.##.##. .########. ..##++##.. ...#++#... ....##....")}     # A mad dog
+
+def stamp(a, x, y, rows, ink, ink2, bend=lambda dx: 0, wear=0.0):
+    """Paint of a stencil, its middle at x: a little darker to the right, and worn off here and there."""
+    rng = np.random.default_rng(len(rows[0]) + y); w = len(rows[0])
+    for j, r in enumerate(rows):
+        for i, c in enumerate(r):
+            px = x - w // 2 + i; py = y + j + bend(px - x)
+            if c != "." and rng.random() >= wear: a.rgb[py, px] = RAMPS[ink2 if c == "+" else ink][(1 if ink != "black" else 0) + (px - x < 5) if ink != "bone" else 2 + (px - x < 5)]
+def write(a, x, y, word, ink, bend=lambda dx: 0, wear=0.0):
+    w = 4 * len(word) - 1
+    for k, c in enumerate(word): cx = x - w // 2 + 4 * k + 1; stamp(a, cx, y + bend(cx - x), FONT[c], ink, ink, wear=wear)
+
 def solid(kind):
-    """Things that stand about, at the same slant."""
+    """Things that stand about, at the same slant, each with its maker's mark and name."""
     a = ga.Art(32, 40)
-    if kind == "crate":
+    name, ink, ink2, mark = MAKERS[kind]; mark = mark.split()
+    if kind.startswith("crate"):
         for x in range(4, 28):
             for y in range(8, 36):
                 top = y < 24; edge = x in (4, 5, 26, 27) or y in (8, 9, 22, 23, 24, 25, 34, 35); plank = (x - 4) % 6 == 0
                 a.rgb[y, x] = RAMPS["sand" if edge else "hair"][(2 if edge else 3 - plank) if top else (1 if edge else 2 - plank)]; a.on[y, x] = True
-        for i in range(10): a.dots([(6 + 2 * i, 32 - i // 2 * 1), (7 + 2 * i, 32 - i // 2)], "leather", 0)
+        for y in range(26, 34):                                                                 # A pale board for the name
+            for x in range(5, 27): a.rgb[y, x] = RAMPS["bone"][2 if y > 26 else 3]
+        stamp(a, 16, 12 if len(mark) > 6 else 13, mark, ink, ink2); write(a, 16, 28, name, ink if ink != "teal" else "black")
     else:
         m = {"fuel": "red", "toxic": "yellow", "rust": "rust"}[kind]; r = 9.5
         for z in range(19, -1, -1):
@@ -284,14 +332,13 @@ def solid(kind):
             band = z in (6, 7, 13, 14); lit = np.clip(.5 - .42 * u - .32 * (u > .55) - (.16 if band else 0) + (np.random.default_rng(z).random(a.x.shape) - .5) * .1, 0, .99); a.rgb[d] = np.array(RAMPS[m], np.uint8)[(lit * 4).astype(int)][d]; a.on |= d
         u = (a.x - 16) / r; v = (a.y - 13) / (r * SI); d = u * u + v * v; a.rgb[d <= 1] = RAMPS[m][3 if kind != "rust" else 2]; a.rgb[d <= .72] = RAMPS[m][1]; a.rgb[(d <= .72) & (v > -.45)] = RAMPS[m][2]
         a.dots([(12, 10), (13, 10), (20, 15)], "black", 0)
-        if kind == "toxic":
-            for q in (90, 210, 330): t = math.radians(q); a.poly([(15.5, 26)] + [(15.5 + 5 * math.cos(t + e), 26 + 5 * math.sin(t + e)) for e in (-.5, 0, .5)], "black", 0)
-        if kind == "fuel": a.poly([(15, 20), (19, 26), (18, 30), (12, 30), (11, 26)], "fire", 2); a.poly([(15, 25), (17, 28), (15, 30), (13, 28)], "red", 1)
+        bend = lambda dx: round(r * SI * (math.sqrt(max(0, 1 - (dx / r) ** 2)) - 1)); wear = 0
+        stamp(a, 16, 22 if len(mark) > 7 else 23, mark, ink, ink2, bend, wear); write(a, 16, 32, name, ink, bend, wear)
     return a.done()
 
 
-WHO = {"survivor": survivor, "scrapper": scrapper, "burner": burner, "ghoul": ghoul, "hound": hound, "brute": brute}
-FOOT = {"survivor": 62, "scrapper": 62, "burner": 62, "ghoul": 62, "hound": 46, "brute": 80}
+WHO = {"survivor": survivor, "scrapper": scrapper, "burner": burner, "lethe": lethe, "lyssa": lyssa, "ghoul": ghoul, "hound": hound, "brute": brute}
+FOOT = {"survivor": 62, "scrapper": 62, "burner": 62, "lethe": 62, "lyssa": 62, "ghoul": 62, "hound": 46, "brute": 80}
 ACTS = {"idle": (8, 110), "run": (12, 45), "attack": (12, 55), "die": (14, 65)}      # Frames, and milliseconds each
 def acts(n): return {**ACTS, "fire": (6, 40)} if n == "survivor" else ACTS
 
