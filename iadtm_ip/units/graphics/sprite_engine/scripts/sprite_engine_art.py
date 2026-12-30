@@ -13,6 +13,8 @@ import random
 import struct
 import sys
 
+import sprite_engine_reef
+
 # A small robot, one letter a dot: . clear, k outline, b body, d body in shade, w eye, p pupil,
 # y lamp, g grey, s sole
 ROBOT = """
@@ -225,6 +227,7 @@ def stripes():
 PICTURES = {"robot": robot, "robot_blink": lambda: robot(False), "gear": gear, "card": card,
             "ball": lambda: ball((60, 130, 255)), "ball_red": lambda: ball((240, 70, 60)), "glow": glow, "light": light,
             "tile": tile, "cloud": cloud, "burst": burst, "hills": hills, "stripes": stripes}
+PICTURES.update(sprite_engine_reef.PICTURES)
 
 
 def main():

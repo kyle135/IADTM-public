@@ -49,8 +49,9 @@ module sprite_engine_list
     output logic [63:0]    o_tab_dat,           // The words, the even one in 31:0
     output logic [SW:0]    o_count,             // Sprites in the table
     //------------------------------------------//---------------------------------------
-    // AXI read master                          // Descriptions
+    // AXI read master, shared with textures    // Descriptions
     //------------------------------------------//---------------------------------------
+    output logic           o_reading,           // A read is asked for or on its way
     output logic [31:0]    o_araddr,            // Aligned to 64 bytes
     output logic           o_arvalid,           // Eight beats of 8 bytes, INCR
     input  wire            i_arready,           // The address is taken
@@ -177,6 +178,7 @@ module sprite_engine_list
     end : ANIMATION_FRAME
 
     assign o_araddr   = {r_adr, 6'd0};
+    assign o_reading  = (r_state == S_ASK) || (r_state == S_TAKE);
     assign o_arvalid  = (r_state == S_ASK);
     assign o_rready   = (r_state == S_TAKE);
     assign o_done     = (r_state == S_END);

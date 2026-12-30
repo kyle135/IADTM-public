@@ -197,7 +197,7 @@ Whole-system recreations built on the CPU cores above. Board images live under `
   * ✅ [fifo_to_axis](units/fifo/fifo_to_axis/README.md)
   * ✅ [fifo_to_bram](units/fifo/fifo_to_bram/README.md)
 * ❌ graphics
-  * 🚧 [sprite_engine](units/graphics/sprite_engine/README.md) — **Stub** as a whole: it draws boxes of one colour and no textures yet (`FEAT-057`). Registers, list loader, sprite search and line buffers equal the C++ reference model in simulation (2026-12-29), build step 3 of 9 of the [design specification](units/graphics/sprite_engine/doc/SPRITE_ENGINE_SPEC.md)
+  * 🚧 [sprite_engine](units/graphics/sprite_engine/README.md) — **Stub** as a whole: it draws upright, opaque sprites at full size with textures of 4 to 32 bits, and can't scale, turn or blend yet (`FEAT-057`). Registers, list loader, sprite search, line buffers and texture cache equal the C++ reference model in simulation (2026-12-29), build step 4 of 9 of the [design specification](units/graphics/sprite_engine/doc/SPRITE_ENGINE_SPEC.md)
 * ✅ math
   * ✅ [fixed_point](units/math/fixed_point/README.md)
     * ✅ [add](units/math/fixed_point/add/README.md)

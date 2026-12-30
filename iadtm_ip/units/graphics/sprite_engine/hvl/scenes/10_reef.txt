@@ -1,0 +1,244 @@
+# A coral reef: textures of all four formats, in rows and in blocks, both flips, one drawing in the
+# colours of several palette banks, and tints. Everything is upright, opaque and at its own size,
+# so that build step 4 can draw it; the bench sprite_engine_scene_tb holds the RTL's picture
+# against this model's. The art is made by scripts/sprite_engine_reef.py
+screen 640 480
+picture sign1 ../../build/art/sign1.bmp idx8
+picture sign2 ../../build/art/sign2.bmp idx8
+picture sub ../../build/art/sub.bmp argb8888 blocks
+picture chest ../../build/art/chest.bmp argb1555
+picture star ../../build/art/star.bmp idx8 blocks
+picture bubble ../../build/art/bubble.bmp idx8
+picture bubble_small ../../build/art/bubble_small.bmp idx8 blocks
+picture jelly ../../build/art/jelly.bmp argb1555 blocks frames 4
+picture coral_red ../../build/art/coral_red.bmp argb1555
+picture coral_gold ../../build/art/coral_gold.bmp argb8888
+picture fan ../../build/art/fan.bmp argb1555 blocks
+picture tubes ../../build/art/tubes.bmp argb8888 blocks
+picture brain ../../build/art/brain.bmp argb1555
+picture weed ../../build/art/weed.bmp argb1555 blocks
+picture fish_round ../../build/art/fish_round.bmp idx4 bank 40
+picture fish_long ../../build/art/fish_long.bmp idx4 blocks bank 44
+picture fish_tall ../../build/art/fish_tall.bmp idx4 blocks bank 48
+picture fish_small ../../build/art/fish_small.bmp idx4 bank 52
+picture sea ../../build/art/sea.bmp argb8888
+# the round fish, the long ones, the tall and the small ones in other colours
+palette 657 9A6F39
+palette 658 FAAA3C
+palette 659 FCC880
+palette 660 1C5C80
+palette 661 2B7259
+palette 662 B9E6CC
+palette 663 A3C58C
+palette 664 3A9C6A
+palette 665 153440
+palette 666 FFFFFF
+palette 667 0E1222
+palette 668 46BE78
+palette 669 95E294
+palette 670 164465
+palette 671 D6FFAA
+palette 673 2E6399
+palette 674 4696DC
+palette 675 87BBE8
+palette 676 783282
+palette 677 8E6238
+palette 678 FDDBB5
+palette 679 C2B47E
+palette 680 CA843A
+palette 681 352F35
+palette 682 FFFFFF
+palette 683 0E1222
+palette 684 FAA03C
+palette 685 FDC86E
+palette 686 522867
+palette 687 FFE896
+palette 721 9D6387
+palette 722 FFBBD5
+palette 723 FF96BE
+palette 724 88396A
+palette 725 F9BFD7
+palette 726 C2A0B2
+palette 727 C24982
+palette 728 FFFFFF
+palette 729 0E1222
+palette 730 FFFFFF
+palette 731 F05696
+palette 732 A9ADB8
+palette 733 F898BC
+palette 734 332246
+palette 735 FFCEDC
+palette 737 9D5D39
+palette 738 FFB480
+palette 739 FF8C3C
+palette 740 917638
+palette 741 FFE9B5
+palette 742 C2BE9C
+palette 743 CEA13A
+palette 744 FFFFFF
+palette 745 0E1222
+palette 746 1E3C78
+palette 747 FFC43C
+palette 748 172F60
+palette 749 FFE084
+palette 750 363535
+palette 751 FFF6BE
+palette 785 3A7B9F
+palette 786 5ABEE6
+palette 787 94D5EF
+palette 788 4C4697
+palette 789 FFCE5A
+palette 790 D0C8F6
+palette 791 6A5CC4
+palette 792 A4A0CC
+palette 793 202654
+palette 794 FFFFFF
+palette 795 0E1222
+palette 796 826EE8
+palette 797 B1A3F5
+palette 798 A98E4D
+palette 799 D8CEFF
+palette 801 9D6F5D
+palette 802 FFAA78
+palette 803 FFC8A7
+palette 804 868EA1
+palette 805 E6463C
+palette 806 F8F9FD
+palette 807 BFC4D2
+palette 808 C2C5CC
+palette 809 333D58
+palette 810 FFFFFF
+palette 811 0E1222
+palette 812 ECF0FA
+palette 813 F6F8FD
+palette 814 993539
+palette 815 FFFFFF
+palette 849 9D814B
+palette 850 FFDB94
+palette 851 914C38
+palette 852 FFC85A
+palette 853 CE643A
+palette 854 FFFFFF
+palette 855 FFCCB5
+palette 856 362835
+palette 857 0E1222
+palette 858 FFFFFF
+palette 859 FF783C
+palette 860 A9ADB8
+palette 861 FFAF6E
+palette 862 FFDC96
+palette 863 C2AA7E
+# the name
+sprite sign1 117 30
+sprite sign2 250 82
+# in front of the submarine, and what comes from it
+sprite bubble 222 262
+sprite bubble_small 205 238
+sprite bubble 196 214
+sprite bubble_small 214 196
+sprite bubble_small 188 176
+sprite bubble 203 150
+sprite bubble_small 186 128
+sprite fish_tall 392 262 bank 49
+sprite fish_round 214 292 hflip
+sprite sub 236 164
+# fish
+sprite fish_round 470 170 bank 41
+sprite fish_round 528 196
+sprite fish_round 500 226 bank 42
+sprite fish_tall 60 250 hflip
+sprite fish_tall 112 276 hflip bank 50
+sprite fish_tall 560 268
+sprite fish_round 36 196 hflip bank 42
+sprite fish_round 330 322 bank 41
+# schools
+sprite fish_small 439 113
+sprite fish_small 498 104
+sprite fish_small 575 127
+sprite fish_small 503 148
+sprite fish_small 489 89
+sprite fish_small 555 142
+sprite fish_small 601 141
+sprite fish_small 609 126
+sprite fish_small 466 126
+sprite fish_small 461 97
+sprite fish_small 503 121
+sprite fish_small 541 97
+sprite fish_small 529 138
+sprite fish_small 515 84
+sprite fish_small 546 113
+sprite fish_small 598 111
+sprite fish_small 529 154
+sprite fish_small 435 98
+sprite fish_small 471 144
+sprite fish_small 438 128
+sprite fish_small 572 102
+sprite fish_small 461 82
+sprite fish_small 93 162 hflip bank 53
+sprite fish_small 134 142 hflip bank 53
+sprite fish_small 76 133 hflip bank 53
+sprite fish_small 172 177 hflip bank 53
+sprite fish_small 144 158 hflip bank 53
+sprite fish_small 182 151 hflip bank 53
+sprite fish_small 47 157 hflip bank 53
+sprite fish_small 106 131 hflip bank 53
+sprite fish_small 36 142 hflip bank 53
+sprite fish_small 130 176 hflip bank 53
+sprite fish_small 205 167 hflip bank 53
+sprite fish_small 107 147 hflip bank 53
+sprite fish_long 205 331 hflip bank 45
+sprite fish_long 78 311 hflip bank 45
+sprite fish_long 161 334 hflip bank 45
+sprite fish_long 112 331 hflip bank 45
+sprite fish_long 122 310 hflip bank 45
+sprite fish_long 212 351 hflip bank 45
+sprite fish_long 401 328
+sprite fish_long 552 329
+sprite fish_long 557 351
+sprite fish_long 503 326
+sprite fish_long 448 335
+sprite fish_long 508 346
+sprite fish_long 419 308
+sprite fish_long 340 146 bank 46
+sprite fish_long 262 137 bank 46
+# jellyfish, the pale ones farther off
+sprite jelly 30 60 hold 0
+sprite jelly 566 34 hold 1
+sprite jelly 96 40 hold 1 tint 507890
+sprite jelly 508 20 hold 0 tint 507890
+# the reef, front to back
+sprite star 404 440
+sprite star 188 446 hflip tint 8070C0
+sprite chest 296 398
+sprite bubble_small 352 384
+sprite bubble_small 340 362
+sprite bubble_small 356 344
+sprite bubble_small 344 318
+sprite brain 452 424
+sprite brain -26 434 hflip tint A07060
+sprite brain 206 420 hflip tint C08080
+sprite tubes 84 388
+sprite tubes 564 398 hflip tint 806080
+sprite coral_gold 146 356
+sprite coral_red 488 330
+sprite coral_red -14 336 hflip tint 808080
+sprite coral_gold 384 362 hflip tint 70A090
+sprite weed 250 348
+sprite weed 604 346 hflip
+sprite weed 452 348 hflip
+sprite weed 66 344
+sprite fan 566 330
+sprite fan 178 344 hflip tint 809058
+# farther off everything turns blue, by its tint
+sprite coral_red 102 322 tint 2C5474
+sprite coral_red 300 318 hflip tint 2C5474
+sprite fan 402 336 hflip tint 2C5474
+sprite coral_gold 470 342 tint 2C5474
+sprite coral_red 560 310 hflip tint 2C5474
+sprite weed 226 330 tint 2C5474
+sprite fan 28 322 tint 2C5474
+sprite tubes 356 366 tint 2C5474
+sprite coral_gold 238 352 hflip tint 2C5474
+sprite weed 540 326 tint 2C5474
+# the water, one sprite of 640 x 480
+sprite sea 0 0

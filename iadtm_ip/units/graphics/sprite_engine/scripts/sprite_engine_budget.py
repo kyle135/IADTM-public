@@ -23,7 +23,10 @@ from collections import deque
 LINE_CLOCKS = 3200                  # 800 pixel clocks of 25 MHz at a 100 MHz core clock
 WIDTH       = 640
 SETUP       = 8                     # clocks a sprite's setup takes, beside the drawing
-GAP         = 4                     # dots of two sprites never share the blend pipeline
+GAP         = 4                     # clocks between dots of two sprites where they leave the FIFO:
+                                    # they never share the blend pipeline
+AHEAD       = 5                     # clocks from the walk to the FIFO: texel, address, tag
+BEHIND      = 6                     # and from there to the line buffer: data, colour, tint
 CACHE_LINES = 512                   # of 32 bytes: 16 KB
 LINE_BYTES  = 32
 BEATS       = 4                     # of 8 bytes a cache line
@@ -84,41 +87,50 @@ class Sprite:
 
 
 def line_clocks(sprites, line, tags, latency):
-    """Clocks from the start of a line to its last dot, and the bytes read."""
-    walk, setup, bus, head, reads, data = 0, 0, 0, 0, 0, deque()
-    fifo = deque()                                  # when each dot in the FIFO leaves it
+    """Clocks from the start of a line to its last dot, and the bytes read. For upright sprites
+    without the filter this is what the RTL takes, clock for clock: sprite_engine_tb has the same
+    rules and holds every line against them. latency: from a read's address to its first beat."""
+    start, go, gone, walk = 1 - SETUP, -4, -4, -4   # reading of a sprite begins; the walk takes it,
+    left, asked, came, reads = -4, 0, 0, 0          # and the one before; the last dot walked, out
+    fifo, kept, stood = deque(), deque(), deque(maxlen=8)   # of the FIFO; the last read, its end
+    stands = lambda t: any(a <= t < b for a, b in stood)
     for s in sprites:
         dots = s.dots(line)
         if dots is None:
             continue
-        setup += SETUP
-        walk = max(walk + GAP, setup)
-        setup = max(setup, walk - 2 * SETUP)        # two set-up sprites wait at most
-        kept = [None] * 4
+        start = max(start + SETUP, gone + 1)        # two set-up sprites wait at most
+        gone, go = go, max(max(start + SETUP + 2, go) + 1, walk + 1)
+        walk, gap = go, GAP if left > 0 else 0
+        four = [None] * 4                           # the filter's kept lines
         for lines in dots:
-            new = [(tag, k) for tag, k in sorted(lines) if kept[k] != tag] or [(None, 0)]
-            for tag, k in new:
+            for tag, k in [(tag, k) for tag, k in sorted(lines) if four[k] != tag] or [(None, 0)]:
                 walk += 1
-                while fifo and fifo[0] <= walk:
-                    fifo.popleft()
-                if len(fifo) >= FIFO:               # full: wait for the oldest to leave
-                    walk = fifo.popleft()
-                ready = 0
+                while stands(walk):                 # a dot before waits to go into the FIFO
+                    walk += 1
+                at, n = walk, 0
+                while n < AHEAD:
+                    n += not stands(at)
+                    at += 1
+                put, miss = at, False
+                if len(fifo) == FIFO:               # full: wait for the oldest to leave
+                    put = max(put, fifo.popleft() + 1)
                 if tag is not None:
-                    kept[k] = tag
-                    if tags[tag % CACHE_LINES] != tag:
-                        tags[tag % CACHE_LINES] = tag
-                        while data and data[0] <= walk:
-                            data.popleft()
-                        if len(data) >= READS:
-                            walk = max(walk, data.popleft())
-                        bus = max(walk + latency, bus) + BEATS
-                        data.append(bus)
-                        ready = bus + 1             # written into the cache whole
-                        reads += 1
-                head = max(head + 1, walk + 3, ready)
-                fifo.append(head)
-    return head + GAP, reads * LINE_BYTES
+                    four[k] = tag
+                    miss = tags[tag % CACHE_LINES] != tag
+                if miss and len(kept) == READS:     # and so with the places kept for reads
+                    put = max(put, kept.popleft() + 1)
+                stood.append((at, put))
+                left = max(left + 1 + gap, put + 1)
+                gap = 0
+                if miss:
+                    tags[tag % CACHE_LINES] = tag
+                    asked = max(put, asked) + 1
+                    came = max(asked + 2 + latency, came + 1) + BEATS - 1
+                    left = max(left, came + 1)      # written into the cache whole
+                    kept.append(left)
+                    reads += 1
+                fifo.append(left)
+    return left + BEHIND if left > 0 else 1, reads * LINE_BYTES
 
 
 def grown(tw, th, scale, bpp, block):

@@ -21,6 +21,8 @@ ALL_VERILOG_HDL_FILES += \
 	$(SPRITE_ENGINE_HDL_DIRECTORY)/sprite_engine_list.sv \
 	$(SPRITE_ENGINE_HDL_DIRECTORY)/sprite_engine_find.sv \
 	$(SPRITE_ENGINE_HDL_DIRECTORY)/sprite_engine_walk.sv \
+	$(SPRITE_ENGINE_HDL_DIRECTORY)/sprite_engine_cache.sv \
+	$(SPRITE_ENGINE_HDL_DIRECTORY)/sprite_engine_color.sv \
 	$(SPRITE_ENGINE_HDL_DIRECTORY)/sprite_engine_line.sv \
 	$(IADTM_IP_DIRECTORY)/units/apb/apb_register_bank/hdl/apb_register_bank.sv \
 	$(IADTM_IP_DIRECTORY)/units/memory/true_dual_port_memory/hdl/true_dual_port_memory.sv \

@@ -33,11 +33,11 @@ MODEL_DIR   := $(SPRITE_ENGINE_HVL_DIRECTORY)/c_model
 MODEL       := build/sprite_engine_model
 MODEL_FILES := $(addprefix $(MODEL_DIR)/sprite_engine_,model.cpp scene.cpp cases.cpp main.cpp)
 SCENES      := $(sort $(basename $(notdir $(wildcard hvl/scenes/*.txt))))
-RTL_SCENES  := 9_boxes
+RTL_SCENES  := 9_boxes 10_reef
 $(MODEL): $(MODEL_FILES) $(wildcard $(MODEL_DIR)/*.h)
 	mkdir -p build
 	$(CXX) -std=c++14 -O2 -Wall -Wextra -pedantic -o $@ $(MODEL_FILES)
-build/art/.done: scripts/sprite_engine_art.py
+build/art/.done: scripts/sprite_engine_art.py scripts/sprite_engine_reef.py
 	python3 scripts/sprite_engine_art.py build/art
 	touch $@
 model: $(MODEL)

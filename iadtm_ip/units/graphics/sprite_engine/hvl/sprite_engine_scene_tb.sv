@@ -12,7 +12,8 @@
 //
 //      The scene must be one that the RTL's build steps so far can draw.
 //
-//        +SCENE=<file>      the scene, hvl/scenes/9_boxes.txt without it
+//        +SCENE=<file>      the scene, hvl/scenes/10_reef.txt without it
+//        +DELAY=<clocks>    from a read's address to its first beat, 30 without it
 //        +PICTURE=<file>    writes the RTL's dots, not the model's, as a BMP file
 //
 //  Date:        2026-12-29
@@ -26,7 +27,6 @@ module sprite_engine_scene_tb;
     //-----------------------------------------------------------------------------------
     localparam int LINE_CLOCKS = 3200;          // A line of 800 pixel clocks at 25 MHz
     localparam int BLANK_LINES = 45;            // Vertical blank
-    localparam int DELAY       = 30;            // Clocks to a read's first beat
 
     localparam int unsigned IRQ_STATUS = 'h08;
     localparam int unsigned CTRL       = 'h20;
@@ -99,29 +99,47 @@ module sprite_engine_scene_tb;
         #1ns;
     endtask
 
-    bit          busy;                          // One read at a time
-    int unsigned burst;
-    int          count;                         // Clocks since its address, then beats
+    // Reads are answered in order, each `delay` clocks after its own address
+    typedef struct {
+        int unsigned adr;
+        int          beats;
+        int unsigned due;                       // Clock of its first beat at the earliest
+    } burst_t;
+    burst_t      bursts [$];
+    int          beat;
+    int unsigned clocks;
+    int          delay = 30;                    // Clocks from an address to the first beat
+    int          reads;                         // Of textures
     always @(posedge clk) begin : MEMORY
+        clocks <= clocks + 1;
         if (!rst_n) begin
-            busy   <= 1'b0;
             rvalid <= 1'b0;
             rlast  <= 1'b0;
             rdata  <= '0;
-        end
-        else if (!busy) begin
-            busy  <= arvalid;
-            burst <= araddr;
-            count <= 0;
+            beat   = 0;
         end
         else begin
-            if (count < DELAY || !rvalid || rready) count <= count + 1;
-            if (count >= DELAY && (!rvalid || rready)) begin
-                rvalid <= (count < DELAY + 1 + int'(arlen));
-                rlast  <= (count == DELAY + int'(arlen));
-                rdata  <= {sprite_engine_peek(model, burst + 32'(8 * (count - DELAY) + 4)),
-                           sprite_engine_peek(model, burst + 32'(8 * (count - DELAY)))};
-                if (count == DELAY + 1 + int'(arlen)) busy <= 1'b0;
+            if (rvalid && rready) begin
+                rvalid <= 1'b0;
+                if (rlast) begin
+                    void'(bursts.pop_front());
+                    beat = 0;
+                end
+            end
+            if (arvalid) begin
+                automatic burst_t b;
+                b.adr   = araddr;
+                b.beats = int'(arlen) + 1;
+                b.due   = clocks + delay;
+                bursts.push_back(b);
+                if (arlen == 4'd3) reads++;
+            end
+            if (bursts.size() > 0 && (!rvalid || rready) && beat < bursts[0].beats && clocks >= bursts[0].due) begin
+                rvalid <= 1'b1;
+                rlast  <= (beat == bursts[0].beats - 1);
+                rdata  <= {sprite_engine_peek(model, bursts[0].adr + 32'(8 * beat + 4)),
+                           sprite_engine_peek(model, bursts[0].adr + 32'(8 * beat))};
+                beat++;
             end
         end
     end : MEMORY
@@ -172,11 +190,12 @@ module sprite_engine_scene_tb;
     // The test
     //-----------------------------------------------------------------------------------
     initial begin : TEST
-        automatic string path = "hvl/scenes/9_boxes.txt";
+        automatic string path = "hvl/scenes/10_reef.txt";
         string           bmp;
         int unsigned     list, busy_line, lost, status;
         int              times;
         void'($value$plusargs("SCENE=%s", path));
+        void'($value$plusargs("DELAY=%d", delay));
         {rst_n, psel, penable, pwrite, paddr, pwdata, frame_go, line_go, line_no} = '0;
         line  = -3;
         model = sprite_engine_new(256, 128, 640, 16, 0);
@@ -220,8 +239,8 @@ module sprite_engine_scene_tb;
         check(status, model_reg(IRQ_STATUS), "the interrupts");
         $display("%s: %0d sprites, at most %0d on a line; %0d dots, CRC %08x in the model", path,
                  list & 'hFFFF, list >> 16, dots, sprite_engine_crc(model));
-        $display("the busiest line is %0d: %0d clocks of %0d", busy_line >> 16, busy_line & 'hFFFF,
-                 times * LINE_CLOCKS);
+        $display("the busiest line is %0d: %0d clocks of %0d; %0d KB of textures read, %0d clocks to a first beat",
+                 busy_line >> 16, busy_line & 'hFFFF, times * LINE_CLOCKS, reads / 32, delay);
         if ($value$plusargs("PICTURE=%s", bmp)) begin
             check(sprite_engine_canvas_save(bmp, width, height), 1, "the picture can be written");
             $display("%s: what the RTL drew", bmp);
@@ -241,7 +260,7 @@ module sprite_engine_scene_tb;
         .i_pwdata    (pwdata),    .i_pstrb    ({4{pwrite}}), .o_pready (pready), .o_prdata (prdata),
         .o_pslverr   (pslverr),   .o_irq      (irq),
         .o_araddr    (araddr),    .o_arlen    (arlen),    .o_arsize  (arsize),  .o_arburst (arburst),
-        .o_arvalid   (arvalid),   .i_arready  (!busy),    .i_rdata   (rdata),   .i_rresp   (2'b00),
+        .o_arvalid   (arvalid),   .i_arready  (1'b1),     .i_rdata   (rdata),   .i_rresp   (2'b00),
         .i_rlast     (rlast),     .i_rvalid   (rvalid),   .o_rready  (rready),
         .i_frame_go  (frame_go),  .i_line_go  (line_go),  .i_line    (line_no),
         .i_bg_valid  (1'b0),      .o_bg_ready (bg_ready), .i_bg_rgb  (24'd0),   .i_bg_pri  (3'd0),
