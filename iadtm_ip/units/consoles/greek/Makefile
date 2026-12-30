@@ -1,8 +1,10 @@
 # Author: Kyle D. Gilsdorf
-#   make questa_all       Runs the demo and checks every pixel of three pictures
+#   make questa_all       The benches: the demo, the way to the DDR, and the recorded scene from DDR
 #   make verilator_all    The same in Verilator
-#   make sw               Builds sw/greek_demo.c into sw/greek_demo.hex again (needs sh-elf). The
-#                         hex file is committed, so the benches need no toolchain
+#   make scene            build/scene/scene.bin, the scene for the DDR, and the pictures to compare
+#                         with (Python 3 with NumPy and Pillow)
+#   make sw               Builds sw/greek_demo.c and sw/greek_scene.c into their .hex again (needs
+#                         sh-elf). The hex files are committed, so the benches need no toolchain
 #   make fit              Greek alone in the ZedBoard's part at 100 MHz (Vivado 2024.2); build/fit/fit.log
 SHELL                   := /bin/bash
 THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
@@ -14,22 +16,28 @@ TOP_NAME   := greek
 VERILATOR_USE_UVM := 0
 include $(IADTM_IP_DIRECTORY)/inc/tools.mk
 include $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk
-TOPS              := greek
+TOPS              := greek greek_ddr greek_scene
 VERILOG_INCLUDE   := $(sort $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(sort $(ALL_VERILOG_HDL_FILES))
-VERILOG_HVL_FILES := $(GREEK_DIRECTORY)/hvl/greek_tb.sv
+VERILOG_HVL_FILES := $(addprefix $(GREEK_DIRECTORY)/hvl/, greek_ddr_model.sv greek_tb.sv greek_ddr_tb.sv greek_scene_tb.sv)
 C_INCLUDE         :=
 C_FILES           :=
 
 SH_CROSS ?= /NAS/tools/sh-elf/bin/sh-elf-
 SH_FLAGS := -m2 -mb -O2 -Wall -Wextra -ffreestanding -fno-tree-loop-distribute-patterns -nostdlib \
             -Wl,-e,_start -Wl,--no-warn-rwx-segments
-sw: sw/greek_demo.hex
-sw/greek_demo.hex: sw/greek_demo.c sw/greek_crt0.S sw/greek.h sw/greek.ld sw/greek_hex.py
+sw: sw/greek_demo.hex sw/greek_scene.hex
+sw/greek_%.hex: sw/greek_%.c sw/greek_crt0.S sw/greek.h sw/greek.ld sw/greek_hex.py
 	@mkdir -p build
-	$(SH_CROSS)gcc $(SH_FLAGS) -T sw/greek.ld -o build/greek_demo.elf sw/greek_crt0.S sw/greek_demo.c -lgcc
-	$(SH_CROSS)objcopy -O binary -j .text build/greek_demo.elf build/greek_demo.bin
-	python3 sw/greek_hex.py build/greek_demo.bin $@
+	$(SH_CROSS)gcc $(SH_FLAGS) -T sw/greek.ld -o build/greek_$*.elf sw/greek_crt0.S sw/greek_$*.c -lgcc
+	$(SH_CROSS)objcopy -O binary -j .text build/greek_$*.elf build/greek_$*.bin
+	python3 sw/greek_hex.py build/greek_$*.bin $@
+
+# The places that greek_scene_tb looks at
+scene: build/scene/scene.bin
+build/scene/scene.bin: $(wildcard sw/art/*.py)
+	python3 sw/art/greek_scene_image.py build/scene 216:2 1186:2 2044:2
+.verilator.simulate.timestamp .questa.simulate.timestamp .xilinx.simulate.timestamp: build/scene/scene.bin
 
 VIVADO ?= /NAS/tools/xilinx/Vivado/2024.2/Vivado/2024.2/bin/vivado
 fit: sw/greek_demo.hex
@@ -45,4 +53,4 @@ clean:
 verilator_all: .verilator.simulate.timestamp
 xilinx_all:    .xilinx.simulate.timestamp
 questa_all:    .questa.simulate.timestamp
-.PHONY: clean sw fit verilator_all xilinx_all questa_all
+.PHONY: clean sw scene fit verilator_all xilinx_all questa_all

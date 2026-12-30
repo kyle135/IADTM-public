@@ -1,0 +1,168 @@
+//---------------------------------------------------------------------------------------
+//  Copyright (c) 2026 It's All Digital to Me
+//  SPDX-License-Identifier: CERN-OHL-P-2.0
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf
+//  File:        greek_ddr_tb.sv
+//  Module:      greek_ddr_tb
+//  Description:
+//      greek_ddr with greek_ram and a DDR model: random bursts as the sprite engine asks for them, to
+//      both sides, while the SH-2's side writes and reads words of the DDR at random. The bench has a
+//      copy of both memories; every beat and every word read has to be its own. The engine's side reads
+//      addresses that the SH-2 doesn't write, then all that it wrote. An address outside the RAM and
+//      the DDR has to come back with an error.
+//
+//  Date:        2026-12-30
+//---------------------------------------------------------------------------------------
+`timescale 1ns/1ps
+`default_nettype none
+module greek_ddr_tb;
+    localparam int BURSTS = 20000, WORDS = 8000;
+    logic         clk = 1'b0, rst_n = 1'b0;
+    always #5 clk = !clk;
+
+    logic         ena = 0, we = 0;
+    logic [24:2]  adr = 0;
+    logic [3:0]   be = 0;
+    logic [31:0]  wdat = 0;
+    wire          done, error;
+    wire  [31:0]  rdat;
+    logic [31:0]  se_araddr = 0;
+    logic [3:0]   se_arlen = 0;
+    logic         se_arvalid = 0, se_rready = 1;
+    wire          se_arready, se_rlast, se_rvalid;
+    wire  [63:0]  se_rdata;
+    wire  [1:0]   se_rresp;
+    wire          ram_arvalid, ram_arready, ram_rlast, ram_rvalid, ram_rready;
+    wire  [63:0]  ram_rdata;
+    wire  [1:0]   ram_rresp;
+    logic         ram_ena = 0;
+    logic [16:2]  ram_adr = 0;
+    logic [31:0]  ram_wdat = 0;
+    wire  [31:0]  ram_rdat;
+    wire  [31:0]  araddr, awaddr;
+    wire          arid, arvalid, arready, rid, rlast, rvalid, rready, awvalid, awready, wvalid, wready, bvalid, bready;
+    wire  [3:0]   arlen;
+    wire  [63:0]  rdata, wdata;
+    wire  [7:0]   wstrb;
+    wire  [1:0]   rresp, bresp;
+    int           m_errors, m_reads, m_writes;
+
+    greek_ddr u_dut (
+        .i_clk ( clk ), .i_rst_n ( rst_n ), .i_ena ( ena ), .i_we ( we ), .i_adr ( adr ), .i_be ( be ), .i_wdat ( wdat ),
+        .o_done ( done ), .o_rdat ( rdat ), .o_error ( error ),
+        .i_se_araddr ( se_araddr ), .i_se_arlen ( se_arlen ), .i_se_arvalid ( se_arvalid ), .o_se_arready ( se_arready ),
+        .o_se_rdata ( se_rdata ), .o_se_rresp ( se_rresp ), .o_se_rlast ( se_rlast ), .o_se_rvalid ( se_rvalid ),
+        .i_se_rready ( se_rready ),
+        .o_ram_arvalid ( ram_arvalid ), .i_ram_arready ( ram_arready ), .i_ram_rdata ( ram_rdata ), .i_ram_rresp ( ram_rresp ),
+        .i_ram_rlast ( ram_rlast ), .i_ram_rvalid ( ram_rvalid ), .o_ram_rready ( ram_rready ),
+        .o_araddr ( araddr ), .o_arid ( arid ), .o_arlen ( arlen ), .o_arvalid ( arvalid ), .i_arready ( arready ),
+        .i_rdata ( rdata ), .i_rid ( rid ), .i_rresp ( rresp ), .i_rlast ( rlast ), .i_rvalid ( rvalid ), .o_rready ( rready ),
+        .o_awaddr ( awaddr ), .o_awvalid ( awvalid ), .i_awready ( awready ), .o_wdata ( wdata ), .o_wstrb ( wstrb ),
+        .o_wvalid ( wvalid ), .i_wready ( wready ), .i_bresp ( bresp ), .i_bvalid ( bvalid ), .o_bready ( bready ));
+    greek_ram u_ram (
+        .i_clk ( clk ), .i_rst_n ( rst_n ), .i_ena ( ram_ena ), .i_we ( 1'b1 ), .i_adr ( ram_adr ), .i_be ( 4'hF ),
+        .i_wdat ( ram_wdat ), .o_rdat ( ram_rdat ),
+        .i_araddr ( se_araddr ), .i_arlen ( se_arlen ), .i_arvalid ( ram_arvalid ), .o_arready ( ram_arready ),
+        .o_rdata ( ram_rdata ), .o_rresp ( ram_rresp ), .o_rlast ( ram_rlast ), .o_rvalid ( ram_rvalid ), .i_rready ( ram_rready ));
+    greek_ddr_model u_model (
+        .i_clk ( clk ), .i_araddr ( araddr ), .i_arid ( arid ), .i_arlen ( arlen ), .i_arvalid ( arvalid ), .o_arready ( arready ),
+        .o_rdata ( rdata ), .o_rid ( rid ), .o_rresp ( rresp ), .o_rlast ( rlast ), .o_rvalid ( rvalid ), .i_rready ( rready ),
+        .i_awaddr ( awaddr ), .i_awvalid ( awvalid ), .o_awready ( awready ), .i_wdata ( wdata ), .i_wstrb ( wstrb ),
+        .i_wvalid ( wvalid ), .o_wready ( wready ), .o_bresp ( bresp ), .o_bvalid ( bvalid ), .i_bready ( bready ),
+        .o_errors ( m_errors ), .o_reads ( m_reads ), .o_writes ( m_writes ));
+
+    int checks, failed;
+    function automatic void check(input logic [63:0] got, input logic [63:0] want, input string what);
+        checks++;
+        if (got !== want) begin
+            failed++;
+            if (failed <= 20) $display("[FAIL] %s: got %016x, want %016x at %0t", what, got, want, $time);
+        end
+    endfunction
+
+    // The bench's copies. The SH-2 has the DDR's first 64 KB, the engine reads the next 64 KB
+    logic [31:0] ddr [0:32767];
+    logic [31:0] ram [0:32767];
+    typedef struct { logic [31:0] adr; int len; } burst_t;
+    burst_t      wants [$];
+    int          beat, bursts;
+    bit          stall;
+
+    always @(posedge clk) if (rst_n) begin : BEATS
+        if (se_rvalid && se_rready) begin
+            if (wants.size() == 0) check(1, 0, "a beat that nobody asked for");
+            else begin
+                automatic logic [31:0] a = wants[0].adr + 8 * beat;
+                if (a[31:25] == 7'h02)
+                    check(se_rdata, {ddr[a[16:2] | 15'd1], ddr[a[16:2]]}, "beat from the DDR");
+                else if (a[31:17] == 15'h0300)
+                    check(se_rdata, {ram[a[16:2] | 15'd1], ram[a[16:2]]}, "beat from the RAM");
+                check(64'(se_rresp), (a[31:25] == 7'h02 || a[31:17] == 15'h0300) ? 0 : 3, "its answer");
+                check(64'(se_rlast), 64'(beat == wants[0].len), "its last beat");
+                beat++;
+                if (beat > wants[0].len) begin beat = 0; void'(wants.pop_front()); bursts++; end
+            end
+        end
+        se_rready <= !stall || ($urandom_range(3) != 0);
+    end : BEATS
+
+    // Everything is driven at the falling edge, where ready and done stand for the rising edge to come
+    task automatic ask(input logic [31:0] a, input int len);
+        burst_t b;
+        bit     taken;
+        se_araddr = a; se_arlen = 4'(len); se_arvalid = 1'b1;
+        b.adr = a; b.len = len;
+        do begin #1 taken = se_arready; if (taken) wants.push_back(b); @(negedge clk); end while (!taken);
+        se_arvalid = 1'b0;
+    endtask
+    task automatic word(input bit w, input int n, input logic [3:0] b, input logic [31:0] d);
+        ena = 1'b1; we = w; adr = 23'(n); be = b; wdat = d;
+        @(negedge clk);
+        ena = 1'b0;
+        while (!done) @(negedge clk);
+        if (w) begin for (int i = 0; i < 4; i++) if (b[i]) ddr[n][8*i +: 8] = d[8*i +: 8]; end
+        else check({32'd0, rdat}, {32'd0, ddr[n]}, "word of the SH-2");
+        @(negedge clk);
+    endtask
+
+    initial begin : TEST
+        for (int i = 0; i < 32768; i++) begin
+            ddr[i] = $urandom; ram[i] = $urandom;
+            for (int b = 0; b < 4; b++) u_model.mem[4 * i + b] = ddr[i][8*b +: 8];
+        end
+        repeat (5) @(posedge clk);
+        rst_n <= 1'b1;
+        for (int i = 0; i < 32768; i++) begin ram_ena <= 1'b1; ram_adr <= 15'(i); ram_wdat <= ram[i]; @(posedge clk); end
+        ram_ena <= 1'b0;
+        @(negedge clk);
+        fork
+            for (int i = 0; i < BURSTS; i++) begin
+                stall = (i / 1000) % 2 == 1;
+                case ($urandom_range(15))
+                    0:       ask(32'h0600_0000 + 32'($urandom_range(32'h7F0)) * 64, 7);
+                    1:       ask(32'h0600_0000 + 32'($urandom_range(32'hFFF)) * 32, 3);
+                    2:       if (i % 8 == 0) ask(32'h0800_0000, 3);
+                    3:       ask(32'h0401_0000 + 32'($urandom_range(32'h3F0)) * 64, 7);
+                    default: ask(32'h0401_0000 + 32'($urandom_range(32'h7FF)) * 32, 3);
+                endcase
+                if ($urandom_range(7) == 0) repeat ($urandom_range(60)) @(negedge clk);
+            end
+            for (int i = 0; i < WORDS; i++) begin
+                word($urandom_range(1) == 1, $urandom_range(16383), 4'($urandom_range(15)), $urandom);
+                if ($urandom_range(3) == 0) repeat ($urandom_range(20)) @(negedge clk);
+            end
+        join
+        for (int i = 0; i < 2048; i++) ask(32'h0400_0000 + 32 * i, 3);          // What the SH-2 wrote
+        repeat (2000) @(posedge clk);
+        check(64'(wants.size()), 0, "bursts that never came back");
+        check(64'(m_errors), 0, "what the AXI port doesn't allow");
+        check(64'(error), 0, "no error from the DDR");
+        check(64'(m_writes > WORDS / 3), 1, "writes");
+        if (failed == 0) $display("PASS: %0d checks, %0d bursts, %0d DDR reads, %0d DDR writes", checks, bursts, m_reads, m_writes);
+        else             $display("SIMULATION FAIL: %0d of %0d checks", failed, checks);
+        $finish;
+    end : TEST
+    initial begin #100ms; $display("SIMULATION FAIL: it hangs, %0d bursts back", bursts); $finish; end
+endmodule : greek_ddr_tb
+`default_nettype wire

@@ -16,17 +16,19 @@ works; [doc/GREEK_GATES.md](doc/GREEK_GATES.md) the gates, and what is still to 
 
 | | |
 | --- | --- |
+| **DDR** | Plays a recorded fight with textures from DDR: right to the pixel in simulation, and seen on the ZedBoard (2026-12-30) |
 | **Works** | A C program in the boot ROM makes textures, a palette and a new sprite list for each picture, and the sprites move. In simulation every pixel of three pictures is right, and the picture has been seen on the ZedBoard |
-| **Fit** | On the ZedBoard's XC7Z020: 16,533 LUTs (31%), 52 block RAM tiles (37%), 37 DSPs (17%); 100 MHz met by 0.663 ns, the SH-2 at 33.3 MHz (2026-12-30). Greek alone (`make fit`): 16,762 LUTs, met by 0.265 ns |
-| **Missing** | DDR, sound, controllers, games from a card |
+| **Fit** | On the ZedBoard's XC7Z020: 16,684 LUTs (31%), 52 block RAM tiles (37%), 37 DSPs (17%); 100 MHz met by 0.493 ns, the SH-2 at 33.3 MHz (2026-12-30). Greek alone (`make fit`), before the DDR: 16,762 LUTs, met by 0.265 ns |
+| **Missing** | Programs from DDR, sound, controllers, games from a card |
 | **Boards** | [ZedBoard](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/greek/README.md): Hardware Verified for the demo (2026-12-30) |
 
 ## Quick Start
 
 ```bash
-make questa_all      # runs the demo, checks every pixel (about a minute)
+make questa_all      # three benches (about four minutes)
 make verilator_all   # the same in Verilator (seconds, once built)
-make sw              # builds sw/greek_demo.c again; needs /NAS/tools/sh-elf
+make scene           # the recorded fight for the DDR; needs Python 3 with NumPy and Pillow
+make sw              # builds the two programs again; needs /NAS/tools/sh-elf
 make fit             # Vivado 2024.2: size and speed on the XC7Z020
 ```
 
@@ -40,17 +42,21 @@ writes `/tmp/greek0.ppm` to `/tmp/greek2.ppm`.
 | `hdl/greek.sv` | The console: everything below, the SH-2 and the sprite engine |
 | `hdl/greek_bus.sv` | The SH-2's address map, the boot ROM, the bridge to the engine's registers |
 | `hdl/greek_ram.sv` | 128 KB of work RAM on chip, for the SH-2 and the engine at once |
-| `hdl/greek_video.sv` | The 640 x 480 raster |
+| `hdl/greek_ddr.sv` | The way to the DDR, for the SH-2 and the engine at once |
+| `hdl/greek_video.sv` | The 640 x 480 raster, or 240 lines shown twice |
 | `sw/greek.h` | The hardware for C programs |
 | `sw/greek_crt0.S`, `sw/greek.ld` | A program's start and memory layout |
 | `sw/greek_demo.c`, `.hex` | The demo, and its committed image |
+| `sw/greek_scene.c`, `.hex` | Plays the recorded fight from DDR |
 | `sw/art/*.py` | Art for the first game, below |
-| `hvl/greek_tb.sv` | The bench |
+| `hvl/greek_tb.sv` | The demo's bench |
+| `hvl/greek_scene_tb.sv`, `greek_ddr_tb.sv` | The fight from DDR, and `greek_ddr` alone, with `greek_ddr_model.sv` |
 
 ## The first game's art
 
 A top-down shooter after the end of the world, in 16-colour pixel art, all of it our own. It is a
-draft, and it runs on a PC only: none of it is in Greek's program yet.
+draft. Greek plays the fight as a recording (`sw/greek_scene.c`); the rules of the game itself run
+on a PC only.
 
 ```bash
 python3 sw/art/greek_scene.py build/scene     # a fight that plays by itself: open scene.html
@@ -60,13 +66,18 @@ python3 sw/art/greek_people.py build/people   # every character's movements, as 
 `greek_people.py` poses six characters as figures of rods and balls and draws them for eight
 directions; `greek_art.py` has the scenery, fire and ground. The scene is a list of sprites for each
 picture, of kinds that the sprite engine has: up to 109 at once, about 510 KB of textures at 4 bits
-a texel. That is more than the 128 KB of work RAM. They need Python 3 with NumPy and Pillow.
+a texel. `greek_scene_image.py` packs it for
+the DDR, at 8 bits a texel: 2.3 MB with the recording. They need Python 3 with NumPy and Pillow.
 
 ## Checks
 
 `greek_tb` works out each pixel by its own rule and compares it with the console's output. It also
 checks the length of lines and frames, that no dot comes too late and that no bus cycle goes where
-nothing is: 1,376,810 checks, 0 failures in Questa 2021.1 and in Verilator 5.052 (2026-12-30).
+nothing is: 1,376,811 checks, 0 failures in Questa 2021.1 and in Verilator 5.052 (2026-12-30).
 
-It covers five descriptors a list with no turning, filter, windows or collisions; the sprite
+`greek_scene_tb` does the same for six pictures of the fight, up to 110 sprites each, against
+`sw/art/greek_scene_image.py`'s own calculation: 2,769,135 checks. `greek_ddr_tb` has random traffic for
+`greek_ddr`: 285,000 checks. Both have 0 failures in both simulators (2026-12-30).
+
+`greek_tb` covers five descriptors a list with no turning, filter, windows or collisions; the sprite
 engine's own benches cover those.

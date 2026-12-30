@@ -1,13 +1,13 @@
 # Greek: Gate Definitions
 
-Each gate names its scope and what must be true for it to close. Only Gates 1 and 2 have been worked on. The
+Each gate names its scope and what must be true for it to close. Gates 1 to 3 have been worked on. The
 later gates are a **proposal**; their order and content are the author's to decide.
 
 | Gate | Scope | Closes when | Status |
 | --- | --- | --- | --- |
 | 1 | SH-2, sprite engine, on-chip memory, 640 x 480 raster | A C program moves sprites and every pixel of several pictures is right, in Questa and Verilator | Criteria met 2026-12-30 |
 | 2 | First board, still without DDR: the ZedBoard | Timing is met and the demo is seen on a display | Criteria met 2026-12-30 |
-| 3 | DDR for lists, textures and programs | The demo runs from DDR with real textures and no dot is late under load | Proposed |
+| 3 | DDR for lists, textures and programs | The demo runs from DDR with real textures and no dot is late under load | Textures and a recorded scene come from DDR in simulation and on the ZedBoard (seen 2026-12-30). Open: lists are still in work RAM, programs in the boot ROM |
 | 4 | Controllers | A program follows the pads | Proposed |
 | 5 | Sound | A program plays music and effects | Proposed |
 | 6 | Programs from a card | A game starts from the card | Proposed |
@@ -35,6 +35,21 @@ demo's picture on a VGA monitor, with LD1 (a dot too late) and LD2 (a bus cycle 
 
 **Not checked.** How long it runs without a fault. HDMI: it isn't driven.
 
+## Gate 3
+
+**Built.** `greek_ddr`, the way to 32 MB of DDR for the SH-2 and the engine; 240 lines shown twice;
+`sw/greek_scene.c`, which plays the fight of `sw/art/greek_scene.py` from DDR. It is a recording: the SH-2
+looks up each image and builds each list, but the fight's rules ran on a PC.
+
+**Checked** (2026-12-30, Questa 2021.1 and Verilator 5.052, 0 failures). `greek_scene_tb`: 2,769,135 checks,
+every pixel of six pictures in three places of the scene: an explosion, the busiest line, and the end where it starts again.
+`greek_ddr_tb`: 285,000 checks with random traffic from both sides; it finds each of three faults planted in
+`greek_ddr`. The DDR model answers after 25 clocks and up to 48 more.
+
+**Timing.** The ZedBoard's image meets 100 MHz by 0.493 ns.
+
+**Not checked.** The other 2,039 pictures in the RTL. On the board, whether LD1 (a dot too late) stayed off. Programs and lists from DDR.
+
 ## Decided
 
 | What | Decision |
@@ -53,4 +68,4 @@ demo's picture on a VGA monitor, with LD1 (a dot too late) and LD2 (a bus cycle 
 | Sound | Nothing chosen |
 | Byte order of textures | Words, as Gate 1 has it, or bytes: [Byte order](GREEK_HARDWARE.md#byte-order) |
 | Where games come from | SD card is likely, as in the other consoles |
-| Theme and games | Nothing chosen. The demo's boxes are test pictures only |
+| Theme and games | A top-down shooter after the end of the world; its art is a draft |

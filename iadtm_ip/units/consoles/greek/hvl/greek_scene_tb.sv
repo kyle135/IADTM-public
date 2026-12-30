@@ -1,0 +1,137 @@
+//---------------------------------------------------------------------------------------
+//  Copyright (c) 2026 It's All Digital to Me
+//  SPDX-License-Identifier: CERN-OHL-P-2.0
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf
+//  File:        greek_scene_tb.sv
+//  Module:      greek_scene_tb
+//  Description:
+//      Greek runs sw/greek_scene.c with the recorded scene in a DDR model (build/scene/scene.bin). It
+//      begins at three places of the scene, one after the other, and every pixel of two pictures
+//      each is held against sw/art/greek_scene_image.py's own calculation: an explosion, the
+//      busiest line, and the end, where it starts again. Also: no dot too late, no bus cycle to
+//      nowhere, nothing that the AXI port doesn't allow.
+//
+//      +FIRST=<picture> does one of the places only; +PICTURE=<name> writes <name><n>.ppm.
+//
+//  Date:        2026-12-30
+//---------------------------------------------------------------------------------------
+`timescale 1ns/1ps
+`default_nettype none
+module greek_scene_tb;
+    localparam int PLACES = 3, PICTURES = 2;
+    int           places [PLACES] = '{216, 1186, 2044};
+
+    logic         clk = 1'b0, rst_n = 1'b0;
+    wire          pix_ce, hs_n, vs_n, de, underflow, fault, retire;
+    wire  [23:0]  rgb;
+    wire  [31:0]  pc, araddr, awaddr;
+    wire          arid, arvalid, arready, rid, rlast, rvalid, rready, awvalid, awready, wvalid, wready, bvalid, bready;
+    wire  [3:0]   arlen;
+    wire  [63:0]  rdata, wdata;
+    wire  [7:0]   wstrb;
+    wire  [1:0]   rresp, bresp;
+    int           m_errors, m_reads, m_writes;
+    always #5 clk = !clk;
+
+    greek #( .HEX_FILE ( "sw/greek_scene.hex" ) ) u_dut (
+        .i_clk ( clk ), .i_rst_n ( rst_n ),
+        .o_pix_ce ( pix_ce ), .o_hs_n ( hs_n ), .o_vs_n ( vs_n ), .o_de ( de ), .o_rgb ( rgb ),
+        .o_araddr ( araddr ), .o_arid ( arid ), .o_arlen ( arlen ), .o_arvalid ( arvalid ), .i_arready ( arready ),
+        .i_rdata ( rdata ), .i_rid ( rid ), .i_rresp ( rresp ), .i_rlast ( rlast ), .i_rvalid ( rvalid ), .o_rready ( rready ),
+        .o_awaddr ( awaddr ), .o_awvalid ( awvalid ), .i_awready ( awready ), .o_wdata ( wdata ), .o_wstrb ( wstrb ),
+        .o_wvalid ( wvalid ), .i_wready ( wready ), .i_bresp ( bresp ), .i_bvalid ( bvalid ), .o_bready ( bready ),
+        .o_underflow ( underflow ), .o_fault ( fault ), .o_pc ( pc ), .o_retire ( retire ));
+    greek_ddr_model u_ddr (
+        .i_clk ( clk ), .i_araddr ( araddr ), .i_arid ( arid ), .i_arlen ( arlen ), .i_arvalid ( arvalid ), .o_arready ( arready ),
+        .o_rdata ( rdata ), .o_rid ( rid ), .o_rresp ( rresp ), .o_rlast ( rlast ), .o_rvalid ( rvalid ), .i_rready ( rready ),
+        .i_awaddr ( awaddr ), .i_awvalid ( awvalid ), .o_awready ( awready ), .i_wdata ( wdata ), .i_wstrb ( wstrb ),
+        .i_wvalid ( wvalid ), .o_wready ( wready ), .o_bresp ( bresp ), .o_bvalid ( bvalid ), .i_bready ( bready ),
+        .o_errors ( m_errors ), .o_reads ( m_reads ), .o_writes ( m_writes ));
+
+    int checks, failed;
+    function automatic void check(input logic [31:0] got, input logic [31:0] want, input string what);
+        checks++;
+        if (got !== want) begin
+            failed++;
+            if (failed <= 20) $display("[FAIL] %s: got %08x, want %08x", what, got, want);
+        end
+    endfunction
+
+    //-----------------------------------------------------------------------------------
+    // The display. Picture 0 is the one before the program's first
+    //-----------------------------------------------------------------------------------
+    logic [7:0] want [0:PICTURES*320*240*3-1];
+    int         picture, x, y, at, ppm, first;
+    bit         de_before;
+    string      name = "";
+
+    always @(posedge clk) if (!rst_n) begin
+        picture = 0; x = 0; y = 0; de_before = 1'b0;
+    end
+    else if (pix_ce && picture <= PICTURES) begin : DISPLAY
+        if (de) begin
+            if (picture > 0) begin
+                at = 3 * ((picture - 1) * 320 * 240 + (y / 2) * 320 + x / 2);
+                check({8'd0, rgb}, {8'd0, want[at], want[at + 1], want[at + 2]},
+                      $sformatf("picture %0d, dot (%0d, %0d)", first + picture - 1, x, y));
+                if (name != "") $fwrite(ppm, "%0d %0d %0d\n", rgb[23:16], rgb[15:8], rgb[7:0]);
+            end
+            else check({8'd0, rgb}, 0, "black before the first picture");
+            x++;
+        end
+        else if (de_before) begin
+            check(x, 640, "dots a line");
+            x = 0;
+            y++;
+            if (y == 480) begin
+                y = 0;
+                if (name != "") begin
+                    if (picture > 0) $fclose(ppm);
+                    ppm = $fopen($sformatf("%s%0d.ppm", name, first + picture), "w");
+                    $fwrite(ppm, "P3\n640 480\n255\n");
+                end
+                picture++;
+            end
+        end
+        de_before = de;
+    end : DISPLAY
+
+    task automatic run(input int n);
+        int f, got;
+        first = n;
+        rst_n <= 1'b0;
+        repeat (100) @(posedge clk);                            // The DDR's last answers come in
+        f = $fopen("build/scene/scene.bin", "rb");
+        if (f == 0) begin $display("SIMULATION FAIL: no build/scene/scene.bin (make scene)"); $finish; end
+        got = $fread(u_ddr.mem, f); $fclose(f);
+        for (int i = 0; i < 4; i++) u_ddr.mem[8 + i] = 8'(n >> 8 * i);
+        f = $fopen($sformatf("build/scene/want_%0d.rgb", n), "rb");
+        if (f == 0) begin $display("SIMULATION FAIL: no build/scene/want_%0d.rgb", n); $finish; end
+        got = $fread(want, f); $fclose(f);
+        check(got, PICTURES * 320 * 240 * 3, "bytes to compare with");
+        rst_n <= 1'b1;
+        @(posedge clk);
+        fork
+            wait (picture > PICTURES);
+            repeat (6_000_000) @(posedge clk);
+        join_any
+        disable fork;
+        check(32'(picture > PICTURES), 1, "the pictures came");
+        check(32'(underflow), 0, "no dot too late");
+        check(32'(fault), 0, "no bus cycle to nowhere");
+        check(m_errors, 0, "what the AXI port doesn't allow");
+        $display("from picture %0d: %0d checks so far, %0d failed; %0d DDR reads", n, checks, failed, m_reads);
+    endtask
+
+    initial begin : TEST
+        int one;
+        if (!$value$plusargs("PICTURE=%s", name)) name = "";
+        if ($value$plusargs("FIRST=%d", one)) run(one);
+        else foreach (places[i]) run(places[i]);
+        if (failed == 0) $display("PASS: %0d checks", checks);
+        else             $display("SIMULATION FAIL: %0d of %0d checks, PC %08x", failed, checks, pc);
+        $finish;
+    end : TEST
+endmodule : greek_scene_tb
+`default_nettype wire

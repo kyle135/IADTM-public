@@ -6,8 +6,8 @@
 //  File:        greek.sv
 //  Module:      greek
 //  Description:
-//      Greek, a console of our own: an SH-2, the sprite engine, work RAM and a 640 x 480 picture.
-//      doc/GREEK_GATES.md says what is built and what isn't; this is Gate 1, all of it on chip.
+//      Greek, a console of our own: an SH-2, the sprite engine, work RAM, a way to DDR
+//      and a 640 x 480 picture. doc/GREEK_GATES.md says what is built and what isn't.
 //
 //      One clock of 100 MHz. The SH-2 moves in one of every CPU_DIV, so it runs at 33.3 MHz: with
 //      its cache it needs about 27 ns a clock in the ZedBoard's part. greek_bus has the address map. The sprite engine's interrupt comes at level 8, vector 68.
@@ -20,7 +20,8 @@ module greek
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
     parameter              HEX_FILE = "greek_demo.hex", // The program (greek_bus)
-    parameter int          CPU_DIV  = 3         // Clocks for one of the SH-2's, 2 to 8
+    parameter int          CPU_DIV  = 3,        // Clocks for one of the SH-2's, 2 to 8
+    parameter logic [31:0] DDR_BASE = 32'h1000_0000 // Where Greek's 32 MB are on the DDR port
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -35,10 +36,34 @@ module greek
     output logic           o_de,                // The pixel is in the picture
     output logic [23:0]    o_rgb,               // {R, G, B}
     //------------------------------------------//---------------------------------------
+    // DDR, AXI3, 64 bits, INCR (greek_ddr)     // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic [31:0]    o_araddr,
+    output logic           o_arid,
+    output logic [3:0]     o_arlen,
+    output logic           o_arvalid,
+    input  wire            i_arready,
+    input  wire  [63:0]    i_rdata,
+    input  wire            i_rid,
+    input  wire  [1:0]     i_rresp,
+    input  wire            i_rlast,
+    input  wire            i_rvalid,
+    output logic           o_rready,
+    output logic [31:0]    o_awaddr,            // One beat a burst, WLAST always 1
+    output logic           o_awvalid,
+    input  wire            i_awready,
+    output logic [63:0]    o_wdata,
+    output logic [7:0]     o_wstrb,
+    output logic           o_wvalid,
+    input  wire            i_wready,
+    input  wire  [1:0]     i_bresp,
+    input  wire            i_bvalid,
+    output logic           o_bready,
+    //------------------------------------------//---------------------------------------
     // Monitor                                  // Descriptions
     //------------------------------------------//---------------------------------------
     output logic           o_underflow,         // Stays 1: a dot came too late
-    output logic           o_fault,             // Stays 1: a bus cycle to where nothing is
+    output logic           o_fault,             // Stays 1: a bus cycle to where nothing is, or a DDR error
     output logic [31:0]    o_pc,                // The SH-2's last instruction
     output logic           o_retire             // One clock an instruction
 );
@@ -62,6 +87,12 @@ module greek
     wire             w_psel, w_penable, w_pready, w_pslverr;
     wire  [31:0]     w_prdata;
     wire             w_irq;
+    logic            r_double;                  // The engine's CTRL bit 1, as written
+    wire             w_ddr_ena, w_ddr_done, w_ddr_error, w_bus_fault;
+    wire  [31:0]     w_ddr_rdat;
+    wire             w_ram_arvalid, w_ram_arready, w_ram_rlast, w_ram_rvalid, w_ram_rready;
+    wire  [63:0]     w_ram_rdata;
+    wire  [1:0]      w_ram_rresp;
     wire  [31:0]     w_araddr;
     wire  [3:0]      w_arlen;
     wire  [2:0]      w_arsize;
@@ -95,6 +126,15 @@ module greek
         end
     end : ENABLE
 
+    // The engine doesn't say whether it shows lines twice, so the write to its CTRL (0x20) is read here too
+    always_ff @(posedge i_clk) begin : DOUBLE
+        if (!i_rst_n) r_double <= 1'b0;
+        else if (w_psel && w_penable && w_pready && w_cyc_we && (w_cyc_adr[11:2] == 10'h008) && w_cyc_be[0])
+            r_double <= w_cyc_wdat[1];
+    end : DOUBLE
+
+    assign o_fault = w_bus_fault || w_ddr_error;
+
     //-----------------------------------------------------------------------------------
     // Module instances
     //-----------------------------------------------------------------------------------
@@ -118,17 +158,34 @@ module greek
         .o_adr        ( w_cyc_adr   ), .o_we         ( w_cyc_we    ), .o_be         ( w_cyc_be   ),
         .o_wdat       ( w_cyc_wdat  ),
         .o_ram_ena    ( w_ram_ena   ), .i_ram_rdat   ( w_ram_rdat  ),
+        .o_ddr_ena    ( w_ddr_ena   ), .i_ddr_done   ( w_ddr_done  ), .i_ddr_rdat   ( w_ddr_rdat ),
         .o_psel       ( w_psel      ), .o_penable    ( w_penable   ), .i_pready     ( w_pready   ),
         .i_prdata     ( w_prdata    ), .i_pslverr    ( w_pslverr   ),
-        .o_fault      ( o_fault     ));
+        .o_fault      ( w_bus_fault ));
+
+    greek_ddr #( .DDR_BASE ( DDR_BASE ) ) u_ddr (
+        .i_clk         ( i_clk         ), .i_rst_n       ( i_rst_n       ),
+        .i_ena         ( w_ddr_ena     ), .i_we          ( w_cyc_we      ), .i_adr         ( w_cyc_adr[24:2] ),
+        .i_be          ( w_cyc_be      ), .i_wdat        ( w_cyc_wdat    ),
+        .o_done        ( w_ddr_done    ), .o_rdat        ( w_ddr_rdat    ), .o_error       ( w_ddr_error   ),
+        .i_se_araddr   ( w_araddr      ), .i_se_arlen    ( w_arlen       ), .i_se_arvalid  ( w_arvalid     ),
+        .o_se_arready  ( w_arready     ), .o_se_rdata    ( w_rdata       ), .o_se_rresp    ( w_rresp       ),
+        .o_se_rlast    ( w_rlast       ), .o_se_rvalid   ( w_rvalid      ), .i_se_rready   ( w_rready      ),
+        .o_ram_arvalid ( w_ram_arvalid ), .i_ram_arready ( w_ram_arready ), .i_ram_rdata   ( w_ram_rdata   ),
+        .i_ram_rresp   ( w_ram_rresp   ), .i_ram_rlast   ( w_ram_rlast   ), .i_ram_rvalid  ( w_ram_rvalid  ),
+        .o_ram_rready  ( w_ram_rready  ),
+        .o_araddr, .o_arid, .o_arlen, .o_arvalid, .i_arready,
+        .i_rdata, .i_rid, .i_rresp, .i_rlast, .i_rvalid, .o_rready,
+        .o_awaddr, .o_awvalid, .i_awready, .o_wdata, .o_wstrb, .o_wvalid, .i_wready,
+        .i_bresp, .i_bvalid, .o_bready );
 
     greek_ram u_ram (
         .i_clk        ( i_clk       ), .i_rst_n      ( i_rst_n     ),
         .i_ena        ( w_ram_ena   ), .i_we         ( w_cyc_we    ), .i_adr        ( w_cyc_adr[16:2] ),
         .i_be         ( w_cyc_be    ), .i_wdat       ( w_cyc_wdat  ), .o_rdat       ( w_ram_rdat ),
-        .i_araddr     ( w_araddr    ), .i_arlen      ( w_arlen     ), .i_arvalid    ( w_arvalid  ),
-        .o_arready    ( w_arready   ), .o_rdata      ( w_rdata     ), .o_rresp      ( w_rresp    ),
-        .o_rlast      ( w_rlast     ), .o_rvalid     ( w_rvalid    ), .i_rready     ( w_rready   ));
+        .i_araddr     ( w_araddr    ), .i_arlen      ( w_arlen     ), .i_arvalid    ( w_ram_arvalid ),
+        .o_arready    ( w_ram_arready ), .o_rdata    ( w_ram_rdata ), .o_rresp      ( w_ram_rresp ),
+        .o_rlast      ( w_ram_rlast ), .o_rvalid     ( w_ram_rvalid ), .i_rready    ( w_ram_rready ));
 
     sprite_engine u_sprites (
         .i_clk        ( i_clk       ), .i_rst_n      ( i_rst_n     ),
@@ -147,6 +204,7 @@ module greek
         .o_pix_rgb    ( w_dot_rgb   ), .o_pix_last   ( w_dot_last  ));
 
     greek_video u_video (
+        .i_double     ( r_double    ),
         .i_clk        ( i_clk       ), .i_rst_n      ( i_rst_n     ),
         .o_frame_go   ( w_frame_go  ), .o_line_go    ( w_line_go   ), .o_line       ( w_line     ),
         .i_pix_valid  ( w_dot_valid ), .o_pix_ready  ( w_dot_ready ), .i_pix_rgb    ( w_dot_rgb  ),

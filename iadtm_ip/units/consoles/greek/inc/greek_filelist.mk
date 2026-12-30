@@ -14,5 +14,6 @@ include $(abspath $(GREEK_DIRECTORY)/../../graphics/sprite_engine/inc/sprite_eng
 ALL_VERILOG_HDL_FILES += $(addprefix $(GREEK_DIRECTORY)/hdl/, \
 	greek_bus.sv \
 	greek_ram.sv \
+	greek_ddr.sv \
 	greek_video.sv \
 	greek.sv)

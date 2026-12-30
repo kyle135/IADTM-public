@@ -25,12 +25,17 @@ module greek_tb;
     wire          pix_ce, hs_n, vs_n, de, underflow, fault, retire;
     wire  [23:0]  rgb;
     wire  [31:0]  pc;
+    wire          ddr_ar, ddr_aw;
 
     always #5 clk = !clk;
 
     greek #( .HEX_FILE ( "sw/greek_demo.hex" ) ) u_dut (
         .i_clk       ( clk       ), .i_rst_n ( rst_n ),
         .o_pix_ce    ( pix_ce    ), .o_hs_n  ( hs_n  ), .o_vs_n ( vs_n ), .o_de ( de ), .o_rgb ( rgb ),
+        .o_araddr ( ), .o_arid ( ), .o_arlen ( ), .o_arvalid ( ddr_ar ), .i_arready ( 1'b0 ), .i_rdata ( 64'd0 ),    // No DDR
+        .i_rid ( 1'b0 ), .i_rresp ( 2'b00 ), .i_rlast ( 1'b0 ), .i_rvalid ( 1'b0 ), .o_rready ( ), .o_awaddr ( ),
+        .o_awvalid ( ddr_aw ), .i_awready ( 1'b0 ), .o_wdata ( ), .o_wstrb ( ), .o_wvalid ( ), .i_wready ( 1'b0 ),
+        .i_bresp ( 2'b00 ), .i_bvalid ( 1'b0 ), .o_bready ( ),
         .o_underflow ( underflow ), .o_fault ( fault ), .o_pc   ( pc   ), .o_retire ( retire ));
 
     //-----------------------------------------------------------------------------------
@@ -140,6 +145,7 @@ module greek_tb;
         check(32'(done), 1, "the pictures came");
         check(32'(underflow), 0, "no dot too late");
         check(32'(fault), 0, "no bus cycle to nowhere");
+        check({30'd0, ddr_ar, ddr_aw}, 0, "nothing asked of the DDR");
         if (failed == 0) $display("PASS: %0d checks, %0d pictures", checks, picture);
         else             $display("SIMULATION FAIL: %0d of %0d checks, PC %08x", failed, checks, pc);
         $finish;

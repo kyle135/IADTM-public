@@ -10,13 +10,14 @@
 //
 //        H'0000000-0003FFF  boot ROM, 16 KB: the program, from HEX_FILE
 //        H'2000000-2000FFF  the sprite engine's registers (APB), 32 bits at a time or less
+//        H'4000000-5FFFFFF  DDR, 32 MB (greek_ddr)
 //        H'6000000-601FFFF  work RAM (greek_ram)
 //        elsewhere          nothing: reads 0, ignores writes, and sets o_fault
 //
 //      Registers stand on both sides of the SH-2, and they change only with i_ce: its cycle is
 //      taken into r_*, and o_ready and o_rdat bring the answer. So every path from and to the
 //      SH-2 has a whole SH-2 clock, and no other path is longer than one of i_clk. A word takes
-//      three SH-2 clocks, from memory and from the registers.
+//      three SH-2 clocks, from memory and from the registers, but from the DDR about ten.
 //
 //  Date:        2026-12-30
 //---------------------------------------------------------------------------------------
@@ -56,6 +57,12 @@ module greek_bus
     output logic           o_ram_ena,           // Read or write in this clock
     input  wire  [31:0]    i_ram_rdat,          // From the next clock on
     //------------------------------------------//---------------------------------------
+    // DDR                                      // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic           o_ddr_ena,           // Pulse: read or write
+    input  wire            i_ddr_done,          // Pulse: it is done
+    input  wire  [31:0]    i_ddr_rdat,          // with i_ddr_done
+    //------------------------------------------//---------------------------------------
     // Sprite engine, APB                       // Descriptions
     //------------------------------------------//---------------------------------------
     output logic           o_psel,
@@ -71,18 +78,18 @@ module greek_bus
     //-----------------------------------------------------------------------------------
     // Types and local nets
     //-----------------------------------------------------------------------------------
-    typedef enum logic [1:0] { R_ROM, R_REGS, R_RAM, R_NONE } region_t;
+    typedef enum logic [2:0] { R_ROM, R_REGS, R_RAM, R_DDR, R_NONE } region_t;
 
     region_t         c_region;                  // Of the cycle that is on
     logic [31:0]     c_rdat;
     logic            r_on;                      // A cycle is on
     logic            r_begun;                   // and this isn't its first clock
-    logic            r_reg_done;                // The registers have answered
+    logic            r_reg_done;                // The registers or the DDR have answered
     logic [31:0]     r_reg_dat;
     logic [31:0]     r_rom_dat;
     logic [31:0]     m_rom [0:4095];
     wire             w_go   = r_on && !r_begun;
-    wire             w_done = (c_region == R_REGS) ? r_reg_done : r_begun;
+    wire             w_done = ((c_region == R_REGS) || (c_region == R_DDR)) ? r_reg_done : r_begun;
     wire             w_unused = &{1'b0, o_adr[1:0]};
 
     initial $readmemh(HEX_FILE, m_rom);
@@ -94,19 +101,22 @@ module greek_bus
         if      (o_adr[26:14] == 13'h0000) c_region = R_ROM;
         else if (o_adr[26:12] == 15'h2000) c_region = R_REGS;
         else if (o_adr[26:17] == 10'h300)  c_region = R_RAM;
+        else if (o_adr[26:25] == 2'b10)    c_region = R_DDR;
         else                               c_region = R_NONE;
     end : DECODE
 
     always_comb begin : READ
         case (c_region)
             R_ROM:   c_rdat = r_rom_dat;
-            R_REGS:  c_rdat = r_reg_dat;
+            R_REGS,
+            R_DDR:   c_rdat = r_reg_dat;
             R_RAM:   c_rdat = i_ram_rdat;
             default: c_rdat = 32'd0;
         endcase
     end : READ
 
     assign o_ram_ena = w_go && (c_region == R_RAM);
+    assign o_ddr_ena = w_go && (c_region == R_DDR);
     assign o_psel    = r_on && (c_region == R_REGS) && !r_reg_done;
     assign o_penable = o_psel && r_begun;
 
@@ -140,12 +150,13 @@ module greek_bus
         else begin
             r_begun <= r_on;
             if (!r_on)                      r_reg_done <= 1'b0;
-            else if (o_penable && i_pready) r_reg_done <= 1'b1;
+            else if ((o_penable && i_pready) || i_ddr_done) r_reg_done <= 1'b1;
             if (w_go && ((c_region == R_NONE) || (o_we && (c_region == R_ROM)))) o_fault <= 1'b1;
             if (o_penable && i_pready && i_pslverr) o_fault <= 1'b1;
         end
         if (w_go) r_rom_dat <= m_rom[o_adr[13:2]];
-        if (o_penable && i_pready) r_reg_dat <= i_prdata;
+        if (i_ddr_done)                 r_reg_dat <= i_ddr_rdat;
+        else if (o_penable && i_pready) r_reg_dat <= i_prdata;
     end : CYCLE
 
 endmodule : greek_bus

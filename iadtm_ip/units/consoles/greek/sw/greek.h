@@ -15,12 +15,15 @@ typedef unsigned int u32;
 #define SE_BACKDROP     SE(0x2C)
 #define SE_PAL_ADR      SE(0x6C)
 #define SE_PAL_DAT      SE(0x70)
+#define SE_CTRL_ON      1u
+#define SE_CTRL_DOUBLE  2u                  /* Shows each line twice, for 240 lines */
 #define SE_IRQ_LIST     1u                  /* The list has been loaded: its memory is free */
 
 /* CTRL of a sprite */
 #define SPR_END         2u
 #define SPR_AFFINE      (1u << 7)
 #define SPR_IDX8        (1u << 8)
+#define SPR_ADD         (1u << 14)          /* Light: added to what is beneath */
 #define SPR_ARGB8888    (3u << 8)
 #define SPR_SOLID       (4u << 8)
 

@@ -1,12 +1,14 @@
 # Author: Kyle D. Gilsdorf
 #----------------------------------------------------------------------------------------
-# Greek on the ZedBoard (Zynq-7000 XC7Z020, PL only), Vivado non-project flow.
+# Greek on the ZedBoard (Zynq-7000 XC7Z020; the PS only for its DDR), Vivado non-project flow.
 #
 #   make bit        synthesis, place and route, bitstream
-#   make program    load it over the J17 ("PROG") USB-JTAG port
-#   make sim        Verilator: the board's top for two pictures
+#   make program    ps7_init (the DDR), the scene into the DDR, the bitstream, over the J17
+#                   ("PROG") USB-JTAG port (xsdb)
+#   make sim        Verilator: the board's top for two pictures of the demo, which needs no DDR
 #
-# The console is iadtm_ip/units/consoles/greek, and its sw/greek_demo.hex the program.
+# The console is iadtm_ip/units/consoles/greek. PROGRAM=scene (as it is) plays the recorded fight
+# from DDR; PROGRAM=demo is the first demo, all on chip.
 # Nothing in build/ is committed.
 #----------------------------------------------------------------------------------------
 SHELL      := /bin/bash
@@ -25,17 +27,22 @@ TOP        := greek_zedboard_top
 XDC        := $(BOARD_ROOT)/syn/greek_zedboard.xdc
 HW_SERVER  ?= localhost:3121
 CORE       := $(IP_ROOT)/units/consoles/greek
-HEX        := $(CORE)/sw/greek_demo.hex
+PROGRAM    ?= scene
+HEX        := $(CORE)/sw/greek_$(PROGRAM).hex
+SCENE      := $(CORE)/build/scene/scene.bin
+ZED_ROOT   := $(abspath $(BOARD_ROOT)/..)
+XSDB       ?= $(XILINX_VIVADO_HOME)/bin/xsdb
+PS7_INIT   ?= $(XILINX_VIVADO_HOME)/data/embeddedsw/sample_sdt/zed/sdt/ps7_init.tcl
 RUN_DIR    := $(BUILD_DIR)/$(TOP)
 BIT        := $(RUN_DIR)/$(TOP).bit
 
 include $(CORE)/inc/greek_filelist.mk
-SOURCES    := $(sort $(ALL_VERILOG_HDL_FILES)) $(BOARD_ROOT)/hdl/$(TOP).sv
+SOURCES    := $(sort $(ALL_VERILOG_HDL_FILES)) $(ZED_ROOT)/hdl/zedboard_ps7_hp0.sv $(BOARD_ROOT)/hdl/$(TOP).sv
 INCLUDES   := $(BUILD_DIR) $(sort $(ALL_VERILOG_INCLUDE))
 
-.PHONY: bit program sim clean
+.PHONY: bit program sim clean FORCE
 
-$(BUILD_DIR)/greek_zedboard_hex.svh: $(HEX)
+$(BUILD_DIR)/greek_zedboard_hex.svh: $(HEX) FORCE
 	mkdir -p $(RUN_DIR)
 	echo '`define GREEK_ZED_HEX "$(HEX)"' > $@
 
@@ -46,14 +53,17 @@ bit: $(BUILD_DIR)/greek_zedboard_hex.svh
 		-source $(IP_ROOT)/tools/run_xilinx_impl.tcl \
 		-tclargs $(TOP) $(PART) $(BUILD_DIR)/sources.f $(BUILD_DIR)/includes.f $(XDC) XILINX_VIVADO
 
-program:
-	cd $(RUN_DIR) && $(VIVADO) -source $(IP_ROOT)/tools/run_xilinx_program.tcl \
-		-tclargs $(BIT) $(PART) $(HW_SERVER)
+$(SCENE):
+	$(MAKE) --no-print-directory -C $(CORE) scene
 
-sim: $(BUILD_DIR)/greek_zedboard_hex.svh
+program: $(SCENE)
+	$(XSDB) $(ZED_ROOT)/tcl/ps7_program.tcl $(BIT) $(PS7_INIT) $(HW_SERVER) $(SCENE)@0x10000000
+
+sim:
 	mkdir -p $(BUILD_DIR)/sim
+	echo '`define GREEK_ZED_HEX "$(CORE)/sw/greek_demo.hex"' > $(BUILD_DIR)/sim/greek_zedboard_hex.svh
 	$(VERILATOR) -sv --timing --binary -O3 -j 4 -Wno-fatal -Wno-lint -Wno-style \
-		--top-module greek_zedboard_tb $(addprefix -I,$(INCLUDES)) --Mdir $(BUILD_DIR)/sim/obj_dir \
+		--top-module greek_zedboard_tb -I$(BUILD_DIR)/sim $(addprefix -I,$(INCLUDES)) --Mdir $(BUILD_DIR)/sim/obj_dir \
 		$(SOURCES) $(BOARD_ROOT)/hvl/greek_zedboard_tb.sv > $(BUILD_DIR)/sim/build.log 2>&1 \
 		|| { grep -m10 -E '%Error' $(BUILD_DIR)/sim/build.log; exit 1; }
 	cd $(BUILD_DIR)/sim && ./obj_dir/Vgreek_zedboard_tb | tee sim.log && grep -q '^PASS' sim.log

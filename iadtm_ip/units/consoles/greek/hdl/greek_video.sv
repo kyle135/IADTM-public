@@ -16,6 +16,9 @@
 //
 //      After reset the raster stands at the end of a picture.
 //
+//      With i_double the engine makes 240 lines and sends the dots of each twice, so a line of its
+//      own begins every second line of the display.
+//
 //  Date:        2026-12-30
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -28,6 +31,7 @@ module greek_video
     //------------------------------------------//---------------------------------------
     // Sprite engine                            // Descriptions
     //------------------------------------------//---------------------------------------
+    input  wire            i_double,            // Each of 240 lines twice: its CTRL bit 1
     output logic           o_frame_go,          // Pulse: the picture has ended
     output logic           o_line_go,           // Pulse: line o_line begins
     output logic signed [10:0] o_line,          // From -2
@@ -62,6 +66,9 @@ module greek_video
     logic [1:0]  r_div;                         // Clocks of a pixel
     logic [9:0]  r_h;                           // Pixel of the line
     logic [9:0]  r_v;                           // Line of the frame
+    logic        r_double;                      // i_double, taken over with o_frame_go as the engine does
+    wire  signed [10:0] w_v = (r_v < V_END) ? signed'({1'b0, r_v}) : signed'({1'b0, r_v}) - 11'sd525;
+    wire         w_early  = (r_v >= V_TOTAL - (r_double ? 10'd4 : 10'd2));     // Two of the engine's lines
     wire         w_tick   = (r_div == 2'd3);    // A pixel ends
     wire         w_begin  = (r_h == 10'd0) && (r_div == 2'd0);
     wire         w_active = (r_h >= H_FIRST) && (r_h < H_END) && (r_v < V_END);
@@ -91,8 +98,10 @@ module greek_video
 
     always_ff @(posedge i_clk) begin : EVENTS
         o_frame_go <= i_rst_n && w_begin && (r_v == V_END);
-        o_line_go  <= i_rst_n && w_begin && ((r_v < V_END) || (r_v >= V_TOTAL - 10'd2));
-        o_line     <= (r_v < V_END) ? signed'({1'b0, r_v}) : signed'({1'b0, r_v}) - 11'sd525;
+        o_line_go  <= i_rst_n && w_begin && ((r_v < V_END) || w_early) && !(r_double && w_v[0]);
+        o_line     <= r_double ? (w_v >>> 1) : w_v;
+        if (!i_rst_n)        r_double <= 1'b0;
+        else if (o_frame_go) r_double <= i_double;
     end : EVENTS
 
     always_ff @(posedge i_clk) begin : PICTURE

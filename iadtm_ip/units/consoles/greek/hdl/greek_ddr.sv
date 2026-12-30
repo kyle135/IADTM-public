@@ -1,0 +1,196 @@
+//---------------------------------------------------------------------------------------
+//  Copyright (c) 2026 It's All Digital to Me
+//  SPDX-License-Identifier: CERN-OHL-P-2.0
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf
+//  File:        greek_ddr.sv
+//  Module:      greek_ddr
+//  Description:
+//      The way to the DDR, for the SH-2 and the sprite engine. Both see its 32 MB at H'4000000;
+//      on the AXI port they are at DDR_BASE.
+//
+//      The engine has one read port and no IDs, so its bursts have to come back in the order it
+//      asked. Those from H'4000000 to H'5FFFFFF go to the DDR, all others to greek_ram; one for the
+//      other side waits until all on their way are back. The engine reads its list, then its
+//      textures, so that is rare.
+//
+//      The SH-2 reads and writes one word at a time, a burst of one beat. Its reads have ID 1 and
+//      the engine's ID 0: the two may come back in any order. The engine's go first, but it has at
+//      most eight on their way, so the SH-2 gets its turn. A write is done when its answer is
+//      there, so what the SH-2 has written the engine reads.
+//
+//      The AXI port has registers both ways, but for o_rready and the ready signals that come in.
+//
+//  Date:        2026-12-30
+//---------------------------------------------------------------------------------------
+`default_nettype none
+module greek_ddr
+#(  //------------------------------------------//---------------------------------------
+    // Parameters                               // Descriptions
+    //------------------------------------------//---------------------------------------
+    parameter logic [31:0] DDR_BASE = 32'h1000_0000 // Where the 32 MB are on the AXI port
+)  (//------------------------------------------//---------------------------------------
+    // Clocks and resets                        // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire            i_clk,               // Clock
+    input  wire            i_rst_n,             // Active-low synchronous reset
+    //------------------------------------------//---------------------------------------
+    // SH-2                                     // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire            i_ena,               // Pulse: a word; the rest stays until o_done
+    input  wire            i_we,
+    input  wire  [24:2]    i_adr,
+    input  wire  [3:0]     i_be,                // Bit 3: bits 31:24
+    input  wire  [31:0]    i_wdat,
+    output logic           o_done,              // Pulse: it is done
+    output logic [31:0]    o_rdat,              // with o_done
+    output logic           o_error,             // Stays 1: the DDR answered with an error
+    //------------------------------------------//---------------------------------------
+    // Sprite engine, AXI read                  // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire  [31:0]    i_se_araddr,
+    input  wire  [3:0]     i_se_arlen,
+    input  wire            i_se_arvalid,
+    output logic           o_se_arready,
+    output logic [63:0]    o_se_rdata,
+    output logic [1:0]     o_se_rresp,
+    output logic           o_se_rlast,
+    output logic           o_se_rvalid,
+    input  wire            i_se_rready,
+    //------------------------------------------//---------------------------------------
+    // greek_ram, AXI read                      // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic           o_ram_arvalid,       // Its address and length are the engine's own
+    input  wire            i_ram_arready,
+    input  wire  [63:0]    i_ram_rdata,
+    input  wire  [1:0]     i_ram_rresp,
+    input  wire            i_ram_rlast,
+    input  wire            i_ram_rvalid,
+    output logic           o_ram_rready,
+    //------------------------------------------//---------------------------------------
+    // DDR, AXI3, 64 bits, INCR                 // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic [31:0]    o_araddr,
+    output logic           o_arid,              // 1: the SH-2's
+    output logic [3:0]     o_arlen,
+    output logic           o_arvalid,
+    input  wire            i_arready,
+    input  wire  [63:0]    i_rdata,
+    input  wire            i_rid,
+    input  wire  [1:0]     i_rresp,
+    input  wire            i_rlast,
+    input  wire            i_rvalid,
+    output logic           o_rready,
+    output logic [31:0]    o_awaddr,            // One beat a burst, WLAST always 1
+    output logic           o_awvalid,
+    input  wire            i_awready,
+    output logic [63:0]    o_wdata,
+    output logic [7:0]     o_wstrb,
+    output logic           o_wvalid,
+    input  wire            i_wready,
+    input  wire  [1:0]     i_bresp,
+    input  wire            i_bvalid,
+    output logic           o_bready
+);
+    //-----------------------------------------------------------------------------------
+    // Local nets
+    //-----------------------------------------------------------------------------------
+    logic            r_ddr;                     // The engine's bursts that are out went to the DDR
+    logic [3:0]      r_out;                     // How many
+    logic            r_ask;                     // A read of the SH-2 waits for the address channel
+    logic            r_vld;                     // A beat from the DDR is in the registers
+    logic            r_id, r_last;
+    logic [1:0]      r_resp;
+    logic [63:0]     r_dat;
+    wire             w_ddr   = (i_se_araddr[31:25] == 7'h02);
+    wire             w_free  = !o_arvalid || i_arready;
+    wire             w_turn  = !r_out[3] && ((r_out == 4'd0) || (r_ddr == w_ddr));
+    wire             w_took  = i_se_arvalid && o_se_arready;
+    wire             w_back  = o_se_rvalid && i_se_rready && o_se_rlast;
+    wire             w_taken = r_vld && (r_id || i_se_rready);
+    wire             w_unused = &{1'b0, i_se_araddr[2:0]};
+
+    //-----------------------------------------------------------------------------------
+    // Continuous assignments and combinational logic
+    //-----------------------------------------------------------------------------------
+    assign o_se_arready  = w_turn && (w_ddr ? w_free : i_ram_arready);
+    assign o_ram_arvalid = i_se_arvalid && w_turn && !w_ddr;
+    assign o_ram_rready  = i_se_rready;
+    assign o_se_rvalid   = r_ddr ? (r_vld && !r_id) : i_ram_rvalid;
+    assign o_se_rdata    = r_ddr ? r_dat  : i_ram_rdata;
+    assign o_se_rresp    = r_ddr ? r_resp : i_ram_rresp;
+    assign o_se_rlast    = r_ddr ? r_last : i_ram_rlast;
+    assign o_rready      = !r_vld || w_taken;
+    assign o_bready      = 1'b1;
+
+    //-----------------------------------------------------------------------------------
+    // Sequential logic
+    //-----------------------------------------------------------------------------------
+    always_ff @(posedge i_clk) begin : READ
+        if (!i_rst_n) begin
+            r_ddr     <= 1'b0;
+            r_out     <= 4'd0;
+            r_ask     <= 1'b0;
+            r_vld     <= 1'b0;
+            o_arvalid <= 1'b0;
+        end
+        else begin
+            if (w_took) r_ddr <= w_ddr;
+            r_out <= r_out + 4'(w_took) - 4'(w_back);
+            if (i_ena && !i_we) r_ask <= 1'b1;
+            else if (w_free && !(w_took && w_ddr)) r_ask <= 1'b0;
+            if (w_free) o_arvalid <= (w_took && w_ddr) || r_ask;
+            if (o_rready) r_vld <= i_rvalid;
+        end
+        if (w_free) begin
+            if (w_took && w_ddr) begin
+                o_araddr <= {DDR_BASE[31:25], i_se_araddr[24:3], 3'd0};
+                o_arlen  <= i_se_arlen;
+                o_arid   <= 1'b0;
+            end
+            else begin
+                o_araddr <= {DDR_BASE[31:25], i_adr[24:3], 3'd0};
+                o_arlen  <= 4'd0;
+                o_arid   <= 1'b1;
+            end
+        end
+        if (o_rready) begin
+            r_dat  <= i_rdata;
+            r_id   <= i_rid;
+            r_last <= i_rlast;
+            r_resp <= i_rresp;
+        end
+    end : READ
+
+    always_ff @(posedge i_clk) begin : WRITE
+        if (!i_rst_n) begin
+            o_awvalid <= 1'b0;
+            o_wvalid  <= 1'b0;
+        end
+        else begin
+            if (i_ena && i_we)  o_awvalid <= 1'b1;
+            else if (i_awready) o_awvalid <= 1'b0;
+            if (i_ena && i_we)  o_wvalid  <= 1'b1;
+            else if (i_wready)  o_wvalid  <= 1'b0;
+        end
+        if (i_ena) begin
+            o_awaddr <= {DDR_BASE[31:25], i_adr[24:3], 3'd0};
+            o_wdata  <= {2{i_wdat}};
+            o_wstrb  <= i_adr[2] ? {i_be, 4'd0} : {4'd0, i_be};
+        end
+    end : WRITE
+
+    always_ff @(posedge i_clk) begin : ANSWER
+        if (!i_rst_n) begin
+            o_done  <= 1'b0;
+            o_error <= 1'b0;
+        end
+        else begin
+            o_done <= (r_vld && r_id) || i_bvalid;
+            if ((r_vld && (r_resp != 2'b00)) || (i_bvalid && (i_bresp != 2'b00))) o_error <= 1'b1;
+        end
+        o_rdat <= i_adr[2] ? r_dat[63:32] : r_dat[31:0];
+    end : ANSWER
+
+endmodule : greek_ddr
+`default_nettype wire
