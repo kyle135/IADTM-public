@@ -29,7 +29,11 @@
 //      A sprite's ALPHA and ADD go along with its dots. One with ALPHA 0 is walked as well and its
 //      texture read, though nothing of it is seen: it takes its time on the line all the same.
 //
-//      Of step 7 MESH, the windows and COLL are still to come and not looked at.
+//      A dot that its sprite's window or MESH hides goes on like one outside the texture: it takes
+//      its clock but has no texel, so nothing is read for it. The windows are taken over when a
+//      line begins, and which of them the line goes through is worked out then.
+//
+//      Of step 7 COLL is still to come and not looked at.
 //
 //  Date:        2026-12-30
 //---------------------------------------------------------------------------------------
@@ -52,6 +56,7 @@ module sprite_engine_walk
     input  wire            i_go,                // With i_stop: walk a line's sprites
     input  wire  [9:0]     i_line,              // The line
     input  wire  [10:0]    i_width,             // Dots a line
+    input  wire  [159:0]   i_windows,           // With i_go: WIN0_MIN, WIN0_MAX and so on, {Y, X}
     input  wire            i_hold,              // No dots yet
     input  wire            i_ready,             // The dots move on
     output logic           o_left,              // There are dots still to come
@@ -135,6 +140,13 @@ module sprite_engine_walk
         logic [15:3] row;                       // Bytes from a row to the next
     } texture_t;
 
+    typedef struct packed {                     // What hides some of its dots
+        logic        mesh;                      // MESH: those with x + y odd
+        logic [1:0]  win;                       // WIN
+        logic        win_en;                    // WIN_EN: those outside the window,
+        logic        win_out;                   // WIN_OUT: or those inside
+    } hide_t;
+
     typedef struct packed {                     // A place in the texture, and the way through it
         logic [21:0]   a;                       // The steps to the right, signed
         logic [21:0]   c;
@@ -144,6 +156,7 @@ module sprite_engine_walk
 
     typedef struct packed {                     // A sprite's words, as they are read
         look_t       look;
+        hide_t       hide;
         texture_t    tex;
         step_t       at;                        // Of the line's first dot on the screen
         logic [21:0] b;                         // The steps down
@@ -156,6 +169,7 @@ module sprite_engine_walk
 
     typedef struct packed {                     // A sprite that is set up
         look_t       look;
+        hide_t       hide;
         texture_t    tex;
         step_t       at;
         logic [9:0]  x;                         // Its first column on the screen
@@ -168,6 +182,9 @@ module sprite_engine_walk
     // Registered signals (flip-flop outputs)
     logic               r_odd;                  // The line's lowest bit
     logic [9:0]         r_line;                 // The line
+    logic [3:0]         r_win_rows;             // The windows it goes through
+    logic [9:0]         r_win_first [0:3];      // Each one's first column
+    logic [9:0]         r_win_last [0:3];       // and its last
     logic               r_active;               // One is being walked
     logic [LW:0]        r_place;                // The sprite to read next
     logic [2:0]         r_turn;                 // Which of its beats, in the order of R_BOX to R_LAST
@@ -186,6 +203,7 @@ module sprite_engine_walk
     sprite_t            r_next;
     logic               r_walking;              // A sprite is being walked
     look_t              r_look;
+    hide_t              r_hide;
     texture_t           r_tex;
     logic [9:0]         r_x;                    // The dot's column on the screen
     step_t              r_at;                   // And its place in the texture
@@ -194,6 +212,7 @@ module sprite_engine_walk
     logic               r_dot1_last;
     logic [9:0]         r_dot1_at [0:3];        // Before WRAP, EDGE and the flips
     logic [3:0]         r_dot1_in;              // In the texture
+    logic               r_dot1_hidden;          // By the window or MESH
     logic [1:0]         r_dot1_near;            // Whether the nearest is the second, across and down
     logic [7:0]         r_dot1_fx;
     logic [7:0]         r_dot1_fy;
@@ -232,6 +251,8 @@ module sprite_engine_walk
     logic               c_take;                 // r_next goes to the walk
     logic               c_step;                 // The dot is given out
     sprite_t            c_next;                 // r_words set up
+    logic               c_in_window;            // The dot is in its sprite's window
+    logic               c_hidden;               // That or MESH hides it
     logic [UW-1:0]      c_product;              // r_product, as long as U and V
     logic [UW-17:0]     c_whole [0:1];          // U and V before the point
     logic [9:0]         c_size [0:1];           // The texture's sizes, less one
@@ -277,6 +298,7 @@ module sprite_engine_walk
 
     always_comb begin : SET_UP
         c_next.look  = r_words.look;
+        c_next.hide  = r_words.hide;
         c_next.tex   = r_words.tex;
         c_next.at    = r_words.at;
         if (r_words.tex.smooth) begin
@@ -287,6 +309,12 @@ module sprite_engine_walk
         c_next.right = {r_words.x[15], r_words.x} + 17'(r_words.box_w);
     end : SET_UP
     assign c_product   = UW'($signed(r_product));
+
+    // A window's border is inside (section 6). In one that ends before it starts there is nothing
+    assign c_in_window = r_win_rows[r_hide.win] && (r_x >= r_win_first[r_hide.win]) &&
+                         (r_x <= r_win_last[r_hide.win]);
+    assign c_hidden    = (r_hide.win_en && (c_in_window == r_hide.win_out)) ||
+                         (r_hide.mesh && (r_x[0] != r_odd));
 
     assign c_whole[0]  = r_at.u[UW-1:16];
     assign c_whole[1]  = r_at.v[UW-1:16];
@@ -310,7 +338,8 @@ module sprite_engine_walk
             c_apart[i] = r_dot1_tex.wrap && ({1'b0, c_masked[2*i+1]} != {1'b0, c_masked[2*i]} + 11'd1);
         c_near_in = r_dot1_in[{1'b0, r_dot1_near[0]}] && r_dot1_in[{1'b1, r_dot1_near[1]}];
         for (int i = 0; i < 4; i++)
-            c_has[i] = (r_dot1_tex.wrap || (r_dot1_tex.edge_ ? c_near_in : (r_dot1_in[i%2] && r_dot1_in[2+i/2]))) &&
+            c_has[i] = !r_dot1_hidden &&
+                       (r_dot1_tex.wrap || (r_dot1_tex.edge_ ? c_near_in : (r_dot1_in[i%2] && r_dot1_in[2+i/2]))) &&
                        ((i % 2 == 0) || (r_dot1_fx != 8'd0)) && ((i / 2 == 0) || (r_dot1_fy != 8'd0));
     end : COLUMNS_ROWS
 
@@ -414,6 +443,17 @@ module sprite_engine_walk
         end
     end : DOTS
 
+    // The windows as they are when the line begins; what software writes later is for the next one
+    always_ff @(posedge i_clk) begin : WINDOWS
+        if (i_stop) begin
+            for (int w = 0; w < 4; w++) begin
+                r_win_rows[w]  <= (i_line >= i_windows[40*w+10 +: 10]) && (i_line <= i_windows[40*w+30 +: 10]);
+                r_win_first[w] <= i_windows[40*w +: 10];
+                r_win_last[w]  <= i_windows[40*w+20 +: 10];
+            end
+        end
+    end : WINDOWS
+
     // Data beside the valid bits
     always_ff @(posedge i_clk) begin : SETUP_DATA
         r1_turn <= r_turn;
@@ -445,6 +485,10 @@ module sprite_engine_walk
                     r_words.tex.wrap     <= i_rd_dat[12];
                     r_words.tex.smooth   <= i_rd_dat[26];
                     r_words.tex.edge_    <= i_rd_dat[27];
+                    r_words.hide.mesh    <= i_rd_dat[15];
+                    r_words.hide.win     <= i_rd_dat[23:22];
+                    r_words.hide.win_en  <= i_rd_dat[24];
+                    r_words.hide.win_out <= i_rd_dat[25];
                     r_words.look.format  <= i_rd_dat[10:8];
                     r_words.look.key_off <= i_rd_dat[13];
                     r_words.look.pri     <= i_rd_dat[18:16];
@@ -481,6 +525,7 @@ module sprite_engine_walk
         if (c_set_up) r_next <= c_next;
         if (c_take) begin
             r_look <= r_next.look;
+            r_hide <= r_next.hide;
             r_tex  <= r_next.tex;
             r_at   <= r_next.at;
             r_x    <= r_next.x;
@@ -504,6 +549,7 @@ module sprite_engine_walk
                 r_dot1_in[2*i]   <= (c_whole[i] <= (UW-16)'(c_size[i]));
                 r_dot1_in[2*i+1] <= (c_whole[i] < (UW-16)'(c_size[i])) || (c_whole[i] == '1);
             end
+            r_dot1_hidden <= c_hidden;
             r_dot1_last   <= (r_x == r_last);
             r_dot1_near   <= {2{r_tex.smooth}} & {r_at.v[15], r_at.u[15]};
             r_dot1_fx     <= r_tex.smooth ? r_at.u[15:8] : 8'd0;

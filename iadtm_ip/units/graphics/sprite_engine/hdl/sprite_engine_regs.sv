@@ -14,9 +14,9 @@
 //      FRAME interrupt.
 //
 //      PAL_ADR counts on by itself, so the bank only decodes it; it is kept here. COLLISION
-//      reads 0 and the windows do nothing until the build step that has them.
+//      reads 0 until the build step that has it.
 //
-//  Date:        2026-12-29
+//  Date:        2026-12-30
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module sprite_engine_regs
@@ -65,6 +65,7 @@ module sprite_engine_regs
     output logic [10:0]    o_width,             // Dots a line in this frame, 1 to LINE_WIDTH
     output logic           o_double,            // CTRL bit 1 in this frame: each line twice
     output logic [23:0]    o_backdrop,          // BACKDROP as written, for the next line drawn
+    output logic [159:0]   o_windows,           // WINn_MIN and WINn_MAX as well, {Y, X}
     //------------------------------------------//---------------------------------------
     // Palette writes                           // Descriptions
     //------------------------------------------//---------------------------------------
@@ -182,7 +183,7 @@ module sprite_engine_regs
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
-    // The windows count from the build step that has them
+    // Each register has bits that software doesn't own, and most tell nobody that they were written
     assign w_unused    = &{1'b0, w_reg, w_wr, r_wdat[31:30]};
 
     assign o_enable    = w_reg[CTRL][0];
@@ -222,6 +223,10 @@ module sprite_engine_regs
     assign o_pal_adr   = r_pal_adr;
     assign o_pal_dat   = r_wdat[29:0];
     assign o_pal_strb  = r_strb;
+
+    always_comb begin : WINDOW_WORDS
+        for (int i = 0; i < 8; i++) o_windows[20*i +: 20] = {w_reg[WINDOWS + i][25:16], w_reg[WINDOWS + i][9:0]};
+    end : WINDOW_WORDS
 
     always_comb begin : HARDWARE_WORDS
         c_hw            = '0;

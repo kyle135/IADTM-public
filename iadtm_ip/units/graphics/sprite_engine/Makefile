@@ -26,8 +26,8 @@ C_FILES           := $(sort $(ALL_C_FILES))
 #   make pictures       draws every scene of hvl/scenes to build/<scene>.bmp
 #   make scene_check    each scene, drawn over DPI in Verilator and from its packed hex
 #                       files, has the CRC that the program printed
-#   make rtl_pictures   the RTL draws the scenes it can so far (RTL_SCENES) to
-#                       build/<scene>_rtl.bmp in Verilator, each dot held against the model's
+#   make rtl_pictures   the RTL draws every scene to build/<scene>_rtl.bmp in Verilator, each dot
+#                       held against the model's
 #   make budget_check   the RTL takes the clocks that sprite_engine_budget.py works out, in each
 #                       line of its turned and scaled scenes
 #----------------------------------------------------------------------------------------
@@ -35,12 +35,11 @@ MODEL_DIR   := $(SPRITE_ENGINE_HVL_DIRECTORY)/c_model
 MODEL       := build/sprite_engine_model
 MODEL_FILES := $(addprefix $(MODEL_DIR)/sprite_engine_,model.cpp scene.cpp cases.cpp main.cpp)
 SCENES      := $(sort $(basename $(notdir $(wildcard hvl/scenes/*.txt))))
-# Those with a mesh or a window have to wait for the rest of build step 7
-RTL_SCENES  := $(filter-out 3_see_through 6_cut,$(SCENES))
 $(MODEL): $(MODEL_FILES) $(wildcard $(MODEL_DIR)/*.h)
 	mkdir -p build
 	$(CXX) -std=c++14 -O2 -Wall -Wextra -pedantic -o $@ $(MODEL_FILES)
-build/art/.done: scripts/sprite_engine_art.py scripts/sprite_engine_reef.py scripts/sprite_engine_deep.py
+build/art/.done: scripts/sprite_engine_art.py scripts/sprite_engine_reef.py scripts/sprite_engine_deep.py \
+                 scripts/sprite_engine_cabin.py
 	python3 scripts/sprite_engine_art.py build/art
 	touch $@
 model: $(MODEL)
@@ -62,7 +61,7 @@ scene_check: $(MODEL) build/art/.done .verilator.compile.timestamp
 	done; \
 	echo "PASS: $(words $(SCENES)) scenes, the same over DPI and packed"
 rtl_pictures: .verilator.compile.timestamp
-	@mkdir -p build; for s in $(RTL_SCENES); do \
+	@mkdir -p build; for s in $(SCENES); do \
 		./obj_dir_sprite_engine_scene/Vsprite_engine_scene_tb +SCENE=hvl/scenes/$$s.txt \
 			+PICTURE=build/$${s}_rtl.bmp > build/$${s}_rtl.log; \
 		cat build/$${s}_rtl.log; grep -q '^PASS' build/$${s}_rtl.log || exit 1; \

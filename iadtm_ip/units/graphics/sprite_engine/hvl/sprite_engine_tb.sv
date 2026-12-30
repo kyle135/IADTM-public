@@ -15,7 +15,8 @@
 //      Two frames in three have only what is built so far, sprites with textures of every format
 //      or of one colour, half of them scaled, turned or slanted, half of them smooth, with soft
 //      edges or with EDGE, and some of them repeating; half of them have an ALPHA under 16, a
-//      third ADD, and so have texels and palette entries of their own. With them are sprites
+//      third ADD, and so have texels and palette entries of their own; a quarter has MESH and a
+//      quarter is cut off by a window, which software may move in the middle of the picture. With them are sprites
 //      with nothing but clear texels, and every dot has to be the model's. Textures are random
 //      bits; some change between frames, and some can't be read. The display takes dots at its own pace, and at
 //      times stops, so that a line is lost. Some lines are cut short: the next one is made to
@@ -31,7 +32,8 @@
 //      By hand: the clocks, searches and drawing cut short, loading stopped in each clock there
 //      is, every format turned by eight angles over each side of the screen, sharp, smooth and
 //      with EDGE, smooth sprites at full size against the same ones sharp, layers of every ALPHA
-//      with and without ADD on top of each other, texels that drive
+//      with and without ADD on top of each other, each window of every shape that matters, inside
+//      and outside, with and without MESH, and moved for each line, texels that drive
 //      each other out of the cache, steps and places at the ends of their range, and the
 //      upright scenes of sprite_engine_budget.py. +BUDGET=<file> runs that script's turned,
 //      scaled and smooth scenes in place of all this, and holds each line's clocks against the
@@ -70,6 +72,7 @@ module sprite_engine_tb
     localparam int unsigned SCREEN     = 'h28;
     localparam int unsigned BACKDROP   = 'h2C;
     localparam int unsigned LINE_IRQ   = 'h30;
+    localparam int unsigned WINDOWS    = 'h40;          // Two words each, up to 0x5F
     localparam int unsigned STAT_LIST  = 'h60;
     localparam int unsigned STAT_LINE  = 'h64;
     localparam int unsigned STAT_LOST  = 'h68;
@@ -174,6 +177,7 @@ module sprite_engine_tb
     int                 n_tex_reads, n_tex_bad, n_clocked, n_format [0:4], n_blocks;
     int                 n_smooth, n_smooth_lines, n_smooth_dots, n_split, n_edge, n_apart, n_equal;
     int                 n_see, n_add, n_layers;
+    int                 n_mesh, n_inside, n_outside, n_hidden, n_ruled;
     int                 n_affine, n_wrap, n_turned_lines, n_turned_dots, n_turned_tex;
 
     //-----------------------------------------------------------------------------------
@@ -446,6 +450,16 @@ module sprite_engine_tb
         place_of.v0   = longint'(signed'(sprite_engine_table(model, sprite, 13)));
     endfunction
 
+    // Whether MESH or its window hides a dot (section 6), with the windows that the model has in
+    // the clock in which the line begins
+    typedef int unsigned windows_t [0:7];
+    function automatic bit hidden(input int unsigned ctrl, input windows_t win, input int x, input int y);
+        automatic int unsigned low = win[2*ctrl[23:22]], high = win[2*ctrl[23:22]+1];
+        automatic bit in_ = x >= int'(low[9:0]) && x <= int'(high[9:0]) &&
+                            y >= int'(low[25:16]) && y <= int'(high[25:16]);
+        return (ctrl[15] && (x + y) % 2 != 0) || (ctrl[24] && in_ == ctrl[25]);
+    endfunction
+
     // The lines of the cache that a dot's texels are in, by which of the four kept lines each
     // goes to, or -1: section 10. gives: whether any of its texels is in the texture
     typedef longint four_t [0:3];
@@ -518,6 +532,7 @@ module sprite_engine_tb
     // clocks on, a dot is split into steps, one for each line that isn't among the four kept
     // ones, at least one; two clocks later each goes into the FIFO, eight reads ahead of what
     // leaves it at most. From there a step takes one clock and the gap between two sprites four.
+    // A dot that is hidden needs no line but takes its step all the same.
     // `tags` follows the cache's. After a line that was cut short they aren't known, nor is the
     // time of one that reads
     longint      tags [0:CACHE_LINES-1];
@@ -549,6 +564,8 @@ module sprite_engine_tb
         automatic int leave [] = new [DOT_FIFO];    // When the last so many steps left it
         automatic int kept  [READS];            // And those that had missed
         automatic four_t four = '{-1, -1, -1, -1};  // The lines kept beside the cache
+        automatic windows_t win;
+        foreach (win[i]) void'(sprite_engine_read(model, WINDOWS + 32'(4 * i), win[i]));
         foreach (stood_to[i]) stood_to[i] = -100;
         foreach (split_to[i]) split_to[i] = -100;
         for (int i = 0; i < n; i++) begin
@@ -567,7 +584,12 @@ module sprite_engine_tb
                 automatic four_t want;
                 automatic bit    gives;
                 automatic int    look, step, last_;
-                cache_lines(place, line, d, want, gives);
+                if (hidden(place.ctrl, win, (place.x > 0 ? place.x : 0) + d, line)) begin
+                    want  = '{-1, -1, -1, -1};
+                    gives = 1'b0;
+                    n_hidden++;
+                end
+                else cache_lines(place, line, d, want, gives);
                 n_turned_dots  += int'(place.ctrl[7]);
                 n_turned_tex   += int'(place.ctrl[7] && gives);
                 n_smooth_dots  += int'(place.ctrl[26]);
@@ -806,6 +828,20 @@ module sprite_engine_tb
         return one_in(4) ? between(1021, 1023) : between(0, sprite_engine_height(model));
     endfunction
 
+    // A clip window: most are somewhere on the screen, some of them one dot wide or high, some reach
+    // past its edges, some end before they start, and some are anything
+    task automatic window(input int n);
+        automatic int x0 = between(0, width - 1), y0 = between(0, height - 1);
+        automatic int x1 = one_in(8) ? x0 : between(x0, one_in(3) ? 1023 : width - 1);
+        automatic int y1 = one_in(8) ? y0 : between(y0, one_in(3) ? 1023 : height - 1);
+        if (one_in(4)) x0 = 0;
+        if (one_in(3)) y0 = 0;
+        if (one_in(12)) x1 = x0 - 1;
+        if (one_in(12)) y1 = y0 - 1;
+        write(WINDOWS + 32'(8 * n),     one_in(20) ? rnd() : {6'(rnd()), 10'(y0), 6'(rnd()), 10'(x0)});
+        write(WINDOWS + 32'(8 * n + 4), one_in(20) ? rnd() : {6'(rnd()), 10'(y1), 6'(rnd()), 10'(x1)});
+    endtask
+
     // Anything software might do. The model is done with a list, a search or a line at once,
     // so while one goes on the interrupts are left alone, and in the last line the counts
     task automatic traffic(input bit working);
@@ -815,12 +851,15 @@ module sprite_engine_tb
         strobes = one_in(3) ? between(0, 15) : 15;
         if (one_in(4)) adr = PAL_DAT;
         if (one_in(6)) adr = BACKDROP;
+        if (one_in(5)) adr = WINDOWS + 32'(4 * between(0, 7));
         if (one_in(2)) begin
             if (!(working && (adr & 'hFFC) == IRQ_STATUS) &&
                 !(stats_move && (adr & 'hFFC) inside {'h34, STAT_LIST, STAT_LINE, STAT_LOST})) read(adr);
         end
         else begin
             if ((adr & 'hFFC) == LINE_IRQ) data = likely_line();
+            if ((adr & 'hFE0) == WINDOWS && !one_in(6))
+                data = {6'(rnd()), 10'(between(0, height)), 6'(rnd()), 10'(between(0, width))};
             if ((adr & 'hFFC) == PAL_DAT) begin
                 // While it is on screen only a bank that isn't is written
                 if (drawable && in_lines) write(PAL_ADR, 32'(16 * spare + between(0, 15)));
@@ -1085,8 +1124,8 @@ module sprite_engine_tb
         if (drawable && one_in(4)) box[9:0] = 10'(between(0, LINE_WIDTH - 1));
         poke(adr + 12, box);
         if (drawable) begin
-            automatic bit clear_ = ctrl[23];    // control() says so
-            if (!clear_ && one_in(2)) poke(adr, ctrl | 32'h0080_0000);
+            automatic bit clear_ = ctrl[31];    // control() says so
+            if (!clear_ && one_in(2)) poke(adr, ctrl | 32'h8000_0000);
             if (clear_) begin
                 // Nothing but clear texels, whatever the animation; the rest is anything. The largest
                 // texture and the last of 16 pictures still end before lists may begin
@@ -1110,6 +1149,9 @@ module sprite_engine_tb
                 n_smooth += int'(!clear_ && ctrl[26]);
                 n_edge   += int'(!clear_ && ctrl[26] && ctrl[27]);
                 n_add    += int'(!clear_ && ctrl[14]);
+                n_mesh    += int'(!clear_ && ctrl[15]);
+                n_inside  += int'(!clear_ && ctrl[24] && !ctrl[25]);
+                n_outside += int'(!clear_ && ctrl[24] && ctrl[25]);
                 n_see    += int'(!clear_ && (word(adr + 28) >> 24 & 31) inside {[1:15]});
             end
         end
@@ -1130,17 +1172,19 @@ module sprite_engine_tb
         automatic int unsigned format = one_in(drawable ? 80 : 300) ? between(5, 7) : between(0, 4);
         if (drawable) begin
             automatic bit clear_ = (format < 4) && one_in(6);
-            // What is drawn isn't MESH or WIN_EN, and is in no group. Bit 23, half of WIN's
-            // number, says that the texture is to be clear
+            // What is drawn is in no group. A quarter has MESH and a quarter a window. Bit 31, which
+            // doesn't count, says that the texture is to be clear
             if (!clear_) begin
-                c = c & ~32'h01B8_8000;
+                c = c & ~32'h8038_0000;
+                if (one_in(2)) c &= ~32'h0000_8000;
+                if (one_in(2)) c &= ~32'h0100_0000;
                 if (!one_in(3)) c &= ~32'h0000_4000;
                 // Beneath a dot that something shows through only sprites of its own PRI are drawn
                 if (!one_in(4)) c = c & ~32'h0007_0000 | 32'(main_pri) << 16;
                 if (!one_in(4)) c &= ~32'h0000_1000;
                 if (one_in(4)) c |= 32'(between(5, 7)) << 19;
             end
-            else c = (c & ~32'h0000_2000) | 32'h0080_0000;      // Index 0 stays clear
+            else c = (c & ~32'h0000_2000) | 32'h8000_0000;      // Index 0 stays clear
         end
         return c | format << 8 | jump << 3 | 32'(skip) << 2 | kind;
     endfunction
@@ -1260,6 +1304,7 @@ module sprite_engine_tb
         width  = int'(w & 1023) + 1 > LINE_WIDTH ? LINE_WIDTH : int'(w & 1023) + 1;
         write(CTRL, (rnd() & ~32'd3) | 32'(one_in(4)) << 1 | 32'(!one_in(12)));
         write(LINE_IRQ, likely_line());
+        for (int i = 0; i < 4; i++) if (!one_in(4)) window(i);
         write(IRQ_ENABLE, rnd());
         if (one_in(2)) write(BACKDROP, rnd());
         if (one_in(2)) write(IRQ_STATUS, rnd());
@@ -1857,6 +1902,7 @@ module sprite_engine_tb
 
     // A frame of what is in the list, with time enough, each dot held against the model
     task automatic whole_frame();
+        check(32'(next_stop == NEVER), 1, "the display takes every dot of a whole frame");
         pulse_frame();
         sprite_engine_frame_go(model, -1);
         cut_lines();
@@ -2017,6 +2063,131 @@ module sprite_engine_tb
             end
             whole_frame();
             n_layers += 7 * 16 * 64;
+        end
+        write(IRQ_STATUS, 'hFF);
+    endtask
+
+    // The windows and MESH by a rule of the bench's own, whatever the model says: a white box over the
+    // whole screen, which begins above and to the left of it, is seen where the rule says and the
+    // backdrop elsewhere. Each window in turn is used, inside and outside, with and without MESH, and
+    // the three others hide nothing where it hides all. The first windows have the shapes that matter,
+    // the others are anything near the screen's edges.
+    // In the last frames the window is another for every line, and is written while the line before
+    // is drawn, at any clock of it, or last of all in the clock before the next line begins: it
+    // counts from the line after
+    task automatic windows_by_hand();
+        automatic int unsigned back = 'h123456;
+        automatic windows_t    win;
+        automatic bit          rule [0:39][0:63];   // Dots that are seen
+        pool      = 'h0045_0000;
+        bad_first = '1;
+        bad_last  = 0;
+        speed     = 3;
+        delay     = 10;
+        pace      = 0;
+        begun     = 1'b0;
+        height    = 40;
+        write(SCREEN, 'h0027_003F);
+        write(CTRL, 1);
+        write(LIST_ADR, pool);
+        write(BACKDROP, back);
+        for (int w = 0; w < 16; w++) poke(slot(0) + 32'(4 * w), 0);
+        poke(slot(0) + 8, {-16'd3, -16'd5});
+        poke(slot(0) + 12, 'h0030_0050);
+        poke(slot(0) + 20, 'h0030_0050);
+        poke(slot(0) + 28, 'h1080_8080);
+        descriptor(slot(1), 2, 0);
+        for (int f = 0; f < 320; f++) begin
+            automatic int  use_  = f % 4;
+            automatic int  shape = f / 16;
+            automatic bit  moves = f >= 256;
+            automatic int  x0 = between(0, 63), y0 = between(0, 39), x1 = between(0, 70), y1 = between(0, 45);
+            automatic int unsigned ctrl = 'h0100_0400 | 32'(use_) << 22 | 32'(f / 4 % 2) << 25 | 32'(f / 8 % 2) << 15;
+            case (shape)
+                0:       {x0, y0, x1, y1} = {32'd0, 32'd0, 32'd63, 32'd39};       // The screen,
+                1:       {x0, y0, x1, y1} = {32'd1, 32'd1, 32'd62, 32'd38};       // a border left
+                2:       {x0, y0, x1, y1} = {32'd0, 32'd0, 32'd0, 32'd0};         // Single dots
+                3:       {x0, y0, x1, y1} = {32'd63, 32'd39, 32'd63, 32'd39};
+                4:       {x0, y0, x1, y1} = {32'd17, 32'd0, 32'd17, 32'd1023};    // A column, a row
+                5:       {x0, y0, x1, y1} = {32'd0, 32'd21, 32'd1023, 32'd21};
+                6:       {x0, y0, x1, y1} = {32'd30, 32'd5, 32'd29, 32'd30};      // Ends before it starts
+                7:       {x0, y0, x1, y1} = {32'd10, 32'd20, 32'd50, 32'd19};
+                8:       {x0, y0, x1, y1} = {32'd64, 32'd0, 32'd1023, 32'd1023};  // Off the screen
+                9:       {x0, y0, x1, y1} = {32'd0, 32'd40, 32'd1023, 32'd1023};
+                10:      {x0, y0, x1, y1} = {32'd0, 32'd0, 32'd1023, 32'd1023};
+                11:      {x0, y0, x1, y1} = {32'd512, 32'd0, 32'd1023, 32'd1023}; // By the highest bit alone
+                12:      {x0, y0, x1, y1} = {32'd0, 32'd512, 32'd1023, 32'd1023};
+                13:      {x0, y0, x1, y1} = {32'd0, 32'd0, 32'd512, 32'd512};
+                default: ;
+            endcase
+            poke(slot(0), ctrl);
+            for (int i = 0; i < 4; i++) begin
+                win[2*i]   = i == use_ ? 32'(y0 << 16 | x0) : ctrl[25] ? '1 : 0;
+                win[2*i+1] = i == use_ ? 32'(y1 << 16 | x1) : ctrl[25] ? 0 : '1;
+            end
+            foreach (win[i]) write(WINDOWS + 32'(4 * i), win[i]);
+            if (!moves) begin
+                whole_frame();
+                foreach (rule[y, x]) rule[y][x] = !hidden(ctrl, win, x, y);
+            end
+            else begin
+                pulse_frame();
+                sprite_engine_frame_go(model, -1);
+                cut_lines();
+                while (!loaded) tick();
+                for (int n = -2; n < height; n++) begin
+                    automatic bit last_moment = one_in(3);
+                    sprite_engine_line_go(model, n);
+                    next_expected = 0;
+                    if (n >= -1 && n + 1 < height) line_clocks(n + 1, next_expected, next_reading);
+                    for (int x = 0; x < 64; x++)
+                        if (n >= -1 && n + 1 < height) rule[n+1][x] = !hidden(ctrl, win, x, n + 1);
+                    pulse_line(n, 1'b1);
+                    if (last_moment) while (!quiet(n)) tick();
+                    else repeat (between(0, 80)) tick();
+                    // Only the columns or only the rows, or all of it
+                    for (int i = 0; i < 2; i++) if (!one_in(4)) begin
+                        win[2*use_+i] = 32'(between(i == 0 ? 0 : 20, i == 0 ? 24 : 45) << 16 |
+                                            between(i == 0 ? 0 : 20, i == 0 ? 44 : 70));
+                        write(WINDOWS + 32'(8 * use_ + 4 * i), win[2*use_+i]);
+                    end
+                    while (!quiet(n)) tick();
+                end
+                tick();
+            end
+            foreach (rule[y, x]) begin
+                check(32'(seen_rgb[y][x]), rule[y][x] ? 'hFF_FFFF : back,
+                      $sformatf("window %0d, frame %0d of them, line %0d, dot %0d", use_, f, y, x));
+                n_ruled++;
+            end
+        end
+
+        // Texels that can't be read under a window: one that hides exactly their eight dots, and then
+        // all but the first or the last of them. BUS_ERR comes only when one of them is drawn
+        for (int f = 0; f < 48; f++) begin
+            automatic int at = 8 * between(1, 6);
+            automatic int more = f % 3;                 // 1: the first is seen, 2: the last
+            automatic int unsigned got;
+            automatic bit err;
+            poke(slot(0), 'h0300_0300 | 32'(f / 3 % 4) << 22 | 32'(f / 12 % 2) << 26);
+            poke(slot(0) + 8, 0);
+            poke(slot(0) + 12, 'h0000_003F);
+            poke(slot(0) + 16, TEXTURES);
+            poke(slot(0) + 20, 'h0000_003F);
+            poke(slot(0) + 24, 256);
+            for (int i = 0; i < 4; i++) begin
+                write(WINDOWS + 32'(8 * i), i == f / 3 % 4 ? 32'(at + int'(more == 1)) : '1);
+                write(WINDOWS + 32'(8 * i + 4), i == f / 3 % 4 ? 32'(at + 7 - int'(more == 2)) : 0);
+            end
+            bad_tex[(TEXTURES + 32'(4 * at)) >> 5] = 1'b1;
+            sprite_engine_bad_memory(model, TEXTURES + 32'(4 * at), 32);
+            write(IRQ_STATUS, 'hFF);
+            whole_frame();
+            apb(1'b0, IRQ_STATUS, 0, 0, got, err);
+            check(got & I_BUS_ERR, more != 0 ? I_BUS_ERR : 0, "BUS_ERR only of a dot that no window hides");
+            check_status("after texels that a window hides");
+            sprite_engine_good_memory(model);
+            bad_tex.delete();
         end
         write(IRQ_STATUS, 'hFF);
     endtask
@@ -2339,6 +2510,7 @@ module sprite_engine_tb
                 lines();
             end
         check(32'(n_stopped > 150 && n_again > 150), 1, "most of them were stopped");
+        next_stop = NEVER;                      // lines() may have left the display a limit
     endtask
 
     //-----------------------------------------------------------------------------------
@@ -2391,6 +2563,7 @@ module sprite_engine_tb
             turned_by_hand();
             full_size_by_hand();
             blend_by_hand();
+            windows_by_hand();
             repeats_by_hand();
             errors_by_hand();
             conflicts_by_hand();
@@ -2414,6 +2587,8 @@ module sprite_engine_tb
         $display("%0d texels sent aside where a texture repeats; %0d dots at full size, smooth as sharp;",
                  n_apart, n_equal);
         $display("%0d with an ALPHA of 1 to 15, %0d with ADD; %0d dots of layers over each other;", n_see, n_add, n_layers);
+        $display("%0d with MESH, %0d inside a window and %0d outside; %0d dots hidden; %0d dots by the bench's own rule;",
+                 n_mesh, n_inside, n_outside, n_hidden, n_ruled);
         $display("reads of textures: %0d; %0d frames with some that can't be read;", n_tex_reads, n_tex_bad);
         $display("lines: %0d shown whole, %0d not taken in time; %0d cut short, %0d just finished;",
                  n_shown, n_unshown, n_cut, n_whole);
@@ -2429,7 +2604,7 @@ module sprite_engine_tb
                       n_bus_err > 0 && n_off > 0 && n_over > 0 && n_double > 0 && n_unshown > 0 &&
                       n_cut > 0 && n_whole > 0 && n_short > 0 &&
                       n_affine > 0 && n_wrap > 0 && n_smooth > 0 && n_edge > 0 && n_split > 0 && n_apart > 0 &&
-                      n_see > 0 && n_add > 0), 1,
+                      n_see > 0 && n_add > 0 && n_mesh > 0 && n_inside > 0 && n_outside > 0 && n_hidden > 0), 1,
                   "every kind of frame came up");
         if (failed == 0)
             $display("PASS: %0d checks, seed %0d, %0d x %0d sprites", checks, seed, MAX_SPRITES, LINE_SPRITES);

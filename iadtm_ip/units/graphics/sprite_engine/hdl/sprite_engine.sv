@@ -9,10 +9,10 @@
 //      Top of the sprite engine: ports and wiring. doc/SPRITE_ENGINE_SPEC.md describes the
 //      design, section 9 these ports and section 15 the steps it is built in.
 //
-//      Built so far are step 6 and the blending of step 7: sprites of any size, turn or slant,
-//      sharp or smooth, opaque, see-through or added to what is behind them, with textures of
-//      every format or of one colour, which may repeat. MESH, the clip windows, collisions and
-//      an incoming background are still to come.
+//      Built so far are step 6 and of step 7 blending, the clip windows and MESH: sprites of any
+//      size, turn or slant, sharp or smooth, opaque, see-through or added to what is behind them,
+//      cut off by a window or with every second dot left out, with textures of every format or of
+//      one colour, which may repeat. Collisions and an incoming background are still to come.
 //
 //      The list loader and the texture cache share the AXI port. Neither asks for a read while
 //      the other has one on its way, so the data that comes needs no mark.
@@ -100,6 +100,7 @@ module sprite_engine
     wire  [10:0]        w_width;                // This frame's dots a line
     wire                w_double;               // It shows each line twice
     wire  [23:0]        w_backdrop;             // BACKDROP
+    wire  [159:0]       w_windows;              // The clip windows
     wire                w_show_go;              // A line is to be shown
     wire                w_draw_go;              // A line is to be drawn
     wire  [9:0]         w_draw_line;            // Its number
@@ -240,6 +241,7 @@ module sprite_engine
         .o_width            ( w_width           ), // [O][11]
         .o_double           ( w_double          ), // [O][1]
         .o_backdrop         ( w_backdrop        ), // [O][24]
+        .o_windows          ( w_windows         ), // [O][160]
         .o_pal_wr           ( w_pal_wr          ), // [O][1]    Palette
         .o_pal_adr          ( w_pal_adr         ), // [O][10]
         .o_pal_dat          ( w_pal_dat         ), // [O][30]
@@ -333,6 +335,7 @@ module sprite_engine
         .i_go               ( w_draw_go         ), // [I][1]
         .i_line             ( w_draw_line       ), // [I][10]
         .i_width            ( w_width           ), // [I][11]
+        .i_windows          ( w_windows         ), // [I][160]
         .i_hold             ( w_clearing        ), // [I][1]
         .i_ready            ( w_ready           ), // [I][1]
         .o_left             ( w_walk_left       ), // [O][1]

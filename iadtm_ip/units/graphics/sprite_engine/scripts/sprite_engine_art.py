@@ -13,6 +13,7 @@ import random
 import struct
 import sys
 
+import sprite_engine_cabin
 import sprite_engine_deep
 import sprite_engine_reef
 
@@ -230,6 +231,7 @@ PICTURES = {"robot": robot, "robot_blink": lambda: robot(False), "gear": gear, "
             "tile": tile, "cloud": cloud, "burst": burst, "hills": hills, "stripes": stripes}
 PICTURES.update(sprite_engine_reef.PICTURES)
 PICTURES.update(sprite_engine_deep.PICTURES)
+PICTURES.update(sprite_engine_cabin.PICTURES)
 
 
 def main():
