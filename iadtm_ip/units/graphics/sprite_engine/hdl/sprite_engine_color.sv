@@ -154,25 +154,27 @@ module sprite_engine_color
         times = {rb[31:16], 16'(rgb[15:8]) * 16'(alpha), rb[15:0]};
     endfunction
 
-    // From a to b by f 256ths, times 256: 256 a + (b - a) f
+    // From a to b by f 256ths, times 256, and 128 more: 256 a + (b - a) f + 128. The 128 is down's
+    // rounding: here it goes where a's low bits are 0, there it would take an adder of its own
     function automatic logic [23:0] across(input logic [15:0] a, input logic [15:0] b, input logic [7:0] f);
         logic signed [16:0] less;
         logic signed [8:0]  part;
         logic signed [25:0] sum;
         less   = {1'b0, b} - {1'b0, a};
         part   = {1'b0, f};
-        sum    = less * part + $signed({2'b00, a, 8'd0});
+        sum    = less * part + $signed({2'b00, a, 8'd128});
         across = sum[23:0];
     endfunction
 
-    // The same on what comes of that, divided by 65,536 to the nearest
+    // The same on what comes of that, divided by 65,536 to the nearest: the 128 in a is the half, and
+    // in b - a it is gone
     function automatic logic [15:0] down(input logic [23:0] a, input logic [23:0] b, input logic [7:0] f);
         logic signed [24:0] less;
         logic signed [8:0]  part;
         logic signed [33:0] sum;
         less = {1'b0, b} - {1'b0, a};
         part = {1'b0, f};
-        sum  = less * part + $signed({2'b00, a, 8'd0}) + 34'sd32768;
+        sum  = less * part + $signed({2'b00, a, 8'd0});
         down = sum[31:16];
     endfunction
 

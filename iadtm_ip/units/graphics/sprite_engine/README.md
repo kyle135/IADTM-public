@@ -74,15 +74,15 @@ the mix's first register was there without `BG_IN` as well.
 For the engine's timing at 100 MHz, the clock that the specification counts on. Vivado 2024.2, placed and routed for the
 ZedBoard's part without `BG_IN` (2026-12-30):
 
-| | Before | With the mix's first register |
+| | Before | With the mix's first register, and an adder less in the colours |
 | --- | --- | --- |
-| Worst setup slack | -1.255 ns, 31 endpoints fail | **+0.127 ns**, none fail |
+| Worst setup slack | -1.255 ns, 31 endpoints fail | **+0.478 ns**, none fail |
 | Worst hold slack | +0.036 ns | +0.037 ns |
-| LUTs, registers | 5,436, 5,664 | 5,396, 5,753 |
-| Block RAMs, DSPs | 16, 38 | 16, 38 |
+| LUTs, registers | 5,436, 5,664 | 5,383, 5,466 |
+| Block RAMs, DSPs | 16, 38 | 16, 33 |
 
-So 100 MHz is met, but with next to nothing to spare: the slowest path is now in `sprite_engine_color`, through two DSPs, and
-a build with more around the engine may miss it. The Kintex-7 and `BG_IN` have not been built.
+So 100 MHz is met, with little to spare: the slowest path is in `sprite_engine_color`, from the row's colours to TINT.
+[Greek](../../consoles/greek/README.md), a whole console around the engine, meets it too, on the ZedBoard. The Kintex-7 and `BG_IN` have not been built.
 
 ```sh
 make vivado_project                                # makes the project and opens it, for the ZedBoard's part
