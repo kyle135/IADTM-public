@@ -20,6 +20,8 @@ ALL_VERILOG_HDL_FILES += \
 	$(SPRITE_ENGINE_HDL_DIRECTORY)/sprite_engine_regs.sv \
 	$(SPRITE_ENGINE_HDL_DIRECTORY)/sprite_engine_list.sv \
 	$(SPRITE_ENGINE_HDL_DIRECTORY)/sprite_engine_find.sv \
+	$(SPRITE_ENGINE_HDL_DIRECTORY)/sprite_engine_walk.sv \
+	$(SPRITE_ENGINE_HDL_DIRECTORY)/sprite_engine_line.sv \
 	$(IADTM_IP_DIRECTORY)/units/apb/apb_register_bank/hdl/apb_register_bank.sv \
 	$(IADTM_IP_DIRECTORY)/units/memory/true_dual_port_memory/hdl/true_dual_port_memory.sv \
 	$(IADTM_IP_DIRECTORY)/units/memory/simple_dual_port_memory/hdl/simple_dual_port_memory.sv
@@ -28,6 +30,7 @@ ALL_VERILOG_HDL_FILES += \
 ALL_VERILOG_HVL_FILES += \
 	$(SPRITE_ENGINE_HVL_DIRECTORY)/sprite_engine_tb.sv \
 	$(SPRITE_ENGINE_HVL_DIRECTORY)/sprite_engine_small_tb.sv \
+	$(SPRITE_ENGINE_HVL_DIRECTORY)/sprite_engine_scene_tb.sv \
 	$(SPRITE_ENGINE_HVL_DIRECTORY)/sprite_engine_model_pkg.sv \
 	$(SPRITE_ENGINE_HVL_DIRECTORY)/sprite_engine_model_tb.sv
 #----------------------------------------------------------------------------------------

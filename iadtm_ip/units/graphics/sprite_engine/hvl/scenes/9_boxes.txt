@@ -1,0 +1,181 @@
+# Boxes only: opaque, upright and of one colour each, so that build step 3 can draw it. The first
+# picture from the RTL; the bench sprite_engine_scene_tb holds it against this model's
+screen 640 480
+backdrop 101020
+# robots, one list of parts drawn in three places
+part robot
+solid 29 0 2 8 color C8D0D8
+solid 26 -6 8 6 color FF5040
+solid 16 16 8 8 color 102030
+solid 36 16 8 8 color 102030
+solid 19 18 3 3 color 80FFE0
+solid 39 18 3 3 color 80FFE0
+solid 18 30 24 3 color 405868
+solid 10 8 40 30 color A8B8C8
+solid 24 38 12 4 color 607080
+solid 20 50 20 10 color FFC040
+solid 20 64 8 4 color 40D080
+solid 32 64 8 4 color E05050
+solid 8 42 44 34 color 8898A8
+solid 0 46 8 24 color A8B8C8
+solid 52 46 8 24 color A8B8C8
+solid 0 70 8 6 color FF9040
+solid 52 70 8 6 color FF9040
+solid 16 76 10 16 color 607080
+solid 34 76 10 16 color 607080
+solid 12 92 16 6 color 405868
+solid 32 92 16 6 color 405868
+end
+origin 70 330
+call robot
+origin 290 338
+call robot
+origin 510 326
+call robot
+origin 0 0
+# IADTM, and its shadow
+solid 117 40 70 14 color FF5060
+solid 145 54 14 70 color FF5060
+solid 117 124 70 14 color FF5060
+solid 215 40 42 14 color FFA030
+solid 201 54 14 84 color FFA030
+solid 257 54 14 84 color FFA030
+solid 215 82 42 14 color FFA030
+solid 285 40 56 14 color FFE040
+solid 285 54 14 70 color FFE040
+solid 341 54 14 70 color FFE040
+solid 285 124 56 14 color FFE040
+solid 369 40 70 14 color 50D870
+solid 397 54 14 84 color 50D870
+solid 453 40 14 98 color 50A8FF
+solid 509 40 14 98 color 50A8FF
+solid 467 54 14 14 color 50A8FF
+solid 495 54 14 14 color 50A8FF
+solid 481 68 14 28 color 50A8FF
+solid 122 45 70 14 color 180828
+solid 150 59 14 70 color 180828
+solid 122 129 70 14 color 180828
+solid 220 45 42 14 color 180828
+solid 206 59 14 84 color 180828
+solid 262 59 14 84 color 180828
+solid 220 87 42 14 color 180828
+solid 290 45 56 14 color 180828
+solid 290 59 14 70 color 180828
+solid 346 59 14 70 color 180828
+solid 290 129 56 14 color 180828
+solid 374 45 70 14 color 180828
+solid 402 59 14 84 color 180828
+solid 458 45 14 98 color 180828
+solid 514 45 14 98 color 180828
+solid 472 59 14 14 color 180828
+solid 500 59 14 14 color 180828
+solid 486 73 14 28 color 180828
+# the ground, and the eight colours of a test picture
+solid 0 456 80 24 color FFFFFF
+solid 80 456 80 24 color FFFF00
+solid 160 456 80 24 color 00FFFF
+solid 240 456 80 24 color 00FF00
+solid 320 456 80 24 color FF00FF
+solid 400 456 80 24 color FF0000
+solid 480 456 80 24 color 0000FF
+solid 560 456 80 24 color 000000
+solid 0 424 640 2 color 48405C
+solid 0 426 640 30 color 2C2840
+# the city, its lights first
+solid 8 312 16 10 color F0B050
+solid 34 312 16 10 color F0B050
+solid 34 356 16 10 color FFE8A0
+solid 78 274 10 10 color FFD870
+solid 78 296 10 10 color FFE8A0
+solid 78 318 10 10 color FFD870
+solid 108 330 18 10 color FFD870
+solid 108 352 18 10 color FFD870
+solid 136 374 18 10 color FFD870
+solid 174 252 14 10 color F0B050
+solid 198 252 14 10 color FFD870
+solid 174 274 14 10 color FFD870
+solid 198 274 14 10 color FFD870
+solid 198 296 14 10 color FFD870
+solid 230 302 12 10 color FFD870
+solid 252 302 12 10 color F0B050
+solid 230 324 12 10 color FFD870
+solid 230 346 12 10 color FFE8A0
+solid 252 346 12 10 color FFE8A0
+solid 284 232 8 10 color FFD870
+solid 302 232 8 10 color FFE8A0
+solid 284 254 8 10 color F0B050
+solid 302 254 8 10 color F0B050
+solid 284 276 8 10 color FFE8A0
+solid 302 276 8 10 color FFE8A0
+solid 358 288 20 10 color FFE8A0
+solid 328 310 20 10 color FFE8A0
+solid 358 310 20 10 color FFD870
+solid 328 332 20 10 color FFD870
+solid 398 244 11 10 color FFE8A0
+solid 419 244 11 10 color FFE8A0
+solid 398 266 11 10 color F0B050
+solid 398 288 11 10 color F0B050
+solid 419 288 11 10 color FFD870
+solid 448 316 15 10 color FFD870
+solid 473 338 15 10 color FFE8A0
+solid 473 360 15 10 color FFE8A0
+solid 506 262 13 10 color F0B050
+solid 506 284 13 10 color FFE8A0
+solid 529 284 13 10 color FFD870
+solid 506 306 13 10 color F0B050
+solid 529 306 13 10 color FFD870
+solid 560 298 11 10 color F0B050
+solid 581 298 11 10 color FFE8A0
+solid 560 320 11 10 color FFE8A0
+solid 581 320 11 10 color FFD870
+solid 560 342 11 10 color F0B050
+solid 581 342 11 10 color FFE8A0
+solid 608 238 8 10 color FFD870
+solid 626 238 8 10 color F0B050
+solid 608 260 8 10 color FFE8A0
+solid 626 260 8 10 color F0B050
+solid 608 282 8 10 color FFE8A0
+solid 626 282 8 10 color FFE8A0
+solid 0 300 56 124 color 241C3C
+solid 50 262 44 162 color 2C2448
+solid 100 318 60 106 color 1C1834
+solid 166 240 52 184 color 241C3C
+solid 222 290 48 134 color 2C2448
+solid 276 220 40 204 color 1C1834
+solid 320 276 64 148 color 241C3C
+solid 390 232 46 192 color 2C2448
+solid 440 304 54 120 color 1C1834
+solid 498 250 50 174 color 241C3C
+solid 552 286 46 138 color 2C2448
+solid 600 226 40 198 color 1C1834
+# the sun, in strips
+solid 438 142 64 14 color FFE060
+solid 417 156 106 14 color FFD35E
+solid 405 170 130 14 color FFC65C
+solid 398 184 144 14 color FFB95A
+solid 394 198 152 14 color FFAC58
+solid 393 212 154 12 color FF9F56
+solid 394 226 152 11 color FF9254
+solid 397 240 146 10 color FF8552
+solid 404 254 132 9 color FF7850
+solid 415 268 110 8 color FF6B4E
+solid 434 282 72 7 color FF5E4C
+# the sky, one box a strip
+solid 0 0 640 24 color 1C1448
+solid 0 24 640 24 color 27174C
+solid 0 48 640 24 color 331B51
+solid 0 72 640 24 color 3F1E56
+solid 0 96 640 24 color 4B225A
+solid 0 120 640 24 color 57255F
+solid 0 144 640 24 color 632964
+solid 0 168 640 24 color 6F2C68
+solid 0 192 640 24 color 7B306D
+solid 0 216 640 24 color 873372
+solid 0 240 640 24 color 933777
+solid 0 264 640 24 color A14074
+solid 0 288 640 24 color B04B70
+solid 0 312 640 24 color BF566B
+solid 0 336 640 24 color CD6167
+solid 0 360 640 24 color DC6C62
+solid 0 384 640 24 color EB775E
+solid 0 408 640 24 color FA825A

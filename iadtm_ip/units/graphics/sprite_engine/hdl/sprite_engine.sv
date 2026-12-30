@@ -9,9 +9,10 @@
 //      Top of the sprite engine: ports and wiring. doc/SPRITE_ENGINE_SPEC.md describes the
 //      design, section 9 these ports and section 15 the steps it is built in.
 //
-//      Built so far is step 2: the registers, the list loader and the search for each line's
-//      sprites. NOTHING IS DRAWN YET: no dots come out and no background is taken. A line
-//      counts as drawn when its drawing would begin.
+//      Built so far is step 3: the registers, the list loader, the search for each line's
+//      sprites, and the line buffers with opaque SOLID sprites, boxes of one colour. NOTHING
+//      WITH A TEXTURE IS DRAWN YET, and no background is taken; sprite_engine_walk says what
+//      else is still left out.
 //
 //  Date:        2026-12-29
 //---------------------------------------------------------------------------------------
@@ -66,13 +67,13 @@ module sprite_engine
     // Incoming background                      // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire            i_bg_valid,          // A dot is there
-    output logic           o_bg_ready,          // It is taken; 0 until there is a mixer
+    output logic           o_bg_ready,          // It is taken; 0 until step 7
     input  wire  [23:0]    i_bg_rgb,            // {R, G, B}
     input  wire  [2:0]     i_bg_pri,            // Its priority
     //------------------------------------------//---------------------------------------
     // Picture                                  // Descriptions
     //------------------------------------------//---------------------------------------
-    output logic           o_pix_valid,         // A dot is there; 0 until step 3
+    output logic           o_pix_valid,         // A dot is there
     input  wire            i_pix_ready,         // It is taken
     output logic [23:0]    o_pix_rgb,           // {R, G, B}
     output logic           o_pix_last           // The line's last dot
@@ -92,10 +93,11 @@ module sprite_engine
     wire  [31:6]        w_list_adr;             // LIST_ADR
     wire  [31:0]        w_frame;                // FRAME
     wire  [10:0]        w_width;                // This frame's dots a line
+    wire                w_double;               // It shows each line twice
+    wire  [23:0]        w_backdrop;             // BACKDROP
+    wire                w_show_go;              // A line is to be shown
     wire                w_draw_go;              // A line is to be drawn
-    wire                w_draw_end;             // It is the last
     wire  [9:0]         w_draw_line;            // Its number
-    wire                w_drawn;                // The frame's last line has been drawn
     wire                w_find_go;              // A line's sprites are to be found
     wire  [9:0]         w_find_line;            // Its number
     wire                w_pal_wr;               // Palette write
@@ -112,12 +114,21 @@ module sprite_engine
     wire                w_found;                // A search has ended
     wire  [LW:0]        w_kept;
     wire                w_over;
-    wire                w_late;
+    wire                w_find_late;
     wire                w_rd_odd;               // The drawing's reads of list and table
     wire  [LW-1:0]      w_rd_place;
     wire  [2:0]         w_rd_beat;
     wire  [LW:0]        w_rd_kept;
     wire  [63:0]        w_rd_dat;
+    wire                w_hold;                 // No dots yet
+    wire                w_left;                 // There are dots still to come
+    wire                w_dot_valid;            // A dot of a sprite
+    wire                w_dot_draw;
+    wire  [9:0]         w_dot_x;
+    wire  [23:0]        w_dot_rgb;
+    wire                w_drawn;                // The drawing of a line has ended
+    wire                w_draw_late;
+    wire  [15:0]        w_clocks;
     wire                w_unused;
 
     //-----------------------------------------------------------------------------------
@@ -127,18 +138,10 @@ module sprite_engine
     assign o_arsize    = 3'd3;
     assign o_arburst   = 2'b01;
 
-    // Until step 3 draws: no reads for it, no dots, and a line is done as it begins
-    assign w_drawn     = w_draw_go && w_draw_end;
-    assign w_rd_odd    = 1'b0;
-    assign w_rd_place  = '0;
-    assign w_rd_beat   = '0;
+    // For the build steps to come
     assign o_bg_ready  = 1'b0;
-    assign o_pix_valid = 1'b0;
-    assign o_pix_rgb   = '0;
-    assign o_pix_last  = 1'b0;
-    assign w_unused    = &{1'b0, i_rlast, i_bg_valid, i_bg_rgb, i_bg_pri, i_pix_ready, w_draw_line,
-                           w_pal_wr, w_pal_adr, w_pal_dat, w_pal_strb, w_rd_kept, w_rd_dat,
-                           w_frame[31:19]};
+    assign w_unused    = &{1'b0, i_rlast, i_bg_valid, i_bg_rgb, i_bg_pri,
+                           w_pal_wr, w_pal_adr, w_pal_dat, w_pal_strb, w_frame[31:19]};
 
     //-----------------------------------------------------------------------------------
     // Module instances
@@ -171,14 +174,16 @@ module sprite_engine
         .i_line_go          ( i_line_go         ), // [I][1]
         .i_line             ( i_line            ), // [I][11]
         .o_draw_go          ( w_draw_go         ), // [O][1]    Line to draw
-        .o_draw_end         ( w_draw_end        ), // [O][1]
         .o_draw_line        ( w_draw_line       ), // [O][10]
         .o_find_go          ( w_find_go         ), // [O][1]    Line to find
         .o_find_line        ( w_find_line       ), // [O][10]
+        .o_show_go          ( w_show_go         ), // [O][1]    Line to show
         .o_enable           ( w_enable          ), // [O][1]    Settings
         .o_list_adr         ( w_list_adr        ), // [O][26]
         .o_frame            ( w_frame           ), // [O][32]
         .o_width            ( w_width           ), // [O][11]
+        .o_double           ( w_double          ), // [O][1]
+        .o_backdrop         ( w_backdrop        ), // [O][24]
         .o_pal_wr           ( w_pal_wr          ), // [O][1]    Palette
         .o_pal_adr          ( w_pal_adr         ), // [O][10]
         .o_pal_dat          ( w_pal_dat         ), // [O][30]
@@ -190,8 +195,10 @@ module sprite_engine
         .i_found            ( w_found           ), // [I][1]
         .i_kept             ( 16'(w_kept)       ), // [I][16]
         .i_over             ( w_over            ), // [I][1]
-        .i_late             ( w_late            ), // [I][1]
-        .i_drawn            ( w_drawn           )); // [I][1]
+        .i_find_late        ( w_find_late       ), // [I][1]
+        .i_drawn            ( w_drawn           ), // [I][1]
+        .i_draw_late        ( w_draw_late       ), // [I][1]
+        .i_clocks           ( w_clocks          )); // [I][16]
 
     sprite_engine_list
     #(  //-----------------------------------------//------------------------------------
@@ -247,12 +254,71 @@ module sprite_engine
         .o_done             ( w_found           ), // [O][1]
         .o_kept             ( w_kept            ), // [O][LW+1]
         .o_over             ( w_over            ), // [O][1]
-        .o_late             ( w_late            ), // [O][1]
+        .o_late             ( w_find_late       ), // [O][1]
         .i_rd_odd           ( w_rd_odd          ), // [I][1]    Reads for the drawing
         .i_rd_place         ( w_rd_place        ), // [I][LW]
         .i_rd_beat          ( w_rd_beat         ), // [I][3]
         .o_rd_kept          ( w_rd_kept         ), // [O][LW+1]
         .o_rd_dat           ( w_rd_dat          )); // [O][64]
+
+    sprite_engine_walk
+    #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
+        .LINE_SPRITES       ( LINE_SPRITES      )) // Sprites kept for a line
+    u_sprite_engine_walk                           //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1]    Clock
+        .i_rst_n            ( i_rst_n           ), // [I][1]    Reset active-low
+        .i_stop             ( i_frame_go || i_line_go ), // [I][1] Control
+        .i_go               ( w_draw_go         ), // [I][1]
+        .i_line             ( w_draw_line       ), // [I][10]
+        .i_width            ( w_width           ), // [I][11]
+        .i_hold             ( w_hold            ), // [I][1]
+        .o_left             ( w_left            ), // [O][1]
+        .o_rd_odd           ( w_rd_odd          ), // [O][1]    The line's sprites
+        .o_rd_place         ( w_rd_place        ), // [O][LW]
+        .o_rd_beat          ( w_rd_beat         ), // [O][3]
+        .i_rd_kept          ( w_rd_kept         ), // [I][LW+1]
+        .i_rd_dat           ( w_rd_dat          ), // [I][64]
+        .o_dot_valid        ( w_dot_valid       ), // [O][1]    Dots
+        .o_dot_draw         ( w_dot_draw        ), // [O][1]
+        .o_dot_x            ( w_dot_x           ), // [O][10]
+        .o_dot_rgb          ( w_dot_rgb         )); // [O][24]
+
+    sprite_engine_line
+    #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
+        .LINE_WIDTH         ( LINE_WIDTH        )) // Dots a line, at most
+    u_sprite_engine_line                           //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1]    Clock
+        .i_rst_n            ( i_rst_n           ), // [I][1]    Reset active-low
+        .i_frame_go         ( i_frame_go        ), // [I][1]    Raster and settings
+        .i_line_go          ( i_line_go         ), // [I][1]
+        .i_draw_go          ( w_draw_go         ), // [I][1]
+        .i_show_go          ( w_show_go         ), // [I][1]
+        .i_width            ( w_width           ), // [I][11]
+        .i_double           ( w_double          ), // [I][1]
+        .i_backdrop         ( w_backdrop        ), // [I][24]
+        .o_hold             ( w_hold            ), // [O][1]    Dots to draw
+        .i_left             ( w_left            ), // [I][1]
+        .i_dot_valid        ( w_dot_valid       ), // [I][1]
+        .i_dot_draw         ( w_dot_draw        ), // [I][1]
+        .i_dot_x            ( w_dot_x           ), // [I][10]
+        .i_dot_rgb          ( w_dot_rgb         ), // [I][24]
+        .o_drawn            ( w_drawn           ), // [O][1]    What happened
+        .o_late             ( w_draw_late       ), // [O][1]
+        .o_clocks           ( w_clocks          ), // [O][16]
+        .o_pix_valid        ( o_pix_valid       ), // [O][1]    Picture
+        .i_pix_ready        ( i_pix_ready       ), // [I][1]
+        .o_pix_rgb          ( o_pix_rgb         ), // [O][24]
+        .o_pix_last         ( o_pix_last        )); // [O][1]
 
 endmodule : sprite_engine
 `default_nettype wire

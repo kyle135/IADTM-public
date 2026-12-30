@@ -10,8 +10,9 @@ TOP_NAME   := sprite_engine
 VERILATOR_USE_UVM := 0
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk)
-# The RTL against the reference model, full size and small, and the model's own bench
-TOPS              := sprite_engine sprite_engine_small sprite_engine_model
+# The RTL against the reference model, full size, small and one whole scene, and the model's
+# own bench
+TOPS              := sprite_engine sprite_engine_small sprite_engine_scene sprite_engine_model
 VERILOG_INCLUDE   := $(sort $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(sort $(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES := $(sort $(ALL_VERILOG_HVL_FILES))
@@ -25,11 +26,14 @@ C_FILES           := $(sort $(ALL_C_FILES))
 #   make pictures       draws every scene of hvl/scenes to build/<scene>.bmp
 #   make scene_check    each scene, drawn over DPI in Verilator and from its packed hex
 #                       files, has the CRC that the program printed
+#   make rtl_pictures   the RTL draws the scenes it can so far (RTL_SCENES) to
+#                       build/<scene>_rtl.bmp in Verilator, each dot held against the model's
 #----------------------------------------------------------------------------------------
 MODEL_DIR   := $(SPRITE_ENGINE_HVL_DIRECTORY)/c_model
 MODEL       := build/sprite_engine_model
 MODEL_FILES := $(addprefix $(MODEL_DIR)/sprite_engine_,model.cpp scene.cpp cases.cpp main.cpp)
 SCENES      := $(sort $(basename $(notdir $(wildcard hvl/scenes/*.txt))))
+RTL_SCENES  := 9_boxes
 $(MODEL): $(MODEL_FILES) $(wildcard $(MODEL_DIR)/*.h)
 	mkdir -p build
 	$(CXX) -std=c++14 -O2 -Wall -Wextra -pedantic -o $@ $(MODEL_FILES)
@@ -54,6 +58,12 @@ scene_check: $(MODEL) build/art/.done .verilator.compile.timestamp
 		grep 'over DPI' build/$$s.log; \
 	done; \
 	echo "PASS: $(words $(SCENES)) scenes, the same over DPI and packed"
+rtl_pictures: .verilator.compile.timestamp
+	@mkdir -p build; for s in $(RTL_SCENES); do \
+		./obj_dir_sprite_engine_scene/Vsprite_engine_scene_tb +SCENE=hvl/scenes/$$s.txt \
+			+PICTURE=build/$${s}_rtl.bmp > build/$${s}_rtl.log; \
+		cat build/$${s}_rtl.log; grep -q '^PASS' build/$${s}_rtl.log || exit 1; \
+	done
 
 clean:
 	-rm -rf obj_dir_*
@@ -69,4 +79,4 @@ clean:
 verilator_all: .verilator.simulate.timestamp
 xilinx_all:   .xilinx.simulate.timestamp
 questa_all:   .questa.simulate.timestamp
-.PHONY: clean verilator_all xilinx_all questa_all model model_test pictures scene_check
+.PHONY: clean verilator_all xilinx_all questa_all model model_test pictures scene_check rtl_pictures

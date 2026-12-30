@@ -86,5 +86,12 @@ package sprite_engine_model_pkg;
     // Runs the C++ hand cases: how many failed
     import "DPI-C" function int sprite_engine_cases(output int checks);
 
+    // A picture that a bench collects from the RTL: so many black dots, row by row; one of
+    // them; and all of them as a BMP file, 1 when it could
+    import "DPI-C" function void sprite_engine_canvas(input int dots);
+    import "DPI-C" function void sprite_engine_canvas_dot(input int n, input int unsigned rgb);
+    import "DPI-C" function int sprite_engine_canvas_save(
+        input string path, input int width, input int height);
+
 endpackage : sprite_engine_model_pkg
 `default_nettype wire

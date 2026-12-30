@@ -1,0 +1,251 @@
+//---------------------------------------------------------------------------------------
+//  Copyright (c) 2026 It's All Digital to Me
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf
+//  File:        sprite_engine_scene_tb.sv
+//  Module:      sprite_engine_scene_tb
+//  Description:
+//      One frame of a scene file, drawn by the RTL as on a board: 640 x 480 at 60 Hz with a
+//      100 MHz core clock, so 3,200 clocks a line and a dot taken every fourth clock. The
+//      reference model (over DPI) gets the same scene, and every dot has to be the same. No
+//      line may be late, and what the busiest one took is printed.
+//
+//      The scene must be one that the RTL's build steps so far can draw.
+//
+//        +SCENE=<file>      the scene, hvl/scenes/9_boxes.txt without it
+//        +PICTURE=<file>    writes the RTL's dots, not the model's, as a BMP file
+//
+//  Date:        2026-12-29
+//---------------------------------------------------------------------------------------
+`default_nettype none
+module sprite_engine_scene_tb;
+    import sprite_engine_model_pkg::*;
+
+    //-----------------------------------------------------------------------------------
+    //  Local parameters
+    //-----------------------------------------------------------------------------------
+    localparam int LINE_CLOCKS = 3200;          // A line of 800 pixel clocks at 25 MHz
+    localparam int BLANK_LINES = 45;            // Vertical blank
+    localparam int DELAY       = 30;            // Clocks to a read's first beat
+
+    localparam int unsigned IRQ_STATUS = 'h08;
+    localparam int unsigned CTRL       = 'h20;
+    localparam int unsigned SCREEN     = 'h28;
+    localparam int unsigned STAT_LIST  = 'h60;
+    localparam int unsigned STAT_LINE  = 'h64;
+    localparam int unsigned STAT_LOST  = 'h68;
+    localparam int unsigned PAL_ADR    = 'h6C;
+    localparam int unsigned PAL_DAT    = 'h70;
+
+    //-----------------------------------------------------------------------------------
+    // Local nets
+    //-----------------------------------------------------------------------------------
+    // verilator tracing_off
+    // (Verilator 5.020 writes C++ that does not compile for a traced chandle)
+    chandle             model;
+    // verilator tracing_on
+    int                 checks;
+    int                 failed;
+    int                 width;
+    int                 height;
+    int                 line;                   // The line being shown
+    int                 taken;                  // Dots of it taken
+    int                 dots;                   // Dots of the frame
+
+    bit                 clk;
+    logic               rst_n;
+    logic               psel;
+    logic               penable;
+    logic               pwrite;
+    logic [11:0]        paddr;
+    logic [31:0]        pwdata;
+    wire                pready;
+    wire  [31:0]        prdata;
+    wire                pslverr;
+    wire                irq;
+    wire  [31:0]        araddr;
+    wire  [3:0]         arlen;
+    wire  [2:0]         arsize;
+    wire  [1:0]         arburst;
+    wire                arvalid;
+    logic [63:0]        rdata;
+    logic               rlast;
+    logic               rvalid;
+    wire                rready;
+    logic               frame_go;
+    logic               line_go;
+    logic signed [10:0] line_no;
+    wire                bg_ready;
+    wire                pix_valid;
+    logic               pix_ready;
+    wire  [23:0]        pix_rgb;
+    wire                pix_last;
+
+    //-----------------------------------------------------------------------------------
+    // Checks, clock, memory and display
+    //-----------------------------------------------------------------------------------
+    function automatic void check(input int unsigned got, input int unsigned want, input string what);
+        checks++;
+        if (got !== want) begin
+            failed++;
+            if (failed <= 20) $display("[FAIL] line %0d, %s: got %08x, want %08x", line, what, got, want);
+        end
+    endfunction
+
+    initial forever #5ns clk = ~clk;
+
+    task automatic tick();
+        @(posedge clk);
+        #1ns;
+    endtask
+
+    bit          busy;                          // One read at a time
+    int unsigned burst;
+    int          count;                         // Clocks since its address, then beats
+    always @(posedge clk) begin : MEMORY
+        if (!rst_n) begin
+            busy   <= 1'b0;
+            rvalid <= 1'b0;
+            rlast  <= 1'b0;
+            rdata  <= '0;
+        end
+        else if (!busy) begin
+            busy  <= arvalid;
+            burst <= araddr;
+            count <= 0;
+        end
+        else begin
+            if (count < DELAY || !rvalid || rready) count <= count + 1;
+            if (count >= DELAY && (!rvalid || rready)) begin
+                rvalid <= (count < DELAY + 1 + int'(arlen));
+                rlast  <= (count == DELAY + int'(arlen));
+                rdata  <= {sprite_engine_peek(model, burst + 32'(8 * (count - DELAY) + 4)),
+                           sprite_engine_peek(model, burst + 32'(8 * (count - DELAY)))};
+                if (count == DELAY + 1 + int'(arlen)) busy <= 1'b0;
+            end
+        end
+    end : MEMORY
+
+    int pixel_clock;
+    always @(posedge clk) begin : DISPLAY
+        pixel_clock <= (pixel_clock + 1) % 4;
+        pix_ready   <= rst_n && (pixel_clock == 0);
+        if (rst_n && pix_valid && pix_ready) begin
+            check(32'(pix_rgb), sprite_engine_shown(model, taken % width), $sformatf("dot %0d", taken));
+            check(32'(pix_last), 32'(taken % width == width - 1), "the last dot");
+            if (line >= 0) sprite_engine_canvas_dot(line * width + taken % width, 32'(pix_rgb));
+            taken++;
+            dots++;
+        end
+    end : DISPLAY
+
+    //-----------------------------------------------------------------------------------
+    // Registers
+    //-----------------------------------------------------------------------------------
+    task automatic apb(input bit wr, input int unsigned adr, input int unsigned data, output int unsigned got);
+        psel    = 1'b1;
+        penable = 1'b0;
+        pwrite  = wr;
+        paddr   = 12'(adr);
+        pwdata  = data;
+        tick();
+        penable = 1'b1;
+        @(negedge clk);
+        got     = prdata;
+        tick();
+        psel    = 1'b0;
+        penable = 1'b0;
+    endtask
+
+    task automatic write(input int unsigned adr, input int unsigned data);
+        int unsigned got;
+        apb(1'b1, adr, data, got);
+    endtask
+
+    function automatic int unsigned model_reg(input int unsigned adr);
+        int unsigned data;
+        void'(sprite_engine_read(model, adr, data));
+        return data;
+    endfunction
+
+    //-----------------------------------------------------------------------------------
+    // The test
+    //-----------------------------------------------------------------------------------
+    initial begin : TEST
+        automatic string path = "hvl/scenes/9_boxes.txt";
+        string           bmp;
+        int unsigned     list, busy_line, lost, status;
+        int              times;
+        void'($value$plusargs("SCENE=%s", path));
+        {rst_n, psel, penable, pwrite, paddr, pwdata, frame_go, line_go, line_no} = '0;
+        line  = -3;
+        model = sprite_engine_new(256, 128, 640, 16, 0);
+        check(sprite_engine_scene(model, path), 1, "the scene can be read");
+        repeat (4) tick();
+        rst_n = 1'b1;
+        tick();
+
+        // What the scene file left in the model's registers, and the palette
+        for (int unsigned a = CTRL; a < STAT_LIST; a += 4) write(a, model_reg(a));
+        write(PAL_ADR, 0);
+        for (int i = 0; i < 1024; i++) write(PAL_DAT, sprite_engine_palette(model, i));
+
+        frame_go = 1'b1;
+        tick();
+        frame_go = 1'b0;
+        sprite_engine_frame_go(model, -1);
+        width  = sprite_engine_width(model);
+        height = sprite_engine_height(model);
+        times  = (model_reg(CTRL) & 2) != 0 ? 2 : 1;
+        sprite_engine_canvas(width * height);
+        repeat ((BLANK_LINES - 2) * LINE_CLOCKS) tick();
+        for (int n = -2; n < height; n++) begin
+            sprite_engine_line_go(model, n);
+            line    = n;
+            taken   = 0;
+            line_no = 11'(n);
+            line_go = 1'b1;
+            tick();
+            line_go = 1'b0;
+            repeat (times * LINE_CLOCKS - 1) tick();
+            check(taken, n >= 0 ? width * times : 0, "dots taken");
+        end
+
+        apb(1'b0, STAT_LIST, 0, list);
+        apb(1'b0, STAT_LINE, 0, busy_line);
+        apb(1'b0, STAT_LOST, 0, lost);
+        apb(1'b0, IRQ_STATUS, 0, status);
+        check(list, model_reg(STAT_LIST), "STAT_LIST");
+        check(lost, 0, "no line is late, and none has too many sprites");
+        check(status, model_reg(IRQ_STATUS), "the interrupts");
+        $display("%s: %0d sprites, at most %0d on a line; %0d dots, CRC %08x in the model", path,
+                 list & 'hFFFF, list >> 16, dots, sprite_engine_crc(model));
+        $display("the busiest line is %0d: %0d clocks of %0d", busy_line >> 16, busy_line & 'hFFFF,
+                 times * LINE_CLOCKS);
+        if ($value$plusargs("PICTURE=%s", bmp)) begin
+            check(sprite_engine_canvas_save(bmp, width, height), 1, "the picture can be written");
+            $display("%s: what the RTL drew", bmp);
+        end
+        if (failed == 0) $display("PASS: %0d checks", checks);
+        else             $display("SIMULATION FAIL: %0d of %0d checks", failed, checks);
+        sprite_engine_free(model);
+        $finish;
+    end : TEST
+
+    //-----------------------------------------------------------------------------------
+    // Module instances
+    //-----------------------------------------------------------------------------------
+    sprite_engine u_dut
+    (   .i_clk       (clk),       .i_rst_n    (rst_n),
+        .i_psel      (psel),      .i_penable  (penable),  .i_pwrite  (pwrite),  .i_paddr   (paddr),
+        .i_pwdata    (pwdata),    .i_pstrb    ({4{pwrite}}), .o_pready (pready), .o_prdata (prdata),
+        .o_pslverr   (pslverr),   .o_irq      (irq),
+        .o_araddr    (araddr),    .o_arlen    (arlen),    .o_arsize  (arsize),  .o_arburst (arburst),
+        .o_arvalid   (arvalid),   .i_arready  (!busy),    .i_rdata   (rdata),   .i_rresp   (2'b00),
+        .i_rlast     (rlast),     .i_rvalid   (rvalid),   .o_rready  (rready),
+        .i_frame_go  (frame_go),  .i_line_go  (line_go),  .i_line    (line_no),
+        .i_bg_valid  (1'b0),      .o_bg_ready (bg_ready), .i_bg_rgb  (24'd0),   .i_bg_pri  (3'd0),
+        .o_pix_valid (pix_valid), .i_pix_ready(pix_ready), .o_pix_rgb (pix_rgb), .o_pix_last(pix_last));
+
+endmodule : sprite_engine_scene_tb
+`default_nettype wire

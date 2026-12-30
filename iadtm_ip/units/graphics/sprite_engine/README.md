@@ -2,8 +2,9 @@
 
 Real-time sprite rendering and scaling engine for FPGA, targeting vga display output over a Wishbone bus.
 
-**Maturity:** **Stub** as a whole: it draws nothing yet (`FEAT-057`). Of the nine build steps, the
-second is done in simulation (2026-12-29): registers, list loader and the search for each line's sprites.
+**Maturity:** **Stub** as a whole: it draws boxes of one colour and no textures yet (`FEAT-057`). Of the
+nine build steps, the third is done in simulation (2026-12-29): registers, list loader, the search for each
+line's sprites, and the line buffers.
 
 **New design:** [`doc/SPRITE_ENGINE_SPEC.md`](doc/SPRITE_ENGINE_SPEC.md) (2026-12-29) specifies a
 new engine from the sprite hardware of the repository's consoles and answers those decisions. The author
@@ -15,27 +16,38 @@ design, which was never built.
 
 | File | Does |
 | --- | --- |
-| [`hdl/sprite_engine.sv`](hdl/sprite_engine.sv) | Top: the ports of the specification's section 9, and wiring. The picture and background ports are there but idle |
+| [`hdl/sprite_engine.sv`](hdl/sprite_engine.sv) | Top: the ports of the specification's section 9, and wiring. The background ports are there but idle |
 | [`hdl/sprite_engine_regs.sv`](hdl/sprite_engine_regs.sv) | Registers, interrupts, counts and palette writes, on [`apb_register_bank`](../../apb/apb_register_bank/README.md) |
 | [`hdl/sprite_engine_list.sv`](hdl/sprite_engine_list.sv) | Loads the sprite list over AXI in vertical blank: links, calls, origins, animation, and every way it can end |
 | [`hdl/sprite_engine_find.sv`](hdl/sprite_engine_find.sv) | The sprite table, and the search for the sprites on a line, one a clock |
-| [`hvl/sprite_engine_tb.sv`](hvl/sprite_engine_tb.sv) | The RTL against the reference model over DPI, with random lists, register traffic and memory delays |
-| [`hvl/sprite_engine_small_tb.sv`](hvl/sprite_engine_small_tb.sv) | The same on an engine of 16 sprites, 8 on a line, where the limits come up all the time |
+| [`hdl/sprite_engine_walk.sv`](hdl/sprite_engine_walk.sv) | Sets up each sprite on a line and goes through its dots, one a clock. Opaque `SOLID` sprites so far |
+| [`hdl/sprite_engine_line.sv`](hdl/sprite_engine_line.sv) | The two line buffers: one is drawn into while the other is shown and cleared |
+| [`hvl/sprite_engine_tb.sv`](hvl/sprite_engine_tb.sv) | The RTL against the reference model over DPI, with random lists, register traffic, memory delays and a display at its own pace |
+| [`hvl/sprite_engine_small_tb.sv`](hvl/sprite_engine_small_tb.sv) | The same on an engine of 16 sprites, 8 on a line and 64 dots, where the limits come up all the time |
+| [`hvl/sprite_engine_scene_tb.sv`](hvl/sprite_engine_scene_tb.sv) | A whole scene as on a board, every dot against the model, and the RTL's picture as a BMP file |
 
 ```sh
-make verilator_all                                                  # all three benches
+make verilator_all                                                  # all four benches
+make rtl_pictures                                                   # build/9_boxes_rtl.bmp, drawn by the RTL
 obj_dir_sprite_engine/Vsprite_engine_tb +SEED=7 +FRAMES=500         # other and more frames
 ```
 
 Results on Verilator 5.020 (2026-12-29), not yet run on 5.052, Questa or xsim:
 
-| Bench | Frames | Checks | Went by |
-| --- | ---: | ---: | --- |
-| `sprite_engine_tb` | 150 | 7,906,680 | 16,031 sprites loaded, 9,546 lines searched |
-| `sprite_engine_small_tb` | 2,000 | 8,484,516 | 14,512 sprites, 100,079 lines; 248 lists that never end, 126 with a read that gives an error |
+| Bench | Frames | Checks | Dots compared | Went by |
+| --- | ---: | ---: | ---: | --- |
+| `sprite_engine_tb` | 150 | 3,958,806 | 2,262,891 | 14,629 sprites loaded, 4,320 lines searched; 311 lines cut short, 692 that the display didn't take in time |
+| `sprite_engine_small_tb` | 2,000 | 5,926,380 | 3,717,360 | 14,037 sprites, 40,891 lines; 470 lines cut short, 5,753 not taken in time; 238 lists that never end, 148 with a read that gives an error |
+| `sprite_engine_scene_tb` | 1 | 614,886 | 307,200 | Scene `9_boxes`, 204 sprites: the busiest line takes 1,576 of 3,200 clocks |
 
-Each also stops loading in every clock there is, 380 short frames more. Other seeds pass as well, and 71 faults planted in copies of the RTL are all caught. Yosys gives 1,210 LUTs
-and 4 block RAMs for the 7 series, and no latches; it has not been through Vivado.
+No dot differs from the model's. Two frames in three have only what build step 3 can draw, and their dots are
+compared; the others have anything in their descriptors, and only how many dots come is checked. The first two
+benches also stop loading in every clock there is, 380 short frames more. Other seeds pass as well. Of 87 faults
+planted in copies of the RTL 85 are caught; the [specification](doc/SPRITE_ENGINE_SPEC.md#14-verification) says
+what the other two are.
+
+Yosys gives 1,638 LUTs and 6 block RAMs for the 7 series, each module alone, and no latches; it has not been
+through Vivado.
 
 ## Reference model
 

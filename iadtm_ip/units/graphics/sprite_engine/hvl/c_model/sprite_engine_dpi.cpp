@@ -7,6 +7,7 @@
 //---------------------------------------------------------------------------------------
 #include <cstdio>
 #include <exception>
+#include <vector>
 
 #include "sprite_engine_cases.h"
 #include "sprite_engine_scene.h"
@@ -91,5 +92,18 @@ int sprite_engine_picture(void* h, const char* path) {
     catch (const std::exception& e) { printf("%s\n", e.what()); return 0; }
 }
 int sprite_engine_cases(int* checks) { return run_cases(*checks); }
+
+// A picture of the bench's own, dot by dot, and saved: what the RTL drew, not the model
+static std::vector<uint32_t> canvas;
+void sprite_engine_canvas(int dots) { canvas.assign(size_t(dots > 0 ? dots : 0), 0u); }
+void sprite_engine_canvas_dot(int n, unsigned rgb) { if (n >= 0 && size_t(n) < canvas.size()) canvas[n] = rgb; }
+int sprite_engine_canvas_save(const char* path, int width, int height) {
+    try {
+        if (width < 1 || height < 1 || size_t(width) * height != canvas.size()) return 0;
+        write_bmp(path, width, height, canvas);
+        return 1;
+    }
+    catch (const std::exception& e) { printf("%s\n", e.what()); return 0; }
+}
 
 }

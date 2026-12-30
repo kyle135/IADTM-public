@@ -8,12 +8,13 @@
 //  Description:
 //      The sprite engine's registers, interrupts and palette writes (specification,
 //      section 8), on apb_register_bank. What software writes to CTRL and SCREEN is taken
-//      over here at i_frame_go. The raster's line number is turned into the two lines the
-//      engine works on, i_line + 1 to draw and i_line + 2 to find, and STAT_LIST and
-//      STAT_LOST are gathered over the frame and shown with the FRAME interrupt.
+//      over here at i_frame_go. The raster's line number is turned into the lines the
+//      engine works on, i_line to show, i_line + 1 to draw and i_line + 2 to find, and
+//      STAT_LIST, STAT_LINE and STAT_LOST are gathered over the frame and shown with the
+//      FRAME interrupt.
 //
 //      PAL_ADR counts on by itself, so the bank only decodes it; it is kept here. COLLISION
-//      and STAT_LINE read 0 until the build steps that draw.
+//      reads 0 and the windows do nothing until the build step that has them.
 //
 //  Date:        2026-12-29
 //---------------------------------------------------------------------------------------
@@ -51,10 +52,10 @@ module sprite_engine_regs
     input  wire            i_line_go,           // Show i_line, draw the next, find the one after
     input  wire  signed [10:0] i_line,          // From -2
     output logic           o_draw_go,           // A line of the picture is to be drawn
-    output logic           o_draw_end,          // It is the last one
     output logic [9:0]     o_draw_line,         // Its number
     output logic           o_find_go,           // A line's sprites are to be found
     output logic [9:0]     o_find_line,         // Its number
+    output logic           o_show_go,           // i_line is one of the picture, to be shown
     //------------------------------------------//---------------------------------------
     // Settings                                 // Descriptions
     //------------------------------------------//---------------------------------------
@@ -62,6 +63,8 @@ module sprite_engine_regs
     output logic [31:6]    o_list_adr,          // LIST_ADR as written, for the list loader
     output logic [31:0]    o_frame,             // FRAME
     output logic [10:0]    o_width,             // Dots a line in this frame, 1 to LINE_WIDTH
+    output logic           o_double,            // CTRL bit 1 in this frame: each line twice
+    output logic [23:0]    o_backdrop,          // BACKDROP as written, for the next line drawn
     //------------------------------------------//---------------------------------------
     // Palette writes                           // Descriptions
     //------------------------------------------//---------------------------------------
@@ -79,8 +82,10 @@ module sprite_engine_regs
     input  wire            i_found,             // The search for a line has ended
     input  wire  [15:0]    i_kept,              // With i_found: sprites kept
     input  wire            i_over,              // With i_found: there were more
-    input  wire            i_late,              // A line was not finished
-    input  wire            i_drawn              // The frame's last line has been drawn
+    input  wire            i_find_late,         // With i_found: the next line came before its end
+    input  wire            i_drawn,             // The drawing of a line has ended
+    input  wire            i_draw_late,         // With i_drawn: it wasn't finished
+    input  wire  [15:0]    i_clocks             // With i_drawn: clocks it took
 );
 
     //-----------------------------------------------------------------------------------
@@ -98,6 +103,7 @@ module sprite_engine_regs
     localparam int FRAME     = 6;
     localparam int WINDOWS   = 8;               // Eight words
     localparam int STAT_LIST = 16;
+    localparam int STAT_LINE = 17;
     localparam int STAT_LOST = 18;
     localparam int PAL_ADR   = 19;
     localparam int PAL_DAT   = 20;
@@ -135,6 +141,7 @@ module sprite_engine_regs
     // Registered signals (flip-flop outputs)
     logic [10:0]        r_width;                // Taken over at i_frame_go
     logic [10:0]        r_height;
+    logic               r_double;
     logic [31:0]        r_frame;                // FRAME
     logic [9:0]         r_pal_adr;              // PAL_ADR
     logic [31:0]        r_wdat;                 // The last access's write data
@@ -142,7 +149,13 @@ module sprite_engine_regs
     logic [15:0]        r_most;                 // This frame's counts so far
     logic [15:0]        r_overs;
     logic [15:0]        r_lates;
+    logic [15:0]        r_slowest;
+    logic [9:0]         r_busiest;              // And the line that took so many clocks
+    logic [9:0]         r_draw_line;            // The line being drawn
+    logic               r_draw_end;             // It is the frame's last
+    logic               r_draw_counted;         // Its search was late already
     logic [31:0]        r_stat_list;            // The last frame's
+    logic [31:0]        r_stat_line;
     logic [31:0]        r_stat_lost;
 
     // Combinational signals
@@ -156,6 +169,10 @@ module sprite_engine_regs
     logic [15:0]        c_most;                 // The counts with this clock's
     logic [15:0]        c_overs;
     logic [15:0]        c_lates;
+    logic               c_slower;
+    logic [15:0]        c_slowest;
+    logic [9:0]         c_busiest;
+    logic               c_frame_end;            // The frame's last line has been drawn
 
     // Wire / connectivity signals
     bank_t              w_reg;                  // The bank's registers
@@ -165,13 +182,15 @@ module sprite_engine_regs
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
-    // BACKDROP, the windows and CTRL bit 1 count from the build steps that draw
+    // The windows count from the build step that has them
     assign w_unused    = &{1'b0, w_reg, w_wr, r_wdat[31:30]};
 
     assign o_enable    = w_reg[CTRL][0];
     assign o_list_adr  = w_reg[LIST_ADR][31:6];
     assign o_frame     = r_frame;
     assign o_width     = r_width;
+    assign o_double    = r_double;
+    assign o_backdrop  = w_reg[BACKDROP][23:0];
     assign c_new_width = {1'b0, w_reg[SCREEN][9:0]} + 11'd1;
 
     // The lines in work. i_line is -2 or more, so c_find is never negative
@@ -179,21 +198,24 @@ module sprite_engine_regs
     assign c_find      = 12'(i_line) + 12'sd2;
     assign c_height    = {1'b0, r_height};
     assign o_draw_go   = i_line_go && (c_draw >= 0) && (c_draw < c_height);
-    assign o_draw_end  = (c_find == c_height);
     assign o_draw_line = c_draw[9:0];
     assign o_find_go   = i_line_go && (c_find < c_height);
     assign o_find_line = c_find[9:0];
-    assign c_line_irq  = i_line_go && (i_line >= 0) && (12'(i_line) < c_height)
-                      && (i_line[9:0] == w_reg[LINE_IRQ][9:0]);
+    assign o_show_go   = i_line_go && (i_line >= 0) && (12'(i_line) < c_height);
+    assign c_line_irq  = o_show_go && (i_line[9:0] == w_reg[LINE_IRQ][9:0]);
 
     // Interrupts, bit 0 first: LIST, LINE, FRAME, OVER, LATE, COLL, LIST_ERR, BUS_ERR
-    assign c_event     = {i_bus_err, i_list_err, 1'b0, i_late, i_found && i_over, i_drawn,
-                          c_line_irq, i_list_done};
+    assign c_event     = {i_bus_err, i_list_err, 1'b0, i_find_late || i_draw_late,
+                          i_found && i_over, c_frame_end, c_line_irq, i_list_done};
 
     // The frame's counts, this clock's included
     assign c_most      = (i_found && (i_kept > r_most)) ? i_kept : r_most;
     assign c_overs     = r_overs + 16'(i_found && i_over);
-    assign c_lates     = r_lates + 16'(i_late);
+    assign c_lates     = r_lates + 16'(i_find_late) + 16'(i_draw_late && !r_draw_counted);
+    assign c_slower    = i_drawn && (i_clocks > r_slowest);
+    assign c_slowest   = c_slower ? i_clocks : r_slowest;
+    assign c_busiest   = c_slower ? r_draw_line : r_busiest;
+    assign c_frame_end = i_drawn && r_draw_end;
 
     // The palette
     assign o_pal_wr    = w_wr[PAL_DAT];
@@ -205,6 +227,7 @@ module sprite_engine_regs
         c_hw            = '0;
         c_hw[FRAME]     = r_frame;
         c_hw[STAT_LIST] = r_stat_list;
+        c_hw[STAT_LINE] = r_stat_line;
         c_hw[STAT_LOST] = r_stat_lost;
         c_hw[PAL_ADR]   = 32'(r_pal_adr);
     end : HARDWARE_WORDS
@@ -216,11 +239,13 @@ module sprite_engine_regs
         if (!i_rst_n) begin
             r_width  <= (LINE_WIDTH < 640) ? 11'(LINE_WIDTH) : 11'd640;
             r_height <= 11'd480;
+            r_double <= 1'b0;
             r_frame  <= '0;
         end
         else if (i_frame_go) begin
             r_width  <= (c_new_width > 11'(LINE_WIDTH)) ? 11'(LINE_WIDTH) : c_new_width;
             r_height <= {1'b0, w_reg[SCREEN][25:16]} + 11'd1;
+            r_double <= w_reg[CTRL][1];
             r_frame  <= r_frame + 32'd1;
         end
     end : TAKEN_OVER
@@ -248,19 +273,39 @@ module sprite_engine_regs
             r_most      <= '0;
             r_overs     <= '0;
             r_lates     <= '0;
+            r_slowest   <= '0;
+            r_busiest   <= '0;
             r_stat_list <= '0;
+            r_stat_line <= '0;
             r_stat_lost <= '0;
         end
         else begin
-            r_most  <= i_frame_go ? '0 : c_most;
-            r_overs <= i_frame_go ? '0 : c_overs;
-            r_lates <= i_frame_go ? '0 : c_lates;
-            if (i_drawn) begin
+            r_most    <= i_frame_go ? '0 : c_most;
+            r_overs   <= i_frame_go ? '0 : c_overs;
+            r_lates   <= i_frame_go ? '0 : c_lates;
+            r_slowest <= i_frame_go ? '0 : c_slowest;
+            r_busiest <= i_frame_go ? '0 : c_busiest;
+            if (c_frame_end) begin
                 r_stat_list <= {c_most, i_loaded};
+                r_stat_line <= {6'd0, c_busiest, c_slowest};
                 r_stat_lost <= {c_overs, c_lates};
             end
         end
     end : COUNTS
+
+    // The line being drawn. When one is cut short, i_drawn comes with the next one's o_draw_go
+    always_ff @(posedge i_clk) begin : DRAWN_LINE
+        if (!i_rst_n) begin
+            r_draw_line    <= '0;
+            r_draw_end     <= 1'b0;
+            r_draw_counted <= 1'b0;
+        end
+        else if (o_draw_go) begin
+            r_draw_line    <= c_draw[9:0];
+            r_draw_end     <= (c_find == c_height);
+            r_draw_counted <= i_find_late;
+        end
+    end : DRAWN_LINE
 
     //-----------------------------------------------------------------------------------
     // Module instances
