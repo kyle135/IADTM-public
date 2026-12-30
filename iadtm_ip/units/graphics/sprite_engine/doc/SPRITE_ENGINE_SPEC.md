@@ -364,8 +364,8 @@ one `PRI`. A sprite with `ALPHA` 0 shows
 nothing and takes no part in this. When the backgrounds are
 sprites themselves, all have one `PRI` and none of this matters.
 
-*In the RTL* the priority is compared where a dot of the line buffer and one of the background meet, in a stage that is there only
-with `BG_IN`. If the background is in front the dot goes on with C and K 0, so that step 5 gives B exactly. A
+*In the RTL* the priority is compared where a dot of the line buffer and one of the background meet, in front of the mix's
+first register. If the background is in front the dot goes on with C and K 0, so that step 5 gives B exactly. A
 place where no sprite was drawn has C and K 0 anyway, so there `PRI` needs no look.
 
 **For a scene:** give every plane of the background and every group of sprites between two planes a number of its own, from back
@@ -451,9 +451,9 @@ animation goes on by itself.
 | Clock, reset | `i_clk`, `i_rst_n` | One clock for everything here |
 | Registers | APB4 slave, 12-bit address | `apb_register_bank`'s ports; `o_irq` |
 | Memory | AXI read master, 64 bits, 32-bit address | `AR` and `R` only. Aligned INCR bursts of 4 beats (textures) and 8 (list), one ID, up to 8 on their way (textures; 1 for the list). List and textures are never on their way together: the loader waits for the last texture. Fits AXI3 and AXI4 |
-| Raster | `i_frame_go`, `i_line_go`, `i_line` (signed) | From the video timing, brought into `i_clk`; pulses of one clock, never both at once. `i_frame_go`: the picture has ended. `i_line_go`: show line `i_line`, draw the next, find the one after. It starts at line -2. Lines are at least `MAX_SPRITES` + 5 clocks apart, for finding, and three more than the dots that are sent, for showing. With `CTRL` bit 1 a line's dots are sent twice; the display holds each dot for two pixel clocks |
+| Raster | `i_frame_go`, `i_line_go`, `i_line` (signed) | From the video timing, brought into `i_clk`; pulses of one clock, never both at once. `i_frame_go`: the picture has ended. `i_line_go`: show line `i_line`, draw the next, find the one after. It starts at line -2. Lines are at least `MAX_SPRITES` + 5 clocks apart, for finding, and four more than the dots that are sent, for showing. With `CTRL` bit 1 a line's dots are sent twice; the display holds each dot for two pixel clocks |
 | Background | `i_bg_valid`, `o_bg_ready`, `i_bg_rgb`, `i_bg_pri` | Only with parameter `BG_IN` = 1; otherwise `BACKDROP`, and the ports do nothing. Below |
-| Picture | `o_pix_valid`, `i_pix_ready`, `o_pix_rgb`, `o_pix_last` | A line's dots, taken at the display's pace; the first is there four clocks after `i_line_go`, or five with a background that is ready. `o_pix_last` comes with a line's last dot, both times when it is sent twice. A dot stays until it is taken, or until the next `i_line_go` or `i_frame_go`. An asynchronous FIFO outside takes them to the pixel clock |
+| Picture | `o_pix_valid`, `i_pix_ready`, `o_pix_rgb`, `o_pix_last` | A line's dots, taken at the display's pace; the first is there five clocks after `i_line_go`, if a background that comes in is ready. `o_pix_last` comes with a line's last dot, both times when it is sent twice. A dot stays until it is taken, or until the next `i_line_go` or `i_frame_go`. An asynchronous FIFO outside takes them to the pixel clock |
 
 Parameters: `MAX_SPRITES` 256, `LINE_SPRITES` 128, `LINE_WIDTH` 640 (at most 1024), `CACHE_KB` 16
 (a power of two), `DOT_FIFO` 64 (a power of two), `BG_IN` 0.
@@ -472,7 +472,7 @@ Parameters: `MAX_SPRITES` 256, `LINE_SPRITES` 128, `LINE_WIDTH` 640 (at most 102
   shown needs a head start, as this engine has by drawing a line ahead.
 - With `CTRL` bit 1 each line is taken twice, dot for dot. The second time may be another line of the source's,
   so a background can have 480 lines behind 240 of sprites.
-- Lines have to be at least four clocks further apart than the dots sent, one more than without.
+- Lines have to be at least four clocks further apart than the dots sent, as without a background.
 - With `CTRL` bit 0 off the background still comes through, unchanged.
 
 **One engine behind another** needs nothing between them: the first one's picture port goes to the second one's
@@ -814,7 +814,8 @@ VGA with the PS1's 4 x 4 pattern, and ending a line early once every dot is cove
 - **The RTL** has run in Verilator 5.020 only as well.
 - **A background from a real source.** The benches' source and a second sprite engine have been behind it, but no tile plane,
   camera or console yet.
-- **100 MHz.** Nothing has been through Vivado. The likely slow paths are picking a texel's 32 bits out of the four
+- **100 MHz.** Vivado 2024.2 meets it for the ZedBoard's part, the engine alone and without `BG_IN`, by 0.054 ns (2026-12-30), since the
+  line buffer's dot is held before the mix multiplies. A design around it, `BG_IN` and the Kintex-7 are open. Slow paths are picking a texel's 32 bits out of the four
   kept lines, one level of the filter in a clock, 25 x 9 bits and an addition, and the products of the blending. With
   `BG_IN` there is one from `i_pix_ready` through `o_bg_ready` into the source, longer with each engine in a chain.
 - **The Kintex-7's memory.** Its 300 ns rests on an assumed delay inside AMD's controller, and the

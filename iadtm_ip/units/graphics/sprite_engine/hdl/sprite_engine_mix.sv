@@ -15,12 +15,13 @@
 //      the same clock, or neither is. The sprites are seen if the PRI of the first one drawn there
 //      is at least the background dot's priority; otherwise the dot is as good as empty, and the
 //      background is seen as it came. Where no sprite was drawn C and K are 0, so that PRI doesn't
-//      matter. This takes a stage of its own, so a line's first dot comes a clock later than
-//      with the backdrop.
+//      matter.
 //
-//      Then the multiplication by what isn't covered, 256 - K, and the sum onto the output
-//      register. All stages stand still while the display doesn't take the dot. While a dot of
-//      the background is waited for, those before it move on.
+//      Three stages, with or without BG_IN: the dot, what isn't covered of it, 256 - K, and what
+//      is behind it are held; that is multiplied; and the sum goes onto the output register. The
+//      first is there since a block RAM's read, 256 - K and the multiplication together don't fit
+//      into 10 ns in a 7-series part. All stages stand still while the display doesn't take the
+//      dot. While a dot of the background is waited for, those before it move on.
 //
 //      A line that begins drops what is still here of the line before. The source of the
 //      background has to do the same: its next dot is the first of the new line. The output
@@ -70,6 +71,11 @@ module sprite_engine_mix
     // Local nets
     //-----------------------------------------------------------------------------------
     // Registered signals (flip-flop outputs)
+    logic               r_in_valid;             // A dot and what is behind it are there
+    logic               r_in_last;
+    logic [23:0]        r_in_rgb;               // What the sprites give,
+    logic [8:0]         r_in_free;              // how much of what is behind them is seen,
+    logic [23:0]        r_in_back;              // and that
     logic               r_valid;                // The background has been multiplied
     logic               r_last;
     logic [23:0]        r_rgb;
@@ -80,11 +86,9 @@ module sprite_engine_mix
     logic [23:0]        c_sum;
 
     // Wire / connectivity signals
-    wire                w_valid;                // The dot to be multiplied
-    wire                w_last;
-    wire  [23:0]        w_rgb;                  // What the sprites give,
-    wire  [8:0]         w_free;                 // how much of what is behind them is seen,
-    wire  [23:0]        w_back;                 // and that
+    wire                w_valid;                // A dot comes in
+    wire                w_seen;                 // The sprites are in front of
+    wire  [23:0]        w_back;                 // what is behind them
     wire                w_unused;
 
     //-----------------------------------------------------------------------------------
@@ -108,47 +112,24 @@ module sprite_engine_mix
     //-----------------------------------------------------------------------------------
     generate
         if (BG_IN) begin : gen_background
-            logic        r_in_valid;            // A dot and its background are there
-            logic        r_in_last;
-            logic [23:0] r_in_rgb;
-            logic [8:0]  r_in_free;
-            logic [23:0] r_in_back;
-            logic        c_seen;                // The sprites are in front
             wire         w_unused_backdrop;
 
             assign w_unused_backdrop = &{1'b0, i_backdrop};
-            assign o_dot_ready   = c_move && i_bg_valid;
-            assign o_bg_ready    = c_move && i_dot_valid;
-            assign c_seen        = (i_dot_pri >= i_bg_pri);
-
-            always_ff @(posedge i_clk) begin : JOIN
-                if (!i_rst_n || i_stop) r_in_valid <= 1'b0;
-                else if (c_move)        r_in_valid <= i_dot_valid && i_bg_valid;
-                if (c_move) begin
-                    r_in_last <= i_dot_last;
-                    r_in_rgb  <= c_seen ? i_dot_rgb : 24'd0;
-                    r_in_free <= c_seen ? 9'd256 - i_dot_cover : 9'd256;
-                    r_in_back <= i_bg_rgb;
-                end
-            end : JOIN
-
-            assign w_valid = r_in_valid;
-            assign w_last  = r_in_last;
-            assign w_rgb   = r_in_rgb;
-            assign w_free  = r_in_free;
-            assign w_back  = r_in_back;
+            assign o_dot_ready       = c_move && i_bg_valid;
+            assign o_bg_ready        = c_move && i_dot_valid;
+            assign w_valid           = i_dot_valid && i_bg_valid;
+            assign w_seen            = (i_dot_pri >= i_bg_pri);
+            assign w_back            = i_bg_rgb;
         end : gen_background
         else begin : gen_backdrop
             wire         w_unused_background;
 
             assign w_unused_background = &{1'b0, i_bg_valid, i_bg_rgb, i_bg_pri, i_dot_pri};
-            assign o_dot_ready     = c_move;
-            assign o_bg_ready      = 1'b0;
-            assign w_valid         = i_dot_valid;
-            assign w_last          = i_dot_last;
-            assign w_rgb           = i_dot_rgb;
-            assign w_free          = 9'd256 - i_dot_cover;
-            assign w_back          = i_backdrop;
+            assign o_dot_ready         = c_move;
+            assign o_bg_ready          = 1'b0;
+            assign w_valid             = i_dot_valid;
+            assign w_seen              = 1'b1;
+            assign w_back              = i_backdrop;
         end : gen_backdrop
     endgenerate
 
@@ -157,19 +138,25 @@ module sprite_engine_mix
     //-----------------------------------------------------------------------------------
     always_ff @(posedge i_clk) begin : MIX
         if (!i_rst_n || i_stop) begin
+            r_in_valid  <= 1'b0;
             r_valid     <= 1'b0;
             o_pix_valid <= 1'b0;
         end
         else if (c_move) begin
-            r_valid     <= w_valid;
+            r_in_valid  <= w_valid;
+            r_valid     <= r_in_valid;
             o_pix_valid <= r_valid;
         end
         if (c_move) begin
-            r_last <= w_last;
-            r_rgb  <= w_rgb;
+            r_in_last <= i_dot_last;
+            r_in_rgb  <= w_seen ? i_dot_rgb : 24'd0;
+            r_in_free <= w_seen ? 9'd256 - i_dot_cover : 9'd256;
+            r_in_back <= w_back;
+            r_last    <= r_in_last;
+            r_rgb     <= r_in_rgb;
             // R and B share a multiplier: with its half each stays within 16 bits
-            {r_back[47:32], r_back[15:0]} <= 32'({w_back[23:16], 8'd0, w_back[7:0]} * 33'(w_free) + 33'h0080_0080);
-            r_back[31:16] <= 16'(w_back[15:8]) * 16'(w_free) + 16'd128;
+            {r_back[47:32], r_back[15:0]} <= 32'({r_in_back[23:16], 8'd0, r_in_back[7:0]} * 33'(r_in_free) + 33'h0080_0080);
+            r_back[31:16] <= 16'(r_in_back[15:8]) * 16'(r_in_free) + 16'd128;
             o_pix_last <= r_last;
             o_pix_rgb  <= c_sum;
         end

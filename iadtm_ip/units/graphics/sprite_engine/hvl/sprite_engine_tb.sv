@@ -2269,7 +2269,7 @@ module sprite_engine_tb
     // background the second time. In the last frames the engine is switched off, so that only what
     // is behind it is seen.
     // Then a line's clocks: with the background and the display ready all the time its first dot is there
-    // four clocks after i_line_go, or five with BG_IN, and then comes one a clock
+    // five clocks after i_line_go, with BG_IN or without, and then comes one a clock
     task automatic background_by_hand();
         pool      = 'h0047_0000;
         bad_first = '1;
@@ -2337,8 +2337,8 @@ module sprite_engine_tb
                 n_ruled++;
             end
             if (pace == 0 && bg_pace == 0) begin
-                check(first_dot, BG_IN ? 5 : 4, "clocks to a line's first dot");
-                check(last_dot, (BG_IN ? 4 : 3) + 64 * times, "clocks to its last");
+                check(first_dot, 5, "clocks to a line's first dot");
+                check(last_dot, 4 + 64 * times, "clocks to its last");
             end
         end
         again_differs = 1'b0;

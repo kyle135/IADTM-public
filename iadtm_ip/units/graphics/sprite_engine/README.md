@@ -4,11 +4,11 @@ Real-time sprite rendering and scaling engine for FPGA, targeting vga display ou
 
 **Maturity:** **Stub** as a whole: it draws sprites of any size, turn or slant, sharp or smooth, opaque, see-through
 or glowing, cut off by windows or meshed, before or behind a picture from another unit, and reports which groups of them touch,
-but it hasn't been synthesised or run on a board (`FEAT-057`).
+but it hasn't run on a board (`FEAT-057`).
 Of the nine build steps, seven are done in simulation (2026-12-30): registers, list loader, the search
 for each line's sprites, the line buffers, textures, scaling and turning, the smooth filter with soft edges, alpha and `ADD` of
 sprites, texels and palette entries, the four clip windows and `MESH`, collisions between four groups, and an incoming background
-with a priority for each dot. Open are the limits checked row by row (8), and synthesis, timing and a demo on a board (9).
+with a priority for each dot. Open are the limits checked row by row (8), and a demo on a board (9), for which the engine alone meets 100 MHz in the ZedBoard's part.
 
 **New design:** [`doc/SPRITE_ENGINE_SPEC.md`](doc/SPRITE_ENGINE_SPEC.md) (2026-12-29) specifies a
 new engine from the sprite hardware of the repository's consoles and answers those decisions. The author
@@ -66,12 +66,23 @@ Each line's clocks equal what the specification's rules make of its sprites, rea
 scaled and smooth ones take exactly the clocks that `sprite_engine_budget.py` gives. Of 58 faults planted for the background in copies of the RTL 57 are caught and one changes nothing. The
 [specification](doc/SPRITE_ENGINE_SPEC.md#14-verification) has those of the earlier steps.
 
-Yosys gives 6,096 LUTs, 15.5 block RAMs and 39 DSPs for the 7 series, 37 LUTs more with `BG_IN`, each module alone, and no latches; it has not
-been through Vivado.
+Yosys gives 6,096 LUTs, 15.5 block RAMs and 39 DSPs for the 7 series, 37 LUTs more with `BG_IN`, each module alone, and no latches. That was before
+the mix's first register was there without `BG_IN` as well.
 
 ## Vivado project
 
-For the engine's timing at 100 MHz, the clock that the specification counts on. Vivado has not opened it yet.
+For the engine's timing at 100 MHz, the clock that the specification counts on. Vivado 2024.2, placed and routed for the
+ZedBoard's part without `BG_IN` (2026-12-30):
+
+| | Before | With the mix's first register |
+| --- | --- | --- |
+| Worst setup slack | -1.255 ns, 31 endpoints fail | **+0.054 ns**, none fail |
+| Worst hold slack | +0.036 ns | +0.045 ns |
+| LUTs, registers | 5,436, 5,664 | 5,388, 5,736 |
+| Block RAMs, DSPs | 16, 38 | 16, 38 |
+
+So 100 MHz is met, but with next to nothing to spare: the slowest path is now in `sprite_engine_color`, through two DSPs, and
+a build with more around the engine may miss it. The Kintex-7 and `BG_IN` have not been built.
 
 ```sh
 make vivado_project                                # makes the project and opens it, for the ZedBoard's part
