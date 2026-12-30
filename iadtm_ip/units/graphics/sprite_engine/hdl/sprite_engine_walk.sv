@@ -26,14 +26,12 @@
 //      place is that in its block. A dot outside the texture has no texel but is passed on all
 //      the same, since it takes its clock.
 //
-//      A sprite's ALPHA and ADD go along with its dots. One with ALPHA 0 is walked as well and its
-//      texture read, though nothing of it is seen: it takes its time on the line all the same.
+//      A sprite's ALPHA, ADD, PRI and COLL go along with its dots. One with ALPHA 0 is walked as
+//      well and its texture read, though nothing of it is seen: it may be there to collide with.
 //
 //      A dot that its sprite's window or MESH hides goes on like one outside the texture: it takes
 //      its clock but has no texel, so nothing is read for it. The windows are taken over when a
 //      line begins, and which of them the line goes through is worked out then.
-//
-//      Of step 7 COLL is still to come and not looked at.
 //
 //  Date:        2026-12-30
 //---------------------------------------------------------------------------------------
@@ -87,7 +85,8 @@ module sprite_engine_walk
     output logic [23:0]    o_dot_tint,          // TINT, {R, G, B},
     output logic [4:0]     o_dot_level,         // ALPHA, 0 to 16,
     output logic           o_dot_add,           // ADD
-    output logic [2:0]     o_dot_pri,           // and PRI
+    output logic [2:0]     o_dot_pri,           // PRI
+    output logic [2:0]     o_dot_coll,          // and COLL
     output logic [9:0]     o_dot_x              // Its column
 );
 
@@ -125,6 +124,7 @@ module sprite_engine_walk
         logic [4:0]  level;                     // ALPHA, 0 to 16
         logic        add;
         logic [2:0]  pri;
+        logic [2:0]  coll;                      // COLL
     } look_t;
 
     typedef struct packed {                     // Its texture
@@ -272,7 +272,7 @@ module sprite_engine_walk
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
-    assign w_unused    = &{1'b0, i_rd_dat, r_dot1_tex};     // Some of these are for later steps
+    assign w_unused    = &{1'b0, i_rd_dat, r_dot1_tex};     // Not all of a descriptor counts here
 
     // Reading: a new sprite begins when one of the two places for those that wait is free
     assign c_begin     = r_active && (r_turn == R_BOX) && (r_place < i_rd_kept) && (r_waiting != 2'd2);
@@ -492,6 +492,7 @@ module sprite_engine_walk
                     r_words.look.format  <= i_rd_dat[10:8];
                     r_words.look.key_off <= i_rd_dat[13];
                     r_words.look.pri     <= i_rd_dat[18:16];
+                    r_words.look.coll    <= i_rd_dat[21:19];
                     r_words.look.add     <= i_rd_dat[14];
                 end
                 R_TEX: begin
@@ -603,6 +604,7 @@ module sprite_engine_walk
             o_dot_level   <= r_dot3_look.level;
             o_dot_add     <= r_dot3_look.add;
             o_dot_pri     <= r_dot3_look.pri;
+            o_dot_coll    <= r_dot3_look.coll;
             o_dot_x       <= r_dot3_x;
         end
     end : DOT_DATA

@@ -14,7 +14,7 @@
 //      and compares each line's dots with sprite_engine_shown. The table, the line lists
 //      and the line buffer can be compared as well, for the steps that have no dots yet.
 //
-//  Date:        2026-12-29
+//  Date:        2026-12-30
 //---------------------------------------------------------------------------------------
 `default_nettype none
 package sprite_engine_model_pkg;
@@ -65,6 +65,8 @@ package sprite_engine_model_pkg;
     // flags, 11:9 PRI, 8:0 K
     import "DPI-C" function int unsigned sprite_engine_drawn(
         input chandle model, input int x, input int part);
+    // The groups that met in the line drawn last, as COLLISION has them
+    import "DPI-C" function int unsigned sprite_engine_pairs(input chandle model);
     // CRC-32 of the frame's R, G and B, as the program prints it
     import "DPI-C" function int unsigned sprite_engine_crc(input chandle model);
 
@@ -81,6 +83,11 @@ package sprite_engine_model_pkg;
 
     // Loads a scene file (memory, palette, registers); 1 when it could
     import "DPI-C" function int sprite_engine_scene(input chandle model, input string path);
+    // How many frames until the last scene's picture is as it stays: 2 when it has sprites that are
+    // drawn when two groups have met, or unless they have. Between them its list in memory is
+    // changed for the COLLISION given, as software would do it
+    import "DPI-C" function int sprite_engine_frames(input chandle model);
+    import "DPI-C" function void sprite_engine_react(input chandle model, input int unsigned collision);
     // Writes the frame as a BMP file; 1 when it could
     import "DPI-C" function int sprite_engine_picture(input chandle model, input string path);
     // Runs the C++ hand cases: how many failed

@@ -27,12 +27,22 @@ void write_bmp(const std::string& path, int w, int h, const std::vector<uint32_t
 struct Image {
     std::map<uint32_t, uint8_t> mem;
     std::vector<std::pair<uint32_t, uint32_t> > regs;       // address, data; in order
+    // What software does between two frames: a sprite that is drawn only `when` two groups have
+    // met, or `unless` they have. Until a frame has been drawn none have
+    struct Reaction {
+        uint32_t adr, pair;                                 // its descriptor; the bit in COLLISION
+        bool met;                                           // drawn when it is 1
+    };
+    std::vector<Reaction> reactions;
     // An incoming background, for an engine with BG_IN
     Bmp back;
     int back_pri;
     Image() : back_pri(0) {}
 
     void apply(Model& m) const;
+    // Sets SKIP in the list for this COLLISION, and in the model's memory if there is one
+    void react(uint32_t collision, Model* m = nullptr);
+    int frames() const { return reactions.empty() ? 1 : 2; }    // until the picture is as it stays
     // <prefix>_mem.hex for $readmemh, 64-bit words with their addresses / 8; <prefix>_reg.hex,
     // an address and its data in each 64-bit word. The incoming background is not in them.
     void save(const std::string& prefix) const;

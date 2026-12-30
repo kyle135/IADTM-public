@@ -68,6 +68,7 @@ unsigned sprite_engine_drawn(void* h, int x, int part) {
     if (part == 0) return unsigned(d.c[0] << 16 | d.c[1] << 8 | d.c[2]);
     return unsigned(d.drawn) << 16 | unsigned(d.flags) << 12 | unsigned(d.pri) << 9 | unsigned(d.k);
 }
+unsigned sprite_engine_pairs(void* h) { return model(h).pairs(); }
 unsigned sprite_engine_crc(void* h) { return model(h).crc(); }
 
 // The palette, the table and the line lists
@@ -83,10 +84,13 @@ int sprite_engine_find(void* h, int line, int n) {
 }
 
 // Files, and the hand cases
+static Image scene;                             // the last one
 int sprite_engine_scene(void* h, const char* path) {
-    try { read_scene(path).apply(model(h)); return 1; }
+    try { scene = read_scene(path); scene.apply(model(h)); return 1; }
     catch (const std::exception& e) { printf("%s\n", e.what()); return 0; }
 }
+int sprite_engine_frames(void*) { return scene.frames(); }
+void sprite_engine_react(void* h, unsigned collision) { scene.react(collision, &model(h)); }
 int sprite_engine_picture(void* h, const char* path) {
     try { write_bmp(path, model(h).width(), model(h).height(), model(h).picture()); return 1; }
     catch (const std::exception& e) { printf("%s\n", e.what()); return 0; }

@@ -31,6 +31,9 @@
 //       tint RRGGBB                    80 leaves a channel as it is
 //       color RRGGBB                   the tint that gives white this colour
 //       pri N, coll N, window N, outside N, bank N
+//       when PAIR, unless PAIR         drawn only when these two groups met in the frame before,
+//                                      as 12 for 1 and 2, or only when they didn't: what software
+//                                      makes of COLLISION. The picture is then the second frame
 //       hold N                         a picture with frames: each lasts 2^N screen frames
 //   origin X Y                         added to what follows, until the next one
 //   part NAME ... end                  a list of its own, drawn where it is called
@@ -123,6 +126,14 @@ void Image::apply(Model& m) const {
     for (const auto& r : regs) m.write(r.first, r.second);
     for (int y = 0; y < back.h; y++)
         for (int x = 0; x < back.w; x++) m.background(x, y, back.dots[size_t(y) * back.w + x], back_pri);
+}
+
+void Image::react(uint32_t collision, Model* m) {
+    for (const Reaction& r : reactions) {
+        uint8_t& ctrl = mem[r.adr];                         // its lowest byte, which has SKIP
+        ctrl = uint8_t((ctrl & ~uint32_t(SKIP)) | ((collision >> r.pair & 1) != uint32_t(r.met) ? SKIP : 0u));
+        if (m) m->poke8(r.adr, ctrl);
+    }
 }
 
 void Image::save(const std::string& prefix) const {
@@ -227,6 +238,7 @@ typedef uint32_t Descriptor[WORDS];
 struct List {
     std::vector<std::vector<uint32_t> > d;
     std::vector<std::string> calls;                         // the part a descriptor calls, or ""
+    std::vector<Image::Reaction> reactions;                 // with the descriptor's number for adr
 };
 
 class Reader {
@@ -506,6 +518,7 @@ private:
         bool middle = false;
         double sx = 1, sy = 1, turn = 0, slant = 0, from_u = 0, from_v = 0;
         int alpha = 16, box_w = 0, box_h = 0, hold = 0;
+        std::vector<Image::Reaction> reactions;
         while (more()) {
             if (next_is("middle")) middle = true;
             else if (next_is("scale")) {
@@ -538,6 +551,8 @@ private:
             }
             else if (next_is("pri")) ctrl |= uint32_t(integer("the priority", 0, 7)) << PRI_SHIFT;
             else if (next_is("coll")) ctrl |= uint32_t(integer("the group", 0, 4)) << COLL_SHIFT;
+            else if (next_is("when")) reactions.push_back(reaction(true));
+            else if (next_is("unless")) reactions.push_back(reaction(false));
             else if (next_is("window")) ctrl |= uint32_t(integer("the window", 0, 3)) << WIN_SHIFT | WIN_EN;
             else if (next_is("outside"))
                 ctrl |= uint32_t(integer("the window", 0, 3)) << WIN_SHIFT | WIN_EN | WIN_OUT;
@@ -547,6 +562,7 @@ private:
         }
         if (ctrl & WRAP && (t.w & (t.w - 1) || t.h & (t.h - 1)))
             throw Error("a texture that repeats has sizes that are powers of two");
+        if (reactions.size() > 1) throw Error("only one `when` or `unless` a sprite");
 
         std::vector<uint32_t> d(WORDS, 0u);
         int bw = t.w, bh = t.h;
@@ -612,6 +628,19 @@ private:
             d[W_ANIM] = log2 << 8 | uint32_t(hold);
         }
         add(d, "");
+        List& l = m_lists.at(m_part);
+        for (Image::Reaction& r : reactions) {
+            r.adr = uint32_t(l.d.size()) - 1;
+            l.reactions.push_back(r);
+        }
+    }
+
+    Image::Reaction reaction(bool met) {
+        static const uint32_t FIRST[5] = {0, 0, 4, 7, 9};
+        const int pair = integer("two groups", 11, 44), a = pair / 10, b = pair % 10;
+        if (b < a || b > 4) throw Error("two groups are 11, 12, 13, 14, 22, 23, 24, 33, 34 or 44");
+        Image::Reaction r = {0, FIRST[a] + uint32_t(b - a), met};
+        return r;
     }
 
     // Each list in one piece, the main one first, and the links between them
@@ -638,7 +667,12 @@ private:
                 else d[W_CTRL] = l.first.empty() ? uint32_t(TYPE_END) : uint32_t(SKIP | JUMP_RETURN);
                 for (int k = 0; k < 64; k++) image.mem[a + k] = uint8_t(d[k / 4] >> 8 * (k % 4));
             }
+            for (Image::Reaction r : l.second.reactions) {
+                r.adr = at[l.first] + r.adr * 64;
+                image.reactions.push_back(r);
+            }
         }
+        image.react(0);
         for (const auto& e : m_palette) {
             reg(PAL_ADR, e.first);
             reg(PAL_DAT, e.second);

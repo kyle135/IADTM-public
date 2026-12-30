@@ -10,11 +10,10 @@
 //      section 8), on apb_register_bank. What software writes to CTRL and SCREEN is taken
 //      over here at i_frame_go. The raster's line number is turned into the lines the
 //      engine works on, i_line to show, i_line + 1 to draw and i_line + 2 to find, and
-//      STAT_LIST, STAT_LINE and STAT_LOST are gathered over the frame and shown with the
-//      FRAME interrupt.
+//      STAT_LIST, STAT_LINE, STAT_LOST and COLLISION are gathered over the frame and shown
+//      with the FRAME interrupt, and COLL comes with it when COLLISION isn't 0.
 //
-//      PAL_ADR counts on by itself, so the bank only decodes it; it is kept here. COLLISION
-//      reads 0 until the build step that has it.
+//      PAL_ADR counts on by itself, so the bank only decodes it; it is kept here.
 //
 //  Date:        2026-12-30
 //---------------------------------------------------------------------------------------
@@ -86,7 +85,8 @@ module sprite_engine_regs
     input  wire            i_find_late,         // With i_found: the next line came before its end
     input  wire            i_drawn,             // The drawing of a line has ended
     input  wire            i_draw_late,         // With i_drawn: it wasn't finished
-    input  wire  [15:0]    i_clocks             // With i_drawn: clocks it took
+    input  wire  [15:0]    i_clocks,            // With i_drawn: clocks it took
+    input  wire  [9:0]     i_pairs              // Groups that meet in a dot, COLLISION's bits
 );
 
     //-----------------------------------------------------------------------------------
@@ -101,6 +101,7 @@ module sprite_engine_regs
     localparam int SCREEN    = 2;
     localparam int BACKDROP  = 3;
     localparam int LINE_IRQ  = 4;
+    localparam int COLLISION = 5;
     localparam int FRAME     = 6;
     localparam int WINDOWS   = 8;               // Eight words
     localparam int STAT_LIST = 16;
@@ -155,9 +156,11 @@ module sprite_engine_regs
     logic [9:0]         r_draw_line;            // The line being drawn
     logic               r_draw_end;             // It is the frame's last
     logic               r_draw_counted;         // Its search was late already
+    logic [9:0]         r_pairs;                // Groups that have met
     logic [31:0]        r_stat_list;            // The last frame's
     logic [31:0]        r_stat_line;
     logic [31:0]        r_stat_lost;
+    logic [9:0]         r_collision;
 
     // Combinational signals
     bank_t              c_hw;                   // What the bank reads and doesn't keep
@@ -173,6 +176,7 @@ module sprite_engine_regs
     logic               c_slower;
     logic [15:0]        c_slowest;
     logic [9:0]         c_busiest;
+    logic [9:0]         c_pairs;
     logic               c_frame_end;            // The frame's last line has been drawn
 
     // Wire / connectivity signals
@@ -206,7 +210,7 @@ module sprite_engine_regs
     assign c_line_irq  = o_show_go && (i_line[9:0] == w_reg[LINE_IRQ][9:0]);
 
     // Interrupts, bit 0 first: LIST, LINE, FRAME, OVER, LATE, COLL, LIST_ERR, BUS_ERR
-    assign c_event     = {i_bus_err, i_list_err, 1'b0, i_find_late || i_draw_late,
+    assign c_event     = {i_bus_err, i_list_err, c_frame_end && (c_pairs != 10'd0), i_find_late || i_draw_late,
                           i_found && i_over, c_frame_end, c_line_irq, i_list_done};
 
     // The frame's counts, this clock's included
@@ -216,6 +220,7 @@ module sprite_engine_regs
     assign c_slower    = i_drawn && (i_clocks > r_slowest);
     assign c_slowest   = c_slower ? i_clocks : r_slowest;
     assign c_busiest   = c_slower ? r_draw_line : r_busiest;
+    assign c_pairs     = r_pairs | i_pairs;
     assign c_frame_end = i_drawn && r_draw_end;
 
     // The palette
@@ -230,6 +235,7 @@ module sprite_engine_regs
 
     always_comb begin : HARDWARE_WORDS
         c_hw            = '0;
+        c_hw[COLLISION] = 32'(r_collision);
         c_hw[FRAME]     = r_frame;
         c_hw[STAT_LIST] = r_stat_list;
         c_hw[STAT_LINE] = r_stat_line;
@@ -280,9 +286,11 @@ module sprite_engine_regs
             r_lates     <= '0;
             r_slowest   <= '0;
             r_busiest   <= '0;
+            r_pairs     <= '0;
             r_stat_list <= '0;
             r_stat_line <= '0;
             r_stat_lost <= '0;
+            r_collision <= '0;
         end
         else begin
             r_most    <= i_frame_go ? '0 : c_most;
@@ -290,10 +298,12 @@ module sprite_engine_regs
             r_lates   <= i_frame_go ? '0 : c_lates;
             r_slowest <= i_frame_go ? '0 : c_slowest;
             r_busiest <= i_frame_go ? '0 : c_busiest;
+            r_pairs   <= i_frame_go ? '0 : c_pairs;
             if (c_frame_end) begin
                 r_stat_list <= {c_most, i_loaded};
                 r_stat_line <= {6'd0, c_busiest, c_slowest};
                 r_stat_lost <= {c_overs, c_lates};
+                r_collision <= c_pairs;
             end
         end
     end : COUNTS

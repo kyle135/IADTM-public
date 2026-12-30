@@ -39,7 +39,7 @@ $(MODEL): $(MODEL_FILES) $(wildcard $(MODEL_DIR)/*.h)
 	mkdir -p build
 	$(CXX) -std=c++14 -O2 -Wall -Wextra -pedantic -o $@ $(MODEL_FILES)
 build/art/.done: scripts/sprite_engine_art.py scripts/sprite_engine_reef.py scripts/sprite_engine_deep.py \
-                 scripts/sprite_engine_cabin.py
+                 scripts/sprite_engine_cabin.py scripts/sprite_engine_treasure.py
 	python3 scripts/sprite_engine_art.py build/art
 	touch $@
 model: $(MODEL)

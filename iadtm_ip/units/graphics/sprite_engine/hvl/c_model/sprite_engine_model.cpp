@@ -32,7 +32,7 @@ void Model::reset() {
     m_on = m_double = false;
     m_width = std::min(640, m_par.line_width);
     m_height = 480;
-    m_pairs = 0;
+    m_pairs = m_line_pairs = 0;
     m_most = m_over = m_late = 0;
     m_table.clear();
     m_drawn.clear();
@@ -371,6 +371,7 @@ bool Model::dot(const Sprite& s, int dx, int dy, Filtered& f, bool& solid) {
 
 void Model::draw(int line) {
     m_drawn.assign(m_width, Dot());                         // C = 0, K = 0, nothing drawn
+    m_line_pairs = 0;
     const std::vector<int> list = find(line);
     const auto cut = m_cuts.find(line);
     for (size_t n = 0; n < list.size(); n++) {
@@ -403,7 +404,7 @@ void Model::draw(int line) {
                 static const int FIRST[5] = {0, 0, 4, 7, 9};    // pairs 11, 22, 33 and 44
                 for (int g = 1; g <= 4; g++)
                     if (d.flags >> (g - 1) & 1)
-                        m_pairs |= 1u << (FIRST[std::min(g, group)] + std::abs(g - group));
+                        m_line_pairs |= 1u << (FIRST[std::min(g, group)] + std::abs(g - group));
                 d.flags |= 1 << (group - 1);
             }
             if (alpha == 0 || (d.drawn && d.pri != pri)) continue;  // priority (7)
@@ -417,6 +418,7 @@ void Model::draw(int line) {
             break;
         }
     }
+    m_pairs |= m_line_pairs;
 }
 
 //---------------------------------------------------------------------------------------

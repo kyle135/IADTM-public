@@ -128,6 +128,7 @@ public:
     const std::vector<uint32_t>& shown() const { return m_shown; }      // the last line shown
     const std::vector<uint32_t>& picture() const { return m_picture; }  // the lines shown so far
     const std::vector<Dot>& drawn() const { return m_drawn; }           // the last line drawn
+    uint32_t pairs() const { return m_line_pairs; }         // groups that met in it, COLLISION's bits
     uint32_t crc() const;                       // CRC-32 of the picture: R, G, B of every dot
 
     const std::vector<Sprite>& table() const { return m_table; }
@@ -155,7 +156,7 @@ private:
     bool m_on, m_double;
     int m_width, m_height;
     // the frame under way
-    uint32_t m_pairs;
+    uint32_t m_pairs, m_line_pairs;
     int m_most, m_over, m_late;
     std::vector<Sprite> m_table;
     std::vector<Dot> m_drawn;

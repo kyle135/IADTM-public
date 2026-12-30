@@ -23,6 +23,9 @@
 //      A sprite with ADD covers nothing, and its ALPHA is left to sprite_engine_line. A dot
 //      whose alpha comes to 0, or whose sprite has ALPHA 0, isn't drawn.
 //
+//      A dot counts for collisions when its nearest texel isn't clear, whatever the filter takes
+//      from the others, and when its alpha isn't 0; its sprite's ALPHA doesn't matter.
+//
 //      Each texel has a palette of its own, all four written together over APB, at once: a dot
 //      that is looked up later has the new colour.
 //
@@ -62,6 +65,7 @@ module sprite_engine_color
     input  wire  [4:0]     i_dot_level,         // Its sprite's ALPHA, 0 to 16
     input  wire            i_dot_add,           // and ADD
     input  wire  [2:0]     i_dot_pri,           // Its sprite's PRI
+    input  wire  [2:0]     i_dot_coll,          // and COLL
     input  wire  [9:0]     i_dot_x,             // Column
     //------------------------------------------//---------------------------------------
     // Dots out, sprite_engine_line             // Descriptions
@@ -70,6 +74,7 @@ module sprite_engine_color
     output logic           o_dot_draw,          // It is drawn, if PRI lets it
     output logic           o_dot_bad,           // One of its texels couldn't be read
     output logic [2:0]     o_dot_pri,           // Its sprite's PRI
+    output logic [3:0]     o_dot_group,         // The group it collides in, a bit each, if any
     output logic [9:0]     o_dot_x,             // Column
     output logic [4:0]     o_dot_level,         // ALPHA
     output logic [47:0]    o_dot_rgb,           // Colour times alpha {R, G, B}, each up to 65,280
@@ -94,6 +99,7 @@ module sprite_engine_color
     logic [5:1]         r_add;
     logic [4:0]         r_level [1:6];
     logic [2:0]         r_pri [1:6];
+    logic [2:0]         r_coll [1:6];
     logic [9:0]         r_x [1:6];
     logic [23:0]        r_tint [1:5];
     logic [7:0]         r_fx [1:3];
@@ -108,6 +114,7 @@ module sprite_engine_color
     logic [47:0]        r3_rgb [0:3];           // Clock 3: colour times alpha
     logic [8:0]         r3_alpha [0:3];
     logic [8:0]         r3_cover [0:3];         // Alpha of what covers
+    logic [6:3]         r_solid;                // The nearest texel isn't clear
     logic [23:0]        r4_rgb [0:1][0:2];      // Clock 4: B, G, R of the upper and the lower row
     logic [16:0]        r4_alpha [0:1];
     logic [16:0]        r4_cover [0:1];
@@ -219,12 +226,14 @@ module sprite_engine_color
         r_add      <= {r_add[4:1], i_dot_add};
         r_level[1] <= i_dot_level;
         r_pri[1]   <= i_dot_pri;
+        r_coll[1]  <= i_dot_coll;
         r_x[1]     <= i_dot_x;
         r_tint[1]  <= i_dot_tint;
         r_fx[1]    <= i_dot_fx;
         r_fy[1]    <= i_dot_fy;
         for (int n = 2; n <= 6; n++) r_level[n] <= r_level[n-1];
         for (int n = 2; n <= 6; n++) r_pri[n] <= r_pri[n-1];
+        for (int n = 2; n <= 6; n++) r_coll[n] <= r_coll[n-1];
         for (int n = 2; n <= 6; n++) r_x[n] <= r_x[n-1];
         for (int n = 2; n <= 5; n++) r_tint[n] <= r_tint[n-1];
         for (int n = 2; n <= 3; n++) r_fx[n] <= r_fx[n-1];
@@ -242,6 +251,8 @@ module sprite_engine_color
             r3_alpha[i] <= r2_alpha[i];
             r3_cover[i] <= r2_add[i] ? 9'd0 : r2_alpha[i];
         end
+        // The second of a pair is the nearest from the middle between them on
+        r_solid <= {r_solid[5:3], (r2_alpha[{r_fy[2][7], r_fx[2][7]}] != 9'd0)};
 
         for (int i = 0; i < 2; i++) begin
             for (int c = 0; c < 3; c++)
@@ -266,6 +277,8 @@ module sprite_engine_color
         o_dot_draw   <= (r6_alpha != 9'd0) && (r_level[6] != 5'd0);
         o_dot_bad    <= r_bad[6];
         o_dot_pri    <= r_pri[6];
+        for (int g = 0; g < 4; g++)
+            o_dot_group[g] <= r_solid[6] && (r6_alpha != 9'd0) && (r_coll[6] == 3'(g + 1));
         o_dot_x      <= r_x[6];
     end : DATA
 

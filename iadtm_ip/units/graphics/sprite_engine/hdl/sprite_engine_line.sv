@@ -20,13 +20,18 @@
 //      drawn when no more dots are to come, or it is late when the next line begins first:
 //      a dot that is written in that clock still counts, the others are dropped.
 //
+//      COLLISIONS: a place also has a flag for each of the four groups. A dot of a group gives
+//      out the pairs that it makes with the groups flagged there, its own included, in the
+//      clock in which it is written, and sets its own flag. That it isn't drawn, for its sprite's
+//      ALPHA is 0 or another PRI is in front, or isn't seen, being covered, changes nothing of
+//      that; then the rest of its place is written back as it was.
+//
 //      SHOW: one dot a clock while the display takes them, over as much of the backdrop as
 //      isn't covered; every line twice with i_double. What the display hasn't taken when the
 //      next line begins is lost. Then the buffer still holds that line, so it is wiped first
 //      and the drawing waits for that, one clock a dot. A new frame wipes both.
 //
-//      Of step 7 collisions and an incoming background are still to come. A dot has 37 bits
-//      until it has the four flags for collisions.
+//      Of step 7 an incoming background is still to come.
 //
 //  Date:        2026-12-30
 //---------------------------------------------------------------------------------------
@@ -61,6 +66,7 @@ module sprite_engine_line
     input  wire            i_dot_draw,          // It is drawn, if PRI lets it
     input  wire            i_dot_bad,           // One of its texels couldn't be read
     input  wire  [2:0]     i_dot_pri,           // Its sprite's PRI
+    input  wire  [3:0]     i_dot_group,         // The group it collides in, a bit each, if any
     input  wire  [9:0]     i_dot_x,             // Its column
     input  wire  [4:0]     i_dot_level,         // and ALPHA, 0 to 16
     input  wire  [47:0]    i_dot_rgb,           // Colour times alpha {R, G, B}, each up to 65,280
@@ -72,6 +78,7 @@ module sprite_engine_line
     output logic           o_late,              // With o_drawn: it is late
     output logic [15:0]    o_clocks,            // With o_drawn: clocks it took
     output logic           o_bus_err,           // A dot that couldn't be read is to be drawn
+    output logic [9:0]     o_pairs,             // Groups that meet in the dot written, COLLISION's bits
     //------------------------------------------//---------------------------------------
     // Picture                                  // Descriptions
     //------------------------------------------//---------------------------------------
@@ -84,7 +91,8 @@ module sprite_engine_line
     //-----------------------------------------------------------------------------------
     //  Local parameters
     //-----------------------------------------------------------------------------------
-    localparam int DW = 37;                     // A dot of a line buffer: {drawn, PRI, K, R, G, B}
+    localparam int DW = 41;                     // A dot of a line buffer: {flags, drawn, PRI, K, R, G, B}
+    localparam logic [15:0] FIRST = 16'h9740;   // COLLISION's bits for 44, 33, 22 and 11
 
     //-----------------------------------------------------------------------------------
     // Local nets
@@ -95,21 +103,24 @@ module sprite_engine_line
     logic [15:0]        r_clocks;               // For so long
     logic [23:0]        r_draw_back;            // Its backdrop
     logic [4:1]         r_dot_valid;            // Dots on their way: 1 what is there has been
-    logic [4:1]         r_dot_draw;             // read, 4 is written
+    logic [2:1]         r_dot_draw;             // read, 4 is written
     logic [3:1]         r_dot_bad;
     logic [2:0]         r_dot_pri [1:3];
+    logic [3:0]         r_dot_group [1:3];
     logic [XW-1:0]      r_dot_x [1:4];
     logic [47:0]        r1_rgb;                 // The dot
     logic [8:0]         r1_cover;
     logic [4:0]         r1_level;
-    logic [32:0]        r2_under;               // What is there, {K, R, G, B},
+    logic [DW-1:0]      r2_under;               // What is there,
     logic [8:0]         r2_free;                // and what isn't covered yet
     logic [19:0]        r2_rgb [0:2];           // B, G, R times ALPHA
     logic [12:0]        r2_cover;
-    logic [32:0]        r3_under;
-    logic [27:0]        r3_rgb [0:2];           // And times what isn't covered
+    logic [DW-1:0]      r3_under;
+    logic               r3_draw;
+    logic [27:0]        r3_rgb [0:2];           // And times what isn't covered, or 0
     logic [20:0]        r3_cover;
     logic [DW-1:0]      r4_dot;                 // And added
+    logic [9:0]         r4_pairs;
     logic [1:0]         r_wipe;                 // Buffers being wiped
     logic [XW-1:0]      r_wipe_x;               // The column
     logic               r_showing;              // Dots of the line shown are still to be read
@@ -130,6 +141,7 @@ module sprite_engine_line
     logic               c_move;                 // The dots shown move on
     logic               c_left;                 // There are dots still to come or to be written
     logic [DW-1:0]      c_sum;                  // What is there with the dot
+    logic [9:0]         c_pairs;                // The groups that meet there
     logic [23:0]        c_show_rgb;             // The dot shown with its backdrop
     logic [8:0]         c_show_free;            // How much of that is seen
     logic [XW-1:0]      c_rd_adr [0:1];         // Each buffer's ports
@@ -159,6 +171,7 @@ module sprite_engine_line
     assign o_late    = o_drawn && c_left;
     assign o_clocks  = r_clocks;
     assign o_bus_err = r_dot_valid[3] && r_dot_bad[3] && !i_line_go && !i_frame_go;
+    assign o_pairs   = r_dot_valid[4] ? r4_pairs : 10'd0;
 
     // Section 7's step 4. The halves for rounding are in the products
     function automatic logic [7:0] added(input logic [7:0] a, input logic [8:0] b);
@@ -169,9 +182,18 @@ module sprite_engine_line
     always_comb begin : COMPOSE
         for (int c = 0; c < 3; c++) c_sum[8*c +: 8] = added(r3_under[8*c +: 8], {1'b0, r3_rgb[c][27:20]});
         c_sum[32:24] = r3_under[32:24] + r3_cover[20:12];
-        c_sum[35:33] = r_dot_pri[3];
-        c_sum[36]    = 1'b1;
+        c_sum[35:33] = r3_under[36] ? r3_under[35:33] : r_dot_pri[3];
+        c_sum[36]    = r3_under[36] || r3_draw;
+        c_sum[40:37] = r3_under[40:37] | r_dot_group[3];
     end : COMPOSE
+
+    always_comb begin : COLLIDE                 // The first of a pair is the lower group
+        c_pairs = '0;
+        for (int a = 0; a < 4; a++)
+            for (int b = a; b < 4; b++)
+                c_pairs[FIRST[4*a +: 4] + 4'(b - a)] = (r3_under[37+a] && r_dot_group[3][b]) ||
+                                                       (r3_under[37+b] && r_dot_group[3][a]);
+    end : COLLIDE
 
     // Showing
     assign w_shown   = w_dat[!r_side];
@@ -186,7 +208,7 @@ module sprite_engine_line
             if (r_side == b[0]) begin
                 c_rd_ena[b] = 1'b1;
                 c_rd_adr[b] = i_dot_x[XW-1:0];
-                c_wr_ena[b] = r_dot_valid[4] && r_dot_draw[4];
+                c_wr_ena[b] = r_dot_valid[4];
                 c_wr_adr[b] = r_dot_x[4];
                 c_wr_dat[b] = r4_dot;
             end
@@ -286,25 +308,33 @@ module sprite_engine_line
     // Data beside the valid bits. A dot that is read is cleared in the clock after, whether or
     // not the display takes it then
     always_ff @(posedge i_clk) begin : DATA
-        r_dot_draw <= {r_dot_draw[3:2],
-                       r_dot_draw[1] && (!w_under[36] || (w_under[35:33] == r_dot_pri[1])),
-                       i_dot_draw};
-        r_dot_pri[1] <= i_dot_pri;
-        for (int n = 2; n <= 3; n++) r_dot_pri[n] <= r_dot_pri[n-1];
+        r_dot_draw <= {r_dot_draw[1] && (!w_under[36] || (w_under[35:33] == r_dot_pri[1])), i_dot_draw};
+        r_dot_pri[1]   <= i_dot_pri;
+        r_dot_group[1] <= i_dot_group;
+        for (int n = 2; n <= 3; n++) r_dot_pri[n]   <= r_dot_pri[n-1];
+        for (int n = 2; n <= 3; n++) r_dot_group[n] <= r_dot_group[n-1];
         r_dot_bad  <= {r_dot_bad[2:1], i_dot_bad};
         r_dot_x[1] <= i_dot_x[XW-1:0];
         for (int n = 2; n <= 4; n++) r_dot_x[n] <= r_dot_x[n-1];
         r1_rgb     <= i_dot_rgb;
         r1_cover   <= i_dot_cover;
         r1_level   <= i_dot_level;
-        r2_under   <= w_under[32:0];
+        r2_under   <= w_under;
         r2_free    <= 9'd256 - w_under[32:24];
         for (int c = 0; c < 3; c++) r2_rgb[c] <= 20'(r1_rgb[16*c +: 16]) * 20'(r1_level);
         r2_cover   <= 13'(r1_cover) * 13'(r1_level);
         r3_under   <= r2_under;
-        for (int c = 0; c < 3; c++) r3_rgb[c] <= 28'(r2_rgb[c]) * 28'(r2_free) + 28'd524288;
-        r3_cover   <= 21'(r2_cover) * 21'(r2_free) + 21'd2048;
+        r3_draw    <= r_dot_draw[2];
+        if (!r_dot_draw[2]) begin               // Nothing is added to what is there
+            for (int c = 0; c < 3; c++) r3_rgb[c] <= '0;
+            r3_cover <= '0;
+        end
+        else begin
+            for (int c = 0; c < 3; c++) r3_rgb[c] <= 28'(r2_rgb[c]) * 28'(r2_free) + 28'd524288;
+            r3_cover <= 21'(r2_cover) * 21'(r2_free) + 21'd2048;
+        end
         r4_dot     <= c_sum;
+        r4_pairs   <= c_pairs;
         if (c_move) begin
             r1_last    <= (r_show_x == c_end);
             r1_clear   <= !r_again;

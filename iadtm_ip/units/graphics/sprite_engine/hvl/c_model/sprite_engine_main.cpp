@@ -31,16 +31,31 @@ static void report(const Model& m) {
            m.width(), m.height(), list & 0xFFFF, list >> 16, m.reg(COLLISION), m.reg(IRQ_STATUS), m.crc());
 }
 
-static int draw(const Image& image, const std::string& out, int frames) {
+static int draw(Image image, const std::string& out, int frames) {
     Params p;
     p.bg_in = image.back.w > 0;
     Model m(p);
     image.apply(m);
-    for (int i = 0; i < frames; i++) m.frame();
+    if (frames < 1) frames = image.frames();
+    for (int i = 0; i < frames; i++) {
+        if (i > 0) image.react(m.reg(COLLISION), &m);
+        m.frame();
+    }
     write_bmp(out, m.width(), m.height(), m.picture());
     printf("%s: ", out.c_str());
     report(m);
     return m.reg(IRQ_STATUS) & (IRQ_LIST_ERR | IRQ_BUS_ERR | IRQ_OVER) ? 1 : 0;
+}
+
+// With the list as it is once software has seen the first frame's collisions
+static void pack(Image image, const std::string& prefix) {
+    if (image.frames() > 1) {
+        Model m;
+        image.apply(m);
+        m.frame();
+        image.react(m.reg(COLLISION));
+    }
+    image.save(prefix);
 }
 
 static int list(const Image& image) {
@@ -78,12 +93,12 @@ int main(int argc, char** argv) {
             return fails ? 1 : 0;
         }
         if ((a.size() == 3 || a.size() == 4) && a[0] == "draw") {
-            const int frames = a.size() == 4 ? std::atoi(a[3].c_str()) : 1;
-            if (frames < 1) return usage();
+            const int frames = a.size() == 4 ? std::atoi(a[3].c_str()) : 0;
+            if (a.size() == 4 && frames < 1) return usage();
             return draw(read_scene(a[1]), a[2], frames);
         }
         if (a.size() == 2 && a[0] == "list") return list(read_scene(a[1]));
-        if (a.size() == 3 && a[0] == "pack") { read_scene(a[1]).save(a[2]); return 0; }
+        if (a.size() == 3 && a[0] == "pack") { pack(read_scene(a[1]), a[2]); return 0; }
         if (a.size() == 3 && a[0] == "run") return draw(Image::load(a[1]), a[2], 1);
     }
     catch (const std::exception& e) {

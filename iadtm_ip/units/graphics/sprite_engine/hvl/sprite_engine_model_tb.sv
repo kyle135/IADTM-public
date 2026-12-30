@@ -182,9 +182,12 @@ module sprite_engine_model_tb;
         if (!$value$plusargs("SCENE=%s", path)) return;
         model = sprite_engine_new(256, 128, 640, 16, 0);
         check(sprite_engine_scene(model, path), 1, "the scene can be read");
-        sprite_engine_frame_go(model, -1);
-        for (int line = -2; line < sprite_engine_height(model); line++)
-            sprite_engine_line_go(model, line);
+        for (int frame = 0; frame < sprite_engine_frames(model); frame++) begin
+            if (frame > 0) sprite_engine_react(model, read(COLLISION));
+            sprite_engine_frame_go(model, -1);
+            for (int line = -2; line < sprite_engine_height(model); line++)
+                sprite_engine_line_go(model, line);
+        end
         if ($value$plusargs("CRC=%h", crc)) check(sprite_engine_crc(model), crc, "the scene's CRC");
         if ($value$plusargs("PICTURE=%s", bmp)) check(sprite_engine_picture(model, bmp), 1, "the picture");
         $display("%s: crc %08x over DPI", path, sprite_engine_crc(model));

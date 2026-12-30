@@ -10,9 +10,11 @@
 //      reference model (over DPI) gets the same scene, and every dot has to be the same. No
 //      line may be late, and what the busiest one took is printed.
 //
-//      The scene must be one that the RTL's build steps so far can draw.
+//      Some scenes have sprites that are there only when two groups have met, or unless they have.
+//      Those take two frames: after the first the bench does what software would, reads COLLISION
+//      from the RTL and changes the list for it. The second is the picture.
 //
-//        +SCENE=<file>      the scene, hvl/scenes/14_cabin.txt without it
+//        +SCENE=<file>      the scene, hvl/scenes/15_treasure.txt without it
 //        +DELAY=<clocks>    from a read's address to its first beat, 30 without it
 //        +PICTURE=<file>    writes the RTL's dots, not the model's, as a BMP file
 //
@@ -31,6 +33,7 @@ module sprite_engine_scene_tb;
     localparam int unsigned IRQ_STATUS = 'h08;
     localparam int unsigned CTRL       = 'h20;
     localparam int unsigned SCREEN     = 'h28;
+    localparam int unsigned COLLISION  = 'h34;
     localparam int unsigned STAT_LIST  = 'h60;
     localparam int unsigned STAT_LINE  = 'h64;
     localparam int unsigned STAT_LOST  = 'h68;
@@ -190,10 +193,10 @@ module sprite_engine_scene_tb;
     // The test
     //-----------------------------------------------------------------------------------
     initial begin : TEST
-        automatic string path = "hvl/scenes/14_cabin.txt";
+        automatic string path = "hvl/scenes/15_treasure.txt";
         string           bmp;
-        int unsigned     list, busy_line, lost, status;
-        int              times;
+        int unsigned     list, busy_line, lost, status, met;
+        int              times, frames;
         void'($value$plusargs("SCENE=%s", path));
         void'($value$plusargs("DELAY=%d", delay));
         {rst_n, psel, penable, pwrite, paddr, pwdata, frame_go, line_go, line_no} = '0;
@@ -209,34 +212,42 @@ module sprite_engine_scene_tb;
         write(PAL_ADR, 0);
         for (int i = 0; i < 1024; i++) write(PAL_DAT, sprite_engine_palette(model, i));
 
-        frame_go = 1'b1;
-        tick();
-        frame_go = 1'b0;
-        sprite_engine_frame_go(model, -1);
-        width  = sprite_engine_width(model);
-        height = sprite_engine_height(model);
-        times  = (model_reg(CTRL) & 2) != 0 ? 2 : 1;
-        sprite_engine_canvas(width * height);
-        repeat ((BLANK_LINES - 2) * LINE_CLOCKS) tick();
-        for (int n = -2; n < height; n++) begin
-            sprite_engine_line_go(model, n);
-            line    = n;
-            taken   = 0;
-            line_no = 11'(n);
-            line_go = 1'b1;
+        frames = sprite_engine_frames(model);
+        for (int frame = 0; frame < frames; frame++) begin
+            if (frame > 0) sprite_engine_react(model, met);     // What the RTL found, not the model
+            frame_go = 1'b1;
             tick();
-            line_go = 1'b0;
-            repeat (times * LINE_CLOCKS - 1) tick();
-            check(taken, n >= 0 ? width * times : 0, "dots taken");
-        end
+            frame_go = 1'b0;
+            sprite_engine_frame_go(model, -1);
+            width  = sprite_engine_width(model);
+            height = sprite_engine_height(model);
+            times  = (model_reg(CTRL) & 2) != 0 ? 2 : 1;
+            sprite_engine_canvas(width * height);
+            repeat ((BLANK_LINES - 2) * LINE_CLOCKS) tick();
+            for (int n = -2; n < height; n++) begin
+                sprite_engine_line_go(model, n);
+                line    = n;
+                taken   = 0;
+                line_no = 11'(n);
+                line_go = 1'b1;
+                tick();
+                line_go = 1'b0;
+                repeat (times * LINE_CLOCKS - 1) tick();
+                check(taken, n >= 0 ? width * times : 0, "dots taken");
+            end
 
-        apb(1'b0, STAT_LIST, 0, list);
-        apb(1'b0, STAT_LINE, 0, busy_line);
-        apb(1'b0, STAT_LOST, 0, lost);
-        apb(1'b0, IRQ_STATUS, 0, status);
-        check(list, model_reg(STAT_LIST), "STAT_LIST");
-        check(lost, 0, "no line is late, and none has too many sprites");
-        check(status, model_reg(IRQ_STATUS), "the interrupts");
+            apb(1'b0, STAT_LIST, 0, list);
+            apb(1'b0, STAT_LINE, 0, busy_line);
+            apb(1'b0, STAT_LOST, 0, lost);
+            apb(1'b0, IRQ_STATUS, 0, status);
+            check(list, model_reg(STAT_LIST), "STAT_LIST");
+            check(lost, 0, "no line is late, and none has too many sprites");
+            check(status, model_reg(IRQ_STATUS), "the interrupts");
+            apb(1'b0, COLLISION, 0, met);
+            check(met, model_reg(COLLISION), "COLLISION");
+            if (frames > 1 || met != 0)
+                $display("%s, frame %0d: COLLISION is %010b in the RTL", path, frame + 1, met[9:0]);
+        end
         $display("%s: %0d sprites, at most %0d on a line; %0d dots, CRC %08x in the model", path,
                  list & 'hFFFF, list >> 16, dots, sprite_engine_crc(model));
         $display("the busiest line is %0d: %0d clocks of %0d; %0d KB of textures read, %0d clocks to a first beat",

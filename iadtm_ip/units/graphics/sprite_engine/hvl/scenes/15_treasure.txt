@@ -1,0 +1,177 @@
+# Collisions make this picture: build step 7 reports which groups of sprites touch. It takes two frames.
+# After the first the bench sprite_engine_scene_tb reads COLLISION from the RTL and does what a game would:
+# sprites marked `when` are drawn only if those two groups met, and `unless` only if they didn't. So the lit
+# lamps, the open chest, the gold's light, the pearl's sparkle and every word near a touch come
+# from the RTL's answer; the thin boxes and the rest are only drawn.
+# Group 1 is the robot, 2 the pearl, 3 the jellyfish and 4 an invisible box (ALPHA 0) over the chest.
+# The art is made by scripts/sprite_engine_treasure.py, sprite_engine_deep.py and sprite_engine_reef.py
+screen 640 480
+picture sign ../../build/art/sign_touch.bmp idx8 blocks
+picture shut ../../build/art/shut.bmp argb1555 blocks
+picture chest ../../build/art/chest.bmp argb1555 blocks
+picture shell ../../build/art/shell.bmp argb1555 blocks
+picture pearl ../../build/art/pearl.bmp argb8888 blocks
+picture lamp ../../build/art/lamp.bmp argb8888 blocks
+picture halo ../../build/art/halo.bmp argb8888 blocks
+picture spark ../../build/art/spark.bmp argb8888 blocks
+picture robot ../../build/art/robot.bmp idx4 blocks
+picture jelly ../../build/art/jelly.bmp argb1555 blocks frames 4
+picture soap ../../build/art/soap.bmp argb8888 blocks
+picture brain ../../build/art/brain.bmp argb1555 blocks
+picture tubes ../../build/art/tubes.bmp argb1555 blocks
+picture coral_red ../../build/art/coral_red.bmp argb1555 blocks
+picture coral_gold ../../build/art/coral_gold.bmp argb1555 blocks
+picture weed ../../build/art/weed.bmp argb1555 blocks
+picture fish_round ../../build/art/fish_round.bmp idx4 blocks
+picture fish_small ../../build/art/fish_small.bmp idx4 blocks
+picture star ../../build/art/star.bmp idx8 blocks
+picture sea ../../build/art/sea.bmp argb1555
+text one FFFFFF "1"
+text zero FFFFFF "0"
+text t_reg FFE8A0 "COLLISION"
+text t_plus FFF4C0 "+100"
+text t_open FFF4C0 "OPEN!"
+text t_close FFFFFF "SO CLOSE!"
+text t_ouch FF6060 "OUCH!"
+text t_zap E8FFFF "ZAP!"
+
+sprite sign 320 34 middle
+
+# What the touches bring about, or what is there without them
+sprite t_plus 374 282 middle scale 2 when 12
+sprite t_plus 376 284 middle scale 2 tint 000000 when 12
+sprite spark 308 300 middle scale 1.7 add when 12
+sprite spark 340 326 middle scale 1.2 add when 12
+sprite spark 335 298 middle add when 12
+sprite halo 322 314 middle scale 1.7 add smooth color 60709C when 12
+sprite t_ouch 134 338 middle scale 2 when 13
+sprite t_ouch 136 340 middle scale 2 tint 000000 when 13
+sprite t_close 134 338 middle scale 2 unless 13
+sprite t_close 136 340 middle scale 2 tint 000000 unless 13
+sprite t_zap 116 134 middle scale 2 when 33
+sprite t_zap 118 136 middle scale 2 tint 000000 when 33
+sprite spark 146 246 middle scale 2 add when 33
+sprite halo 140 248 middle scale 1.2 add smooth color 80E0FF when 33
+sprite t_open 250 446 middle scale 2 when 14
+sprite t_open 252 448 middle scale 2 tint 000000 when 14
+sprite halo 250 392 middle scale 2.4 1.7 add smooth color FFC040 when 14
+
+# The panel
+sprite robot 524 98 middle
+sprite robot 496 122 middle
+sprite pearl 551 98 middle scale 0.62 smooth
+sprite pearl 496 149 middle scale 0.62 smooth
+sprite jelly 578 98 middle scale 0.32 smooth hold 4
+sprite jelly 496 176 middle scale 0.32 smooth hold 4
+solid 596 91 18 1 mesh color 60FFFF
+solid 596 105 18 1 mesh color 60FFFF
+solid 596 92 1 13 mesh color 60FFFF
+solid 613 92 1 13 mesh color 60FFFF
+solid 487 196 18 1 mesh color 60FFFF
+solid 487 210 18 1 mesh color 60FFFF
+solid 487 197 1 13 mesh color 60FFFF
+solid 504 197 1 13 mesh color 60FFFF
+sprite halo 524 122 middle scale 0.5 add smooth color 40FF80 when 11
+sprite lamp 524 122 middle tint 30A050 when 11
+sprite lamp 524 122 middle tint 202838 unless 11
+sprite halo 551 122 middle scale 0.5 add smooth color 40FF80 when 12
+sprite lamp 551 122 middle tint 30A050 when 12
+sprite lamp 551 122 middle tint 202838 unless 12
+sprite halo 578 122 middle scale 0.5 add smooth color 40FF80 when 13
+sprite lamp 578 122 middle tint 30A050 when 13
+sprite lamp 578 122 middle tint 202838 unless 13
+sprite halo 605 122 middle scale 0.5 add smooth color 40FF80 when 14
+sprite lamp 605 122 middle tint 30A050 when 14
+sprite lamp 605 122 middle tint 202838 unless 14
+sprite halo 551 149 middle scale 0.5 add smooth color 40FF80 when 22
+sprite lamp 551 149 middle tint 30A050 when 22
+sprite lamp 551 149 middle tint 202838 unless 22
+sprite halo 578 149 middle scale 0.5 add smooth color 40FF80 when 23
+sprite lamp 578 149 middle tint 30A050 when 23
+sprite lamp 578 149 middle tint 202838 unless 23
+sprite halo 605 149 middle scale 0.5 add smooth color 40FF80 when 24
+sprite lamp 605 149 middle tint 30A050 when 24
+sprite lamp 605 149 middle tint 202838 unless 24
+sprite halo 578 176 middle scale 0.5 add smooth color 40FF80 when 33
+sprite lamp 578 176 middle tint 30A050 when 33
+sprite lamp 578 176 middle tint 202838 unless 33
+sprite halo 605 176 middle scale 0.5 add smooth color 40FF80 when 34
+sprite lamp 605 176 middle tint 30A050 when 34
+sprite lamp 605 176 middle tint 202838 unless 34
+sprite halo 605 203 middle scale 0.5 add smooth color 40FF80 when 44
+sprite lamp 605 203 middle tint 30A050 when 44
+sprite lamp 605 203 middle tint 202838 unless 44
+sprite t_reg 551 226 middle
+sprite one 613 234 scale 2 color 60FFA0 when 11
+sprite zero 613 234 scale 2 color 406070 unless 11
+sprite one 599 234 scale 2 color 60FFA0 when 12
+sprite zero 599 234 scale 2 color 406070 unless 12
+sprite one 585 234 scale 2 color 60FFA0 when 13
+sprite zero 585 234 scale 2 color 406070 unless 13
+sprite one 571 234 scale 2 color 60FFA0 when 14
+sprite zero 571 234 scale 2 color 406070 unless 14
+sprite one 557 234 scale 2 color 60FFA0 when 22
+sprite zero 557 234 scale 2 color 406070 unless 22
+sprite one 543 234 scale 2 color 60FFA0 when 23
+sprite zero 543 234 scale 2 color 406070 unless 23
+sprite one 529 234 scale 2 color 60FFA0 when 24
+sprite zero 529 234 scale 2 color 406070 unless 24
+sprite one 515 234 scale 2 color 60FFA0 when 33
+sprite zero 515 234 scale 2 color 406070 unless 33
+sprite one 501 234 scale 2 color 60FFA0 when 34
+sprite zero 501 234 scale 2 color 406070 unless 34
+sprite one 487 234 scale 2 color 60FFA0 when 44
+sprite zero 487 234 scale 2 color 406070 unless 44
+solid 477 80 156 174 color 0A1428 alpha 13
+solid 475 78 160 2 color C08838
+solid 475 254 160 2 color C08838
+solid 475 80 2 174 color C08838
+solid 633 80 2 174 color C08838
+
+# The boxes: only drawn. That of the chest is where the invisible sprite is; the other two show how far
+# the boxes of the robot and the near jellyfish overlap, though nothing in them touches
+solid 206 352 88 1 mesh color 60FFFF
+solid 206 407 88 1 mesh color 60FFFF
+solid 206 353 1 54 mesh color 60FFFF
+solid 293 353 1 54 mesh color 60FFFF
+
+solid 200 240 120 1 mesh color 60FFFF
+solid 200 359 120 1 mesh color 60FFFF
+solid 200 241 1 118 mesh color 60FFFF
+solid 319 241 1 118 mesh color 60FFFF
+solid 114 161 126 1 mesh color FF90E0
+solid 114 311 126 1 mesh color FF90E0
+solid 114 162 1 149 mesh color FF90E0
+solid 239 162 1 149 mesh color FF90E0
+
+# Those that can touch
+sprite pearl 322 314 middle coll 2
+sprite robot 260 300 middle scale 5 coll 1
+sprite jelly 177 236 middle scale 1.7 turn -14 smooth coll 3 hold 4
+sprite jelly 106 212 middle scale 1.4 turn 16 hflip smooth coll 3 hold 4
+solid 206 352 88 56 alpha 0 coll 4
+
+# The chest, open or shut
+sprite chest 250 408 middle scale 1.25 smooth when 14
+sprite shut 250 408 middle scale 1.25 smooth unless 14
+
+# And the sea
+sprite soap 300 232 middle scale 0.5 smooth
+sprite soap 312 208 middle scale 0.35 smooth
+sprite soap 304 186 middle scale 0.25 smooth
+sprite shell 344 352 middle scale 1.1 smooth
+sprite tubes 348 420 middle scale 1.2 smooth
+sprite brain 560 442 middle scale 1.3 smooth
+sprite coral_red 470 396 middle
+sprite coral_gold 128 424 middle
+sprite weed 40 410 middle scale 1.2 smooth
+sprite weed 606 372 middle smooth
+sprite fish_round 540 316 middle
+sprite fish_small 440 318 middle
+sprite fish_small 470 300 middle
+sprite fish_small 452 280 middle
+sprite fish_small 484 320 middle
+sprite fish_small 420 296 middle
+sprite star 440 460 middle
+sprite star 180 462 middle
+sprite sea 0 0
