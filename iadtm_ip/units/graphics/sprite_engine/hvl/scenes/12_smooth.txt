@@ -1,0 +1,97 @@
+# The same sprites twice: sharp on the left, smooth on the right, so that build step 6 is what makes the
+# difference; the bench sprite_engine_scene_tb holds the RTL's picture against this model's. Every sprite is
+# a cut-out whose texels are opaque or clear: what is soft at its edge comes from the filter. The water and
+# the sand repeat, and go on from one half to the other. The art is made by scripts/sprite_engine_reef.py
+screen 640 480
+picture ripples ../../build/art/ripples.bmp idx8 blocks
+picture sand ../../build/art/sand.bmp argb1555 blocks
+picture sub ../../build/art/sub.bmp argb8888 blocks
+picture star ../../build/art/star.bmp argb1555 blocks
+picture jelly ../../build/art/jelly.bmp argb1555 blocks frames 4
+picture weed ../../build/art/weed.bmp argb1555 blocks
+picture bubble ../../build/art/bubble.bmp argb1555 blocks
+picture fish_round ../../build/art/fish_round.bmp idx4 blocks bank 40
+picture fish_long ../../build/art/fish_long.bmp idx4 blocks bank 44
+picture fish_small ../../build/art/fish_small.bmp idx4 blocks bank 52
+picture letter_S ../../build/art/letter_S.bmp argb1555 blocks
+picture letter_H ../../build/art/letter_H.bmp argb1555 blocks
+picture letter_A ../../build/art/letter_A.bmp argb1555 blocks
+picture letter_R ../../build/art/letter_R.bmp argb1555 blocks
+picture letter_P ../../build/art/letter_P.bmp argb1555 blocks
+picture letter_M ../../build/art/letter_M.bmp argb1555 blocks
+picture letter_O ../../build/art/letter_O.bmp argb1555 blocks
+picture letter_T ../../build/art/letter_T.bmp argb1555 blocks
+solid 319 0 2 480 color C8E8F0
+
+# The left half: every texel is a square
+sprite letter_S 74 36 middle scale 1.15 turn 0.0
+sprite letter_H 117 40 middle scale 1.15 turn 7.6
+sprite letter_A 160 38 middle scale 1.15 turn -4.9
+sprite letter_R 203 33 middle scale 1.15 turn -4.4
+sprite letter_P 246 32 middle scale 1.15 turn 7.7
+sprite fish_round 146 168 middle scale 4.4 turn -14
+sprite sub 196 336 middle scale 1.2 turn -9
+sprite jelly 280 120 middle scale 1.1 1.3 slant 0.2 tint 90B8FF
+sprite fish_long 64 288 middle scale 2.1 turn 16 hflip
+sprite fish_small 36 238 middle scale 1.6 turn 12 tint FFD040
+sprite fish_small 66 250 middle scale 1.3 turn -10 tint 60F0A0
+sprite fish_small 30 336 middle scale 1.2 turn 20 tint FF7040
+sprite fish_small 76 346 middle scale 1.7 turn -6 tint 70C0FF
+sprite bubble 86 392 middle scale 1.3
+sprite bubble 74 372 middle scale 0.8
+sprite bubble 92 366 middle scale 0.5
+sprite bubble 282 214 middle scale 1.6
+sprite bubble 294 190 middle scale 0.7
+sprite star 44 440 middle scale 2.1 turn 24
+sprite star 142 456 middle scale 0.8 turn 50 tint FFFF60
+sprite weed 286 414 middle scale 1.0 1.2 slant -0.25
+sprite sand 0 416 box 320 64 wrap scale 2 1
+sprite ripples 0 0 box 320 40 from 0.000 0.000 wrap scale 2 turn 27 tint 8F8D86
+sprite ripples 0 40 box 320 40 from 9.080 17.820 wrap scale 2 turn 27 tint 868581
+sprite ripples 0 80 box 320 40 from 18.160 35.640 wrap scale 2 turn 27 tint 7C7D7C
+sprite ripples 0 120 box 320 40 from 27.239 53.460 wrap scale 2 turn 27 tint 737577
+sprite ripples 0 160 box 320 40 from 36.319 71.281 wrap scale 2 turn 27 tint 696D72
+sprite ripples 0 200 box 320 40 from 45.399 89.101 wrap scale 2 turn 27 tint 60656D
+sprite ripples 0 240 box 320 40 from 54.479 106.921 wrap scale 2 turn 27 tint 565D68
+sprite ripples 0 280 box 320 40 from 63.559 124.741 wrap scale 2 turn 27 tint 4D5563
+sprite ripples 0 320 box 320 40 from 72.638 14.561 wrap scale 2 turn 27 tint 434D5E
+sprite ripples 0 360 box 320 40 from 81.718 32.381 wrap scale 2 turn 27 tint 394659
+sprite ripples 0 400 box 320 40 from 90.798 50.201 wrap scale 2 turn 27 tint 303E54
+sprite ripples 0 440 box 320 40 from 99.878 68.021 wrap scale 2 turn 27 tint 26364F
+
+# The right half: the same, filtered
+sprite letter_S 373 36 middle scale 1.15 turn 0.0 smooth
+sprite letter_M 416 40 middle scale 1.15 turn 7.6 smooth
+sprite letter_O 459 38 middle scale 1.15 turn -4.9 smooth
+sprite letter_O 501 33 middle scale 1.15 turn -4.4 smooth
+sprite letter_T 544 32 middle scale 1.15 turn 7.7 smooth
+sprite letter_H 587 37 middle scale 1.15 turn -0.6 smooth
+sprite fish_round 466 168 middle scale 4.4 turn -14 smooth
+sprite sub 516 336 middle scale 1.2 turn -9 smooth
+sprite jelly 600 120 middle scale 1.1 1.3 slant 0.2 tint 90B8FF smooth
+sprite fish_long 384 288 middle scale 2.1 turn 16 hflip smooth
+sprite fish_small 356 238 middle scale 1.6 turn 12 tint FFD040 smooth
+sprite fish_small 386 250 middle scale 1.3 turn -10 tint 60F0A0 smooth
+sprite fish_small 350 336 middle scale 1.2 turn 20 tint FF7040 smooth
+sprite fish_small 396 346 middle scale 1.7 turn -6 tint 70C0FF smooth
+sprite bubble 406 392 middle scale 1.3 smooth
+sprite bubble 394 372 middle scale 0.8 smooth
+sprite bubble 412 366 middle scale 0.5 smooth
+sprite bubble 602 214 middle scale 1.6 smooth
+sprite bubble 614 190 middle scale 0.7 smooth
+sprite star 364 440 middle scale 2.1 turn 24 smooth
+sprite star 462 456 middle scale 0.8 turn 50 tint FFFF60 smooth
+sprite weed 606 414 middle scale 1.0 1.2 slant -0.25 smooth
+sprite sand 320 416 box 320 64 wrap scale 2 1 smooth
+sprite ripples 320 0 box 320 40 from 14.561 55.362 wrap scale 2 turn 27 tint 8F8D86 smooth
+sprite ripples 320 40 box 320 40 from 23.641 73.182 wrap scale 2 turn 27 tint 868581 smooth
+sprite ripples 320 80 box 320 40 from 32.721 91.002 wrap scale 2 turn 27 tint 7C7D7C smooth
+sprite ripples 320 120 box 320 40 from 41.800 108.822 wrap scale 2 turn 27 tint 737577 smooth
+sprite ripples 320 160 box 320 40 from 50.880 126.642 wrap scale 2 turn 27 tint 696D72 smooth
+sprite ripples 320 200 box 320 40 from 59.960 16.462 wrap scale 2 turn 27 tint 60656D smooth
+sprite ripples 320 240 box 320 40 from 69.040 34.282 wrap scale 2 turn 27 tint 565D68 smooth
+sprite ripples 320 280 box 320 40 from 78.120 52.102 wrap scale 2 turn 27 tint 4D5563 smooth
+sprite ripples 320 320 box 320 40 from 87.200 69.923 wrap scale 2 turn 27 tint 434D5E smooth
+sprite ripples 320 360 box 320 40 from 96.279 87.743 wrap scale 2 turn 27 tint 394659 smooth
+sprite ripples 320 400 box 320 40 from 105.359 105.563 wrap scale 2 turn 27 tint 303E54 smooth
+sprite ripples 320 440 box 320 40 from 114.439 123.383 wrap scale 2 turn 27 tint 26364F smooth

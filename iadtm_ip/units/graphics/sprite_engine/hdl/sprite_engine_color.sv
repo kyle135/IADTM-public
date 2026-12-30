@@ -6,17 +6,22 @@
 //  File:        sprite_engine_color.sv
 //  Module:      sprite_engine_color
 //  Description:
-//      From the 8 bytes that a dot's texel is in to its colour (specification, section 7):
-//      picks the texel, looks an index up in the palette, widens 15-bit colour, and
-//      multiplies by the sprite's TINT. One dot a clock, and three clocks from i_dot_valid to
-//      o_dot_valid.
+//      From the 32 bits that each of a dot's four texels is in to the dot's colour
+//      (specification, section 7): picks the texels, looks indices up in the palette, widens
+//      15-bit colour, weighs the four by where the dot falls between them, and multiplies by
+//      the sprite's TINT. One dot a clock, and six clocks from i_dot_valid to o_dot_valid.
 //
-//      The palette is written over APB at once, a dot that is looked up later has the new
-//      colour.
+//      The filter goes from left to right in the upper and the lower row, then from the one to
+//      the other: a + (b - a) F / 256, twice, with every bit kept, so the result is that of
+//      the four weights. A clear texel counts as black with no alpha, which thins its
+//      neighbours out and leaves their colour alone. The result is colour times alpha, and
+//      alpha. A sharp dot takes the same way, with one texel that has all the weight.
 //
-//      Built so far is step 5: one texel a dot and no filter. Only opaque texels are drawn:
-//      one that is partly see-through, or a palette entry with ADD, needs the blending of
-//      step 7 and is left out until then.
+//      Each texel has a palette of its own, all four written together over APB, at once: a dot
+//      that is looked up later has the new colour.
+//
+//      Built so far is step 6. A texel is opaque or clear here: one that is partly see-through,
+//      or a palette entry with ADD, needs more of step 7 and is left out until then.
 //
 //  Date:        2026-12-29
 //---------------------------------------------------------------------------------------
@@ -40,23 +45,30 @@ module sprite_engine_color
     input  wire            i_stop,              // A line or a frame begins: drop the dots
     output logic           o_left,              // There are dots still to come
     input  wire            i_dot_valid,         // A dot
-    input  wire            i_dot_draw,          // It is in its texture, and may be drawn
-    input  wire            i_dot_bad,           // Its texel couldn't be read
-    input  wire  [63:0]    i_dot_dat,           // The 8 bytes its texel is in
-    input  wire  [3:0]     i_dot_at,            // Where in them, in units of 4 bits
+    input  wire            i_dot_draw,          // Its sprite may be drawn
+    input  wire  [3:0]     i_dot_has,           // The texels that count: upper left and right,
+                                                // lower left and right
+    input  wire  [3:0]     i_dot_bad,           // Those that couldn't be read
+    input  wire  [127:0]   i_dot_dat,           // The 32 bits that each is in
+    input  wire  [11:0]    i_dot_at,            // Where in them, in units of 4 bits
+    input  wire  [7:0]     i_dot_fx,            // How far it is from left to right
+    input  wire  [7:0]     i_dot_fy,            // and from upper to lower, in 256ths
     input  wire  [2:0]     i_dot_format,        // CTRL's FORMAT
     input  wire            i_dot_key_off,       // Index 0 isn't clear
     input  wire  [5:0]     i_dot_bank,          // Palette bank of 16 colours
     input  wire  [23:0]    i_dot_tint,          // {R, G, B}
+    input  wire  [2:0]     i_dot_pri,           // Its sprite's PRI
     input  wire  [9:0]     i_dot_x,             // Column
     //------------------------------------------//---------------------------------------
     // Dots out, sprite_engine_line             // Descriptions
     //------------------------------------------//---------------------------------------
     output logic           o_dot_valid,         // A dot
-    output logic           o_dot_draw,          // It isn't clear
+    output logic           o_dot_draw,          // It may be drawn
+    output logic           o_dot_bad,           // One of its texels couldn't be read
+    output logic [2:0]     o_dot_pri,           // Its sprite's PRI
     output logic [9:0]     o_dot_x,             // Column
-    output logic [23:0]    o_dot_rgb,           // {R, G, B}
-    output logic           o_bus_err            // Pulse: a dot's texel couldn't be read
+    output logic [47:0]    o_dot_rgb,           // Colour times alpha {R, G, B}, each up to 65,280
+    output logic [8:0]     o_dot_alpha          // Alpha, 0 to 256
 );
 
     //-----------------------------------------------------------------------------------
@@ -72,31 +84,36 @@ module sprite_engine_color
     // Local nets
     //-----------------------------------------------------------------------------------
     // Registered signals (flip-flop outputs)
-    logic               r1_valid;               // Clock 1: the palette's entry is there
-    logic               r1_draw;                // As far as is known before that
-    logic               r1_bad;
-    logic               r1_index;               // The colour is the palette's
-    logic [23:0]        r1_rgb;                 // Otherwise this one
-    logic [23:0]        r1_tint;
-    logic [9:0]         r1_x;
-    logic               r2_valid;               // Clock 2: the colour, before its tint
-    logic               r2_draw;
-    logic               r2_bad;
-    logic [23:0]        r2_rgb;
-    logic [23:0]        r2_tint;
-    logic [9:0]         r2_x;
-    logic               r3_bad;                 // Clock 3: colour times tint
-    logic [15:0]        r3_product [0:2];       // B, G, R
+    logic [5:1]         r_valid;                // Clocks 1 to 5
+    logic [5:1]         r_draw;                 // And what goes beside the texels
+    logic [5:1]         r_bad;
+    logic [2:0]         r_pri [1:5];
+    logic [9:0]         r_x [1:5];
+    logic [23:0]        r_tint [1:4];
+    logic [7:0]         r_fx [1:2];
+    logic [7:0]         r_fy [1:3];
+    logic [3:0]         r1_has;                 // Clock 1: the palettes' entries are there
+    logic               r1_index;               // The colours are the palettes'
+    logic [23:0]        r1_rgb [0:3];           // Otherwise these
+    logic [3:0]         r2_has;                 // Clock 2: opaque texels,
+    logic [23:0]        r2_rgb [0:3];           // and black for one that isn't
+    logic [15:0]        r3_across [0:5];        // Clock 3: B, G, R of the upper row, then of the lower
+    logic [8:0]         r3_alpha [0:1];         // And their alphas
+    logic [15:0]        r4_rgb [0:2];           // Clock 4: B, G, R, colour times alpha
+    logic [8:0]         r4_alpha;
+    logic [23:0]        r5_tinted [0:2];        // Clock 5: times TINT
+    logic [8:0]         r5_alpha;
 
     // Combinational signals
-    logic [31:0]        c_word;                 // The texel, at the bottom
-    logic [7:0]         c_index;
-    logic               c_opaque;               // By its own alpha, or its index isn't the clear one
-    logic [23:0]        c_rgb;
-    logic               c_pal_opaque;
+    logic [31:0]        c_word [0:3];           // Each texel, at the bottom
+    logic [7:0]         c_index [0:3];
+    logic [3:0]         c_opaque;               // By its own alpha, or its index isn't the clear one
+    logic [23:0]        c_rgb [0:3];
+    logic [3:0]         c_has;                  // Clock 1's texels that are opaque
+    logic [15:0]        c_most;                 // 255 times alpha
 
     // Wire / connectivity signals
-    wire  [31:0]        w_entry;                // {2'b0, ADD, ALPHA, R, G, B}
+    wire  [31:0]        w_entry [0:3];          // {2'b0, ADD, ALPHA, R, G, B}
     wire                w_unused;
 
     //-----------------------------------------------------------------------------------
@@ -107,104 +124,137 @@ module sprite_engine_color
         widen = {c, c[4:2]};
     endfunction
 
-    assign w_unused     = &{1'b0, w_entry[31:30], w_entry[27:24]};
+    // From a to b by f 256ths, times 256: 256 a + (b - a) f
+    function automatic logic [15:0] across(input logic [7:0] a, input logic [7:0] b, input logic [7:0] f);
+        across = 16'({a, 8'd0} + 17'($signed({1'b0, b} - {1'b0, a})) * 17'(f));
+    endfunction
+
+    // The same on what comes of that, divided by 256 to the nearest
+    function automatic logic [15:0] down(input logic [15:0] a, input logic [15:0] b, input logic [7:0] f);
+        logic [24:0] sum;
+        sum  = {1'b0, a, 8'd128} + 25'($signed({1'b0, b} - {1'b0, a})) * 25'(f);
+        down = sum[23:8];
+    endfunction
+
+    assign w_unused     = &{1'b0, w_entry[0], w_entry[1], w_entry[2], w_entry[3]};  // Not all of each
 
     // Texel 0 is in the lowest bits; one of 8 bits or more begins at a multiple of its size
-    assign c_word       = 32'(i_dot_dat >> {i_dot_at, 2'b00});
-    assign c_index      = (i_dot_format == IDX4) ? {4'd0, c_word[3:0]} : c_word[7:0];
+    always_comb begin : TEXELS
+        for (int i = 0; i < 4; i++) begin
+            c_word[i]  = i_dot_dat[32*i +: 32] >> {i_dot_at[3*i +: 3], 2'b00};
+            c_index[i] = (i_dot_format == IDX4) ? {4'd0, c_word[i][3:0]} : c_word[i][7:0];
+            case (i_dot_format)
+                IDX4, IDX8: c_opaque[i] = (c_index[i] != 8'd0) || i_dot_key_off;
+                ARGB1555:   c_opaque[i] = c_word[i][15];
+                ARGB8888:   c_opaque[i] = (c_word[i][31:24] == 8'hFF);
+                SOLID:      c_opaque[i] = 1'b1;
+                default:    c_opaque[i] = 1'b0; // There is no such format
+            endcase
+            case (i_dot_format)
+                ARGB1555:   c_rgb[i] = {widen(c_word[i][14:10]), widen(c_word[i][9:5]), widen(c_word[i][4:0])};
+                SOLID:      c_rgb[i] = 24'hFF_FFFF;
+                default:    c_rgb[i] = c_word[i][23:0];
+            endcase
+        end
+    end : TEXELS
 
-    always_comb begin : TEXEL
-        case (i_dot_format)
-            IDX4, IDX8: c_opaque = (c_index != 8'd0) || i_dot_key_off;
-            ARGB1555:   c_opaque = c_word[15];
-            ARGB8888:   c_opaque = (c_word[31:24] == 8'hFF);
-            SOLID:      c_opaque = 1'b1;
-            default:    c_opaque = 1'b0;        // There is no such format
-        endcase
-        case (i_dot_format)
-            ARGB1555:   c_rgb = {widen(c_word[14:10]), widen(c_word[9:5]), widen(c_word[4:0])};
-            SOLID:      c_rgb = 24'hFF_FFFF;
-            default:    c_rgb = c_word[23:0];
-        endcase
-    end : TEXEL
+    // In the palette an ALPHA of 16 or more is opaque
+    always_comb begin : LOOKED_UP
+        for (int i = 0; i < 4; i++)
+            c_has[i] = r1_has[i] && (!r1_index || (w_entry[i][28] && !w_entry[i][29]));
+    end : LOOKED_UP
 
-    // An ALPHA of 16 or more is opaque
-    assign c_pal_opaque = w_entry[28] && !w_entry[29];
-
-    // Of the arithmetic of section 7 this is what is left for an opaque texel in an opaque
-    // sprite: colour x TINT / 128 to the nearest, at most 255. The 64 is in the product
-    always_comb begin : TINT
-        for (int c = 0; c < 3; c++)
-            o_dot_rgb[8*c +: 8] = r3_product[c][15] ? 8'hFF : r3_product[c][14:7];
-    end : TINT
-
-    assign o_left       = r1_valid || r2_valid || o_dot_valid;
-    assign o_bus_err    = o_dot_valid && r3_bad && !i_stop;
+    // Section 7's step 3: colour x TINT / 128 to the nearest, at most 255 times alpha
+    assign c_most       = {r5_alpha[7:0], 8'd0} - 16'(r5_alpha);
+    assign o_left       = (r_valid != '0) || o_dot_valid;
 
     //-----------------------------------------------------------------------------------
     // Sequential logic
     //-----------------------------------------------------------------------------------
     always_ff @(posedge i_clk) begin : CONTROL
         if (!i_rst_n || i_stop) begin
-            r1_valid    <= 1'b0;
-            r2_valid    <= 1'b0;
+            r_valid     <= '0;
             o_dot_valid <= 1'b0;
         end
-        else begin
-            r1_valid    <= i_dot_valid;
-            r2_valid    <= r1_valid;
-            o_dot_valid <= r2_valid;
-        end
+        else {o_dot_valid, r_valid} <= {r_valid, i_dot_valid};
     end : CONTROL
 
     // Data beside the valid bits
     always_ff @(posedge i_clk) begin : DATA
-        r1_draw    <= i_dot_draw && c_opaque && !i_dot_bad;
-        r1_bad     <= i_dot_bad;
-        r1_index   <= (i_dot_format == IDX4) || (i_dot_format == IDX8);
-        r1_rgb     <= c_rgb;
-        r1_tint    <= i_dot_tint;
-        r1_x       <= i_dot_x;
+        r_draw    <= {r_draw[4:1], i_dot_draw};
+        r_bad     <= {r_bad[4:1], (i_dot_bad != 4'd0)};
+        r_pri[1]  <= i_dot_pri;
+        r_x[1]    <= i_dot_x;
+        r_tint[1] <= i_dot_tint;
+        r_fx[1]   <= i_dot_fx;
+        r_fy[1]   <= i_dot_fy;
+        for (int n = 2; n <= 5; n++) r_pri[n] <= r_pri[n-1];
+        for (int n = 2; n <= 5; n++) r_x[n] <= r_x[n-1];
+        for (int n = 2; n <= 4; n++) r_tint[n] <= r_tint[n-1];
+        r_fx[2]   <= r_fx[1];
+        for (int n = 2; n <= 3; n++) r_fy[n] <= r_fy[n-1];
 
-        r2_draw    <= r1_draw && (!r1_index || c_pal_opaque);
-        r2_bad     <= r1_bad;
-        r2_rgb     <= r1_index ? w_entry[23:0] : r1_rgb;
-        r2_tint    <= r1_tint;
-        r2_x       <= r1_x;
+        r1_has   <= i_dot_has & c_opaque & ~i_dot_bad;
+        r1_index <= (i_dot_format == IDX4) || (i_dot_format == IDX8);
+        for (int i = 0; i < 4; i++) begin
+            r1_rgb[i] <= c_rgb[i];
+            r2_rgb[i] <= !c_has[i] ? 24'd0 : r1_index ? w_entry[i][23:0] : r1_rgb[i];
+        end
+        r2_has   <= c_has;
 
-        o_dot_draw <= r2_draw;
-        r3_bad     <= r2_bad;
-        o_dot_x    <= r2_x;
+        for (int i = 0; i < 2; i++) begin
+            for (int c = 0; c < 3; c++)
+                r3_across[3*i+c] <= across(r2_rgb[2*i][8*c +: 8], r2_rgb[2*i+1][8*c +: 8], r_fx[2]);
+            r3_alpha[i] <= (r2_has[2*i] ? 9'd256 - 9'(r_fx[2]) : 9'd0) + (r2_has[2*i+1] ? 9'(r_fx[2]) : 9'd0);
+        end
+
+        for (int c = 0; c < 3; c++) begin
+            r4_rgb[c]    <= down(r3_across[c], r3_across[3+c], r_fy[3]);
+            r5_tinted[c] <= 24'(r4_rgb[c]) * 24'(r_tint[4][8*c +: 8]) + 24'd64;
+        end
+        r4_alpha     <= 9'(down(16'(r3_alpha[0]), 16'(r3_alpha[1]), r_fy[3]));
+        r5_alpha     <= r4_alpha;
+
         for (int c = 0; c < 3; c++)
-            r3_product[c] <= 16'(r2_rgb[8*c +: 8]) * 16'(r2_tint[8*c +: 8]) + 16'd64;
+            o_dot_rgb[16*c +: 16] <= (r5_tinted[c][23:7] > 17'(c_most)) ? c_most : r5_tinted[c][22:7];
+        o_dot_alpha  <= r5_alpha;
+        o_dot_draw   <= r_draw[5];
+        o_dot_bad    <= r_bad[5];
+        o_dot_pri    <= r_pri[5];
+        o_dot_x      <= r_x[5];
     end : DATA
 
     //-----------------------------------------------------------------------------------
     // Module instances
     //-----------------------------------------------------------------------------------
-    simple_dual_port_memory
-    #(  //-----------------------------------------//------------------------------------
-        // Parameters                              // Descriptions
-        //-----------------------------------------//------------------------------------
-        .D                  ( 32                ), // An entry
-        .B                  ( 8                 ), // Written by bytes
-        .N                  ( 1024              ), // Entries
-        .A                  ( 10                )) // Address bits
-    u_palette                                      //------------------------------------
-    (   //-----------------------------------------//------------------------------------
-        // Ports                                   // Direction, width, description
-        //-----------------------------------------//------------------------------------
-        .i_clk              ( i_clk             ), // [I][1]    Clock
-        .i_rst_n            ( i_rst_n           ), // [I][1]    Not used (RESET_RDAT 0)
-        .i_wadr             ( i_pal_adr         ), // [I][10]
-        .i_wena             ( i_pal_wr          ), // [I][1]    Write
-        .i_wstrb            ( i_pal_strb        ), // [I][4]
-        .i_wdat             ( {2'b00, i_pal_dat}), // [I][32]
-        .i_radr             ( {i_dot_bank, 4'd0} + 10'(c_index) ), // [I][10]
-        .i_rena             ( 1'b1              ), // [I][1]    Read
-        .i_rstrb            ( '1                ), // [I][4]    Not used (READ_STRB 0)
-        .i_einj_mask        ( '0                ), // [I][32]   Not used (INJECT_PORT 0)
-        .o_rdat             ( w_entry           )); // [O][32]  Read data
+    genvar gt;
+    generate
+        for (gt = 0; gt < 4; gt = gt + 1) begin : gen_palette
+            simple_dual_port_memory
+            #(  //---------------------------------//------------------------------------
+                // Parameters                      // Descriptions
+                //---------------------------------//------------------------------------
+                .D          ( 32                ), // An entry
+                .B          ( 8                 ), // Written by bytes
+                .N          ( 1024              ), // Entries
+                .A          ( 10                )) // Address bits
+            u_palette                              //------------------------------------
+            (   //---------------------------------//------------------------------------
+                // Ports                           // Direction, width, description
+                //---------------------------------//------------------------------------
+                .i_clk      ( i_clk             ), // [I][1]    Clock
+                .i_rst_n    ( i_rst_n           ), // [I][1]    Not used (RESET_RDAT 0)
+                .i_wadr     ( i_pal_adr         ), // [I][10]
+                .i_wena     ( i_pal_wr          ), // [I][1]    Write
+                .i_wstrb    ( i_pal_strb        ), // [I][4]
+                .i_wdat     ( {2'b00, i_pal_dat}), // [I][32]
+                .i_radr     ( {i_dot_bank, 4'd0} + 10'(c_index[gt]) ), // [I][10]
+                .i_rena     ( 1'b1              ), // [I][1]    Read
+                .i_rstrb    ( '1                ), // [I][4]    Not used (READ_STRB 0)
+                .i_einj_mask( '0                ), // [I][32]   Not used (INJECT_PORT 0)
+                .o_rdat     ( w_entry[gt]       )); // [O][32]  Read data
+        end : gen_palette
+    endgenerate
 
 endmodule : sprite_engine_color
 `default_nettype wire

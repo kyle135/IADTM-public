@@ -15,15 +15,19 @@
 //      From dot to dot A is added to U and C to V, so a size, a turn or a slant costs nothing
 //      more. For an upright sprite at full size the loader has put steps of 1 in the table.
 //
-//      Three clocks behind each dot comes the address of its texel, for sprite_engine_cache:
-//      WRAP and the flips, then the texel's row times the bytes in a row, then its place in the
-//      row. In a texture of blocks a row is one of blocks, and the texel's place is that in its
-//      block. A dot outside the texture has no texel but is passed on all the same, since it
-//      takes its clock.
+//      With SMOOTH a dot has up to four texels, two columns by two rows, and where it falls
+//      between them, FX and FY. Half a texel is taken off U and V in the setup, so the upper
+//      left one is what is before the point. A sharp dot is one whose FX and FY are 0: it has
+//      the upper left texel alone.
 //
-//      Built so far is step 5. SMOOTH and EDGE are not looked at: a dot has its nearest texel,
-//      which is right at full size. Nor are MESH, the windows, PRI and COLL. A sprite with an
-//      ALPHA under 16 or with ADD is walked and its texture read, but it is not drawn.
+//      Four clocks behind each dot come the addresses of its texels, for sprite_engine_cache:
+//      which columns and rows; WRAP, EDGE and the flips; the two rows times the bytes in a row;
+//      then the places in them. In a texture of blocks a row is one of blocks, and a texel's
+//      place is that in its block. A dot outside the texture has no texel but is passed on all
+//      the same, since it takes its clock.
+//
+//      Built so far is step 6. MESH, the windows and COLL are not looked at. A sprite with
+//      an ALPHA under 16 or with ADD is walked and its texture read, but it is not drawn.
 //
 //  Date:        2026-12-29
 //---------------------------------------------------------------------------------------
@@ -62,14 +66,20 @@ module sprite_engine_walk
     //------------------------------------------//---------------------------------------
     output logic           o_dot_valid,         // A dot of a sprite's box
     output logic           o_dot_last,          // The sprite's last
-    output logic           o_dot_draw,          // It is in the texture, and may be drawn
-    output logic           o_dot_read,          // Its texel has to be read
-    output logic [31:3]    o_dot_adr,           // The 8 bytes its texel is in
-    output logic [3:0]     o_dot_at,            // Where in them, in units of 4 bits
+    output logic           o_dot_draw,          // The sprite may be drawn
+    output logic [3:0]     o_dot_has,           // Which of its four texels count: upper left and
+                                                // right, lower left and right
+    output logic           o_dot_read,          // They have to be read
+    output logic [131:0]   o_dot_place,         // Where each is, in units of 4 bits
+    output logic [1:0]     o_dot_low,           // The lowest bit of the upper and the lower row
+    output logic           o_dot_apart,         // Left and right aren't neighbours in the texture
+    output logic [7:0]     o_dot_fx,            // How far the dot is from left to right
+    output logic [7:0]     o_dot_fy,            // and from upper to lower, in 256ths
     output logic [2:0]     o_dot_format,        // The sprite's FORMAT,
     output logic           o_dot_key_off,       // KEY_OFF,
-    output logic [5:0]     o_dot_bank,          // palette bank
-    output logic [23:0]    o_dot_tint,          // and TINT, {R, G, B}
+    output logic [5:0]     o_dot_bank,          // palette bank,
+    output logic [23:0]    o_dot_tint,          // TINT, {R, G, B},
+    output logic [2:0]     o_dot_pri,           // and PRI
     output logic [9:0]     o_dot_x              // Its column
 );
 
@@ -105,6 +115,7 @@ module sprite_engine_walk
         logic        key_off;
         logic [5:0]  bank;
         logic [23:0] tint;
+        logic [2:0]  pri;
     } look_t;
 
     typedef struct packed {                     // Its texture
@@ -112,6 +123,8 @@ module sprite_engine_walk
         logic        vflip;
         logic        block;
         logic        wrap;
+        logic        smooth;
+        logic        edge_;                     // EDGE. It changes nothing for a sharp sprite
         logic [9:0]  w;                         // Sizes, less one
         logic [9:0]  h;
         logic [31:3] adr;                       // TEX_ADR
@@ -121,8 +134,8 @@ module sprite_engine_walk
     typedef struct packed {                     // A place in the texture, and the way through it
         logic [21:0]   a;                       // The steps to the right, signed
         logic [21:0]   c;
-        logic [UW-1:0] u;                       // Signed
-        logic [UW-1:0] v;
+        logic [UW-1:0] u;                       // Signed; for a smooth sprite half a texel less,
+        logic [UW-1:0] v;                       // once it is set up
     } step_t;
 
     typedef struct packed {                     // A sprite's words, as they are read
@@ -173,23 +186,40 @@ module sprite_engine_walk
     logic [9:0]         r_x;                    // The dot's column on the screen
     step_t              r_at;                   // And its place in the texture
     logic [9:0]         r_last;                 // The last column on the screen
-    logic               r_dot1_valid;           // Clock 1: the texel
+    logic               r_dot1_valid;           // Clock 1: the columns [0], [1], the rows [2], [3]
     logic               r_dot1_last;
-    logic               r_dot1_in;              // It is in the texture
-    logic [9:0]         r_dot1_u;               // After WRAP and the flips
-    logic [9:0]         r_dot1_v;
+    logic [9:0]         r_dot1_at [0:3];        // Before WRAP, EDGE and the flips
+    logic [3:0]         r_dot1_in;              // In the texture
+    logic [1:0]         r_dot1_near;            // Whether the nearest is the second, across and down
+    logic [7:0]         r_dot1_fx;
+    logic [7:0]         r_dot1_fy;
     logic [9:0]         r_dot1_x;
     look_t              r_dot1_look;
-    logic               r_dot1_block;
-    logic [31:3]        r_dot1_adr;
-    logic [15:3]        r_dot1_row;
-    logic               r_dot2_valid;           // Clock 2: the start of its row
+    texture_t           r_dot1_tex;
+    logic               r_dot2_valid;           // Clock 2: the same after them
     logic               r_dot2_last;
-    logic               r_dot2_in;
-    logic [31:3]        r_dot2_adr;
-    logic [13:0]        r_dot2_at;              // From there, in units of 4 bits
+    logic [9:0]         r_dot2_at [0:3];
+    logic [3:0]         r_dot2_has;             // The texels that count
+    logic [1:0]         r_dot2_apart;           // The two aren't neighbours, across and down
+    logic [7:0]         r_dot2_fx;
+    logic [7:0]         r_dot2_fy;
     logic [9:0]         r_dot2_x;
     look_t              r_dot2_look;
+    logic               r_dot2_block;
+    logic [31:3]        r_dot2_adr;
+    logic [15:3]        r_dot2_row;
+    logic               r_dot3_valid;           // Clock 3: where the rows start
+    logic               r_dot3_last;
+    logic [31:3]        r_dot3_adr [0:1];
+    logic [13:0]        r_dot3_across [0:1];    // From there to a column, in units of 4 bits,
+    logic [5:0]         r_dot3_down [0:1];      // and to a row in its block. They share no bit
+    logic [3:0]         r_dot3_has;
+    logic [1:0]         r_dot3_low;
+    logic               r_dot3_apart;
+    logic [7:0]         r_dot3_fx;
+    logic [7:0]         r_dot3_fy;
+    logic [9:0]         r_dot3_x;
+    look_t              r_dot3_look;
 
     // Combinational signals
     logic               c_begin;                // Reading of a sprite begins
@@ -199,10 +229,17 @@ module sprite_engine_walk
     logic               c_step;                 // The dot is given out
     sprite_t            c_next;                 // r_words set up
     logic [UW-1:0]      c_product;              // r_product, as long as U and V
-    logic [9:0]         c_u;                    // The texel, before the flips
-    logic [9:0]         c_v;
-    logic [9:0]         c_row;                  // The texel's row, or row of blocks
-    logic [13:0]        c_at;                   // Its place there, in units of 4 bits
+    logic [UW-17:0]     c_whole [0:1];          // U and V before the point
+    logic [9:0]         c_size [0:1];           // The texture's sizes, less one
+    logic [9:0]         c_size1 [0:1];          // The same a clock later
+    logic [9:0]         c_masked [0:3];         // Columns and rows after WRAP or EDGE
+    logic [9:0]         c_at [0:3];             // And after the flips
+    logic [1:0]         c_apart;
+    logic [3:0]         c_has;
+    logic               c_near_in;              // The nearest texel is in the texture
+    logic [9:0]         c_row [0:1];            // The texels' rows, or rows of blocks
+    logic [13:0]        c_across [0:1];
+    logic [5:0]         c_down [0:1];
 
     // Wire / connectivity signals
     wire                w_unused;
@@ -210,7 +247,7 @@ module sprite_engine_walk
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
-    assign w_unused    = &{1'b0, i_rd_dat};     // Some of these are for later steps
+    assign w_unused    = &{1'b0, i_rd_dat, r_dot1_tex};     // Some of these are for later steps
 
     // Reading: a new sprite begins when one of the two places for those that wait is free
     assign c_begin     = r_active && (r_turn == R_BOX) && (r_place < i_rd_kept) && (r_waiting != 2'd2);
@@ -238,49 +275,82 @@ module sprite_engine_walk
         c_next.look  = r_words.look;
         c_next.tex   = r_words.tex;
         c_next.at    = r_words.at;
+        if (r_words.tex.smooth) begin
+            c_next.at.u = r_words.at.u - UW'(33'h8000);
+            c_next.at.v = r_words.at.v - UW'(33'h8000);
+        end
         c_next.x     = r_words.x[15] ? 10'd0 : r_words.x[9:0];
         c_next.right = {r_words.x[15], r_words.x} + 17'(r_words.box_w);
     end : SET_UP
     assign c_product   = UW'($signed(r_product));
 
-    // The texel is U and V without what is behind the point. WRAP takes their low bits
-    assign c_u         = r_at.u[25:16] & (r_tex.w | {10{!r_tex.wrap}});
-    assign c_v         = r_at.v[25:16] & (r_tex.h | {10{!r_tex.wrap}});
+    assign c_whole[0]  = r_at.u[UW-1:16];
+    assign c_whole[1]  = r_at.v[UW-1:16];
+    assign c_size[0]   = r_tex.w;
+    assign c_size[1]   = r_tex.h;
+    assign c_size1[0]  = r_dot1_tex.w;
+    assign c_size1[1]  = r_dot1_tex.h;
 
-    // Where the texel is (section 5). A block is 64 units of 4 bits, whatever the format
-    always_comb begin : PLACE
-        if (!r_dot1_block) begin
-            c_row = r_dot1_v;
-            case (r_dot1_look.format)
-                IDX4:     c_at = {4'd0, r_dot1_u};
-                IDX8:     c_at = {3'd0, r_dot1_u, 1'd0};
-                ARGB1555: c_at = {2'd0, r_dot1_u, 2'd0};
-                default:  c_at = {1'd0, r_dot1_u, 3'd0};
-            endcase
+    // Columns and rows (section 6): WRAP takes the low bits. With EDGE what is before the first
+    // is the first, and what is after the last the last; when the nearest texel is in the
+    // texture, only the left or upper one can be before, and only the other after.
+    // The two of a pair are neighbours but where the texture repeats
+    always_comb begin : COLUMNS_ROWS
+        for (int i = 0; i < 4; i++) begin
+            c_masked[i] = r_dot1_at[i];
+            if (r_dot1_tex.wrap)    c_masked[i] = r_dot1_at[i] & c_size1[i/2];
+            else if (!r_dot1_in[i]) c_masked[i] = (i % 2 == 0) ? 10'd0 : c_size1[i/2];
+            c_at[i] = ((i < 2) ? r_dot1_tex.hflip : r_dot1_tex.vflip) ? c_size1[i/2] - c_masked[i] : c_masked[i];
         end
-        else
-            case (r_dot1_look.format)
-                IDX4: begin                     // 8 x 8 texels
-                    c_row = {3'd0, r_dot1_v[9:3]};
-                    c_at  = {1'd0, r_dot1_u[9:3], r_dot1_v[2:0], r_dot1_u[2:0]};
-                end
-                IDX8: begin                     // 8 x 4
-                    c_row = {2'd0, r_dot1_v[9:2]};
-                    c_at  = {1'd0, r_dot1_u[9:3], r_dot1_v[1:0], r_dot1_u[2:0], 1'd0};
-                end
-                ARGB1555: begin                 // 4 x 4
-                    c_row = {2'd0, r_dot1_v[9:2]};
-                    c_at  = {r_dot1_u[9:2], r_dot1_v[1:0], r_dot1_u[1:0], 2'd0};
-                end
-                default: begin                  // 4 x 2
-                    c_row = {1'd0, r_dot1_v[9:1]};
-                    c_at  = {r_dot1_u[9:2], r_dot1_v[0], r_dot1_u[1:0], 3'd0};
-                end
-            endcase
+        for (int i = 0; i < 2; i++)
+            c_apart[i] = r_dot1_tex.wrap && ({1'b0, c_masked[2*i+1]} != {1'b0, c_masked[2*i]} + 11'd1);
+        c_near_in = r_dot1_in[{1'b0, r_dot1_near[0]}] && r_dot1_in[{1'b1, r_dot1_near[1]}];
+        for (int i = 0; i < 4; i++)
+            c_has[i] = (r_dot1_tex.wrap || (r_dot1_tex.edge_ ? c_near_in : (r_dot1_in[i%2] && r_dot1_in[2+i/2]))) &&
+                       ((i % 2 == 0) || (r_dot1_fx != 8'd0)) && ((i / 2 == 0) || (r_dot1_fy != 8'd0));
+    end : COLUMNS_ROWS
+
+    // Where a texel is (section 5). A block is 64 units of 4 bits, whatever the format
+    always_comb begin : PLACE
+        for (int i = 0; i < 2; i++) begin
+            c_row[i]    = r_dot2_at[2+i];
+            c_down[i]   = 6'd0;
+            c_across[i] = 14'd0;
+            if (!r_dot2_block)
+                case (r_dot2_look.format)
+                    IDX4:     c_across[i] = {4'd0, r_dot2_at[i]};
+                    IDX8:     c_across[i] = {3'd0, r_dot2_at[i], 1'd0};
+                    ARGB1555: c_across[i] = {2'd0, r_dot2_at[i], 2'd0};
+                    default:  c_across[i] = {1'd0, r_dot2_at[i], 3'd0};
+                endcase
+            else
+                case (r_dot2_look.format)
+                    IDX4: begin                 // 8 x 8 texels
+                        c_row[i]    = {3'd0, r_dot2_at[2+i][9:3]};
+                        c_down[i]   = {r_dot2_at[2+i][2:0], 3'd0};
+                        c_across[i] = {1'd0, r_dot2_at[i][9:3], 3'd0, r_dot2_at[i][2:0]};
+                    end
+                    IDX8: begin                 // 8 x 4
+                        c_row[i]    = {2'd0, r_dot2_at[2+i][9:2]};
+                        c_down[i]   = {r_dot2_at[2+i][1:0], 4'd0};
+                        c_across[i] = {1'd0, r_dot2_at[i][9:3], 2'd0, r_dot2_at[i][2:0], 1'd0};
+                    end
+                    ARGB1555: begin             // 4 x 4
+                        c_row[i]    = {2'd0, r_dot2_at[2+i][9:2]};
+                        c_down[i]   = {r_dot2_at[2+i][1:0], 4'd0};
+                        c_across[i] = {r_dot2_at[i][9:2], 2'd0, r_dot2_at[i][1:0], 2'd0};
+                    end
+                    default: begin              // 4 x 2
+                        c_row[i]    = {1'd0, r_dot2_at[2+i][9:1]};
+                        c_down[i]   = {r_dot2_at[2+i][0], 5'd0};
+                        c_across[i] = {r_dot2_at[i][9:2], 1'd0, r_dot2_at[i][1:0], 3'd0};
+                    end
+                endcase
+        end
     end : PLACE
 
     assign o_left      = (r_active && (r_place < i_rd_kept)) || (r_waiting != 2'd0) || r_walking ||
-                         r_dot1_valid || r_dot2_valid || o_dot_valid;
+                         r_dot1_valid || r_dot2_valid || r_dot3_valid || o_dot_valid;
 
     //-----------------------------------------------------------------------------------
     // Sequential logic
@@ -329,12 +399,14 @@ module sprite_engine_walk
         if (!i_rst_n || i_stop) begin
             r_dot1_valid <= 1'b0;
             r_dot2_valid <= 1'b0;
+            r_dot3_valid <= 1'b0;
             o_dot_valid  <= 1'b0;
         end
         else if (i_ready) begin
             r_dot1_valid <= c_step;
             r_dot2_valid <= r_dot1_valid;
-            o_dot_valid  <= r_dot2_valid;
+            r_dot3_valid <= r_dot2_valid;
+            o_dot_valid  <= r_dot3_valid;
         end
     end : DOTS
 
@@ -367,8 +439,11 @@ module sprite_engine_walk
                     r_words.tex.vflip    <= i_rd_dat[6];
                     r_words.tex.block    <= i_rd_dat[11];
                     r_words.tex.wrap     <= i_rd_dat[12];
+                    r_words.tex.smooth   <= i_rd_dat[26];
+                    r_words.tex.edge_    <= i_rd_dat[27];
                     r_words.look.format  <= i_rd_dat[10:8];
                     r_words.look.key_off <= i_rd_dat[13];
+                    r_words.look.pri     <= i_rd_dat[18:16];
                     r_words.look.draw    <= !i_rd_dat[14];
                 end
                 R_TEX: begin
@@ -418,34 +493,66 @@ module sprite_engine_walk
     // The low two bits of an address and a row don't count with blocks
     always_ff @(posedge i_clk) begin : DOT_DATA
         if (i_ready) begin
+            // The second is one on, so it is in the texture where the first is before its last
+            for (int i = 0; i < 2; i++) begin
+                r_dot1_at[2*i]   <= c_whole[i][9:0];
+                r_dot1_at[2*i+1] <= c_whole[i][9:0] + 10'd1;
+                r_dot1_in[2*i]   <= (c_whole[i] <= (UW-16)'(c_size[i]));
+                r_dot1_in[2*i+1] <= (c_whole[i] < (UW-16)'(c_size[i])) || (c_whole[i] == '1);
+            end
             r_dot1_last   <= (r_x == r_last);
-            r_dot1_in     <= r_tex.wrap || ((r_at.u[UW-1:16] <= (UW-16)'(r_tex.w)) &&
-                                             (r_at.v[UW-1:16] <= (UW-16)'(r_tex.h)));
-            r_dot1_u      <= r_tex.hflip ? r_tex.w - c_u : c_u;
-            r_dot1_v      <= r_tex.vflip ? r_tex.h - c_v : c_v;
+            r_dot1_near   <= {2{r_tex.smooth}} & {r_at.v[15], r_at.u[15]};
+            r_dot1_fx     <= r_tex.smooth ? r_at.u[15:8] : 8'd0;
+            r_dot1_fy     <= r_tex.smooth ? r_at.v[15:8] : 8'd0;
             r_dot1_x      <= r_x;
             r_dot1_look   <= r_look;
-            r_dot1_block  <= r_tex.block;
-            r_dot1_adr    <= {r_tex.adr[31:5], r_tex.adr[4:3] & {2{!r_tex.block}}};
-            r_dot1_row    <= {r_tex.row[15:5], r_tex.row[4:3] & {2{!r_tex.block}}};
+            r_dot1_tex    <= r_tex;
 
+            for (int i = 0; i < 4; i++) r_dot2_at[i] <= c_at[i];
             r_dot2_last   <= r_dot1_last;
-            r_dot2_in     <= r_dot1_in;
-            r_dot2_adr    <= r_dot1_adr + 29'(c_row) * 29'(r_dot1_row);
-            r_dot2_at     <= c_at;
+            r_dot2_has    <= c_has;
+            r_dot2_apart  <= c_apart;
+            r_dot2_fx     <= r_dot1_fx;
+            r_dot2_fy     <= r_dot1_fy;
             r_dot2_x      <= r_dot1_x;
             r_dot2_look   <= r_dot1_look;
+            r_dot2_block  <= r_dot1_tex.block;
+            r_dot2_adr    <= {r_dot1_tex.adr[31:5], r_dot1_tex.adr[4:3] & {2{!r_dot1_tex.block}}};
+            r_dot2_row    <= {r_dot1_tex.row[15:5], r_dot1_tex.row[4:3] & {2{!r_dot1_tex.block}}};
 
-            o_dot_last    <= r_dot2_last;
-            o_dot_draw    <= r_dot2_in && r_dot2_look.draw;
-            o_dot_read    <= r_dot2_in && !r_dot2_look.format[2];
-            o_dot_adr     <= r_dot2_adr + 29'(r_dot2_at[13:4]);
-            o_dot_at      <= r_dot2_at[3:0];
-            o_dot_format  <= r_dot2_look.format;
-            o_dot_key_off <= r_dot2_look.key_off;
-            o_dot_bank    <= r_dot2_look.bank;
-            o_dot_tint    <= r_dot2_look.tint;
-            o_dot_x       <= r_dot2_x;
+            for (int i = 0; i < 2; i++) begin
+                r_dot3_adr[i]    <= r_dot2_adr + 29'(c_row[i]) * 29'(r_dot2_row);
+                r_dot3_across[i] <= c_across[i];
+                r_dot3_down[i]   <= c_down[i];
+            end
+            r_dot3_last   <= r_dot2_last;
+            r_dot3_has    <= r_dot2_has;
+            r_dot3_low    <= {r_dot2_apart[1] ? !c_row[0][0] : c_row[1][0], c_row[0][0]};
+            r_dot3_apart  <= r_dot2_apart[0];
+            r_dot3_fx     <= r_dot2_fx;
+            r_dot3_fy     <= r_dot2_fy;
+            r_dot3_x      <= r_dot2_x;
+            r_dot3_look   <= r_dot2_look;
+
+            for (int i = 0; i < 4; i++) begin
+                o_dot_place[33*i+4 +: 29] <= r_dot3_adr[i/2] +
+                                             29'(r_dot3_across[i%2][13:4] | {8'd0, r_dot3_down[i/2][5:4]});
+                o_dot_place[33*i +: 4]    <= r_dot3_across[i%2][3:0] | r_dot3_down[i/2][3:0];
+            end
+            o_dot_last    <= r_dot3_last;
+            o_dot_draw    <= r_dot3_look.draw;
+            o_dot_has     <= r_dot3_has;
+            o_dot_read    <= !r_dot3_look.format[2];
+            o_dot_low     <= r_dot3_low;
+            o_dot_apart   <= r_dot3_apart;
+            o_dot_fx      <= r_dot3_fx;
+            o_dot_fy      <= r_dot3_fy;
+            o_dot_format  <= r_dot3_look.format;
+            o_dot_key_off <= r_dot3_look.key_off;
+            o_dot_bank    <= r_dot3_look.bank;
+            o_dot_tint    <= r_dot3_look.tint;
+            o_dot_pri     <= r_dot3_look.pri;
+            o_dot_x       <= r_dot3_x;
         end
     end : DOT_DATA
 

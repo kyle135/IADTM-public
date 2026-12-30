@@ -12,11 +12,11 @@
 //      animation, lists that never end or are too long, reads with errors, and lists that
 //      aren't loaded in time.
 //
-//      Two frames in three have only what the build steps up to 5 draw, opaque sprites with
-//      textures of every format or of one colour, half of them scaled, turned or slanted and
-//      some of them repeating, among others with nothing but clear texels, so every dot has to
-//      be the model's. SMOOTH is only on upright ones. Textures are random bits; some change
-//      between frames, and some can't be read. The display takes dots at its own pace, and at
+//      Two frames in three have only what the build steps up to 6 draw, opaque sprites with
+//      textures of every format or of one colour, half of them scaled, turned or slanted, half
+//      of them smooth, with soft edges or with EDGE, and some of them repeating, among others
+//      with nothing but clear texels, so every dot has to be the model's. Textures are random
+//      bits; some change between frames, and some can't be read. The display takes dots at its own pace, and at
 //      times stops, so that a line is lost. Some lines are cut short: the next one is made to
 //      begin at a dot chosen beforehand, and the model is told which. Some frames end early.
 //      How long each line takes is held against what the specification's section 10 makes of
@@ -28,11 +28,12 @@
 //      STAT_LOST and COLL are then not compared.
 //
 //      By hand: the clocks, searches and drawing cut short, loading stopped in each clock there
-//      is, every format turned by eight angles over each side of the screen, texels that drive
+//      is, every format turned by eight angles over each side of the screen, sharp, smooth and
+//      with EDGE, smooth sprites at full size against the same ones sharp, texels that drive
 //      each other out of the cache, steps and places at the ends of their range, and the
-//      upright scenes of sprite_engine_budget.py. +BUDGET=<file> runs that script's turned and
-//      scaled scenes in place of all this, and holds each line's clocks against the script's
-//      (make budget_check). The AXI memory takes up to eight reads and answers each after 20 to
+//      upright scenes of sprite_engine_budget.py. +BUDGET=<file> runs that script's turned,
+//      scaled and smooth scenes in place of all this, and holds each line's clocks against the
+//      script's (make budget_check). The AXI memory takes up to eight reads and answers each after 20 to
 //      60 clocks, holds back at random and is away at times; or it is slower, or always as
 //      fast. +SEED=<n> and +FRAMES=<n> give other and more frames.
 //
@@ -169,6 +170,7 @@ module sprite_engine_tb
     int                 n_frames, n_sprites, n_lines, n_entries, n_over, n_list_err, n_bus_err;
     int                 n_full, n_endless, n_stopped, n_again, n_off, n_reads, n_writes;
     int                 n_tex_reads, n_tex_bad, n_clocked, n_format [0:4], n_blocks;
+    int                 n_smooth, n_smooth_lines, n_smooth_dots, n_split, n_edge, n_apart, n_equal;
     int                 n_affine, n_wrap, n_turned_lines, n_turned_dots, n_turned_tex;
 
     //-----------------------------------------------------------------------------------
@@ -265,6 +267,7 @@ module sprite_engine_tb
     int          next_dots;                     // How many dots of it come
     int          next_stop;                     // The display takes this many and no more
     line_t       shown_rgb;                     // The line being shown
+    int          shown_line;
     int          shown_width;
     int          shown_dots;
     int          shown_stop;
@@ -276,6 +279,7 @@ module sprite_engine_tb
     bit          was_there;                     // A dot stood and wasn't taken
     logic [24:0] was_dot;
     int          may_wipe;                      // Clocks for which a buffer may be wiped
+    logic [23:0] seen_rgb [0:63][0:63];         // The upper left corner of the design's picture
 
     always @(posedge clk) begin : DISPLAY
         if (!rst_n) begin
@@ -298,6 +302,7 @@ module sprite_engine_tb
                     if (shown_known) begin
                         check({pix_rgb}, {shown_rgb[x]}, $sformatf("dot %0d", x));
                         n_dots++;
+                        if (shown_line < 64 && x < 64) seen_rgb[shown_line][x] = pix_rgb;
                     end
                     must(pix_last == (x == shown_width - 1), "the line's last dot");
                 end
@@ -314,6 +319,7 @@ module sprite_engine_tb
                 was_there   = 1'b0;
                 taken       = 0;
                 shown_rgb   = next_rgb;
+                shown_line  = int'(line_no);
                 shown_width = width;
                 shown_dots  = line_go ? next_dots : 0;
                 shown_stop  = next_stop;
@@ -392,7 +398,7 @@ module sprite_engine_tb
             end
             else begin
                 written += int'(writing);
-                writing = u_dut.w_dot_valid;
+                writing = u_dut.u_sprite_engine_line.r_dot_valid[3];    // In the next clock
             end
             if (since < 65_535) since++;        // STAT_LINE's largest
         end
@@ -437,40 +443,93 @@ module sprite_engine_tb
         place_of.v0   = longint'(signed'(sprite_engine_table(model, sprite, 13)));
     endfunction
 
-    // The cache line that a dot's texel is in, or -1: it has none
-    function automatic longint cache_line(input place_t s, input int line, input int n);
+    // The lines of the cache that a dot's texels are in, by which of the four kept lines each
+    // goes to, or -1: section 10. gives: whether any of its texels is in the texture
+    typedef longint four_t [0:3];
+    task automatic cache_lines(input place_t s, input int line, input int n, output four_t want, output bit gives);
         automatic longint dx = longint'((s.x < 0 ? -s.x : 0) + n);
         automatic longint dy = longint'(line - s.y);
-        automatic longint u = (s.u0 + s.a * dx + s.b * dy) >>> 16;
-        automatic longint v = (s.v0 + s.c * dx + s.d * dy) >>> 16;
-        automatic int bits, wide, high, tu, tv;
-        if (s.ctrl[10:8] > 3'd3) return -1;
-        if (s.ctrl[12]) begin
-            u &= longint'(s.w);
-            v &= longint'(s.h);
+        automatic longint at [2];               // U and V
+        automatic int     size [2];
+        automatic longint whole [4];            // Columns, then rows
+        automatic bit     in_ [4];
+        automatic bit     near_ = 1'b1;         // The nearest texel is in the texture
+        automatic bit     smooth = s.ctrl[26], wrap = s.ctrl[12], edge_ = s.ctrl[27] && smooth && !wrap;
+        automatic int     bits = 4 << s.ctrl[9:8];
+        automatic int     wide = bits > 8 ? 4 : 8, high = 256 / bits / wide;
+        want    = '{-1, -1, -1, -1};
+        gives   = 1'b0;
+        at[0]   = s.u0 + s.a * dx + s.b * dy;
+        at[1]   = s.v0 + s.c * dx + s.d * dy;
+        size[0] = s.w;
+        size[1] = s.h;
+        for (int a = 0; a < 2; a++) begin
+            automatic longint nearest = at[a] >>> 16;
+            if (nearest < 0 || nearest > longint'(size[a])) near_ = 1'b0;
+            if (smooth) at[a] -= 'h8000;
+            for (int j = 0; j < 2; j++) begin
+                automatic longint t = (at[a] >>> 16) + longint'(j);
+                in_[2*a+j] = wrap || edge_ || (t >= 0 && t <= longint'(size[a]));
+                if (wrap) t &= longint'(size[a]);
+                else if (edge_) t = t < 0 ? 0 : t > longint'(size[a]) ? longint'(size[a]) : t;
+                whole[2*a+j] = s.ctrl[5+a] ? longint'(size[a]) - t : t;
+                if (j == 1 && smooth && at[a][15:8] == 0) in_[2*a+1] = 1'b0;
+            end
+            if (!smooth) in_[2*a+1] = 1'b0;
         end
-        else if (u < 0 || v < 0 || u > longint'(s.w) || v > longint'(s.h)) return -1;
-        tu = s.ctrl[5] ? s.w - int'(u) : int'(u);
-        tv = s.ctrl[6] ? s.h - int'(v) : int'(v);
-        bits = 4 << s.ctrl[9:8];
-        if (!s.ctrl[11]) return longint'((s.adr & ~32'd7) + 32'(tv) * (s.row & ~32'd7) + 32'(tu * bits / 8)) >> 5;
-        wide = bits > 8 ? 4 : 8;
-        high = 256 / bits / wide;
-        return longint'((s.adr & ~32'd31) + 32'(tv / high) * (s.row & ~32'd31) + 32'(tu / wide * 32)) >> 5;
+        if (edge_ && !near_) return;
+        for (int i = 0; i < 4; i++) if (in_[i%2] && in_[2+i/2]) begin
+            automatic int tu = int'(whole[i%2]), tv = int'(whole[2+i/2]);
+            automatic int rows = s.ctrl[11] ? high : 1;
+            automatic longint tex;
+            automatic int k;
+            gives = 1'b1;
+            if (s.ctrl[10:8] > 3'd3) continue;
+            tex = line_of(s, bits, wide, high, tu, tv);
+            // By the lowest bits of its row and of its line; but where a texture repeats, the
+            // right or lower one of two that aren't neighbours goes where the other doesn't
+            k = 2 * (tv / rows % 2) + int'(tex & 1);
+            if (wrap && i/2 == 1 && apart(int'(at[1] >>> 16), size[1]))
+                k = 2 * (1 - int'(whole[2]) / rows % 2) + int'(k[0]);
+            if (wrap && i%2 == 1 && apart(int'(at[0] >>> 16), size[0]))
+                k = (k & 2) + 1 - int'(line_of(s, bits, wide, high, int'(whole[0]), tv) & 1);
+            // By their lowest bits alone these two would have had the same place
+            if (want[k ^ 1] >= 0 && want[k ^ 1] != tex && ((want[k ^ 1] ^ tex) & 1) == 0) n_apart++;
+            must(want[k] == -1 || want[k] == tex, "the bench: two lines in one place");
+            want[k] = tex;
+        end
+    endtask
+    function automatic bit apart(input int texel, input int size);
+        return ((texel + 1) & size) != (texel & size) + 1;
+    endfunction
+    function automatic longint line_of(input place_t s, input int bits, input int wide, input int high,
+                                       input int tu, input int tv);
+        automatic int unsigned adr;             // It goes round at the end of memory
+        if (!s.ctrl[11]) adr = (s.adr & ~32'd7) + 32'(tv) * (s.row & ~32'd7) + 32'(tu * bits / 8);
+        else             adr = (s.adr & ~32'd31) + 32'(tv / high) * (s.row & ~32'd31) + 32'(tu / wide * 32);
+        return longint'(adr >> 5);
     endfunction
 
     // Clocks from line_go to a line's last dot, by section 10. Setup takes eight clocks a sprite
-    // and is two sprites ahead at most; the walk takes one a dot and one between sprites, and is
-    // ahead of the dots that leave the FIFO by its length and eight reads at most. From there a
-    // dot takes one clock and the gap between two sprites four. `tags` follows the cache's.
-    // After a line that was cut short they aren't known, nor is the time of one that reads
+    // and is two sprites ahead at most; the walk takes one a dot and one between sprites. Six
+    // clocks on, a dot is split into steps, one for each line that isn't among the four kept
+    // ones, at least one; two clocks later each goes into the FIFO, eight reads ahead of what
+    // leaves it at most. From there a step takes one clock and the gap between two sprites four.
+    // `tags` follows the cache's. After a line that was cut short they aren't known, nor is the
+    // time of one that reads
     longint      tags [0:CACHE_LINES-1];
     bit          tags_known;
-    int          stood_from [0:7];              // When each of the last dots waited to go into the
-    int          stood_to   [0:7];              // FIFO, up to the clock in which it went
+    int          stood_from [0:15];             // When each of the last steps waited to go into the
+    int          stood_to   [0:15];             // FIFO, up to the clock in which it went
+    int          split_from [0:15];             // And when each of the last dots waited for its own
+    int          split_to   [0:15];             // last step
     function automatic bit stands(input int clock);
         stands = 1'b0;
         foreach (stood_to[i]) if (clock >= stood_from[i] && clock < stood_to[i]) stands = 1'b1;
+    endfunction
+    function automatic bit halts(input int clock);
+        halts = stands(clock);
+        foreach (split_to[i]) if (clock >= split_from[i] && clock < split_to[i]) halts = 1'b1;
     endfunction
     task automatic line_clocks(input int line, output int clocks_, output bit reads_);
         automatic int n     = sprite_engine_find(model, line, -1);
@@ -478,14 +537,17 @@ module sprite_engine_tb
         automatic int go    = -4;               // The walk takes it
         automatic int gone  = -4;               // It took the one before
         automatic int walk  = -4;               // The last dot walked
-        automatic int left  = -4;               // The last dot that left the FIFO
+        automatic int left  = -4;               // The last step that left the FIFO
         automatic int asked = 0;                // The last read asked for
         automatic int came  = 0;                // Its last beat
         automatic int reads = 0;
-        automatic int dots  = 0;
-        automatic int leave [] = new [DOT_FIFO];    // When the last so many dots left it
+        automatic int steps_ = 0, waits = 0, splits = 0;
+        automatic bit left_first = 1'b1;        // The next step is its sprite's first
+        automatic int leave [] = new [DOT_FIFO];    // When the last so many steps left it
         automatic int kept  [READS];            // And those that had missed
+        automatic four_t four = '{-1, -1, -1, -1};  // The lines kept beside the cache
         foreach (stood_to[i]) stood_to[i] = -100;
+        foreach (split_to[i]) split_to[i] = -100;
         for (int i = 0; i < n; i++) begin
             automatic int     ready, sprite;
             automatic place_t place;
@@ -497,39 +559,68 @@ module sprite_engine_tb
             sprite = sprite_engine_find(model, line, i);
             place  = place_of(sprite);
             if (place.ctrl[7]) n_turned_lines++;
+            if (place.ctrl[26]) n_smooth_lines++;
             for (int d = 0; d < dots_of(sprite); d++) begin
-                automatic longint tex = cache_line(place, line, d);
-                automatic bit     miss = tex >= 0 && tags[int'(tex % CACHE_LINES)] != tex;
-                automatic int     at, put, late;
-                n_turned_dots += int'(place.ctrl[7]);
-                n_turned_tex  += int'(place.ctrl[7] && tex >= 0);
-                // The walk stands still while a dot before waits to go into the FIFO, and so
-                // does this dot in the five clocks that it takes to get there
+                automatic four_t want;
+                automatic bit    gives;
+                automatic int    look, step, last_;
+                cache_lines(place, line, d, want, gives);
+                n_turned_dots  += int'(place.ctrl[7]);
+                n_turned_tex   += int'(place.ctrl[7] && gives);
+                n_smooth_dots  += int'(place.ctrl[26]);
+                // The walk stands still while a dot before waits, and so does this dot in the
+                // clocks that it takes to get there
                 walk++;
-                while (stands(walk)) walk++;
-                at = walk;
-                for (int clocked = 0; clocked < 5; at++) clocked += int'(!stands(at));
-                put = at;
-                if (dots >= DOT_FIFO && leave[dots % DOT_FIFO] + 1 > put) put = leave[dots % DOT_FIFO] + 1;
-                if (miss && reads >= READS && kept[reads % READS] + 1 > put) put = kept[reads % READS] + 1;
-                stood_from[dots % 8] = at;
-                stood_to[dots % 8]   = put;
-                late = left + (d == 0 && i > 0 ? 5 : 1);
-                if (put + 1 > late) late = put + 1;
-                if (miss) begin
-                    tags[int'(tex % CACHE_LINES)] = tex;
-                    asked = put + 1 > asked + 1 ? put + 1 : asked + 1;
-                    came  = (asked + 2 + delay > came + 1 ? asked + 2 + delay : came + 1) + 3;
-                    if (came + 1 > late) late = came + 1;
-                    kept[reads % READS] = late;
-                    reads++;
+                while (halts(walk)) walk++;
+                look = walk;
+                for (int clocked = 0; clocked < 6; look++) clocked += int'(!halts(look));
+                step  = look;
+                last_ = 0;                      // Its last step
+                for (int k = 0; k < 4; k++) if (want[k] >= 0 && want[k] != four[k]) last_ = k;
+                for (int k = 0; k <= last_; k++) begin
+                    automatic bit     fetch = want[k] >= 0 && want[k] != four[k];
+                    automatic longint tex   = want[k];
+                    automatic bit     miss  = fetch && tags[int'(tex % CACHE_LINES)] != tex;
+                    automatic int     at, put, late;
+                    if (!fetch && k != last_) continue;
+                    while (stands(step)) step++;
+                    if (k == last_ && step > look) begin
+                        split_from[splits % 16] = look;
+                        split_to[splits % 16]   = step;
+                        splits++;
+                        n_split++;
+                    end
+                    at = step;
+                    for (int clocked = 0; clocked < 2; at++) clocked += int'(!stands(at));
+                    step++;
+                    put = at;
+                    if (steps_ >= DOT_FIFO && leave[steps_ % DOT_FIFO] + 1 > put) put = leave[steps_ % DOT_FIFO] + 1;
+                    if (miss && reads >= READS && kept[reads % READS] + 1 > put) put = kept[reads % READS] + 1;
+                    if (put > at) begin
+                        stood_from[waits % 16] = at;
+                        stood_to[waits % 16]   = put;
+                        waits++;
+                    end
+                    late = left + (d == 0 && i > 0 && left_first ? 5 : 1);
+                    left_first = 1'b0;
+                    if (put + 1 > late) late = put + 1;
+                    if (fetch) four[k] = tex;
+                    if (miss) begin
+                        tags[int'(tex % CACHE_LINES)] = tex;
+                        asked = put + 1 > asked + 1 ? put + 1 : asked + 1;
+                        came  = (asked + 2 + delay > came + 1 ? asked + 2 + delay : came + 1) + 3;
+                        if (came + 1 > late) late = came + 1;
+                        kept[reads % READS] = late;
+                        reads++;
+                    end
+                    left = late;
+                    leave[steps_ % DOT_FIFO] = left;
+                    steps_++;
                 end
-                left = late;
-                leave[dots % DOT_FIFO] = left;
-                dots++;
             end
+            left_first = 1'b1;
         end
-        clocks_ = n == 0 ? 1 : left + 6;
+        clocks_ = n == 0 ? 1 : left + 13;
         if (clocks_ > 65_535) clocks_ = 65_535; // STAT_LINE's largest
         reads_  = reads > 0;
         if (reads_ && speed != 3) clocks_ = 0;
@@ -1010,6 +1101,8 @@ module sprite_engine_tb
                 n_blocks += int'(!clear_ && ctrl[11] && !ctrl[10]);
                 n_affine += int'(!clear_ && ctrl[7]);
                 n_wrap   += int'(!clear_ && ctrl[12]);
+                n_smooth += int'(!clear_ && ctrl[26]);
+                n_edge   += int'(!clear_ && ctrl[26] && ctrl[27]);
             end
         end
     endtask
@@ -1030,11 +1123,10 @@ module sprite_engine_tb
         if (drawable) begin
             automatic bit clear_ = (format < 4) && one_in(6);
             // What is drawn isn't ADD, MESH or WIN_EN, and is in no group. Bit 23, half of WIN's
-            // number, says that the texture is to be clear. SMOOTH changes nothing at full size
+            // number, says that the texture is to be clear
             if (!clear_) begin
                 c = c & ~32'h01B8_C000;
                 if (!one_in(4)) c &= ~32'h0000_1000;
-                if (c[7]) c &= ~32'h0400_0000;
                 if (one_in(4)) c |= 32'(between(5, 7)) << 19;
             end
             else c = (c & ~32'h0000_2000) | 32'h0080_0000;      // Index 0 stays clear
@@ -1690,9 +1782,15 @@ module sprite_engine_tb
         write(SCREEN, 'h0003_001F);
         write(CTRL, 1);
         write(LIST_ADR, pool);
-        for (int round = 0; round < 3; round++) for (int cut = least; cut < 32 * layers + 150; cut++) begin
+        for (int round = 0; round < 4; round++) for (int cut = least; cut < 32 * layers + 150; cut++) begin
             automatic bit bad;
             delay = between(10, 70);
+            // The fourth time the sprites are smooth and lean, so that their dots take several steps
+            if (round == 3 && cut == least)
+                for (int i = 0; i < layers; i++) begin
+                    poke(slot(i), 'h0400_0B80);
+                    steps(slot(i), 'hE000, 'h2000, 'h1800, 'hE000, 'h8000, 'h5000);
+                end
             if (cut >= 32 * layers) begin
                 // The same with a new frame in place of line 1: its list has to wait for the reads,
                 // and what they bring is old, for the textures change
@@ -1762,7 +1860,9 @@ module sprite_engine_tb
     endtask
 
     // Every format, in rows and in blocks, at eight angles, over each side of a screen of 64 x 40,
-    // over a corner and in the middle; flips and sizes are random, and two of the six repeat.
+    // over a corner and in the middle; flips and sizes are random, and two of the six repeat. First
+    // sharp, then smooth with soft edges, then with EDGE: many texels are clear, so what is behind
+    // shows through.
     // All of it is there without memory's help, so what is wrong is the way through the texture
     task automatic turned_by_hand();
         pool      = 'h003A_0000;
@@ -1777,11 +1877,13 @@ module sprite_engine_tb
         write(CTRL, 1);
         write(LIST_ADR, pool);
         descriptor(slot(6), 2, 0);
-        for (int look = 0; look < 9; look++) for (int angle = 0; angle < 8; angle++) begin
+        for (int way = 0; way < 3; way++) for (int look = 0; look < 9; look++)
+        for (int angle = 0; angle < 8; angle++) begin
             automatic int format = look / 2;
             for (int i = 0; i < 6; i++) begin
                 automatic int unsigned ctrl = 32'h80 | 32'(format) << 8 | 32'(look % 2) << 11 |
-                                              32'(i >= 4) << 12 | 32'(between(0, 3)) << 5;
+                                              32'(i >= 4) << 12 | 32'(between(0, 3)) << 5 |
+                                              32'(way > 0) << 26 | 32'(way > 1) << 27;
                 automatic int wide = between(8, 40), high = between(8, 40);
                 automatic int tw = i >= 4 ? 8 << (i % 2) : between(5, 30), th = i >= 4 ? 16 : between(5, 30);
                 automatic int x = between(-5, 64 - wide + 5), y = between(-5, 40 - high + 5);
@@ -1809,6 +1911,184 @@ module sprite_engine_tb
         write(IRQ_STATUS, 'hFF);
     endtask
 
+    // Upright sprites at full size, sharp and then smooth, with and without EDGE, in every format, in
+    // rows and in blocks: every dot of the design's second and third picture has to be the first's,
+    // whatever the model says. Half of them get there with AFFINE, U0 and V0 in the middle of a texel
+    task automatic full_size_by_hand();
+        logic [23:0] sharp_rgb [0:63][0:63];
+        pool      = 'h003D_0000;
+        bad_first = '1;
+        bad_last  = 0;
+        speed     = 3;
+        delay     = 10;
+        pace      = 0;
+        begun     = 1'b0;
+        height    = 40;
+        write(SCREEN, 'h0027_003F);
+        write(CTRL, 1);
+        write(LIST_ADR, pool);
+        descriptor(slot(6), 2, 0);
+        for (int look = 0; look < 18; look++) begin
+            for (int i = 0; i < 6; i++) begin
+                automatic int unsigned ctrl = 32'(look % 9 / 2) << 8 | 32'(look % 9 % 2) << 11 | 32'(i >= 4) << 12 |
+                                              32'(between(0, 3)) << 5 | 32'(one_in(2)) << 7;
+                automatic int wide = between(8, 40), high = between(8, 40);
+                automatic int tw = i >= 4 ? 8 << (i % 2) : between(5, 40), th = i >= 4 ? 16 : between(5, 40);
+                poke(slot(i), ctrl);
+                poke(slot(i) + 8, {16'(between(-8, 36)), 16'(between(-8, 60))});
+                poke(slot(i) + 12, 32'((high - 1) << 16 | (wide - 1)));
+                poke(slot(i) + 16, TEXTURES + 32'(1024 * i));
+                poke(slot(i) + 20, 32'((th - 1) << 16 | (tw - 1)));
+                poke(slot(i) + 24, 32'(between(0, 63)) << 16 | 32'(32 * between(1, 4)));
+                poke(slot(i) + 28, {8'h10, 8'(rnd() | 'h40), 8'(rnd() | 'h40), 8'(rnd() | 'h40)});
+                poke(slot(i) + 56, 0);
+                steps(slot(i), 'h1_0000, 0, 0, 'h1_0000, (longint'(between(-4, 6)) <<< 16) + 'h8000,
+                      (longint'(between(-4, 6)) <<< 16) + 'h8000);
+            end
+            for (int way = 0; way < 3; way++) begin
+                for (int i = 0; i < 6; i++)
+                    poke(slot(i), word(slot(i)) & ~32'h0C00_0000 | 32'(way > 0) << 26 | 32'(way > 1) << 27);
+                whole_frame();
+                if (way == 0) sharp_rgb = seen_rgb;
+                else for (int y = 0; y < 40; y++) for (int x = 0; x < 64; x++) begin
+                    check(32'(seen_rgb[y][x]), 32'(sharp_rgb[y][x]),
+                          $sformatf("smooth against sharp, line %0d, dot %0d", y, x));
+                    n_equal++;
+                end
+            end
+        end
+        write(IRQ_STATUS, 'hFF);
+    endtask
+
+    // Smooth textures that repeat and whose last texel in a row, or last row, would have the same
+    // place among the four kept lines as the first: rows of 64 bytes that don't begin with a line,
+    // and sizes that aren't a power of two, for which each bit of the size less one is ANDed
+    task automatic repeats_by_hand();
+        pool      = 'h003E_0000;
+        bad_first = '1;
+        bad_last  = 0;
+        speed     = 3;
+        delay     = 10;
+        pace      = 0;
+        begun     = 1'b0;
+        height    = 24;
+        write(SCREEN, 'h0017_003F);
+        write(CTRL, 1);
+        write(LIST_ADR, pool);
+        descriptor(slot(4), 2, 0);
+        for (int f = 0; f < 64; f++) begin
+            for (int i = 0; i < 4; i++) begin
+                automatic int format = (f / 8 + i) % 4;
+                automatic int unsigned ctrl = 'h0400_1080 | 32'(format) << 8 | 32'(between(0, 3)) << 5 |
+                                              32'(f % 4 == 3) << 11 | 32'(one_in(2)) << 27;
+                poke(slot(i), ctrl);
+                poke(slot(i) + 8, {16'(6 * i), 16'(between(-4, 4))});
+                poke(slot(i) + 12, 'h0005_003F);
+                poke(slot(i) + 16, TEXTURES + 32'(4096 * i) + 32'(8 * between(1, 3)));
+                poke(slot(i) + 20, f % 2 == 0 ? {16'd7, 16'((128 >> format) - 1)} :
+                                   {6'd0, 10'(between(0, 40)), 6'd0, 10'(between(0, 80))});
+                // One in eight is as wide or as high as can be, and its end is on the screen
+                if (f % 8 == 2) poke(slot(i) + 20, i % 2 == 0 ? 'h0007_03FF : 'h03FF_0007);
+                poke(slot(i) + 24, 32'(between(0, 63)) << 16 | 32'(64 * between(1, 4)));
+                poke(slot(i) + 28, 'h1080_8080);
+                poke(slot(i) + 56, 0);
+                if (f % 8 == 2) steps(slot(i), 'h1_1000, 0, 0, 'h1_1000, 'h3E0_0000 + longint'(between(0, 'hFFFF)),
+                                      'h3FD_0000 + longint'(between(0, 'hFFFF)));
+                else
+                steps(slot(i), longint'(between(30000, 150000)), longint'(between(-9000, 9000)),
+                      longint'(between(-20000, 20000)), longint'(between(30000, 90000)),
+                      longint'(between(0, 'h7F_FFFF)), longint'(between(0, 'h7F_FFFF)));
+            end
+            whole_frame();
+        end
+        write(IRQ_STATUS, 'hFF);
+    endtask
+
+    // A smooth sprite of one line, with 32 bytes of its texture that can't be read. Every texel that
+    // a dot needs may be the one, and BUS_ERR has to come when one is needed and not otherwise:
+    // half of the time the dots are in the middle of their texels and need no neighbours. Then
+    // the same with a new frame in the clock before the first such dot is written: that raises nothing
+    task automatic errors_by_hand();
+        automatic int n_with = 0, n_without = 0, n_dropped = 0;
+        pool      = 'h003F_0000;
+        bad_first = '1;
+        bad_last  = 0;
+        speed     = 3;
+        delay     = 10;
+        pace      = 0;
+        begun     = 1'b0;
+        height    = 2;
+        descriptor(slot(0), 'h400, 0);
+        descriptor(slot(1), 2, 0);
+        write(SCREEN, 'h0001_003F);
+        write(CTRL, 1);
+        write(LIST_ADR, pool);
+        for (int f = 0; f < 160; f++) begin
+            automatic int unsigned a = TEXTURES + 32'(32 * between(0, 7));
+            automatic int unsigned got, want;
+            automatic bit          err;
+            automatic int          first_bad = -1;
+            automatic bit          even = one_in(2);
+            poke(slot(0), 'h0400_0B80 | 32'(between(0, 3)) << 5 | 32'(one_in(2)) << 27);
+            poke(slot(0) + 8, 32'd0);
+            poke(slot(0) + 12, 'h0000_000F);
+            poke(slot(0) + 16, TEXTURES);
+            poke(slot(0) + 20, 'h0003_000F);
+            poke(slot(0) + 24, 128);
+            poke(slot(0) + 28, 'h1080_8080);
+            poke(slot(0) + 56, 0);
+            steps(slot(0), even ? 'h1_0000 : longint'(between('h8000, 'hFFFF)), 0, 0, 'h1_0000,
+                  (longint'(between(0, 7)) <<< 16) + (even ? 'h8000 : longint'(between(0, 'hFFFF))),
+                  (longint'(between(0, 3)) <<< 16) + (one_in(2) ? 'h8000 : longint'(between(0, 'hFFFF))));
+            bad_tex[a >> 5] = 1'b1;
+            sprite_engine_bad_memory(model, a, 32);
+            whole_frame();
+            void'(sprite_engine_read(model, IRQ_STATUS, want));
+            apb(1'b0, IRQ_STATUS, 0, 0, got, err);
+            check(got & I_BUS_ERR, want & I_BUS_ERR, "BUS_ERR of a smooth sprite");
+            write(IRQ_STATUS, 'hFF);
+            if ((want & I_BUS_ERR) == 0) n_without++;
+            else n_with++;
+            for (int d = 15; d >= 0; d--) begin // Which dot is the first?
+                automatic four_t lines_;
+                automatic bit    gives;
+                cache_lines(place_of(0), 0, d, lines_, gives);
+                foreach (lines_[k]) if (lines_[k] == longint'(a >> 5)) first_bad = d;
+            end
+            check(32'(first_bad >= 0), 32'((want & I_BUS_ERR) != 0), "the bench knows which dots have the error");
+            if (first_bad > 0) begin
+                pulse_frame();
+                sprite_engine_frame_go(model, -1);
+                cut_lines();
+                while (!loaded) tick();
+                next_expected = 0;
+                pulse_line(-2);
+                while (!quiet(-2)) tick();
+                pulse_line(-1);
+                while (written + int'(writing) < first_bad) tick();
+                frame_go = 1'b1;
+                tick();
+                frame_go = 1'b0;
+                sprite_engine_frame_go(model, -1);
+                cut_lines();
+                while (!loaded) tick();
+                apb(1'b0, IRQ_STATUS, 0, 0, got, err);
+                check(got & I_BUS_ERR, 0, "BUS_ERR of a dot that a new frame has dropped");
+                n_dropped++;
+                for (int n = -2; n < height; n++) begin
+                    sprite_engine_line_go(model, n);
+                    pulse_line(n);
+                    while (!quiet(n)) tick();
+                end
+                tick();
+                write(IRQ_STATUS, 'hFF);
+            end
+            sprite_engine_good_memory(model);
+            bad_tex.delete();
+        end
+        check(32'(n_with > 20 && n_without > 20 && n_dropped > 10), 1, "smooth sprites with errors and without");
+    endtask
+
     // Textures whose rows are as far apart as the cache is large, one row on for every dot or two:
     // each line drives the one just asked for out of its place, and is wanted again soon after
     task automatic conflicts_by_hand();
@@ -1822,20 +2102,30 @@ module sprite_engine_tb
         write(CTRL, 1);
         write(LIST_ADR, pool);
         descriptor(slot(4), 2, 0);
-        for (int f = 0; f < 24; f++) begin
+        for (int f = 0; f < 48; f++) begin
             speed = f % 2 == 0 ? 3 : 1;
             delay = between(1, 40);
             for (int i = 0; i < 4; i++) begin
-                poke(slot(i), 'h1080 | 32'(between(0, 3)) << 8);
+                poke(slot(i), 'h1080 | 32'(between(0, 3)) << 8 | (f >= 24 ? 'h0400_0000 : 0));
                 poke(slot(i) + 8, 32'(between(0, 40)));
                 poke(slot(i) + 12, 32'(3 << 16 | between(8, 63)));
                 poke(slot(i) + 16, TEXTURES + 32'(32 * between(0, 7)));
+                // Or the texture of the sprite before with one bit of its address changed, where there
+                // is nothing but zeros: neither the tags nor the four kept lines may take it for that
+                if (i % 2 == 1) poke(slot(i) + 16, word(slot(i-1) + 16) ^ (32'h8000_0000 >> (f / 2 % 16)));
                 poke(slot(i) + 20, one_in(2) ? 'h0003_000F : 'h0001_0007);
                 poke(slot(i) + 24, 32'(between(0, 63)) << 16 | 32'(1024 * CACHE_KB));
                 poke(slot(i) + 28, 'h1080_8080);
                 poke(slot(i) + 56, 0);
                 steps(slot(i), longint'(between(0, 40000)), 0, longint'(between(25000, 80000)), 'h4000,
                       longint'(between(0, 'hFFFFF)), longint'(between(0, 'hFFFFF)));
+                if (i % 2 == 1) begin           // And it begins where that one ends
+                    for (int w = 8; w < 14; w++) poke(slot(i) + 32'(4 * w), word(slot(i-1) + 32'(4 * w)));
+                    poke(slot(i), word(slot(i-1)));
+                    poke(slot(i) + 8, word(slot(i-1) + 8));
+                    poke(slot(i) + 12, word(slot(i-1) + 12));
+                    poke(slot(i) + 20, word(slot(i-1) + 20));
+                end
             end
             whole_frame();
         end
@@ -1878,7 +2168,7 @@ module sprite_engine_tb
                     n_off_++;
                 end
                 else n_in++;
-                poke(slot(i), one_in(2) ? 'h480 : 'h2180);
+                poke(slot(i), (one_in(2) ? 'h480 : 'h2180) | (one_in(2) ? 32'(between(1, 3)) << 26 : 0));
                 poke(slot(i) + 8, {-16'd990, -16'd960});
                 poke(slot(i) + 12, 'h03FF_03FF);
                 poke(slot(i) + 16, TEXTURES);
@@ -2036,6 +2326,9 @@ module sprite_engine_tb
             clearing_by_hand();
             late_reads_by_hand();
             turned_by_hand();
+            full_size_by_hand();
+            repeats_by_hand();
+            errors_by_hand();
             conflicts_by_hand();
             ends_by_hand();
         end
@@ -2052,6 +2345,10 @@ module sprite_engine_tb
                  n_format[0], n_format[1], n_format[2], n_format[3], n_blocks, n_format[4]);
         $display("%0d scaled, turned or slanted, %0d lines and %0d dots of them, %0d with a texel to read; %0d repeat;",
                  n_affine, n_turned_lines, n_turned_dots, n_turned_tex, n_wrap);
+        $display("%0d smooth, %0d of them with EDGE, %0d lines and %0d dots of them, %0d with several lines to fetch,",
+                 n_smooth, n_edge, n_smooth_lines, n_smooth_dots, n_split);
+        $display("%0d texels sent aside where a texture repeats; %0d dots at full size, smooth as sharp;",
+                 n_apart, n_equal);
         $display("reads of textures: %0d; %0d frames with some that can't be read;", n_tex_reads, n_tex_bad);
         $display("lines: %0d shown whole, %0d not taken in time; %0d cut short, %0d just finished;",
                  n_shown, n_unshown, n_cut, n_whole);
@@ -2066,7 +2363,8 @@ module sprite_engine_tb
             check(32'(n_full > 0 && n_endless > 0 && n_stopped > 0 && n_again > 0 && n_list_err > 0 &&
                       n_bus_err > 0 && n_off > 0 && n_over > 0 && n_double > 0 && n_unshown > 0 &&
                       n_cut > 0 && n_whole > 0 && n_short > 0 &&
-                      n_affine > 0 && n_wrap > 0), 1, "every kind of frame came up");
+                      n_affine > 0 && n_wrap > 0 && n_smooth > 0 && n_edge > 0 && n_split > 0 && n_apart > 0), 1,
+                  "every kind of frame came up");
         if (failed == 0)
             $display("PASS: %0d checks, seed %0d, %0d x %0d sprites", checks, seed, MAX_SPRITES, LINE_SPRITES);
         else

@@ -1,8 +1,9 @@
 # Copyright (c) 2026 It's All Digital to Me
 # SPDX-License-Identifier: CERN-OHL-P-2.0
 # Author: Kyle D. Gilsdorf
-"""The art of the scenes 10_reef and 11_loop, for sprite_engine_art.py: a robot in a small submarine
-over a coral reef, and the water and sand, both repeating, that it loops the loop in. Made here from formulas, at the size it is shown, with every dot either opaque or clear."""
+"""The art of the scenes 10_reef, 11_loop and 12_smooth, for sprite_engine_art.py: a robot in a small submarine
+over a coral reef, and the water and sand, both repeating, that it loops the loop in. Made here from
+formulas, with every dot either opaque or clear."""
 import math
 import random
 
@@ -449,7 +450,7 @@ LETTERS = {"I": "111 010 010 010 010 010 111", "T": "11111 00100 00100 00100 001
            "L": "10000 10000 10000 10000 10000 10000 11111", "D": "11110 10001 10001 10001 10001 10001 11110",
            "G": "01111 10000 10000 10011 10001 10001 01111", "O": "01110 10001 10001 10001 10001 10001 01110",
            "M": "10001 11011 10101 10101 10001 10001 10001", "E": "11111 10000 10000 11110 10000 10000 11111",
-           "P": "11110 10001 10001 11110 10000 10000 10000", "H": "10001 10001 10001 11111 10001 10001 10001", " ": "0 0 0 0 0 0 0"}
+           "R": "11110 10001 10001 11110 10100 10010 10001", "P": "11110 10001 10001 11110 10000 10000 10000", "H": "10001 10001 10001 11111 10001 10001 10001", " ": "0 0 0 0 0 0 0"}
 
 
 def sign(words, size=5):
@@ -527,6 +528,6 @@ PICTURES = {
     "bubble": lambda: bubble(20), "bubble_small": lambda: bubble(10),
     "star": lambda: star(34, (255, 112, 76)),
     "ripples": ripples, "sand": sand,
-    **{f"letter_{c}": lambda c=c: sign(c, 6) for c in "LOPTHE"},
+    **{f"letter_{c}": lambda c=c: sign(c, 6) for c in "LOPTHESARM"},
     "sign1": lambda: sign("IT'S ALL DIGITAL"), "sign2": lambda: sign("TO ME"),
 }

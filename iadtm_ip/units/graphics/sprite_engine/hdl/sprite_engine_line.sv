@@ -6,21 +6,26 @@
 //  File:        sprite_engine_line.sv
 //  Module:      sprite_engine_line
 //  Description:
-//      The two line buffers (specification, section 4). While one takes the dots of the
-//      line being drawn, the line before is shown from the other and cleared behind the
-//      last dot read. They change places at every line. Sprites come front to back, so the
-//      first dot drawn at a place stays and later ones change nothing.
+//      The two line buffers (specification, sections 4 and 7). While one takes the dots of
+//      the line being drawn, the line before is shown from the other and cleared behind the
+//      last dot read. They change places at every line. Each place holds a colour C and how
+//      much of it is covered, K, from 0 to 256; both start at 0. Sprites come front to back,
+//      so a dot gets what its place has left, 256 - K, and an opaque one leaves nothing. The
+//      place also holds the PRI of the first, and a dot of another PRI beneath isn't drawn.
 //
-//      DRAW: a dot is looked up in one clock and written in the next. The line has been
+//      DRAW: what is there is read, then come what is left, the products and the sums, and in
+//      the fourth clock after the read it is written. The next dot of the same place is a
+//      sprite further, and so five clocks behind at least. The line has been
 //      drawn when no more dots are to come, or it is late when the next line begins first:
 //      a dot that is written in that clock still counts, the others are dropped.
 //
-//      SHOW: one dot a clock while the display takes them, over the backdrop where nothing
-//      was drawn; every line twice with i_double. What the display hasn't taken when the
+//      SHOW: one dot a clock while the display takes them, over as much of the backdrop as
+//      isn't covered; every line twice with i_double. What the display hasn't taken when the
 //      next line begins is lost. Then the buffer still holds that line, so it is wiped first
 //      and the drawing waits for that, one clock a dot. A new frame wipes both.
 //
-//      Built so far is step 5: opaque dots only, no collision and no incoming background.
+//      Built so far is step 6: no ALPHA of a sprite, no ADD, no collision and no incoming
+//      background. A dot has 36 bits until then.
 //
 //  Date:        2026-12-29
 //---------------------------------------------------------------------------------------
@@ -52,15 +57,19 @@ module sprite_engine_line
     output logic           o_hold,              // The buffer is being wiped: no dots yet
     input  wire            i_left,              // There are dots still to come
     input  wire            i_dot_valid,         // A dot
-    input  wire            i_dot_draw,          // It isn't clear
+    input  wire            i_dot_draw,          // It may be drawn
+    input  wire            i_dot_bad,           // One of its texels couldn't be read
+    input  wire  [2:0]     i_dot_pri,           // Its sprite's PRI
     input  wire  [9:0]     i_dot_x,             // Its column
-    input  wire  [23:0]    i_dot_rgb,           // Its colour, {R, G, B}
+    input  wire  [47:0]    i_dot_rgb,           // Colour times alpha {R, G, B}, each up to 65,280
+    input  wire  [8:0]     i_dot_alpha,         // Its alpha, 0 to 256
     //------------------------------------------//---------------------------------------
     // What happened (one-clock pulses)         // Descriptions
     //------------------------------------------//---------------------------------------
     output logic           o_drawn,             // The line has been drawn, or is late
     output logic           o_late,              // With o_drawn: it is late
     output logic [15:0]    o_clocks,            // With o_drawn: clocks it took
+    output logic           o_bus_err,           // A dot that couldn't be read is to be drawn
     //------------------------------------------//---------------------------------------
     // Picture                                  // Descriptions
     //------------------------------------------//---------------------------------------
@@ -73,7 +82,7 @@ module sprite_engine_line
     //-----------------------------------------------------------------------------------
     //  Local parameters
     //-----------------------------------------------------------------------------------
-    localparam int DW = 25;                     // A dot of a line buffer: {drawn, R, G, B}
+    localparam int DW = 36;                     // A dot of a line buffer: {PRI, K, R, G, B}
 
     //-----------------------------------------------------------------------------------
     // Local nets
@@ -83,9 +92,21 @@ module sprite_engine_line
     logic               r_side;                 // Into this buffer; the other is shown
     logic [15:0]        r_clocks;               // For so long
     logic [23:0]        r_draw_back;            // Its backdrop
-    logic               r1_dot;                 // A dot that isn't clear has been looked up
-    logic [XW-1:0]      r1_dot_x;
-    logic [23:0]        r1_dot_rgb;
+    logic [4:1]         r_dot_valid;            // Dots on their way: 1 what is there has been
+    logic [4:1]         r_dot_draw;             // read, 4 is written
+    logic [3:1]         r_dot_bad;
+    logic [2:0]         r_dot_pri [1:3];
+    logic [XW-1:0]      r_dot_x [1:4];
+    logic [47:0]        r1_rgb;                 // The dot
+    logic [8:0]         r1_alpha;
+    logic [DW-1:0]      r2_under;               // What is there,
+    logic [8:0]         r2_free;                // and what isn't covered yet
+    logic [47:0]        r2_rgb;
+    logic [8:0]         r2_alpha;
+    logic [DW-1:0]      r3_under;
+    logic [25:0]        r3_rgb [0:2];           // B, G, R times that
+    logic [17:0]        r3_alpha;
+    logic [DW-1:0]      r4_dot;                 // And added
     logic [1:0]         r_wipe;                 // Buffers being wiped
     logic [XW-1:0]      r_wipe_x;               // The column
     logic               r_showing;              // Dots of the line shown are still to be read
@@ -96,11 +117,18 @@ module sprite_engine_line
     logic               r1_last;                // It is the line's last
     logic               r1_clear;               // It isn't needed again
     logic [XW-1:0]      r1_show_x;
+    logic               r2_show;                // The backdrop has been multiplied
+    logic               r2_last;
+    logic [23:0]        r2_show_rgb;
+    logic [16:0]        r2_back [0:2];          // B, G, R
 
     // Combinational signals
     logic [XW-1:0]      c_end;                  // The last column
     logic               c_move;                 // The dots shown move on
-    logic               c_put;                  // The dot looked up is written
+    logic               c_left;                 // There are dots still to come or to be written
+    logic [DW-1:0]      c_sum;                  // What is there with the dot
+    logic [23:0]        c_show_rgb;             // The dot shown with its backdrop
+    logic [8:0]         c_show_free;            // How much of that is seen
     logic [XW-1:0]      c_rd_adr [0:1];         // Each buffer's ports
     logic               c_rd_ena [0:1];
     logic               c_wr_ena [0:1];
@@ -116,29 +144,48 @@ module sprite_engine_line
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
-    assign w_unused  = &{1'b0, i_dot_x};        // A narrow engine has no use for all of it
+    assign w_unused  = &{1'b0, i_dot_x, r3_rgb[0], r3_rgb[1], r3_rgb[2], r3_alpha, r3_under, w_shown,
+                         r2_back[0], r2_back[1], r2_back[2]};
     assign c_end     = XW'(i_width - 11'd1);
 
     // Drawing
     assign w_under   = w_dat[r_side];
-    assign c_put     = r1_dot && !w_under[DW-1];
+    assign c_left    = i_left || (r_dot_valid[3:1] != 3'd0);
     assign o_hold    = (r_wipe != 2'b00);
-    assign o_drawn   = r_drawing && (i_line_go || !i_left);
-    assign o_late    = o_drawn && i_left;
+    assign o_drawn   = r_drawing && (i_line_go || !c_left);
+    assign o_late    = o_drawn && c_left;
     assign o_clocks  = r_clocks;
+    assign o_bus_err = r_dot_valid[3] && r_dot_bad[3] && !i_line_go && !i_frame_go;
+
+    // Section 7's step 4 for a sprite with ALPHA 16 and without ADD, where colour and what
+    // covers have the same alpha. The halves for rounding are in the products
+    function automatic logic [7:0] added(input logic [7:0] a, input logic [8:0] b);
+        logic [9:0] sum;
+        sum   = {2'b00, a} + {1'b0, b};
+        added = (sum > 10'd255) ? 8'hFF : sum[7:0];
+    endfunction
+    always_comb begin : COMPOSE
+        for (int c = 0; c < 3; c++) c_sum[8*c +: 8] = added(r3_under[8*c +: 8], r3_rgb[c][24:16]);
+        c_sum[32:24] = r3_under[32:24] + r3_alpha[16:8];
+        c_sum[35:33] = r_dot_pri[3];
+    end : COMPOSE
 
     // Showing
     assign w_shown   = w_dat[!r_side];
     assign c_move    = !o_pix_valid || i_pix_ready;
+    assign c_show_free = 9'd256 - w_shown[32:24];
+    always_comb begin : MIX                     // Section 7's step 5
+        for (int c = 0; c < 3; c++) c_show_rgb[8*c +: 8] = added(r2_show_rgb[8*c +: 8], r2_back[c][16:8]);
+    end : MIX
 
     always_comb begin : PORTS
         for (int b = 0; b < 2; b++) begin
             if (r_side == b[0]) begin
                 c_rd_ena[b] = 1'b1;
                 c_rd_adr[b] = i_dot_x[XW-1:0];
-                c_wr_ena[b] = c_put;
-                c_wr_adr[b] = r1_dot_x;
-                c_wr_dat[b] = {1'b1, r1_dot_rgb};
+                c_wr_ena[b] = r_dot_valid[4] && r_dot_draw[4];
+                c_wr_adr[b] = r_dot_x[4];
+                c_wr_dat[b] = r4_dot;
             end
             else begin
                 c_rd_ena[b] = c_move;
@@ -164,12 +211,12 @@ module sprite_engine_line
             r_side      <= 1'b0;
             r_clocks    <= '0;
             r_draw_back <= '0;
-            r1_dot      <= 1'b0;
+            r_dot_valid <= '0;
         end
         else if (i_frame_go || i_line_go) begin
-            r_drawing  <= i_line_go && i_draw_go;
-            r_clocks   <= 16'd1;
-            r1_dot     <= 1'b0;
+            r_drawing   <= i_line_go && i_draw_go;
+            r_clocks    <= 16'd1;
+            r_dot_valid <= '0;
             if (i_line_go) begin
                 r_side      <= !r_side;
                 r_draw_back <= i_backdrop;
@@ -178,7 +225,7 @@ module sprite_engine_line
         else begin
             if (o_drawn) r_drawing <= 1'b0;
             if (r_drawing && (r_clocks != '1)) r_clocks <= r_clocks + 16'd1;
-            r1_dot <= i_dot_valid && i_dot_draw;
+            r_dot_valid <= {r_dot_valid[3:1], i_dot_valid};
         end
     end : DRAW
 
@@ -198,7 +245,7 @@ module sprite_engine_line
         end
     end : WIPE
 
-    // Read, then onto the output register; both stand still while the display doesn't take
+    // Read, multiply, then onto the output register; all stand still while the display doesn't take
     always_ff @(posedge i_clk) begin : SHOW
         if (!i_rst_n) begin
             r_showing   <= 1'b0;
@@ -206,6 +253,7 @@ module sprite_engine_line
             r_show_x    <= '0;
             r_show_back <= '0;
             r1_show     <= 1'b0;
+            r2_show     <= 1'b0;
             o_pix_valid <= 1'b0;
         end
         else if (i_frame_go || i_line_go) begin
@@ -214,11 +262,13 @@ module sprite_engine_line
             r_show_x    <= '0;
             r_show_back <= r_draw_back;
             r1_show     <= 1'b0;
+            r2_show     <= 1'b0;
             o_pix_valid <= 1'b0;
         end
         else if (c_move) begin
             r1_show     <= r_showing;
-            o_pix_valid <= r1_show;
+            r2_show     <= r1_show;
+            o_pix_valid <= r2_show;
             if (r_showing) begin
                 r_show_x <= r_show_x + XW'(1);
                 if (r_show_x == c_end) begin
@@ -233,14 +283,35 @@ module sprite_engine_line
     // Data beside the valid bits. A dot that is read is cleared in the clock after, whether or
     // not the display takes it then
     always_ff @(posedge i_clk) begin : DATA
-        r1_dot_x   <= i_dot_x[XW-1:0];
-        r1_dot_rgb <= i_dot_rgb;
+        // While there is no ADD, K tells whether a dot was drawn there. A clear one leaves C and K
+        // as they are, and the PRI that it writes counts only once K isn't 0
+        r_dot_draw <= {r_dot_draw[3:2],
+                       r_dot_draw[1] && ((w_under[32:24] == 9'd0) || (w_under[35:33] == r_dot_pri[1])),
+                       i_dot_draw};
+        r_dot_pri[1] <= i_dot_pri;
+        for (int n = 2; n <= 3; n++) r_dot_pri[n] <= r_dot_pri[n-1];
+        r_dot_bad  <= {r_dot_bad[2:1], i_dot_bad};
+        r_dot_x[1] <= i_dot_x[XW-1:0];
+        for (int n = 2; n <= 4; n++) r_dot_x[n] <= r_dot_x[n-1];
+        r1_rgb     <= i_dot_rgb;
+        r1_alpha   <= i_dot_alpha;
+        r2_under   <= w_under;
+        r2_free    <= 9'd256 - w_under[32:24];
+        r2_rgb     <= r1_rgb;
+        r2_alpha   <= r1_alpha;
+        r3_under   <= r2_under;
+        for (int c = 0; c < 3; c++) r3_rgb[c] <= 26'(r2_rgb[16*c +: 16]) * 26'(r2_free) + 26'd32768;
+        r3_alpha   <= 18'(r2_alpha) * 18'(r2_free) + 18'd128;
+        r4_dot     <= c_sum;
         if (c_move) begin
             r1_last    <= (r_show_x == c_end);
             r1_clear   <= !r_again;
             r1_show_x  <= r_show_x;
-            o_pix_last <= r1_last;
-            o_pix_rgb  <= w_shown[DW-1] ? w_shown[23:0] : r_show_back;
+            r2_last    <= r1_last;
+            r2_show_rgb <= w_shown[23:0];
+            for (int c = 0; c < 3; c++) r2_back[c] <= 17'(r_show_back[8*c +: 8]) * 17'(c_show_free) + 17'd128;
+            o_pix_last <= r2_last;
+            o_pix_rgb  <= c_show_rgb;
         end
     end : DATA
 

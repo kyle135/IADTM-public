@@ -8,15 +8,16 @@ pipeline the specification proposes, and a check of its arithmetic.
   clocks  clocks a line takes: spans in list order, one dot a clock into a direct-mapped
           texture cache whose misses are asked for ahead of the dots (a dot FIFO hides the
           memory's latency), answered in order over one 64-bit port. A smooth dot needs the
-          cache lines of up to four texels; the four lines of the last dots are kept, so it
+          cache lines of up to four texels; the four lines used last are kept, so a dot
           takes a clock for each line that is new, and at least one
   step    a fixed-point step against the exact choice of ss_vdp1_pick
   blend   filter, tint and front-to-back composition against exact arithmetic
 
   python3 sprite_engine_budget.py [clocks] [step] [blend]        (all three by default)
-  python3 sprite_engine_budget.py rtl FILE    the turned and the scaled scenes without the filter,
-                                              each line with its clocks, for sprite_engine_tb to
-                                              hold the RTL against (make budget_check)
+  python3 sprite_engine_budget.py rtl FILE    the turned and the scaled scenes, with and without the
+                                              filter, each line with its clocks, for
+                                              sprite_engine_tb to hold the RTL against
+                                              (make budget_check)
 """
 import math
 import random
@@ -28,8 +29,11 @@ WIDTH       = 640
 SETUP       = 8                     # clocks a sprite's setup takes, beside the drawing
 GAP         = 4                     # clocks between dots of two sprites where they leave the FIFO:
                                     # they never share the blend pipeline
-AHEAD       = 5                     # clocks from the walk to the FIFO: texel, address, tag
-BEHIND      = 6                     # and from there to the line buffer: data, colour, tint
+LOOK        = 6                     # clocks from the walk to where a dot is split into steps of one line
+TAGS        = 2                     # each: columns and rows, addresses, the lines that are new; from
+                                    # there to the FIFO: tag
+BEHIND      = 13                    # and from there to the line buffer: line, texels, palette, filter,
+                                    # tint, blending
 CACHE_LINES = 512                   # of 32 bytes: 16 KB
 LINE_BYTES  = 32
 BEATS       = 4                     # of 8 bytes a cache line
@@ -61,10 +65,10 @@ class Sprite:
         self.stride = (self.tw * bpp // 8 + 7) & ~7         # bytes a row (a row's share, in blocks)
 
     def where(self, tu, tv):
-        """Cache line of a texel, and which of the four kept lines it goes to."""
+        """Which of the four kept lines a texel's cache line goes to, and that line."""
         bw, bh = BLOCK[self.bpp] if self.block else (LINE_BYTES * 8 // self.bpp, 1)
         adr = self.adr + (tv // bh) * self.stride * bh + (tu // bw) * LINE_BYTES
-        return adr // LINE_BYTES, (tu // bw & 1) + 2 * (tv // bh & 1)
+        return (adr // LINE_BYTES & 1) + 2 * (tv // bh & 1), adr // LINE_BYTES
 
     def dots(self, line):
         """For each dot on this line its texels' cache lines: none where all are outside."""
@@ -90,13 +94,22 @@ class Sprite:
 
 
 def line_clocks(sprites, line, tags, latency):
-    """Clocks from the start of a line to its last dot, and the bytes read. Without the filter this
-    is what the RTL takes, clock for clock, upright or turned: sprite_engine_tb has the same rules
-    and holds every line against them. latency: from a read's address to its first beat."""
+    """Clocks from the start of a line to its last dot, and the bytes read. This is what the RTL
+    takes, clock for clock: sprite_engine_tb has the same rules and holds every line against them.
+    latency: from a read's address to its first beat."""
     start, go, gone, walk = 1 - SETUP, -4, -4, -4   # reading of a sprite begins; the walk takes it,
     left, asked, came, reads = -4, 0, 0, 0          # and the one before; the last dot walked, out
-    fifo, kept, stood = deque(), deque(), deque(maxlen=8)   # of the FIFO; the last read, its end
-    stands = lambda t: any(a <= t < b for a, b in stood)
+    fifo, kept = deque(), deque()                   # of the FIFO; the last read, its end
+    four = [None] * 4                               # the lines kept beside the cache
+    tag_wait, look_wait = deque(maxlen=16), deque(maxlen=16)    # when the steps before the FIFO stood
+    stands = lambda t: any(a <= t < b for a, b in tag_wait)     # still, and when the dots before them
+    halts = lambda t: stands(t) or any(a <= t < b for a, b in look_wait)
+
+    def later(t, n, still):                         # n clocks on in which nothing stood still
+        while n:
+            n -= not still(t)
+            t += 1
+        return t
     for s in sprites:
         dots = s.dots(line)
         if dots is None:
@@ -104,25 +117,29 @@ def line_clocks(sprites, line, tags, latency):
         start = max(start + SETUP, gone + 1)        # two set-up sprites wait at most
         gone, go = go, max(max(start + SETUP + 2, go) + 1, walk + 1)
         walk, gap = go, GAP if left > 0 else 0
-        four = [None] * 4                           # the filter's kept lines
         for lines in dots:
-            for tag, k in [(tag, k) for tag, k in sorted(lines) if four[k] != tag] or [(None, 0)]:
+            walk += 1
+            while halts(walk):                      # the walk waits for the dots before
                 walk += 1
-                while stands(walk):                 # a dot before waits to go into the FIFO
-                    walk += 1
-                at, n = walk, 0
-                while n < AHEAD:
-                    n += not stands(at)
-                    at += 1
-                put, miss = at, False
+            look = step = later(walk, LOOK, halts)
+            new = [(k, tag) for k, tag in sorted(lines) if four[k] != tag] or [(None, None)]
+            for i, (k, tag) in enumerate(new):
+                while stands(step):
+                    step += 1
+                if i == len(new) - 1 and step > look:
+                    look_wait.append((look, step))
+                at = put = later(step, TAGS, stands)
+                step += 1
                 if len(fifo) == FIFO:               # full: wait for the oldest to leave
                     put = max(put, fifo.popleft() + 1)
+                miss = False
                 if tag is not None:
                     four[k] = tag
                     miss = tags[tag % CACHE_LINES] != tag
                 if miss and len(kept) == READS:     # and so with the places kept for reads
                     put = max(put, kept.popleft() + 1)
-                stood.append((at, put))
+                if put > at:
+                    tag_wait.append((at, put))
                 left = max(left + 1 + gap, put + 1)
                 gap = 0
                 if miss:
@@ -224,7 +241,7 @@ def descriptor(s, top):
     """Words 0 to 13 of a sprite, for a screen that begins at line `top`."""
     bh = BLOCK[s.bpp][1] if s.block else 1
     size = lambda w, h: h - 1 << 16 | w - 1
-    ctrl = 1 << 7 | (4, 8, 16, 32).index(s.bpp) << 8 | s.block << 11
+    ctrl = 1 << 7 | (4, 8, 16, 32).index(s.bpp) << 8 | s.block << 11 | s.smooth << 26
     return [n & 0xFFFFFFFF for n in (ctrl, 0, (s.y - top & 0xFFFF) << 16 | s.x & 0xFFFF, size(s.w, s.h), s.adr,
                                      size(s.tw, s.th), s.stride * bh, 0x10808080, s.a, s.b, s.c, s.d, s.u0, s.v0)]
 
@@ -232,10 +249,14 @@ def descriptor(s, top):
 def rtl(path):
     """A scene: its name without spaces, the clocks to a read's first beat, how many sprites and how
     many lines; then each sprite's words and each line's clocks."""
+    size = lambda what: what.replace(", ", "-").replace(" ", "-").replace("1/2", "half")
     scenes = [(f"{bpp}bpp-turned-{ang:.0f}-{'blocks' if block else 'rows'}", bpp, dict(angle=ang, block=block))
               for bpp in BLOCK for ang in TURNS for block in (False, True)]
-    scenes += [(f"{bpp}bpp-{what.replace(', ', '-').replace(' ', '-').replace('1/2', 'half')}-blocks", bpp, dict(kw, block=True))
+    scenes += [(f"{bpp}bpp-{size(what)}-blocks", bpp, dict(kw, block=True))
                for bpp in BLOCK for what, kw in SIZES if what != "size 1, 45 deg"]
+    scenes += [(f"{bpp}bpp-{size(what)}-smooth-{'blocks' if block else 'rows'}", bpp,
+                dict(kw, block=block, smooth=True))
+               for bpp in BLOCK for what, kw in SIZES for block in (False, True)]
     with open(path, "w") as f:
         for name, bpp, kw in scenes:
             sprites, tags = place(8, 64, 64, bpp, **kw), [None] * CACHE_LINES
