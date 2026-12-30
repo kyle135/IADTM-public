@@ -12,7 +12,7 @@ from PIL import Image
 import greek_people as gp
 
 # Pictures between two shots, shots that a find has (0: no end), harm of one shot, how far it goes in dots
-GUNS = {"rifle": (8, 0, 1, 190), "scatter": (22, 20, 1, 130), "repeater": (4, 110, 1, 190), "flamer": (4, 90, .8, 84), "rocket": (42, 8, 10, 190)}
+GUNS = {"rifle": (8, 0, 1, 190), "scatter": (22, 20, 1, 130), "repeater": (4, 110, 1, 190), "flamer": (4, 90, .8, 84), "rocket": (42, 8, 10, 190), "pole": (30, 0, 2.5, 26)}
 UPGRADES = {"lyssa": 480, "lethe": 360, "armour": 0}         # Pictures that it lasts; 0: until it is used up
 # Who leaves what, and how often
 DROPS = {"scrapper": ("scatter", .75), "lethe": ("repeater", .34), "lyssa": ("repeater", .34), "burner": ("flamer", 1), "brute": ("rocket", 1),
@@ -27,6 +27,7 @@ ART = {
     "repeater": ["...llll..........", "..GGGGGGSlllllllk", "BBggggggSGGGGGGGk", "BB.gggggSlllllllk", "...yyy..tgggggggk", "...yfy...........", "....yy..........."],
     "flamer":   ["..RRRRRR.........", ".rRRRRRRr......f.", ".rrrrrrrrllllllff", ".GGGGGGGGGGGGGGfy", "..gk..gg.......f.", "..gk............."],
     "rocket":   ["d...........dRR..", "dOOOOOOOOOOOORRR.", "doooooooooooorrrr", "dddddddddddddrrr.", "....gk..bB..drr..", "....gk..bB......."],
+    "pole":     ["...........s....", "t..........s.tt.", "tSSSSSSSSSSSSSSt", "t..........s.WW.", "...........s.WW."],
     "armour":   [".tt....tt.", "tSSt..tSSt", "tSSSttSSSt", ".tSSSSSSt.", ".tsSuuSst.", ".tsuuuust.", ".tssuusst.", ".tssssssst"[:9] + ".", "..tttttt.."],
     "missile":  ["t....o...", "tOOOOORR.", "foooooRrr", "tOOOOORR.", "t....o..."]}
 

@@ -3,7 +3,8 @@
 #   make verilator_all    The same in Verilator
 #   make scene            build/scene/scene.bin, the scene for the DDR, and the pictures to compare
 #   make scene640         The same at 640 x 480 in build/scene640
-#                         with (Python 3 with NumPy and Pillow)
+#   make level1           Level 1, the hospital, at 640 x 480 in build/level1
+#                         (all three with Python 3, NumPy and Pillow)
 #   make sw               Builds sw/greek_demo.c and sw/greek_scene.c into their .hex again (needs
 #                         sh-elf). The hex files are committed, so the benches need no toolchain
 #   make fit              Greek alone in the ZedBoard's part at 100 MHz (Vivado 2024.2); build/fit/fit.log
@@ -36,13 +37,17 @@ sw/greek_%.hex: sw/greek_%.c sw/greek_crt0.S sw/greek.h sw/greek.ld sw/greek_hex
 
 # The places that greek_scene_tb looks at. scene is 320 x 240, scene640 the same fight at 640 x 480
 PLACES := 1916:2 2677:2 3303:2 4325:2
+LEVEL1_PLACES := 200:2 2273:2 2615:2 4712:2
 scene: build/scene/scene.bin
 scene640: build/scene640/scene.bin
+level1: build/level1/scene.bin
 build/scene/scene.bin: $(wildcard sw/art/*.py)
 	HI=1 python3 sw/art/greek_scene_image.py build/scene $(PLACES)
 build/scene640/scene.bin: $(wildcard sw/art/*.py)
 	HI=2 python3 sw/art/greek_scene_image.py build/scene640 $(PLACES)
-.verilator.simulate.timestamp .questa.simulate.timestamp .xilinx.simulate.timestamp: build/scene/scene.bin build/scene640/scene.bin
+build/level1/scene.bin: $(wildcard sw/art/*.py)
+	LEVEL=greek_hospital HI=2 python3 sw/art/greek_scene_image.py build/level1 $(LEVEL1_PLACES)
+.verilator.simulate.timestamp .questa.simulate.timestamp .xilinx.simulate.timestamp: build/scene/scene.bin build/scene640/scene.bin build/level1/scene.bin
 
 VIVADO ?= /NAS/tools/xilinx/Vivado/2024.2/Vivado/2024.2/bin/vivado
 fit: sw/greek_demo.hex
@@ -58,4 +63,4 @@ clean:
 verilator_all: .verilator.simulate.timestamp
 xilinx_all:    .xilinx.simulate.timestamp
 questa_all:    .questa.simulate.timestamp
-.PHONY: clean sw scene scene640 fit verilator_all xilinx_all questa_all
+.PHONY: clean sw scene scene640 level1 fit verilator_all xilinx_all questa_all

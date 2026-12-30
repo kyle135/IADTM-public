@@ -30,7 +30,7 @@ class Atlas:
     def get(self, key, make, ax, ay, plain=None, fine=False):
         """fine: make draws it at K dots a unit by itself."""
         if key not in self.ids:
-            p = make() if fine or K == 1 else double(make()); ax, ay = ax * K, ay * K; b = p.getchannel("A").getbbox() or (0, 0, 1, 1); self.ids[key] = len(self.ims)
+            p = make() if fine or K == 1 else double(make()); ax, ay = int(ax * K), int(ay * K); b = p.getchannel("A").getbbox() or (0, 0, 1, 1); self.ids[key] = len(self.ims)
             self.ims.append(p.crop(b)); self.off.append((b[0] - ax, b[1] - ay))
             if (plain or key) not in self.seen: self.seen.add(plain or key); self.bytes += (b[2] - b[0] + 15) // 16 * 8 * (b[3] - b[1])
         return self.ids[key]
@@ -80,7 +80,7 @@ GOO, OIL = (62, 96, 30), (74, 20, 18)
 
 
 # What each is worth. doc/GREEK_GAME.md has the rules
-POINTS = {"ghoul": 100, "hound": 150, "scrapper": 200, "lethe": 250, "lyssa": 250, "burner": 300, "brute": 2000, "rat": 25, "hydra": 3000}
+POINTS = {"ghoul": 100, "hound": 150, "scrapper": 200, "lethe": 250, "lyssa": 250, "burner": 300, "brute": 2000, "rat": 25, "hydra": 3000, "nurse": 150, "doctor": 200}
 VEHICLES = {"ambulance": (500, 30), "government": (1000, 34), "army": (1500, 48), "lab": (10000, 110)}     # Points, and what it stands
 GOODS = {"fuel": 50, "crate": 25, "crate2": 25}                            # A maker's goods, shot to pieces
 CHAIN, STEP, MOST = 150, 3, 5                   # Pictures that a chain lasts, kills a step, highest multiplier
@@ -167,6 +167,21 @@ WAVES = (
     ((0, "hole", 1, ("hydra",)), (260, "hole", 0, ("rat",) * 8)))
 
 class World:
+    lw, lh, fence, flicker = W, H, True, 16                            # The level's size; whether the survivor keeps away from its edges; its light
+    # What a level with walls does in its own way
+    def sees(self, x0, y0, x1, y1): return True
+    def solid_at(self, x, y): return False
+    def path(self, a, x, y): return x, y
+    def keep(self, a, r): pass
+    def goal(self, h): return [p[1:] for p in h.PATH if p[0] <= self.t % 1700][-1]
+    def shown(self, a): return -6 < a.x < W + 6 and -2 < a.y < H + 14
+    def fall(self, x, y, dx):
+        a = math.atan2(H / 2 + 20 - y, W / 2 - x) + rnd.uniform(-.7, .7); d = rnd.uniform(26, 38)
+        return min(max(x + (d * math.cos(a) if dx is None else dx), 34), W - 34), min(max(y + (d * math.sin(a) if dx is None else 42), 88), 208)
+    def over(self): return self.hero.x > W + 14
+    def story(self): pass
+    def front(self): return []                                         # More to draw between the people: (y, function)
+    def above(self): pass
     def __init__(self):
         self.t = 0; self.shake = 0.0; self.who, self.shots, self.floor, self.solid = [], [], [], []
         self.hero = Hero(self, -24, 150)
@@ -233,12 +248,13 @@ class World:
         if not [1 for k, X, Y in self.floor if k == "scorch" and math.hypot(X - x, (Y - y) / SI) < 30]: self.floor.append(("scorch", x, y))       # Black is black: one is enough
         for a in self.who:
             d = math.hypot(a.x - x, (a.y - y) / SI)
+            if not self.sees(x, y, a.x, a.y): continue
             if d < 72 and a.act != "die" and a.k == "hydra": a.hurt(12 if big or d < 34 else 1, x, y)
             elif d < 72 and a.act != "die": a.hurt((18 if a.k == "brute" else 60) if big or d < 34 else 1, x, y)
 
     def busy(self): return self.plan or [a for a in self.who if a.act != "die"] or [m for m in self.holes if m.at < NEVER and m.what]
     def step(self):
-        self.t += 1; self.shake *= .88
+        self.t += 1; self.shake *= .88; self.story()
         for c in self.cars: c.step()
         for m in self.holes: m.step()
         self.drops = [d for d in self.drops if d.step()]
@@ -260,7 +276,7 @@ class World:
         for d in self.darts[:]:
             d[0] += d[2]; d[1] += d[3]
             if math.hypot(d[0] - self.hero.x, d[1] - self.hero.y + 16) < 8: self.struck(); self.spark(d[0], d[1], "ghoul"); self.darts.remove(d)
-            elif not (-10 < d[0] < W + 10 and -10 < d[1] < H + 10): self.darts.remove(d)
+            elif not (-10 < d[0] < self.lw + 10 and -10 < d[1] < self.lh + 10) or self.solid_at(d[0], d[1] + 16): self.darts.remove(d)
         self.who = [a for a in self.who if getattr(a, "gone", 0) < 200]
         for s in self.shots[:]:
             s[0] += s[2]; s[1] += s[3]; hit = None; s[4] -= 1; s[8] += 1; gun, harm = s[6], gd.GUNS[s[6]][2]; aim = s[5]; hot = gun == "flamer"
@@ -275,7 +291,9 @@ class World:
                 hit = aim; aim["hp"] -= harm; self.spark(s[0], s[1], "steel")
                 if aim["hp"] <= 0: self.broken(aim)
             if hit and gun == "rocket": self.boom(s[0], s[1] + 10)
-            if hit and not hot or s[4] < 0 or not (-20 < s[0] < W + 20 and -20 < s[1] < H + 20): self.shots.remove(s)
+            if not hit and self.solid_at(s[0], s[1] + 16):
+                hit = True; self.boom(s[0] - s[2] * 2, s[1] + 12 - s[3] * 2) if gun == "rocket" else hot or self.spark(s[0] - s[2], s[1] - s[3], "steel"); s[4] = -1
+            if hit and not hot or s[4] < 0 or not (-20 < s[0] < self.lw + 20 and -20 < s[1] < self.lh + 20): self.shots.remove(s)
         Fx.all = [f for f in Fx.all if f.step()]
 
         self.camera()
@@ -288,7 +306,7 @@ class World:
 
     def spark(self, x, y, k):
         Fx([art(f"boom{i}", z) for i, z in ((1, 9), (2, 12), (4, 13))], 3, x, y, add=1)
-        c = ((178, 226, 92), (110, 160, 50), (60, 96, 30)) if k in ("ghoul", "brute", "hydra") else ((255, 226, 150), (238, 130, 40), (120, 60, 30)) if k == "steel" else ((214, 60, 44), (150, 30, 28), (90, 16, 20))
+        c = ((178, 226, 92), (110, 160, 50), (60, 96, 30)) if k in ("ghoul", "brute", "hydra", "nurse", "doctor") else ((255, 226, 150), (238, 130, 40), (120, 60, 30)) if k == "steel" else ((214, 60, 44), (150, 30, 28), (90, 16, 20))
         for _ in range(4): t = rnd.uniform(0, 6.28); Fx([soft(("bit", i, q), 2, 2, q, ((2, 255),)) for i, q in enumerate(c)], 5, x, y, rnd.uniform(.4, 1.3) * math.cos(t), rnd.uniform(.4, 1.3) * math.sin(t) + .3)
 
     def show(self):
@@ -298,13 +316,15 @@ class World:
             if a.down and (a.gone < 150 or a.gone // 4 % 2): a.show()
         for d in self.drops: d.glow()
         for a in [self.hero] + [a for a in self.who if not a.down and a.k != "hydra" and a.act != "climb"]:
+            if getattr(a, "mode", "act") != "act": continue                                      # He lies in his bed
             w = {"brute": 46, "hound": 30, "rat": 14}.get(getattr(a, "k", ""), 22); draw(soft(("shade", w), w, w // 2, (0, 0, 0), ((1, 70), (.8, 120))), a.x + 2, a.y + 1)
         for c in self.cars: c.light()
         for b in self.solid: draw(soft(("shade", 28), 28, 13, (0, 0, 0), ((1, 70), (.8, 120))), b["x"] + 3, b["y"])
         for f in Fx.all:
             if not f.front: f.show()
-        for y, _, o in sorted([(self.hero.y, 0, self.hero)] + [(a.y, 1 + i, a) for i, a in enumerate(self.who) if not a.down] + [(d.y, 300 + i, d) for i, d in enumerate(self.drops)] + [(c.y + 12, 200 + i, c) for i, c in enumerate(self.cars)] + [(b["y"], 100 + i, b) for i, b in enumerate(self.solid)], key=lambda q: q[:2]):
+        for y, _, o in sorted([(self.hero.y, 0, self.hero)] + [(a.y, 1 + i, a) for i, a in enumerate(self.who) if not a.down] + [(d.y, 300 + i, d) for i, d in enumerate(self.drops)] + [(c.y + 12, 200 + i, c) for i, c in enumerate(self.cars)] + [(b["y"], 100 + i, b) for i, b in enumerate(self.solid)] + [(y, 400 + i, f) for i, (y, f) in enumerate(self.front())], key=lambda q: q[:2]):
             if isinstance(o, dict): k = o["k"]; draw(A.get(("solid", k), lambda: SOLID[k], 16, 33), o["x"], o["y"])
+            elif callable(o): o()
             else: o.show()
         for s in self.shots:
             if s[6] == "flamer": k = min(7, s[8] // 4); draw(art(f"boom{(1, 1, 2, 2, 3, 3, 4, 5)[k]}", FLAME[k]), s[0], s[1]); continue
@@ -313,7 +333,7 @@ class World:
         for x, y, vx, vy, *k in self.darts: draw(glob(self.t // 5 % 2), x, y) if k else draw(syringe(round(math.degrees(math.atan2(vy, vx)) / 22.5) * 22.5 % 360), x, y)
         for f in Fx.all:
             if f.front: f.show()
-        self.hud()
+        self.above(); self.hud()
 
 class Vehicle:
     """It drives in, brakes with a little dust, and stands there with its lights on."""
@@ -355,8 +375,7 @@ class Drop:
     """It flies out in an arc, lies there and shines, and blinks before it is gone."""
     LASTS, FLY = 900, 26
     def __init__(self, w, k, x, y, dx=None):
-        self.w, self.k, self.t, self.x0, self.y0 = w, k, 0, x, y; self.x, self.y = x, y; a = math.atan2(H / 2 + 20 - y, W / 2 - x) + rnd.uniform(-.7, .7); d = rnd.uniform(26, 38)
-        self.x1, self.y1 = min(max(x + (d * math.cos(a) if dx is None else dx), 34), W - 34), min(max(y + (d * math.sin(a) if dx is None else 42), 88), 208); self.up = 0
+        self.w, self.k, self.t, self.x0, self.y0 = w, k, 0, x, y; self.x, self.y = x, y; self.x1, self.y1 = w.fall(x, y, dx); self.up = 0
     def step(self):
         self.t += 1; f = min(1, self.t / self.FLY); self.x, self.y = self.x0 + (self.x1 - self.x0) * f, self.y0 + (self.y1 - self.y0) * f; self.up = 34 * 4 * f * (1 - f) + (3 + 1.6 * math.sin(self.t * .09) if f == 1 else 0)
         if self.t == self.FLY: dust(self.x, self.y, 5, 12, .7)
@@ -396,9 +415,10 @@ def push(w, a, r):
     for x, y, q in [(b["x"], b["y"], b["r"]) for b in w.solid] + w.blocks:
         dx, dy = a.x - x, (a.y - y) / SI; d = math.hypot(dx, dy) + 1e-6
         if d < q + r: a.x += dx / d * (q + r - d) * .5 + dy / d * .5; a.y += (dy / d * (q + r - d) * .5 - dx / d * .5) * SI
+    w.keep(a, r)
 
 class Hero:
-    k, STRIDE, safe, lit = "survivor", 38, 0, 0
+    k, STRIDE, safe, lit, who = "survivor", 38, 0, 0, "survivor"
     def __init__(self, w, x, y): self.w, self.x, self.y, self.go, self.hold, self.phase, self.aim, self.turned, self.gun, self.recoil, self.vx, self.vy, self.idle, self.want = w, x, y, 2, 0, 0.0, 2, 0, 0, 99, 0, 0, 0, None; self.arm, self.ammo, self.drug, self.armour = "rifle", 0, {"lyssa": 0, "lethe": 0}, False
     PATH = ((0, 128, 150), (170, 172, 176), (290, 120, 128), (400, 150, 196), (520, 200, 160), (610, 150, 118), (720, 110, 186), (820, 190, 196), (930, 120, 130), (1060, 90, 170), (1200, 150, 200), (1330, 200, 176), (1450, 140, 124), (1570, 90, 176), (1700, 190, 190))
     def take(self, k):
@@ -409,45 +429,47 @@ class Hero:
     def targets(self):
         """What else is worth a shot when no foe is close: crates, vehicles, and at the very end the laboratory."""
         w = self.w; quiet = not w.busy()
-        t = [(math.hypot(b["x"] - self.x, b["y"] - self.y), b["x"], b["y"] - 12, b) for b in w.solid if b["k"].startswith("crate")] + [(math.hypot(c.x - self.x, c.y - self.y) + 20, c.x, c.y - 8, c) for c in w.cars if c.here() and not c.dead and not c.dying and c.kind != "ambulance" and (c.kind != "lab" or w.lab_open or quiet and not w.waves and not [q for q in w.cars if q.kind in ("government", "army") and not q.dead])]
+        t = [(math.hypot(b["x"] - self.x, b["y"] - self.y), b["x"], b["y"] - 12, b) for b in w.solid if b["k"].startswith("crate") and w.sees(self.x, self.y, b["x"], b["y"])] + [(math.hypot(c.x - self.x, c.y - self.y) + 20, c.x, c.y - 8, c) for c in w.cars if c.here() and not c.dead and not c.dying and c.kind != "ambulance" and (c.kind != "lab" or w.lab_open or quiet and not w.waves and not [q for q in w.cars if q.kind in ("government", "army") and not q.dead])]
         return min(t, key=lambda q: q[0], default=None)
     def step(self):
         w = self.w
         for k in self.drug: self.drug[k] -= 1
-        foes = [a for a in w.who if a.act != "die" and -6 < a.x < W + 6 and -2 < a.y < H + 14]; near = min(foes, key=lambda a: math.hypot(a.x - self.x, a.y - self.y) + (0 if a is self.want else 14), default=None)
+        foes = [a for a in w.who if a.act != "die" and w.shown(a)]; near = min(foes, key=lambda a: math.hypot(a.x - self.x, a.y - self.y) + (0 if a is self.want else 14), default=None)
         self.want = near; quiet = not w.busy(); other = self.targets(); far = gd.GUNS[self.arm][3]; done = quiet and not w.waves and not other and not [c for c in w.cars if c.dying] and not w.drops
         if done: gx, gy = (self.x, self.y) if w.t < getattr(self, "rest", w.__dict__.setdefault("rest", w.t + 100)) and w.t < w.rest else (380, 150)
-        else: gx, gy = [p[1:] for p in self.PATH if p[0] <= w.t % 1700][-1]
+        else: gx, gy = w.goal(self)
         find = min([q for q in w.drops if q.t > q.FLY and (q.k not in gd.GUNS or self.ammo < 12 or quiet)], key=lambda q: math.hypot(q.x - self.x, q.y - self.y), default=None)
         if quiet and other and not done: gx, gy = min(max(other[1], 60), 250), other[2] + 74 if other[2] < 120 else other[2] - 66
         if find and (quiet or math.hypot(find.x - self.x, find.y - self.y) < 130): gx, gy = find.x, find.y
-        dx, dy = gx - self.x, gy - self.y; d = math.hypot(dx, dy); fx, fy = (dx / d, dy / d) if d > (4 if find else 7) else (0, 0)
+        gx, gy = w.path(self, gx, gy); dx, dy = gx - self.x, gy - self.y; d = math.hypot(dx, dy); fx, fy = (dx / d, dy / d) if d > (4 if find else 7) else (0, 0)
         for a in foes:
             q = math.hypot(a.x - self.x, a.y - self.y) + .1; r = 66 if a.k == "brute" else 74 if a.k == "hydra" else 56 if a.k == "burner" else 20
             if q < r: k = 3.2 * (1 - q / r); fx -= (a.x - self.x) / q * k; fy -= (a.y - self.y) / q * k
-        if not done and not find:
+        if not done and not find and w.fence:
             fx += max(0, 40 - self.x) * .04 * (w.t > 90) - max(0, self.x - 250) * .04; fy += max(0, 92 - self.y) * .05 - max(0, self.y - 206) * .05
         self.hold -= 1
         if self.hold <= 0:
             g = way(fx, fy) if math.hypot(fx, fy) > .35 else None
             if g != self.go: self.go, self.hold = g, 14
         v = 1.2; self.vx, self.vy = (v * math.sin(self.go * math.pi / 4), -v * SI * math.cos(self.go * math.pi / 4)) if self.go is not None else (0, 0)
+        if not w.fence and self.go is not None: q = math.hypot(fx, fy / SI) + .01; self.vx, self.vy = (v * fx / q, v * fy / q) if math.hypot(fx, fy) > .35 else (0, 0)      # Round corners: any way
         self.x += self.vx; self.y += self.vy; push(w, self, 8); target = None
         if near: target = (near.x + near.vx * 6, near.y + near.vy * 6 - (24 if near.k in ("brute", "hydra") else 8 if near.k == "hound" else 5 if near.k == "rat" else 15), None)
         if other and (not near or math.hypot(near.x - self.x, near.y - self.y) > (110 if near.k != "hydra" else 200)): target = other[1:]
         for b in w.solid:
-            if b["k"] == "fuel" and math.hypot(self.x - b["x"], self.y - b["y"]) > 66 and sum((2 if a.k == "brute" else 1) for a in foes if math.hypot(a.x - b["x"], a.y - b["y"]) < 46) > 1: target = (b["x"], b["y"] - 12, b)
+            if b["k"] == "fuel" and w.sees(self.x, self.y, b["x"], b["y"]) and math.hypot(self.x - b["x"], self.y - b["y"]) > 66 and sum((2 if a.k == "brute" else 1) for a in foes if math.hypot(a.x - b["x"], a.y - b["y"]) < 46) > 1: target = (b["x"], b["y"] - 12, b)
         self.safe -= 1; self.lit -= 1; self.gun -= 1; self.recoil += 1; self.turned -= 1; want = way(target[0] - self.x, target[1] + 16 - self.y) if target else self.go if self.go is not None else self.aim
         if w.t < 60 or done and self.go is None: want = [2, 1, 2, 3, 3, 2][w.t // 40 % 6] if self.go is None else want
         if want != self.aim and self.turned <= 0: self.aim = (self.aim + (1 if (want - self.aim) % 8 <= 4 else -1)) % 8; self.turned = 3
         if target and self.gun <= 0 and want == self.aim and math.hypot(target[0] - self.x, target[1] - self.y) < far + 10:
             a = self.aim * math.pi / 4; c, s = math.cos(a), math.sin(a); mx, my = 3.8 * c + 18 * s, -3.8 * s + 18 * c; X, Y = self.x + mx, self.y - my * SI - 26 * CO
             t = math.atan2(target[1] - Y, target[0] - X) + rnd.uniform(-.03, .03) * (3 if self.arm in ("repeater", "flamer") else 1); v = {"flamer": 2.6, "rocket": 2.6}.get(self.arm, 5.2)
-            for q in ((-.26, -.13, 0, .13, .26) if self.arm == "scatter" else (0,)): w.shots.append([X, Y, v * math.cos(t + q), v * math.sin(t + q), far // v if self.arm != "rocket" else 90, target[2], self.arm, set(), 0])
+            if self.arm == "pole": w.swing(self)
+            for q in () if self.arm == "pole" else ((-.26, -.13, 0, .13, .26) if self.arm == "scatter" else (0,)): w.shots.append([X, Y, v * math.cos(t + q), v * math.sin(t + q), far // v if self.arm != "rocket" else 90, target[2], self.arm, set(), 0])
             self.gun = gd.GUNS[self.arm][0] // (2 if self.drug["lyssa"] > 0 else 1); self.recoil = 0; w.count[self.arm] = w.count.get(self.arm, 0) + 1; fired = self.arm
             if self.ammo: self.ammo -= 1; self.arm = self.arm if self.ammo else "rifle"
-            g = round(math.degrees(t) / 22.5) * 22.5 + 90; q = math.radians(g - 90); z = 20 if fired == "scatter" else 14; fired == "flamer" or Fx([art("flash0", z, g % 360), art("flash1", z, g % 360)], 2, X + 6 * math.cos(q), Y + 6 * math.sin(q), add=1)
-            Fx([soft(("lamp", o), 84, 52, (255, 170, 80), ((1, o // 3), (.65, o * 2 // 3), (.35, o))) for o in (48, 24)], 2, X, self.y - my * SI, add=1, front=False)
+            g = round(math.degrees(t) / 22.5) * 22.5 + 90; q = math.radians(g - 90); z = 20 if fired == "scatter" else 14; fired in ("flamer", "pole") or Fx([art("flash0", z, g % 360), art("flash1", z, g % 360)], 2, X + 6 * math.cos(q), Y + 6 * math.sin(q), add=1)
+            fired == "pole" or Fx([soft(("lamp", o), 84, 52, (255, 170, 80), ((1, o // 3), (.65, o * 2 // 3), (.35, o))) for o in (48, 24)], 2, X, self.y - my * SI, add=1, front=False)
         back = self.go is not None and (self.go - self.aim) % 8 in (3, 4, 5); old = self.phase
         if self.go is not None:
             self.phase = (self.phase + (-1 if back else 1) * 12 * v / self.STRIDE) % 12; self.idle = 0
@@ -455,19 +477,19 @@ class Hero:
         else: self.idle += 1
     def show(self):
         if self.safe > 0 and self.safe // 4 % 2 and self.lit <= 0: return                       # Blinks: nothing can hit it
-        me = "survivor" + ("" if self.arm == "rifle" else ":" + self.arm)
+        me = self.who + ("" if self.arm == "rifle" else ":" + self.arm)
         if self.drug["lyssa"] > 0 and (self.drug["lyssa"] > 90 or self.drug["lyssa"] // 6 % 2): draw(soft("rage", 40, 26, (80, 220, 190), ((1, 40), (.7, 80))), self.x, self.y, 1)
-        i = int(self.phase); firing = self.recoil < 14; back = self.go is not None and (self.go - self.aim) % 8 in (3, 4, 5)
+        i = int(self.phase); swing = self.arm == "pole"; firing = self.recoil < (24 if swing else 14); back = self.go is not None and (self.go - self.aim) % 8 in (3, 4, 5)
         if self.go is None:
-            k = self.idle // 7 % 8; draw(body("survivor", self.aim, "idle", k, "legs"), self.x, self.y); up = 0
-        else: draw(body("survivor", self.go + (4 if back else 0), "run", i, "legs"), self.x, self.y); up = 1
-        if firing: b = 2 * abs(math.sin(2 * math.pi * i / 12 + .35)) + .4 if up else 0; draw(body(me, self.aim, "fire", min(5, self.recoil // 2), "top"), self.x, self.y - b * CO)
+            k = self.idle // 7 % 8; draw(body(self.who, self.aim, "idle", k, "legs"), self.x, self.y); up = 0
+        else: draw(body(self.who, self.go + (4 if back else 0), "run", i, "legs"), self.x, self.y); up = 1
+        if firing: b = 2 * abs(math.sin(2 * math.pi * i / 12 + .35)) + .4 if up else 0; draw(body(me, self.aim, "fire", min(7, self.recoil // 3) if swing else min(5, self.recoil // 2), "top"), self.x, self.y - b * CO)
         elif up: draw(body(me, self.aim, "run", i, "top"), self.x, self.y)
         else: draw(body(me, self.aim, "idle", self.idle // 7 % 8, "top"), self.x, self.y)
 
-KIND = {"ghoul": (.8, 5, 31, 34), "scrapper": (1.1, 7, 33, 36), "burner": (.62, 12, 78, 34), "lethe": (.7, 6, 128, 36), "lyssa": (.7, 6, 128, 36), "hound": (1.65, 4, 48, 46), "brute": (.62, 52, 50, 44), "rat": (1.5, 1, 20, 15), "hydra": (0, 66, 150, 1)}  # Speed, hits, reach, stride
+KIND = {"ghoul": (.8, 5, 31, 34), "scrapper": (1.1, 7, 33, 36), "burner": (.62, 12, 78, 34), "lethe": (.7, 6, 128, 36), "lyssa": (.7, 6, 128, 36), "hound": (1.65, 4, 48, 46), "brute": (.62, 52, 50, 44), "rat": (1.5, 1, 20, 15), "nurse": (.95, 5, 30, 30), "doctor": (.8, 7, 30, 30), "hydra": (0, 66, 150, 1)}  # Speed, hits, reach, stride
 class Foe:
-    def __init__(self, w, k, x, y): self.w, self.k, self.x, self.y = w, k, x, y; self.v, self.hp, self.reach, self.stride = KIND[k]; self.act, self.c, self.turn, self.lit, self.vx, self.vy, self.down, self.rest, self.px, self.py = "run", rnd.random() * 12, 2, 0, 0, 0, False, 0, 0, 0; self.turned = 0
+    def __init__(self, w, k, x, y, look=None): self.look = look or k; self.w, self.k, self.x, self.y = w, k, x, y; self.v, self.hp, self.reach, self.stride = KIND[k]; self.act, self.c, self.turn, self.lit, self.vx, self.vy, self.down, self.rest, self.px, self.py = "run", rnd.random() * 12, 2, 0, 0, 0, False, 0, 0, 0; self.turned = 0
     def hurt(self, n, x, y):
         self.hp -= n; self.lit = 2; d = math.hypot(self.x - x, self.y - y) + .1; k = .25 if self.k == "brute" else 1.5; self.px, self.py = (self.x - x) / d * k, (self.y - y) / d * k
         if self.hp <= 0 and self.act != "die":
@@ -485,7 +507,7 @@ class Foe:
         if self.act == "die":
             old = self.c; self.c += 1 / (4 if self.k != "brute" else 5.5)
             if old < 9 <= self.c:
-                dust(self.x, self.y, 14 if self.k == "brute" else 2 if self.k == "rat" else 6, 16 if self.k != "brute" else 30, .8 if self.k != "brute" else 1.6); self.k == "rat" or w.floor.append((splat(len(w.floor) % 4, GOO if self.k in ("ghoul", "brute") else OIL), self.x - 9 * math.sin(self.turn * math.pi / 4), self.y + 7 * math.cos(self.turn * math.pi / 4)))
+                dust(self.x, self.y, 14 if self.k == "brute" else 2 if self.k == "rat" else 6, 16 if self.k != "brute" else 30, .8 if self.k != "brute" else 1.6); self.k == "rat" or w.floor.append((splat(len(w.floor) % 4, GOO if self.k in ("ghoul", "brute", "nurse", "doctor") else OIL), self.x - 9 * math.sin(self.turn * math.pi / 4), self.y + 7 * math.cos(self.turn * math.pi / 4)))
                 if self.k == "brute": w.shake = 5
                 if self.k == "burner": w.boom(self.x, self.y)
             if self.c >= 13: self.c = 13.0; self.down = True; self.gone = getattr(self, "gone", 0) + 1
@@ -500,16 +522,18 @@ class Foe:
             if self.k in ("lethe", "lyssa") and (old < 5 <= self.c or old < 8 <= self.c):
                 a = self.turn * math.pi / 4; s, c = math.sin(a), math.cos(a); X, Y = self.x + 4 * c + 17 * s, self.y - (17 * c - 4 * s) * SI - 26 * CO
                 t = math.atan2(h.y - 16 - Y, h.x - X) + rnd.uniform(-.12, .12); w.darts.append([X, Y, 2.3 * math.cos(t), 2.3 * math.sin(t)]); dust(X, Y, 1, 10, .3)
-            if self.k in ("ghoul", "scrapper", "hound", "rat") and old < 7.5 <= self.c and d < self.reach * .8 or self.k == "burner" and int(old) != int(self.c) and self.c > 6 and d < 62: w.struck()
+            if self.k in ("ghoul", "scrapper", "hound", "rat", "nurse", "doctor") and old < 7.5 <= self.c and d < self.reach * .8 or self.k == "burner" and int(old) != int(self.c) and self.c > 6 and d < 62: w.struck()
             if self.k == "brute" and old < 7.4 <= self.c:
                 a = self.turn * math.pi / 4; X, Y = self.x + 26 * math.sin(a), self.y - 26 * SI * math.cos(a); dust(X, Y, 14, 26, 2.2); w.shake = 6; [w.struck()] if math.hypot(h.x - X, (h.y - Y) / SI) < 30 else None; w.floor.append((A.get("crater", crater, 24, 15), X, Y))
             if self.c >= (24 if self.k == "burner" else 12): self.act, self.c, self.rest = "run", 0.0, 40
             return
+        if not w.sees(self.x, self.y, h.x, h.y): X, Y = w.path(self, h.x, h.y); dx, dy = X - self.x, Y - self.y; d = math.hypot(dx, dy / SI) + .1; blind = True
+        else: blind = False
         g = way(dx, dy); self.rest -= 1; self.turned -= 1
         if g != self.turn and self.turned <= 0: self.turn = (self.turn + (1 if (g - self.turn) % 8 <= 4 else -1)) % 8; self.turned = 5
-        if d < self.reach and self.rest <= 0 and not calm and g == self.turn and 6 < self.x < W - 6:
+        if d < self.reach and self.rest <= 0 and not calm and not blind and g == self.turn and 6 < self.x < w.lw - 6:
             self.act, self.c = "attack", 0.0; w.count[self.k] = w.count.get(self.k, 0) + 1; self.lx, self.ly = dx / d * 2.1, dy / d * 2.1; a = self.turn * math.pi / 4; self.ang = math.atan2(dy, dx); return
-        if d < 17: self.vx = self.vy = 0; return
+        if d < 17 and not blind: self.vx = self.vy = 0; return
         sx = sy = 0
         for a in w.who:
             if a is not self and a.act != "die":
@@ -522,10 +546,10 @@ class Foe:
         elif self.k == "hound" and self.c < old: dust(self.x, self.y, 1, 12, .2)
     def show(self):
         if self.act == "climb":
-            k = max(0, 7 - int(self.c * 12)) if self.c < .6 else 0; t = self.turn; cut = lambda: hidden(gp.frame(self.k, t, "attack", 4), gp.FOOT[self.k] * K, k * K * (5 if self.k != "rat" else 2))
-            draw(A.get(("climb", self.k, t, k), cut, gp.WIDE.get(self.k, 88) // 2, gp.FOOT[self.k], None, True), self.x, self.y); return
+            k = max(0, 7 - int(self.c * 12)) if self.c < .6 else 0; t = self.turn; cut = lambda: hidden(gp.frame(self.look, t, "attack", 4), gp.FOOT[self.k] * K, k * K * (5 if self.k != "rat" else 2))
+            draw(A.get(("climb", self.look, t, k), cut, gp.WIDE.get(self.k, 88) // 2, gp.FOOT[self.k], None, True), self.x, self.y); return
         if self.w.hero.drug["lethe"] > 0 and self.act != "die" and self.k != "rat": words("?", self.x, self.y - (66 if self.k in ("brute", "hydra") else 48), GOLD)
-        i = body(self.k, self.turn, self.act, int(self.c) % 12 if self.act != "die" else int(self.c)); draw(i, self.x, self.y)
+        i = body(self.look, self.turn, self.act, int(self.c) % 12 if self.act != "die" else int(self.c)); draw(i, self.x, self.y)
         if self.lit > 0: draw(i, self.x, self.y, 1)
 
 def hidden(p, foot, down):
@@ -588,24 +612,27 @@ def ground():
     put("puddle", 262, 172); put("skull", 74, 132, 20); put("skull", 226, 222, -35)
     return (double(im) if K > 1 else im).convert("RGB")
 
+LEVEL, GROUND = World, True                      # What run() plays; whether ground() lies under it
 def run():
     """Pictures: (shake x, shake y, light 0 to 16, sprites)."""
     global picture
-    w = World(); out = []; end = None
+    w = LEVEL(); out = []; end = None
     while end is None or w.t < end:
-        w.step(); a = w.t * 2.4; w.sx, w.sy = round(w.shake * math.cos(a)), round(w.shake * .7 * math.sin(a * 1.3)); picture = []; w.show(); assert w.t < 5400, "the fight does not end"
-        if end is None and hasattr(w, "rest") and w.hero.x > W + 14: end = w.t + 40
-        light = min(16, w.t // 2, 16 if end is None else (end - w.t) // 2); out.append((w.sx, w.sy, light, [p for p in picture if on(p)], w.view()))
+        w.step(); a = w.t * 2.4; w.sx, w.sy = round(w.shake * math.cos(a)), round(w.shake * .7 * math.sin(a * 1.3)); picture = []; w.show(); assert w.t < 9000, "the fight does not end"
+        if end is None and w.over(): end = w.t + 40
+        light = min(w.flicker, w.t // 2, 16 if end is None else (end - w.t) // 2); out.append((w.sx, w.sy, light, [p for p in picture if on(p, w.view())], w.view()))
         if w.t % 120 == 0: print(f"{w.t:5} hero {w.hero.x:4.0f},{w.hero.y:4.0f}  alive", " ".join(f"{a.k}:{a.act}:{a.hp}" for a in w.who if a.act != "die"))
     print("attacks and explosions:", w.count, "score", w.score, "best multiplier", w.best); return out
-def on(p): i, x, y, *_ = p; w, h, ox, oy = (v / K for v in (*A.ims[i].size, *A.off[i])); return -8 < x + ox + w and x + ox < W + 8 and -8 < y + oy + h and y + oy < H + 8
+def on(p, view):
+    i, x, y, _, fixed = p; w, h, ox, oy = (v / K for v in (*A.ims[i].size, *A.off[i])); z, cx, cy = (1, W / 2, H / 2) if fixed or GROUND else view; x -= cx - W / 2 / z; y -= cy - H / 2 / z
+    return -8 < x + ox + w and x + ox < W / z + 8 and -8 < y + oy + h and y + oy < H / z + 8
 
 def place(pic, size, wide=2, tall=K):
     """Where the engine draws each sprite, the front one last, on a screen of wide * W by tall * H dots:
     (image, x, y, width, height, u0, v0, add, fixed), cut off at the screen's edge, and the steps of U
     and V for a dot. All start on one grid, so that nothing shakes against the rest while it zooms."""
     sx, sy, _, sprites, (z, cx, cy) = pic; out = []; steps = [(round(65536 * K / wide / q), round(65536 * K / tall / q)) for q in (z, 1)]
-    for i, x, y, add, fixed in [(-1, -16, -16, 0, 0)] + sprites:
+    for i, x, y, add, fixed in ([(-1, -16, -16, 0, 0)] if GROUND else []) + sprites:
         q = 1 if fixed else z; w, h, ox, oy = (v / K for v in (*size(i), *(A.off[i] if i >= 0 else (0, 0)))); a, d = steps[fixed]
         l, t = (x + ox, y + oy) if fixed else ((x + ox + sx - cx) * z + W / 2, (y + oy + sy - cy) * z + H / 2); l *= wide; t *= tall
         x0, x1, y0, y1 = max(0, math.ceil(l - .5)), min(wide * W, math.ceil(l + w * q * wide - .5)), max(0, math.ceil(t - .5)), min(H * tall, math.ceil(t + h * q * tall - .5))

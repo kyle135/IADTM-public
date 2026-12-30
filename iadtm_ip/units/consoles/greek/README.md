@@ -28,6 +28,7 @@ works; [doc/GREEK_GATES.md](doc/GREEK_GATES.md) the gates, and what is still to 
 make questa_all      # three benches (about four minutes)
 make verilator_all   # the same in Verilator (seconds, once built)
 make scene           # the recorded fight for the DDR; needs Python 3 with NumPy and Pillow
+make level1          # level 1, the hospital, at 640 x 480; the same needs
 make sw              # builds the two programs again; needs /NAS/tools/sh-elf
 make fit             # Vivado 2024.2: size and speed on the XC7Z020
 ```
@@ -71,14 +72,17 @@ which the engine does with its steps `A` and `D`. `greek_scene_image.py` packs i
 8.9 MB with the recording. `make scene640` makes the same fight at 640 x 480 (13.8 MB): figures drawn anew at twice the size,
 the rest doubled and smoothed. A line then has 3,200 clocks instead of 6,400, so some smoke and glow is left out where it is busiest. They need Python 3 with NumPy and Pillow.
 
+`make level1` makes the first level, a hospital where the survivor wakes up: `greek_hospital.py` has its map and story, and the rules are
+those of the street. It is a recording too: 4,713 pictures at 640 x 480, 18.4 MB, at most 100 sprites at once.
+
 ## Checks
 
 `greek_tb` works out each pixel by its own rule and compares it with the console's output. It also
 checks the length of lines and frames, that no dot comes too late and that no bus cycle goes where
 nothing is: 1,376,811 checks, 0 failures in Questa 2021.1 and in Verilator 5.052 (2026-12-30).
 
-`greek_scene_tb` does the same for eight pictures of the fight, two of them while it zooms, at both sizes, against
-`sw/art/greek_scene_image.py`'s own calculation: 7,384,360 checks. `greek_ddr_tb` has random traffic for
+`greek_scene_tb` does the same for eight pictures of the fight at both sizes and eight of level 1, some while it zooms, against
+`sw/art/greek_scene_image.py`'s own calculation: 11,076,540 checks. `greek_ddr_tb` has random traffic for
 `greek_ddr`: 285,000 checks. Both have 0 failures in both simulators (2026-12-30).
 
 `greek_tb` covers five descriptors a list with no turning, filter, windows or collisions; the sprite

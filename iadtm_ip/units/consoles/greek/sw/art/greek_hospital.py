@@ -1,0 +1,414 @@
+#!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
+"""Level 1 of Greek's first game: the hospital where the survivor wakes up. For HI=2 (640 x 480) only.
+
+    HI=2 greek_hospital.py <out directory>        writes map.png, the whole floor. For the recording:
+    make level1                                   build/level1/scene.bin, by greek_scene_image.py
+
+It plays by itself by the rules of greek_scene.py; story() is what happens, in order. x and y are in
+units of two dots, y down the screen. Walls are WALL high on the screen, so each hides what is behind it.
+"""
+import math, os, sys
+import numpy as np
+from PIL import Image
+import greek_people as gp, greek_scene as gs, greek_cars as gc, greek_drops as gd
+
+assert gp.K == 2, "HI=2 is needed"
+LW, LH, WALL, SI = 1040, 448, 26, gp.SI
+C = {k: [np.array(c) for c in v] for k, v in gc.R.items()}
+HEX = lambda t: [np.array([int(c[i:i + 2], 16) for i in (0, 2, 4)]) for c in t.split()]
+
+# ---- The map -----------------------------------------------------------------------------------------
+# Rooms: x0, y0, x1, y1, floor, lit from the start
+ROOMS = {"ward": (20, 42, 236, 182, "ward"), "lift": (248, 146, 296, 182, "lift"), "lockers": (308, 42, 440, 182, "lockers"), "stairs": (452, 42, 520, 182, "stairs"), "pharmacy": (532, 42, 696, 182, "pharmacy"),
+         "corridor": (20, 194, 696, 286, "corridor"), "lounge": (20, 298, 236, 430, "lounge"), "morgue": (248, 298, 440, 430, "morgue"), "theatre": (452, 298, 696, 430, "theatre"), "reception": (708, 70, 1020, 430, "reception")}
+# Walls from left to right (x0, x1, y0), 12 deep, and from top to bottom (x0, y0, y1, whether its lower end shows)
+ACROSS = [(8, 708, 30), (8, 186, 182), (222, 256, 182), (288, 356, 182), (392, 460, 182), (512, 588, 182), (624, 696, 182), (8, 110, 286), (146, 330, 286), (366, 550, 286), (606, 696, 286), (8, 1032, 430), (248, 296, 134), (696, 850, 58), (906, 1032, 58)]
+DOWN = [(8, 42, 430, 0), (236, 42, 182, 0), (296, 42, 182, 0), (440, 42, 182, 0), (520, 42, 182, 0), (696, 42, 210, 1), (696, 270, 430, 0), (236, 298, 430, 0), (440, 298, 430, 0), (1020, 70, 430, 0)]
+SIGNS = [(130, 194, "WARD", "teal"), (322, 194, "STAFF", "teal"), (556, 194, "PHARMACY", "red"), (486, 42, "STAIRS", "teal"), (878, 70, "", "red"), (780, 70, "ASCLEPIUS HOSPITAL", "teal"), (970, 70, "LETHE CARES", "red"), (78, 42, "WARD B", "teal"), (614, 42, "LETHE   LYSSA", "red")]
+# Doors: x0, x1, y0, look
+DOORS = {"ward": (186, 222, 182, "door"), "lift": (256, 288, 182, "lift"), "lockers": (356, 392, 182, "door"), "pharmacy": (588, 624, 182, "door"), "lounge": (110, 146, 286, "door"), "morgue": (330, 366, 286, "lift"), "theatre": (550, 606, 286, "door"), "exit": (850, 906, 58, "glass")}
+
+LEAF, SPECK = gc.MATS.index("olive") + 1, np.random.default_rng(9).choice([0, 1, 1, 2, 2, 3], (99, 99, 260))
+# ---- Drawing -----------------------------------------------------------------------------------------
+class Block:
+    """A thing of small cubes seen straight from the front, at two dots a unit: w across, d deep on the
+    screen, h high on the screen. (x, y) of draw() is the middle of its front edge on the ground."""
+    def __init__(self, w, d, h): self.v = np.zeros((w, d, h + 1), np.uint8); self.w, self.d, self.h = w, d, h
+    def box(self, x0, x1, y0, y1, z0, z1, mat): self.v[max(x0, 0):x1, max(y0, 0):y1, max(z0, 0):z1] = gc.MATS.index(mat) + 1 if mat else 0; return self
+    def ball(self, x, y, z, r, mat):
+        X, Y, Z = np.mgrid[:self.w, :self.d, :self.h + 1]; self.v[((X - x) ** 2 + ((Y - y) * 1.3) ** 2 + (Z - z) ** 2) < r * r] = gc.MATS.index(mat) + 1; self.v[..., -1] = 0; return self
+    def stain(self, x, y, r, seed=0, mat="red"):
+        """On whatever is uppermost there."""
+        g = np.random.default_rng(seed); X, Y = np.mgrid[:self.w, :self.d]; m = np.zeros(X.shape, bool)
+        for _ in range(12): t, d = g.uniform(0, 6.28), g.random() ** .7; m |= np.hypot(X - x - r * d * math.cos(t), (Y - y - r * .8 * d * math.sin(t)) * 1.2) < r * (.5 - .36 * d) + 1
+        top = np.where(self.v.any(2), self.h - np.argmax(self.v[..., ::-1] > 0, 2), -1)
+        for i, j in zip(*np.nonzero(m & (top >= 0))): self.v[i, j, top[i, j]] = gc.MATS.index(mat) + 1
+        return self
+    def text(self, x, z, t, mat, y=None):
+        """On the front, two dots for one of the letters'."""
+        y = self.d - 1 if y is None else y
+        for i, c in enumerate(t):
+            if c != " ":
+                for r, row in enumerate(gp.FONT[c]):
+                    for k, q in enumerate(row):
+                        if q == "#": self.v[x + 8 * i + 2 * k:x + 8 * i + 2 * k + 2, y, z - 2 * r - 1:z - 2 * r + 1] = gc.MATS.index(mat) + 1
+        return self
+    def draw(self):
+        H = self.d + self.h + 2; out = np.zeros((H, self.w + 2, 4), np.uint8); lv = np.array([[c for c in gc.R[m]] for m in gc.MATS], np.uint8)
+        for y in range(self.d):
+            for z in range(self.h):
+                m = self.v[:, y, z]; on = m > 0
+                if not on.any(): continue
+                top = self.v[:, y, z + 1] == 0; free = self.v[:, y + 1, z] == 0 if y + 1 < self.d else np.ones(self.w, bool); see = on & (top | free)
+                edge = free & (self.v[:, y + 1, max(z - 2, 0)] == 0 if y + 1 < self.d else True); left = np.r_[True, m[:-1] != m[1:]]; l = np.where(top & ~edge, 2, np.where(top, 3, np.where(left & (np.arange(self.w) % 3 > 0), 2, 1))); r = self.h + y - z
+                if (m == LEAF).any(): l = np.where(m == LEAF, SPECK[y, z, :self.w], l)
+                out[r, 1:-1][see] = np.c_[lv[m[see] - 1, l[see]], np.full(see.sum(), 255)]
+        on = out[..., 3] > 0; g = np.zeros_like(on)
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)): g |= np.roll(on, (dy, dx), (0, 1))
+        out[g & ~on] = (18, 14, 18, 255); return Image.fromarray(out, "RGBA")
+
+def bed(kind="made"):
+    b = Block(52, 74, 40); [b.box(x, x + 3, y, y + 3, 0, 16, "steel") for x in (2, 47) for y in (3, 70)]
+    b.box(1, 51, 2, 73, 9, 12, "steel"); b.box(3, 49, 4, 71, 12, 18, "white"); b.box(1, 51, 0, 3, 9, 38, "steel"); b.box(5, 47, 0, 3, 14, 34, "white"); b.box(1, 51, 71, 74, 8, 24, "steel"); b.box(5, 47, 71, 74, 12, 21, "gown")
+    b.box(11, 41, 6, 20, 18, 22, "white")
+    if kind == "made": b.box(2, 50, 28, 71, 18, 20, "gown"); b.box(2, 50, 28, 34, 20, 21, "white")
+    elif kind == "thrown": b.box(2, 30, 48, 71, 18, 22, "gown"); b.box(0, 14, 40, 66, 8, 21, "gown"); b.box(6, 24, 44, 52, 22, 24, "gown")
+    elif kind == "blood": b.box(2, 22, 52, 71, 18, 21, "gown"); b.stain(28, 38, 15, 3); b.stain(20, 58, 7, 4)
+    elif kind == "body": b.box(3, 49, 22, 71, 18, 20, "white"); [b.box(x0, x1, y0, y1, 18, z, "white") for x0, x1, y0, y1, z in ((20, 33, 22, 32, 26), (13, 40, 32, 52, 25), (15, 38, 34, 50, 27), (15, 25, 52, 70, 23), (28, 38, 52, 70, 23))]; b.stain(27, 42, 8, 5)
+    return b
+def drip(): b = Block(22, 14, 76); b.box(1, 21, 6, 8, 0, 2, "steel"); b.box(10, 12, 0, 14, 0, 2, "steel"); b.box(10, 12, 6, 8, 0, 74, "steel"); b.box(4, 18, 6, 8, 72, 74, "steel"); b.box(3, 9, 5, 9, 54, 70, "glow"); b.box(3, 9, 5, 9, 64, 71, "white"); b.box(5, 6, 6, 7, 30, 54, "gown"); return b
+def monitor(k=0):
+    b = Block(34, 20, 62); b.box(3, 31, 4, 18, 0, 3, "night"); b.box(14, 20, 8, 13, 3, 34, "steel"); b.box(4, 30, 4, 19, 20, 23, "steel"); b.box(2, 32, 3, 19, 34, 60, "steel"); b.box(4, 30, 18, 20, 37, 58, "night"); x = np.arange(24)
+    for i in x:
+        j = (i - k * 6) % 24; z = 46 + {5: 3, 6: 8, 7: -5, 8: 2}.get(j, 0)
+        if k < 4: b.box(5 + i, 6 + i, 19, 20, z, z + 2, "glow")
+    if k == 4: b.box(5, 29, 19, 20, 46, 48, "lamp")
+    return b
+def curtain(): b = Block(6, 78, 60); b.box(1, 5, 0, 78, 57, 60, "steel"); [b.box(1 + (y // 4) % 2, 4 + (y // 4) % 2, y, y + 1, 8, 57, "teal") for y in range(78)]; return b
+def locker(k=0):
+    b = Block(36, 24, 78); b.box(0, 36, 0, 24, 0, 78, "steel")
+    if k == 0: b.box(17, 19, 23, 24, 2, 76, "night"); [b.box(x, x + 8, 23, 24, z, z + 2, "night") for x in (5, 23) for z in (62, 66, 70)]; b.box(14, 16, 23, 24, 34, 42, "night"); b.box(21, 23, 23, 24, 34, 42, "night")
+    else: b.box(3, 33, 6, 24, 4, 74, None); b.box(3, 33, 4, 6, 4, 74, "night"); b.box(3, 33, 8, 10, 62, 64, "steel"); k == 1 and (b.box(8, 24, 8, 16, 20, 56, "sand"), b.box(12, 20, 9, 17, 50, 58, "red"), b.box(26, 29, 10, 13, 8, 52, "gun"))
+    return b
+def bench(): b = Block(90, 20, 18); [b.box(x, x + 4, 4, 17, 0, 14, "steel") for x in (6, 80)]; b.box(0, 90, 2, 19, 14, 18, "hair"); return b
+def shelf(k=0):
+    b = Block(96, 22, 74); b.box(0, 96, 0, 22, 0, 74, "steel"); g = np.random.default_rng(k)
+    for z in (4, 21, 38, 55): b.box(3, 93, 4, 22, z, z + 14, None); b.box(3, 93, 2, 4, z, z + 14, "night"); [b.box(x, x + 7, 12, 20, z, z + int(g.integers(7, 12)), str(g.choice(["white", "red", "teal", "bone", "white", "yellow"]))) for x in range(5, 88, 9) if g.random() < .72]
+    return b
+def desk():
+    b = Block(230, 40, 40); b.box(0, 230, 6, 40, 0, 34, "white"); b.box(0, 230, 4, 40, 34, 38, "steel"); b.box(0, 230, 39, 40, 8, 14, "teal"); b.text(70, 32, "RECEPTION", "teal")
+    b.box(28, 52, 12, 26, 38, 40, "night"); return b
+def screen(): b = Block(34, 12, 34); b.box(12, 22, 3, 10, 0, 6, "night"); b.box(0, 34, 3, 11, 6, 32, "night"); b.box(3, 31, 10, 11, 9, 29, "blue"); b.box(6, 20, 10, 12, 22, 24, "gown"); b.box(6, 26, 10, 12, 16, 18, "gown"); return b
+def chairs():
+    b = Block(112, 26, 38)
+    for i in range(4): x = 2 + 28 * i; b.box(x, x + 24, 6, 26, 14, 18, "teal"); b.box(x, x + 24, 2, 6, 14, 37, "teal"); b.box(x + 3, x + 5, 8, 24, 0, 14, "steel"); b.box(x + 19, x + 21, 8, 24, 0, 14, "steel")
+    return b
+def machine():
+    b = Block(50, 24, 72); b.box(0, 50, 0, 24, 0, 72, "red"); b.box(4, 34, 23, 24, 20, 58, "night"); [b.box(6 + 7 * i, 11 + 7 * i, 22, 24, z, z + 9, m) for z in (22, 35, 47) for i, m in enumerate(("white", "teal", "yellow", "glow"))]
+    b.box(38, 46, 23, 24, 34, 48, "glow"); b.box(8, 32, 23, 24, 6, 14, "night"); b.text(6, 70, "LYSSA", "bone"); return b
+def plant(): b = Block(40, 28, 70); b.box(12, 28, 8, 22, 0, 18, "rust"); [b.ball(x, y, z, r, "olive") for x, y, z, r in ((20, 14, 38, 14), (12, 12, 48, 9), (28, 16, 50, 10), (20, 12, 60, 8))]; return b
+def table(): b = Block(56, 96, 34); b.box(20, 36, 34, 62, 0, 20, "steel"); b.box(3, 53, 2, 94, 20, 25, "steel"); b.box(6, 50, 4, 92, 25, 28, "gown"); b.box(12, 44, 6, 18, 28, 31, "white"); b.stain(28, 50, 19, 6); b.stain(18, 74, 9, 7); return b
+def lamp(): b = Block(76, 44, 16); X, Y = np.mgrid[:76, :44]; d = np.hypot((X - 38) / 37, (Y - 22) / 21); b.v[:, :, 6:14][d < 1] = gc.MATS.index("steel") + 1; b.v[:, :, 5:7][d < .86] = gc.MATS.index("bone") + 1; return b
+def drawers():
+    b = Block(120, 26, 74); b.box(0, 120, 0, 26, 0, 74, "steel")
+    for i in range(3):
+        for j in range(2): x, z = 4 + 39 * i, 5 + 35 * j; b.box(x, x + 35, 25, 26, z, z + 30, "night"); b.box(x + 2, x + 33, 25, 26, z + 2, z + 28, "steel"); b.box(x + 12, x + 23, 25, 26, z + 13, z + 17, "night")
+    b.box(43, 78, 14, 26, 5, 35, None); b.box(43, 78, 12, 14, 5, 35, "night"); b.box(45, 76, 14, 26, 8, 11, "steel"); return b
+def sofa(): b = Block(96, 40, 36); b.box(0, 96, 2, 12, 0, 35, "rust"); b.box(0, 96, 10, 38, 0, 18, "rust"); b.box(0, 12, 4, 40, 0, 26, "rust"); b.box(84, 96, 4, 40, 0, 26, "rust"); b.box(47, 49, 12, 38, 17, 19, "hair"); return b
+def coffee(): b = Block(60, 34, 22); [b.box(x, x + 4, y, y + 4, 0, 16, "hair") for x in (3, 53) for y in (3, 27)]; b.box(0, 60, 0, 34, 16, 20, "dark"); b.box(12, 18, 10, 16, 20, 22, "white"); b.box(36, 50, 12, 24, 20, 21, "bone"); return b
+def cart(): b = Block(40, 24, 42); [b.box(x, x + 2, y, y + 2, 0, 38, "steel") for x in (1, 37) for y in (2, 20)]; b.box(0, 40, 0, 24, 10, 12, "steel"); b.box(0, 40, 0, 24, 34, 37, "steel"); b.box(6, 14, 6, 14, 37, 41, "white"); b.box(20, 34, 8, 11, 37, 39, "teal"); b.box(8, 30, 6, 18, 12, 20, "gown"); return b
+MAKE = {f.__name__: f for f in (bed, drip, monitor, curtain, locker, bench, shelf, desk, screen, chairs, machine, plant, table, lamp, drawers, sofa, coffee, cart)}
+_kept = {}
+def thing(name, *a):
+    if (name, a) not in _kept: _kept[name, a] = MAKE[name](*a).draw()
+    return _kept[name, a]
+def put(name, a, x, y, up=0):
+    p = thing(name, *a); gs.draw(gs.A.get(("thing", name, *a), lambda: p, p.width / 4, p.height / 2 - .5, None, True), x, y - up)
+
+# What stands where: name, its look, the middle of its front edge. A bed is 26 x 37 units on the ground
+FURNITURE = [("bed", ("thrown",), 52, 92), ("bed", ("blood",), 108, 92), ("bed", ("body",), 164, 92), ("bed", ("made",), 212, 92), ("monitor", (0,), 82, 58), ("monitor", (4,), 188, 58), ("curtain", (), 134, 94), ("cart", (), 110, 150),
+             ("locker", (0,), 326, 56), ("locker", (0,), 346, 56), ("locker", (1,), 372, 56), ("locker", (0,), 398, 56), ("locker", (0,), 418, 56), ("bench", (), 340, 112),
+             ("shelf", (0,), 560, 56), ("shelf", (1,), 612, 56), ("shelf", (2,), 666, 56), ("shelf", (3,), 666, 126), ("shelf", (4,), 560, 126),
+             ("bed", ("blood",), 420, 236), ("cart", (), 520, 212), ("chairs", (), 80, 208), ("plant", (), 30, 210), ("plant", (), 684, 210),
+             ("sofa", (), 60, 326), ("coffee", (), 62, 358), ("machine", (), 208, 318), ("drawers", (), 282, 314), ("drawers", (), 406, 314), ("bed", ("body",), 290, 384), ("bed", ("body",), 400, 384),
+             ("table", (), 640, 384), ("cart", (), 680, 350), ("monitor", (4,), 600, 340), ("cart", (), 480, 330),
+             ("desk", (), 930, 150), ("screen", (), 900, 140), ("chairs", (), 760, 300), ("chairs", (), 760, 350), ("chairs", (), 960, 300), ("chairs", (), 960, 350), ("machine", (), 726, 92), ("plant", (), 830, 92), ("plant", (), 926, 92), ("plant", (), 1006, 420), ("plant", (), 722, 420)]
+
+FLOORS = {"ward": ("tiles", "46545a 586a70 66797e"), "lockers": ("tiles", "3c444a 4a555b 576369"), "lift": ("plate", "5a646a 76838a 98a4a8"), "stairs": ("steps", "3a4046 5a636a 7f8a90"), "pharmacy": ("tiles", "4c5a58 5f716d 6f837d"), "corridor": ("lino", "404a4e 4d5a5e 596a6c"),
+          "lounge": ("wood", "3a2a20 4a3628 5a4432"), "morgue": ("tiles", "36454c 435660 50666f"), "theatre": ("tiles", "3c5450 4b6964 5a7c75"), "reception": ("big", "4a4c50 5a5d61 696d70")}
+def floor():
+    """The whole level's ground, and what is flat on it."""
+    g = np.random.default_rng(5); im = np.zeros((LH * 2, LW * 2, 3)); im[:] = (10, 10, 14); y, x = np.mgrid[:LH * 2, :LW * 2]
+    def noise(cell): a = g.random((LH * 2 // cell + 2, LW * 2 // cell + 2)); return np.asarray(Image.fromarray((a * 255).astype(np.uint8)).resize((LW * 2, LH * 2), Image.BICUBIC, (0, 0, LW * 2 / cell, LH * 2 / cell))) / 255.
+    dirt = .5 * noise(64) + .3 * noise(24) + .2 * noise(7)
+    im[:116, 1416:] = np.array((30, 32, 40)) + 10 * (noise(3)[:116, 1416:, None] > .6)                            # Asphalt before the exit
+    for n, (x0, y0, x1, y1, kind) in ROOMS.items():
+        s = np.s_[2 * y0:2 * y1, 2 * x0:2 * x1]; X, Y = x[s] - 2 * x0, y[s] - 2 * y0; look, c = FLOORS[kind]; c = HEX(c); a = np.zeros((*X.shape, 3)); a[:] = c[1]
+        if look == "tiles": a[((X // 32 + Y // 24) % 2) == 0] = c[2]; a[(X % 32 == 0) | (Y % 24 == 0)] = c[0]
+        elif look == "big": a[((X // 64 + Y // 48) % 2) == 0] = c[2]; a[(X % 64 == 0) | (Y % 48 == 0)] = c[0]; a[(X % 64 == 1) | (Y % 48 == 1)] = c[2] + 14
+        elif look == "wood": k = Y // 12; a = np.array(c)[(k * 7 + (X + k * 53) // 90) % 3].astype(float); a[(Y % 12 == 0) | ((X + k * 53) % 90 == 0)] = c[0] - 14
+        elif look == "lino":
+            a[(X // 96) % 2 == 0] = (c[1] + c[2]) / 2; a[X % 96 == 0] = c[0]
+            for q, m in ((36, "teal"), (42, "red")): a[(Y >= q * 2) & (Y < q * 2 + 5)] = C[m][1] * .8
+        elif look == "plate": a[:] = c[1]; a[((X + Y) % 8 < 2) ^ ((X - Y) % 8 < 2)] = c[2]
+        elif look == "steps": k = Y // 18; a = np.array(c)[np.minimum(2, 2 - (Y % 18 > 3) - (Y % 18 > 14))].astype(float) * (.35 + .65 * (Y / Y.max()))[..., None]; a[:, :6] = a[:, -6:] = C["steel"][1] * .7
+        im[s] = a * (.74 + .4 * dirt[s])[..., None]
+        for e, k in ((np.minimum(X, X.max() - X), .8), (Y, .72)): im[s] *= np.where(e < 10, k + (1 - k) * e / 10, 1)[..., None]
+    for x0, x1, y0, y1 in [(d[0], d[1], d[2], d[2] + 12) for d in DOORS.values()] + [(460, 512, 182, 194), (696, 708, 210, 270)]:                                  # Doorways
+        s = np.s_[2 * y0:2 * y1, 2 * x0:2 * x1]; im[s] = HEX("4d5a5e")[0] * (.62 + .3 * dirt[s])[..., None]; im[s][:3] = im[s][-3:] = C["steel"][1] * .7
+    def blot(cx, cy, r, c, n=14, flat=.62, seed=0):
+        q = np.random.default_rng(seed); m = np.zeros((LH * 2, LW * 2), bool)
+        for _ in range(n): t, d = q.uniform(0, 6.28), q.random() ** .6; u = r * (.55 - .4 * d) + 1; m |= np.hypot(x - 2 * cx - 2 * r * .7 * d * math.cos(t), (y - 2 * cy - 2 * r * .7 * flat * d * math.sin(t)) / flat) < u
+        im[m] = im[m] * .32 + np.array(c) * .68; e = m & ~np.roll(m, 2, 0); im[e] = im[e] * 1.25
+    B = (96, 16, 18)
+    for i, (cx, cy, r) in enumerate(((112, 112, 12), (170, 160, 8), (204, 176, 9), (206, 206, 13), (420, 256, 14), (460, 232, 7), (330, 270, 9), (640, 398, 20), (600, 380, 10), (578, 300, 15), (578, 270, 12), (290, 404, 11), (900, 200, 15), (800, 240, 9), (880, 90, 10), (980, 390, 12), (60, 390, 13), (345, 150, 7), (610, 150, 10))): blot(cx, cy, r, B, seed=i)
+    for x0, y0, x1, y1 in ((578, 276, 560, 214), (560, 214, 470, 236), (206, 206, 262, 218), (900, 200, 884, 96), (128, 300, 128, 262)):               # Something was dragged
+        n = int(math.dist((x0, y0), (x1, y1)) * 2)
+        for w_ in (-5, 4):
+            for i in range(n):
+                if g.random() < .86: cx, cy = 2 * (x0 + (x1 - x0) * i / n) + w_ + 2 * math.sin(i * .05), 2 * (y0 + (y1 - y0) * i / n) + w_ * .6; X, Y = int(cx), int(cy); im[Y:Y + 2, X:X + 3] = im[Y:Y + 2, X:X + 3] * .5 + np.array(B) * .5
+    for _ in range(90):                                                                          # Papers and pills
+        n = str(g.choice(["ward", "corridor", "corridor", "pharmacy", "pharmacy", "reception", "reception", "lockers", "lounge"])); x0, y0, x1, y1, _k = ROOMS[n]; X, Y = int(2 * g.uniform(x0 + 6, x1 - 12)), int(2 * g.uniform(y0 + 8, y1 - 8))
+        if n == "pharmacy" or g.random() < .3:
+            for _i in range(6): u, v = X + int(g.integers(-12, 12)), Y + int(g.integers(-8, 8)); im[v:v + 2, u:u + 2] = C["red"][2]; im[v:v + 2, u + 2:u + 4] = C["bone"][2]
+        else: k = int(g.integers(-3, 4)); [im.__setitem__((slice(Y + r, Y + r + 1), slice(X + k * r // 8, X + k * r // 8 + 13)), np.array((196, 200, 192)) * (.62 if r % 3 == 1 and 0 < r < 9 else .8)) for r in range(10)]
+    for ax0, ax1, ay in ACROSS:                                                                  # Shadows below the walls
+        s = np.s_[2 * (ay + 12):2 * (ay + 12) + 14, 2 * ax0:2 * ax1]; im[s] *= np.linspace(.5, .95, 14)[:im[s].shape[0], None, None]
+    p = Image.fromarray(im.clip(0, 255).astype(np.uint8), "RGB"); return p.quantize(48, dither=Image.Dither.NONE).convert("RGB")
+
+TOP = HEX("20262e 2c343d 46515b")
+def wall_top(w, d): a = np.zeros((d, w, 3), np.uint8); a[:] = TOP[1]; a[:2] = TOP[0]; a[-2:] = TOP[2]; return a
+def wall_face(w, seed=0, signs=()):
+    h = WALL * 2; a = np.zeros((h, w, 3), np.uint8); a[:] = HEX("8fa09c")[0]; a[24:] = HEX("3f6c6a")[0]; a[22:25] = HEX("c2ccc4")[0]; a[:3] = HEX("647472")[0]; a[-6:] = HEX("22302f")[0]; a[24:-6, ::24] = HEX("345a58")[0]; g = np.random.default_rng(w + seed)
+    for _ in range(w // 26):                                                                     # Dirt, cracks, a hand's print in blood
+        x, y = int(g.integers(2, max(3, w - 12))), int(g.integers(5, 34)); k = g.random()
+        if k < .6: n = int(g.integers(5, 16)); a[y:y + n, x:x + 2] = (a[y:y + n, x:x + 2] * .8).astype(np.uint8)
+        elif k < .74 and w > 60: [a.__setitem__((slice(y + 4 - (i % 3 == 1), y + 9 + int(g.integers(0, 14))), slice(x + 3 * i, x + 3 * i + 2)), (112, 20, 22)) for i in range(4)]; a[y + 6:y + 11, x:x + 11] = (112, 20, 22)
+    for cx, t, m in signs:
+        n = 8 * len(t) + 6; x0 = int(cx - n / 2); a[6:21, x0:x0 + n] = gc.R["bone"][3]; a[20, x0:x0 + n] = gc.R["bone"][1]
+        for i, c in enumerate(t):
+            if c != " ":
+                for r, row in enumerate(gp.FONT[c]):
+                    for k, q in enumerate(row):
+                        if q == "#": a[8 + 2 * r:10 + 2 * r, x0 + 4 + 8 * i + 2 * k:x0 + 6 + 8 * i + 2 * k] = gc.R[m][1]
+    return a
+def rgba(a): return Image.fromarray(np.dstack([a, np.full(a.shape[:2], 255, np.uint8)]), "RGBA")
+def panel(look, w):
+    """Half of a door, its top and its face."""
+    a = np.zeros((2 * (WALL + 12), w, 3), np.uint8); a[:24] = TOP[0]; f = a[24:]; c = {"door": "gown", "lift": "steel", "glass": "glass"}[look]; R = gc.R[c]; f[:] = R[2 if look != "glass" else 1]; f[:, :2] = R[3]; f[:, -2:] = R[0]; f[:2] = R[3]
+    if look == "door": f[8:24, 8:-8] = gc.R["night"][1]; f[9:14, 9:-12] = gc.R["glass"][2]; f[34:38, 2:-2] = R[1]
+    if look == "lift": f[:, 6::8] = R[1]
+    if look == "glass": f[4:-4, 4:-4] = gc.R["glass"][1]; [f.__setitem__((slice(y, y + 2), slice(max(4, 30 - y // 2), 38 - y // 2)), gc.R["glass"][2]) for y in range(6, 44, 2)]; f[24:27] = gc.R["steel"][2]
+    return rgba(a)
+
+class Door:
+    def __init__(self, w, name): self.w, self.name = w, name; self.x0, self.x1, self.y0, self.look = DOORS[name]; self.f = 0.0; self.lock = name in ("exit", "theatre", "lift", "lounge", "morgue", "pharmacy"); self.hold = 0
+    def step(self):
+        w = self.w; near = lambda a: self.x0 - 14 < a.x < self.x1 + 14 and abs(a.y - self.y0 - 6) < 34; self.hold -= 1
+        want = self.hold > 0 or not self.lock and (near(w.hero) or any(near(a) for a in w.who if a.act != "die")); old = self.f; self.f = min(1, max(0, self.f + (.06 if want else -.04)))
+        if (old > .5) != (self.f > .5): w.carve(self.x0, self.x1, self.y0, self.y0 + 12, self.f <= .5)
+        if old == 0 and self.f > 0 and self.look == "lift": gs.Fx([gs.soft(("ding", o), 60, 26, (255, 226, 120), ((1, o // 3), (.6, o))) for o in (90, 70, 50, 26)], 6, (self.x0 + self.x1) / 2, self.y0 + 16, add=1, front=False)
+    def show(self):
+        n = (self.x1 - self.x0) // 2; i = gs.A.get(("panel", self.look, n), lambda: panel(self.look, 2 * n), 0, WALL + 12, None, True); k = round(n * self.f * 2) / 2
+        if self.f < 1: gs.draw(i, self.x0 - k, self.y0 + 12); gs.draw(i, self.x0 + n + k, self.y0 + 12)
+
+class Patient(gs.Hero):
+    """The survivor. Until he has found his things he is a patient."""
+    who, mode, c, pose = "patient", "lie", 0.0, 0
+    def step(self):
+        self.want_ = None
+        if self.mode == "act": super().step()
+        else: self.vx = self.vy = 0; self.safe = 2; self.recoil = 99
+    def show(self):
+        if self.mode == "act": return super().show()
+        gs.draw(gs.body("patient", 4, "wake", min(15, int(self.c))), self.x, self.y - self.pose)
+
+class Hospital(gs.World):
+    lw, lh, fence = LW, LH, False
+    def __init__(self):
+        super().__init__(); self.waves = []; self.solid = [{"k": k, "x": x, "y": y, "r": 12, "hp": 3} for k, x, y in (("crate", 590, 100), ("crate2", 636, 104))]; self.holes = []; self.cars = [gs.Vehicle(self, "ambulance", 790, 31, 2, 0, 0)]
+        self.hero = h = Patient(self, 52, 94); h.arm = "pole"; h.pose = 17; self.things = [list(f) for f in FURNITURE]; self.target = (52, 120); self.z, self.cx, self.cy = 2.0, 70, 84
+        self.map = np.zeros((LH // 2 + 1, LW // 2 + 1), bool); self.map[:] = True
+        for x0, y0, x1, y1, _ in ROOMS.values(): self.map[y0 // 2:y1 // 2, x0 // 2:x1 // 2] = False
+        self.map[0:29, 354:] = False; self.map[91:97, 230:256] = False                             # Outside; the stairs' opening
+        self.map[105:135, 348:354] = False; self.fields = {}; self.props = []
+        for x0, x1, y0 in ACROSS: self.carve(x0, x1, y0, y0 + 12, True)
+        for n, a, x, y in self.things:
+            p = thing(n, *a); w, d = (p.width - 2) / 4, {"bed": 37, "table": 48, "curtain": 39, "desk": 18, "sofa": 20, "coffee": 17, "machine": 17}.get(n, 12); n in ("drip", "lamp", "screen") or self.props.append((x - w, y - d, x + w, y))
+        self.block(); self.doors = {n: Door(self, n) for n in DOORS}; self.dark = {n: 1.0 for n in ROOMS if n not in ("ward", "reception")}; self.dark["reception"] = 1.0; self.alarm = self.hud_on = False; self.shine = set(); self.streams = []; self.title = None; self.later = []; self.gone_out = False
+        self.tale = self.tell(); self.drops = []
+    # The walls
+    def carve(self, x0, x1, y0, y1, shut): self.map[y0 // 2:y1 // 2, x0 // 2:x1 // 2] = shut; self.fields = {}; hasattr(self, "grid") and self.block()
+    def block(self):
+        """Cells of 6 units where someone's middle can be."""
+        gx, gy = np.meshgrid(np.arange(LW // 6) * 6 + 3, np.arange(LH // 6) * 6 + 3); m = np.zeros(gx.shape, bool)
+        for dx, dy in ((0, 0), (-9, 0), (9, 0), (0, -6), (0, 6)): m |= self.map[(gy + dy).clip(0, LH - 1) // 2, (gx + dx).clip(0, LW - 1) // 2]
+        for d in getattr(self, "doors", {}).values(): m[(gx > d.x0 + 8) & (gx < d.x1 - 8) & (gy > d.y0 - 7) & (gy < d.y0 + 19)] = d.lock and d.f < .5
+        for x0, y0, x1, y1 in self.props: m |= (gx > x0 - 9) & (gx < x1 + 9) & (gy > y0 - 6) & (gy < y1 + 6)
+        self.grid = m; self.fields = {}
+    def solid_at(self, x, y): X, Y = int(x) // 2, int(y) // 2; return not (0 <= X < self.map.shape[1] and 0 <= Y < self.map.shape[0]) or bool(self.map[Y, X])
+    def line(self, x0, y0, x1, y1, what):
+        n = int(max(abs(x1 - x0), abs(y1 - y0)) / (4 if what is self.map else 1)) + 1; t = np.arange(n + 1) / n; X, Y = x0 + (x1 - x0) * t, y0 + (y1 - y0) * t; k = 2 if what is self.map else 6
+        return not what[(Y / k).astype(int).clip(0, what.shape[0] - 1), (X / k).astype(int).clip(0, what.shape[1] - 1)].any()
+    def sees(self, x0, y0, x1, y1): return self.line(x0, y0, x1, y1, self.map)
+    def path(self, a, x, y):
+        """Where to go next to get to (x, y) round walls and furniture: by the distances from there, cell by cell."""
+        if self.line(a.x, a.y, x, y, self.grid): return x, y
+        H_, W_ = self.grid.shape; c = (min(max(int(y) // 6, 0), H_ - 1), min(max(int(x) // 6, 0), W_ - 1))
+        if c not in self.fields:
+            f = np.full((H_, W_), 9999, int); f[c] = 0; new = [c]; k = 0
+            while new:
+                k += 1; nxt = []
+                for j, i in new:
+                    for v, u in ((j, i + 1), (j, i - 1), (j + 1, i), (j - 1, i)):
+                        if 0 <= v < H_ and 0 <= u < W_ and f[v, u] == 9999 and not self.grid[v, u]: f[v, u] = k; nxt.append((v, u))
+                new = nxt
+            if len(self.fields) > 40: self.fields = {}
+            self.fields[c] = f
+        def far(u, v): d = math.hypot(u - a.x, v - a.y) + .1; k = max(1, 16 / d); return a.x + (u - a.x) * k, a.y + (v - a.y) * k          # Not so near that he thinks he is there
+        f = self.fields[c]; j, i = min(max(int(a.y) // 6, 0), H_ - 1), min(max(int(a.x) // 6, 0), W_ - 1)
+        if f[j, i] == 9999:                                                                      # Pushed against something: the nearest free cell
+            q = [(math.hypot(v, u), j + v, i + u) for v in range(-3, 4) for u in range(-3, 4) if 0 <= j + v < H_ and 0 <= i + u < W_ and f[j + v, i + u] < 9999]
+            if not q: return x, y
+            _, j, i = min(q); return far(i * 6 + 3, j * 6 + 3)
+        best = (i * 6 + 3, j * 6 + 3)
+        for step in range(14):
+            n = min(((f[v, u], v, u) for v in (j - 1, j, j + 1) for u in (i - 1, i, i + 1) if 0 <= v < H_ and 0 <= u < W_ and not (self.grid[j, u] or self.grid[v, i])), default=None)
+            if n is None or n[0] >= f[j, i]: break
+            j, i = n[1:]
+            if step and not self.line(a.x, a.y, i * 6 + 3, j * 6 + 3, self.grid): break
+            best = (i * 6 + 3, j * 6 + 3)
+        return far(*best)
+    def keep(self, a, r):
+        r = min(r, 7)
+        for x0, y0, x1, y1 in self.props:
+            if x0 - r < a.x < x1 + r and y0 - r * .6 < a.y < y1 + r * .6:
+                q = [(a.x - x0 + r, -1, 0), (x1 + r - a.x, 1, 0), (a.y - y0 + r * .6, 0, -1), (y1 + r * .6 - a.y, 0, 1)]; d, u, v = min(q); a.x += u * min(d, 2.5); a.y += v * min(d, 2.5)
+        for u, v in ((r, 0), (-r, 0), (0, r * .6), (0, -r * .6)):
+            for _ in range(4):
+                if not self.solid_at(a.x + u, a.y + v): break
+                a.x -= .6 * (u > 0) - .6 * (u < 0); a.y -= .6 * (v > 0) - .6 * (v < 0)
+    def goal(self, h):
+        if h.arm == "pole":
+            q = [a for a in self.who if a.act not in ("die", "climb") and self.sees(h.x, h.y, a.x, a.y)]; a = min(q, key=lambda a: math.hypot(a.x - h.x, a.y - h.y), default=None)
+            if a and 28 < math.hypot(a.x - h.x, a.y - h.y) < 120: return a.x, a.y
+        q = [a for a in self.who if a.act not in ("die", "climb") and math.hypot(a.x - h.x, a.y - h.y) < 52]
+        if q and h.arm != "pole":                                                                 # Too close: back, to where there is room
+            X, Y = sum(a.x for a in q) / len(q), sum(a.y for a in q) / len(q); a = math.atan2(h.y - Y, h.x - X)
+            for k in (0, .7, -.7, 1.4, -1.4, 2.1, -2.1):
+                u, v = h.x + 46 * math.cos(a + k), h.y + 34 * math.sin(a + k)
+                if self.line(h.x, h.y, u, v, self.grid): return u, v
+        return self.target
+    def shown(self, a): z, cx, cy = self.view(); return abs(a.x - cx) < gs.W / 2 / z + 6 and abs(a.y - 12 - cy) < gs.H / 2 / z + 8 and self.sees(self.hero.x, self.hero.y, a.x, a.y)
+    def fall(self, x, y, dx):
+        for _ in range(30):
+            a = gs.rnd.uniform(0, 6.28); d = gs.rnd.uniform(18, 34); X, Y = x + d * math.cos(a), y + .7 * d * math.sin(a)
+            if self.sees(x, y, X, Y) and not self.grid[int(Y) // 6, int(X) // 6]: return X, Y
+        return x, y
+    def over(self): return self.gone_out
+    def busy(self): return True                                        # The tale says what comes next, not the waves
+    def swing(self, h):
+        def hit():
+            a = h.aim * math.pi / 4; [q.hurt(gd.GUNS["pole"][2], h.x, h.y) or self.spark(q.x, q.y - 16, q.k) for q in self.who if q.act not in ("die", "climb") and math.hypot(q.x - h.x, (q.y - h.y) / SI) < 40 and (q.x - h.x) * math.sin(a) - (q.y - h.y) / SI * math.cos(a) > 4]; self.shake = max(self.shake, 1.5)
+        self.later.append((self.t + 9, hit))
+    def view(self): w, h = gs.W / 2 / self.z, gs.H / 2 / self.z; return self.z, min(max(self.cx, w), LW - w), min(max(self.cy, h), LH - h)
+    def camera(self):
+        """It follows him; it goes closer when all foes that he can see are close, and back when they are gone."""
+        h = self.hero
+        if not self.hud_on: gx, gy, goal = h.x + (8 if h.mode != "act" else 0), h.y - 14, 2.0
+        else:
+            foes = [a for a in self.who if a.act != "die" and math.hypot(a.x - h.x, a.y - h.y) < 230 and (self.sees(h.x, h.y, a.x, a.y) or a.lit > -90)]; goal = 1.0; gx, gy = h.x + 30 * math.sin(h.aim * math.pi / 4), h.y - 12 - 22 * math.cos(h.aim * math.pi / 4)
+            if foes:
+                box = [(a.x, a.y, 34, 66) if a.k == "brute" else (a.x, a.y, 20, 46) for a in [h] + foes]; x0, x1, y0, y1 = min(b[0] - b[2] for b in box), max(b[0] + b[2] for b in box), min(b[1] - b[3] for b in box), max(b[1] + 14 for b in box); fit = min(gs.W / (x1 - x0), (gs.H - 12) / (y1 - y0))
+                self.near = min(self.near + 1, 60) if fit >= 1.42 else 0 if fit < 1.2 else self.near; gx, gy = (x0 + x1 + 2 * h.x) / 4, (y0 + y1 + 2 * h.y - 24) / 4
+                if self.near > 12: goal = 1.5 if fit >= 1.4 or self.z > 1.4 and fit >= 1.3 else 1.25
+            else: self.near = 0
+        self.z += max(-.012, min(.016, (goal - self.z) * .07)); self.z = goal if abs(goal - self.z) < .003 else self.z; self.cx += (gx - self.cx) * .045; self.cy += (gy - self.cy) * .045
+    # What happens
+    def alive(self): return [a for a in self.who if a.act != "die"]
+    def spawn(self, k, x, y): k, look = {"n": ("nurse", gs.rnd.choice(("nurse", "nurse", "nurse2", "nurse2", "nurse3", "nurse3", "nurse4"))), "d": ("doctor", gs.rnd.choice(("doctor", "doctor", "doctor2"))), "i": ("ghoul", "inmate"), "S": ("brute", "surgeon")}.get(k, (k, k)); self.who.append(gs.Foe(self, k, x, y, look))
+    def stream(self, who, x, y, every, door=None):
+        self.shine |= {n for n, q in ROOMS.items() if q[0] < x < q[2] and q[1] < y < q[3]}
+        if door: self.doors[door].lock = False; self.block()
+        self.streams.append([list(who), x, y, every, 0 if not door else 30, door])
+    def tell(self):
+        h = self.hero
+        def wait(n):
+            for _ in range(n): yield
+        def go(x, y, near=9, clear=True, most=700):
+            self.target = (x, y)
+            for _ in range(most):
+                yield
+                if math.hypot(h.x - x, h.y - y) < near and not (clear and (self.alive() or self.streams)): return
+        def clear(most=2400):
+            for _ in range(most):
+                yield
+                if not self.alive() and not self.streams: return
+        yield from wait(70); self.title = ["ASCLEPIUS HOSPITAL", "", 0]; yield from wait(150); self.title = None
+        for i in range(150): h.c = i / 10; yield                                                 # He wakes up
+        self.say("?", h.x, h.y - 60, gs.GOLD)
+        for i in range(24): h.pose = 17 * (1 - i / 23); h.x += 16 / 24; h.y += 16 / 24; h.c = 15; yield
+        h.mode = "act"; h.go = None; h.aim = 4; h.arm = "bare"; yield from wait(20); yield from go(82, 78, 12); h.arm = "pole"; self.things = [t for t in self.things if t[0] != "drip"]; self.say("IV STAND", h.x, h.y - 46, gs.GOLD); self.hud_on = True; yield from wait(30)
+        self.spawn("i", 164, 100); self.who[-1].climb(0); self.things = [t if t[2] != 164 else ["bed", ("blood",), 164, 92] for t in self.things]; yield from go(126, 124); self.spawn("n", 206, 160); yield from clear()
+        yield from go(204, 164); yield from go(204, 216); self.stream(("n", "i"), 60, 240, 40); self.stream(("n",), 420, 262, 30); yield from clear()
+        yield from go(374, 210); yield from go(374, 150); yield from go(372, 74, 12); yield from wait(20)              # His things
+        h.who = "survivor"; h.arm = "rifle"; self.things = [["locker", (2,), 372, 56] if t[:3] == ["locker", (1,), 372] else t for t in self.things]; self.say("MY GEAR", h.x, h.y - 48, gs.GOLD); gs.Fx([gs.soft(("ring", o), 46, 30, (255, 226, 120), ((1, o), (.7, o // 2))) for o in (90, 60, 30)], 5, h.x, h.y, add=1, front=False); yield from wait(50)
+        self.alarm = True; self.title = ["ALARM", "", 0]; yield from wait(40); yield from go(374, 160); self.title = None; yield from go(374, 226, 14, False)
+        self.stream(("n", "n", "d", "n", "n", "d"), 272, 164, 34, "lift"); yield from clear()                          # The lift
+        yield from go(470, 250, 14); self.stream(("i", "n", "i", "n", "i", "n", "i", "n"), 486, 70, 26); yield from clear()   # Down the stairs
+        self.target = (300, 236); self.stream(("n", "d", "n", "n", "d", "n"), 128, 330, 26, "lounge"); self.stream(("i",) * 5, 348, 340, 44, "morgue"); yield from clear()
+        self.doors["pharmacy"].lock = False; self.block(); yield from go(606, 214); yield from go(606, 150, 10, False); self.stream(("rat",) * 9, 660, 160, 9); yield from clear(); yield from go(606, 128, 12); yield from wait(60)
+        yield from go(606, 160); yield from go(520, 240, 14); self.title = ["THE SURGEON", "", 0]; self.shake = 5; self.stream(("S",), 578, 340, 1, "theatre"); self.stream(("n", "d"), 540, 340, 60, "theatre"); yield from wait(150); self.title = None; yield from clear()
+        self.alarm = False; yield from go(660, 240); yield from go(760, 246, 12, False); self.stream(("lethe", "lyssa", "lethe"), 980, 220, 40); self.stream(("hound", "hound"), 990, 400, 30); self.stream(("n", "n", "i", "d"), 740, 410, 40); yield from clear()
+        d = self.doors["exit"]; d.lock = False; self.block(); yield from go(878, 110, 12); self.title = ["LEVEL 1 CLEAR", "", 0]; yield from wait(40); yield from go(878, 40, 8); yield from wait(70); self.gone_out = True
+        while True: yield
+    def story(self):
+        h = self.hero; next(self.tale); [f() for t, f in self.later if t == self.t]; self.later = [q for q in self.later if q[0] > self.t]
+        if self.title: self.title[2] += 1; self.title[1] = self.title[0][:self.title[2] // 4]
+        for s in self.streams[:]:
+            who, x, y, every, wait, door = s; s[4] -= 1
+            if door: self.doors[door].hold = 60
+            if s[4] <= 0 and who: self.spawn(who.pop(0), x + gs.rnd.uniform(-8, 8), y + gs.rnd.uniform(-4, 4)); s[4] = every
+            if not who: self.streams.remove(s)
+        for d in self.doors.values(): d.step()
+        for n in self.dark:
+            x0, y0, x1, y1, _ = ROOMS[n]; inside = x0 - 2 < h.x < x1 + 2 and y0 - 2 < h.y < y1 + (8 if n != "corridor" else 2); self.dark[n] = max(0, self.dark[n] - .06) if inside or n in self.shine or n == "lift" and self.doors["lift"].f > 0 or n == "corridor" and self.doors["ward"].f > .5 else self.dark[n]
+        self.flicker = 16 if self.t % 230 > 9 or self.alarm else (11, 15, 9)[self.t // 3 % 3]
+        for i, t in enumerate(self.things):
+            if t[0] == "monitor" and t[1] != (4,): t[1] = (self.t // 9 % 4,)
+    def front(self):
+        q = [(y, lambda n=n, a=a, x=x, y=y: put(n, a, x, y)) for n, a, x, y in self.things if n != "screen"] + [(150.5, lambda: put("screen", (), 900, 141, 19))] + [(d.y0 + 11.9, d.show) for d in self.doors.values()] + ([(77, lambda: put("drip", (), 82, 77))] if self.hero.arm == "pole" and not self.hud_on or self.hero.mode != "act" or self.hero.arm == "bare" else [])
+        for i, (x0, x1, y0) in enumerate(ACROSS):
+            for a in range(x0, x1, 400): b = min(x1, a + 400); q.append((y0 + 12, lambda i=i, a=a, b=b, y0=y0: gs.draw(gs.A.get(("across", i, a), lambda: rgba(np.vstack([wall_top(2 * (b - a), 24), wall_face(2 * (b - a), i, [(2 * (sx - a), t, m) for sx, sy, t, m in SIGNS if sy == y0 + 12 and a <= sx < b and t])])), 0, WALL + 12, None, True), a, y0 + 12)))
+        for i, (x0, y0, y1, end) in enumerate(DOWN): q.append((y1 + (.1 if end else -12), lambda i=i, x0=x0, y0=y0, y1=y1, end=end: gs.draw(gs.A.get(("down", i), lambda: down(y0, y1, end), 0, 0, None, True), x0, y0 - WALL)))
+        return q
+    def show(self):
+        for i, (x, y) in enumerate(TILES): gs.draw(gs.A.get(("floor", i), lambda: GROUND.crop((2 * x, 2 * y, min(LW, x + 208) * 2, min(LH, y + 224) * 2)).convert("RGBA"), 0, 0, None, True), x, y)
+        if self.hero.mode != "act": gs.draw(gs.soft("screenlight", 70, 40, (90, 230, 120), ((1, 12), (.7, 22), (.4, 34))), 84, 74, 1) if self.t // 9 % 4 < 2 else None
+        super().show()
+    def above(self):
+        for n, f in self.dark.items():
+            if f > .05: x0, y0, x1, y1, _ = ROOMS[n]; o = 238 if f > .8 else 170 if f > .4 else 80; gs.draw(gs.A.get(("dark", n, o), lambda: Image.new("RGBA", (2 * (x1 - x0), 2 * (y1 - y0)), (6, 6, 10, o)), 0, 0, None, True), x0, y0 - WALL)
+        if self.alarm:
+            for i, x in enumerate((90, 316, 530, 660)): o = (10, 26, 44, 26)[(self.t // 8 + i) % 4]; gs.draw(gs.soft(("alarm", o), 130, 74, (255, 40, 30), ((1, o // 3), (.7, o * 2 // 3), (.4, o))), x, 226, 1)
+        if self.title: t = self.title[1]; t and big(t, 160, 60)
+    def hud(self): self.hud_on and super().hud()
+def down(y0, y1, end):
+    a = np.zeros((2 * (y1 - y0) + (2 * WALL if end else 0), 24, 3), np.uint8); a[:] = TOP[1]; a[:, :2] = TOP[2]; a[:, -2:] = TOP[0]
+    if end: a[2 * (y1 - y0):] = wall_face(24)
+    return rgba(a)
+def big(text, x, y):
+    def make():
+        q = Image.new("RGBA", (4 * len(text) + 1, 7))
+        for i, c in enumerate(text):
+            if c != " ": q.alpha_composite(gs.small(c, *gs.PALE), (4 * i, 0))
+        return q.resize((q.width * 2, q.height * 2), Image.NEAREST)
+    gs.draw(gs.A.get(("big", text), make, 4 * len(text), 7), x, y, 0, 1)
+
+GROUND = floor(); TILES = [(x, y) for y in range(0, LH, 224) for x in range(0, LW, 208)]
+gd.GUNS["bare"] = (30, 0, 0, 0); gd.ART["bare"] = gd.ART["pole"]
+gs.LEVEL, gs.GROUND = Hospital, False
+
+if __name__ == "__main__":
+    out = sys.argv[1]; os.makedirs(out, exist_ok=True); GROUND.save(f"{out}/map.png")

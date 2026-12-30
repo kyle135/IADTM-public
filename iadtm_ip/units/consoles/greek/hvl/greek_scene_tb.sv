@@ -6,13 +6,14 @@
 //  File:        greek_scene_tb.sv
 //  Module:      greek_scene_tb
 //  Description:
-//      Greek runs sw/greek_scene.c with the recorded scene in a DDR model (build/scene/scene.bin). It
-//      begins at four places of the scene, at 320 x 240 and at 640 x 480, and every pixel of two pictures
-//      each is held against sw/art/greek_scene_image.py's own calculation: while the view zooms, the
-//      Hydra, the busiest line at 640 x 480, and the end, where it starts again. Also: no dot too late, no
-//      bus cycle to nowhere, nothing that the AXI port doesn't allow.
+//      Greek runs sw/greek_scene.c with a recorded scene in a DDR model (build/scene/scene.bin). It begins
+//      at four places of the street, at 320 x 240 and at 640 x 480, and at four of level 1, the hospital.
+//      Every pixel of two pictures each is held against sw/art/greek_scene_image.py's own calculation.
+//      The street: while the view zooms, the Hydra, the busiest line at 640 x 480, and the end, where it
+//      starts again. The hospital: he wakes up, while the view zooms, the busiest line, the end. Also: no
+//      dot too late, no bus cycle to nowhere, nothing that the AXI port doesn't allow.
 //
-//      +FIRST=<picture> does one place only, of +SCENE=<scene or scene640>; +PICTURE=<name> writes <name><n>.ppm.
+//      +FIRST=<picture> does one place only, of +SCENE=<scene, scene640 or level1>; +PICTURE=<name> writes <name><n>.ppm.
 //
 //  Date:        2026-12-30
 //---------------------------------------------------------------------------------------
@@ -20,7 +21,7 @@
 `default_nettype none
 module greek_scene_tb;
     localparam int PLACES = 4, PICTURES = 2;
-    int           places [PLACES] = '{1916, 2677, 3303, 4325};
+    int           places [PLACES] = '{1916, 2677, 3303, 4325}, level1 [PLACES] = '{200, 2273, 2615, 4712};
 
     logic         clk = 1'b0, rst_n = 1'b0;
     wire          pix_ce, hs_n, vs_n, de, underflow, fault, retire;
@@ -132,7 +133,7 @@ module greek_scene_tb;
         if (!$value$plusargs("PICTURE=%s", name)) name = "";
         if (!$value$plusargs("SCENE=%s", scene)) scene = "scene";
         if ($value$plusargs("FIRST=%d", one)) run(scene, one);
-        else foreach (places[i]) begin run("scene", places[i]); run("scene640", places[i]); end
+        else foreach (places[i]) begin run("scene", places[i]); run("scene640", places[i]); run("level1", level1[i]); end
         if (failed == 0) $display("PASS: %0d checks", checks);
         else             $display("SIMULATION FAIL: %0d of %0d checks, PC %08x", failed, checks, pc);
         $finish;

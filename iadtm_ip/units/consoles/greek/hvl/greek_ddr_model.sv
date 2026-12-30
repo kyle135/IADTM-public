@@ -6,7 +6,7 @@
 //  File:        greek_ddr_model.sv
 //  Module:      greek_ddr_model
 //  Description:
-//      A DDR behind an AXI3 port, for simulation: 16 MB at BASE. Up to eight reads are on their way,
+//      A DDR behind an AXI3 port, for simulation: 32 MB at BASE. Up to eight reads are on their way,
 //      as with the Zynq's S_AXI_HP0. A read's first beat comes LATENCY clocks after its address and up
 //      to JITTER more, one in 64 reads REFRESH more. Reads with one ID keep their order; of two IDs
 //      the one goes first whose time has come. Ready signals drop at random. o_errors counts what
@@ -48,7 +48,7 @@ module greek_ddr_model #(
     output int           o_reads,
     output int           o_writes
 );
-    localparam int BYTES = 1 << 24;
+    localparam int BYTES = 1 << 25;
     typedef struct { int adr; int len; longint due; } read_t;
     logic [7:0]  mem [0:BYTES-1];
     read_t       q0 [$], q1 [$];

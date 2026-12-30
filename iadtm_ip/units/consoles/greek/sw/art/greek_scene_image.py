@@ -22,15 +22,16 @@ the engine should show, worked out here from its specification (sections 6 and 7
 import os, struct, sys
 import numpy as np
 import greek_scene as gs
+if os.environ.get("LEVEL"): __import__(os.environ["LEVEL"])       # Another level: it tells greek_scene what to play
 
 BASE, W, H = 0x04000000, 640, 240 * gs.K
 LINE = 6400 // gs.K                             # Clocks that the engine has for a line
 LIMIT = LINE - 200                              # What a line may take here, by the rough count below
-LESS = ["puff", "blast", "beacon", "lamp", "find", "under", "shade", "splat", "scorch"]      # What goes first if it is more
+LESS = ["puff", "alarm", "blast", "beacon", "lamp", "find", "under", "shade", "splat", "scorch"]      # What goes first if it is more
 
 def main():
     out = sys.argv[1]; os.makedirs(out, exist_ok=True)
-    pics, ground = gs.run(), gs.ground().convert("RGBA"); ims = gs.A.ims + [ground]; bg = len(ims) - 1
+    pics = gs.run(); ims = gs.A.ims + ([gs.ground().convert("RGBA")] if gs.GROUND else []); bg = len(ims) - 1
     colors = {(0, 0, 0, 0): 0}; index = []
     for im in ims:
         a = np.asarray(im).astype(int); alpha = (a[..., 3] * 16 + 127) // 255; key = np.where(alpha > 0, a[..., 0] << 24 | a[..., 1] << 16 | a[..., 2] << 8 | alpha, 0)

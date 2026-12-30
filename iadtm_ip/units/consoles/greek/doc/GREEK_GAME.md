@@ -28,6 +28,9 @@ trademark search.
 | Employee | 250 | 6 | White hazmat suit; shoots syringes, two at a time |
 | Burner | 300 | 12 | Flame thrower; explodes |
 | Brute | 2,000 | 52 | Smashes the ground |
+| Nurse | 150 | 5 | Turned like the ghouls, and faster; claws. Three women and a man |
+| Doctor | 200 | 7 | The same, in a white coat; a woman and a man |
+| The Surgeon | 2,000 | 52 | The brute of level 1, with a round saw for a hand |
 | Rat | 25 | 1 | Comes in packs, out of a manhole |
 | Hydra | 3,000 | 66 | Stays in its manhole; three heads that strike and spit, one less after each third |
 | Government car, truck | 1,000, 1,500 | 34, 48 | |
@@ -48,6 +51,7 @@ one in hand; when it is empty, the rifle is back.
 | Weapon | Shots | A shot each | Harm | Reach | From |
 | --- | ---: | ---: | ---: | ---: | --- |
 | Rifle | No end | 8 pictures | 1 | 190 dots | At the start |
+| IV stand | No end | 30 | 2.5, to all in front | 26 | Level 1, beside his bed |
 | Scatter | 20 | 22 | 5 x 1 | 130 | Scrapper, 3 in 4 |
 | Repeater | 110 | 4 | 1 | 190 | Employee, 1 in 3; government car |
 | Flamer | 90 | 4 | 0.8, to all it goes through | 84 | Burner |
@@ -61,7 +65,25 @@ The upgrades are the makers' own drugs, and what each does is what its name says
 | Lethe (forgetting) | 6 seconds | Foes forget what they were at: slow, and no new attacks | A Lethe crate |
 | Armour | One hit | Takes it, and the chain goes on | Ambulance, laboratory |
 
+## Level 1: Asclepius Hospital
+
+The survivor wakes up in a hospital that has turned. It is one floor of ten rooms, larger than the screen, with walls that hide what
+is behind them and doors that open. `sw/art/greek_hospital.py` has the map and the story. So far it is a **recording** of 79
+seconds, like the street: nobody can play it yet.
+
+1. **The ward.** He wakes in his gown and takes the IV stand as a weapon. A patient and a nurse come at him.
+2. **The staff's lockers.** His coat and his rifle are there. Then the alarm goes off.
+3. **The corridor.** Nurses and doctors stream out of the lift, more of them down the stairs, then out of the lounge and the morgue.
+4. **The pharmacy.** A Lethe and a Lyssa crate, and rats.
+5. **The operating theatre.** The Surgeon comes out, with staff behind him; he drops the rocket launcher.
+6. **Reception.** Employees, hounds and the last of the staff stand between him and the exit. An ambulance waits outside.
+
+A room is dark until he comes in or something comes out of it.
+
 ## Waves, sewers and the view
+
+Waves and sewers are those of the street.
+
 
 - **Waves.** Seven, and then the laboratory. The next begins when all of the one before are gone.
 - **Sewers.** Two manholes: one for ghouls and rats, one for the Hydra. A cover rattles in green steam, flies off, and what is
@@ -76,5 +98,5 @@ and the truck drive in and employees get out. All can be shot to wrecks.
 
 ## Open
 
-Lives and health, extra lives, a bonus for a wave, high scores, whether vehicles can be driven, whether a drug has
+Playing it with a controller, what comes after level 1, lives and health, extra lives, a bonus for a wave, high scores, whether vehicles can be driven, whether a drug has
 a price, sound, the name.
