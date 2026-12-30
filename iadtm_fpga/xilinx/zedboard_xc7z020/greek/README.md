@@ -6,7 +6,7 @@ and no controllers yet.
 
 | Field | Value |
 | --- | --- |
-| Status | **Hardware Verified** for the demo without DDR (2026-12-30): its picture seen on a VGA monitor, LD1 and LD2 off. The fight from DDR: loaded over JTAG and its picture seen by the author (2026-12-30), LD1 and LD2 off. With the zoom: loaded without errors, not yet confirmed on the monitor |
+| Status | **Hardware Verified** for the demo without DDR (2026-12-30): its picture seen on a VGA monitor, LD1 and LD2 off. The fight from DDR: loaded over JTAG and its picture seen by the author (2026-12-30), LD1 and LD2 off. With the zoom at 640 x 480: running, LD1 and LD2 stay off (reported by the author, 2026-12-30) |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`) |
 | Top level | [`hdl/greek_zedboard_top.sv`](hdl/greek_zedboard_top.sv) |
@@ -20,6 +20,7 @@ and no controllers yet.
 ```sh
 XILINX_IMPL_EXPLORE=1 make bit   # synthesis, place and route, bitstream (about ten minutes)
 make program                     # set up the DDR, write the scene into it, load the bitstream: xsdb over J17 ("PROG")
+make program SCENE=../../../../iadtm_ip/units/consoles/greek/build/scene640/scene.bin   # the same fight at 640 x 480 (make scene640 there)
 make sim                         # Verilator: the board's top for two pictures of the demo
 make bit PROGRAM=demo            # the first demo instead, all on chip
 ```

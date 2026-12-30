@@ -10,19 +10,23 @@ writes scene.bin, which goes to H'4000000 as 32-bit little-endian words:
     3  address of the images: 4 words each, the sprite engine's TEX_ADR, TEX_SIZE, 0 and TEX_ROW
     4  address of the index: the address of each picture
     5  address of the palette       6  its colours, as PAL_DAT takes them
+    7  lines: 240, each shown twice, or 480       8  the steps A and D of what doesn't zoom: 9 has D
 
 A picture is a word {light, a TINT for each channel, in 31:16, sprites in 15:0}, the zoom's two steps, A and D (half
 a texel for a dot and one for a line at size 1), and five words a sprite, the front one first:
 {17 1 for what doesn't zoom, 16 1 for added light, 15:0 image} and the engine's XY, BOX, U0 and V0.
 
-For each <first>:<pictures> it also writes want_<first>.rgb, 640 x 240 dots of 3 bytes a picture: what
+For each <first>:<pictures> it also writes want_<first>.rgb, 640 dots x those lines of 3 bytes a picture: what
 the engine should show, worked out here from its specification (sections 6 and 7) for greek_scene_tb.
 """
 import os, struct, sys
 import numpy as np
 import greek_scene as gs
 
-BASE, W, H = 0x04000000, 640, 240
+BASE, W, H = 0x04000000, 640, 240 * gs.K
+LINE = 6400 // gs.K                             # Clocks that the engine has for a line
+LIMIT = LINE - 200                              # What a line may take here, by the rough count below
+LESS = ["puff", "blast", "beacon", "lamp", "find", "under", "shade", "splat", "scorch"]      # What goes first if it is more
 
 def main():
     out = sys.argv[1]; os.makedirs(out, exist_ok=True)
@@ -35,12 +39,17 @@ def main():
             if k: colors.setdefault((k >> 24, k >> 16 & 255, k >> 8 & 255, k & 255), len(colors))
         index.append(np.array([colors[(k >> 24, k >> 16 & 255, k >> 8 & 255, k & 255)] if k else 0 for k in u.tolist()])[inv].reshape(key.shape))
     assert len(colors) <= 256, "more colours than a palette of 8 bits has"
-    pal = np.array(list(colors)); size = lambda i: ims[i].size; shown = []; worst = (0, 0, 0)
+    pal = np.array(list(colors)); size = lambda i: ims[i].size; shown = []; worst = (0, 0, 0); over = bad = 0; gone = {}; kind = {i: k[0] if isinstance(k, tuple) else k for k, i in gs.A.ids.items()}
     for n, pic in enumerate(pics):
         placed, steps = gs.place(pic, size); placed = [(bg if q[0] < 0 else q[0], *q[1:]) for q in reversed(placed)]; shown.append((pic[2] * 8, placed, steps))
+        def cost(q): return 12 + max(q[3], 4 * ((q[3] * steps[q[8]][0] >> 21) + 2))
         clocks = np.zeros(H, int)                                                             # About: a clock a dot, or the time to read its texels, and 12 a sprite
-        for i, x, y, w, h, _, _, _, fixed in placed: clocks[y:y + h] += 12 + max(w, 4 * ((w * steps[fixed][0] >> 21) + 2))
-        worst = max(worst, (int(clocks.max()), n, int(clocks.argmax())))
+        for q in placed: clocks[q[2]:q[2] + q[4]] += cost(q)
+        while clocks.max() > LIMIT:                                                           # Too much: what is missed least goes, on the busiest line
+            at = int(clocks.argmax()); left = [(LESS.index(kind[q[0]]), -q[3], k) for k, q in enumerate(placed) if kind.get(q[0]) in LESS and q[2] <= at < q[2] + q[4]]
+            if not left: break
+            q = placed.pop(min(left)[2]); clocks[q[2]:q[2] + q[4]] -= cost(q); gone[kind[q[0]]] = gone.get(kind[q[0]], 0) + 1
+        worst = max(worst, (int(clocks.max()), n, int(clocks.argmax()))); over += int((clocks > LINE).sum()); bad += clocks.max() > LINE
     most = max(len(s) for _, s, _ in shown); assert most <= 200, "more sprites than sw/greek_scene.c takes"
 
     data = bytearray(64)
@@ -52,8 +61,8 @@ def main():
         table += [put(t.tobytes()), (h - 1) << 16 | w - 1, 0, row]
     at = [put(words([light << 16 | len(s), *steps[0]] + [v for i, x, y, w, h, u0, v0, add, fixed in s for v in (fixed << 17 | add << 16 | i, y << 16 | x, (h - 1) << 16 | w - 1, u0, v0)])) for light, s, steps in shown]
     head = [0x47524B31, len(pics), 0, put(words(table)), put(words(at)), put(words([int(a) << 24 | int(r) << 16 | int(g) << 8 | int(b) for r, g, b, a in pal])), len(pal)]
-    data[:28] = words(head); open(f"{out}/scene.bin", "wb").write(data)
-    print(f"scene.bin: {len(data)} bytes, {len(pics)} pictures, {len(ims)} images, {len(pal)} colours, at most {most} sprites, busiest line about {worst[0]} clocks (picture {worst[1]}, line {worst[2]})")
+    head += [H, *shown[0][2][1]]; data[:40] = words(head); open(f"{out}/scene.bin", "wb").write(data)
+    print(f"scene.bin: {len(data)} bytes, {len(pics)} pictures, {len(ims)} images, {len(pal)} colours, at most {most} sprites, busiest line about {worst[0]} clocks of {LINE} (picture {worst[1]}, line {worst[2]}); {over} lines in {bad} pictures have too many; left out: {gone}")
 
     def want(light, s, steps):
         c = np.zeros((H, W, 3), np.int64); k = np.zeros((H, W, 1), np.int64)            # Colour, and how much is covered

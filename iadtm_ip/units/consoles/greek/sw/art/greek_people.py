@@ -33,6 +33,7 @@ RAMPS = {k: [tuple(int(c[i:i+2], 16) for i in (0, 2, 4)) for c in v.split()] for
     "fire":  "a02a12 ee6a1e fcb73a fff0a0",  "steel": "2c333a 535e66 838e94 b1bab9",
     "white": "666c76 a0a8ae d3d8d8 f5f7f2",  "visor": "34200a 8a4a12 e08c22 ffd67a",
     "fur":   "2b1c16 4b3225 72503a 957257"}.items()}
+K = int(os.environ.get("HI", "1"))              # Dots for each unit of length: 2 for a screen of 640 x 480
 VIEW = np.array([-.42, -.55, .72]); VIEW /= np.linalg.norm(VIEW)
 
 
@@ -40,7 +41,7 @@ class Figure:
     def __init__(self, w, h, foot, turn, lean=0.0, twist=0.0, tilt=0.0, slide=0.0):
         """Ground point at (w / 2, foot); turned by eighths; the body leans ahead by so much a dot of
         height. twist turns the shoulders one way and the hips the other; tilt lays it on its back."""
-        self.w, self.h, self.foot, self.lean, self.twist, self.tilt, self.slide = w, h, foot, lean, twist, tilt, slide
+        w, h, foot = w * K, h * K, foot * K; self.w, self.h, self.foot, self.lean, self.twist, self.tilt, self.slide = w, h, foot, lean, twist, tilt, slide
         a = turn * math.pi / 4; self.c, self.s = math.cos(a), math.sin(a)
         self.z = np.full((h, w), -1e9); self.part = np.zeros((h, w), int); self.n = 0
         self.rgb = np.zeros((h, w, 3), np.uint8); self.base = {}
@@ -53,11 +54,11 @@ class Figure:
             x, y = x * math.cos(a) + y * math.sin(a), y * math.cos(a) - x * math.sin(a)
             a = self.tilt; y, z = (y * math.cos(a) - z * math.sin(a) + 20 * math.sin(a) - self.slide, z * math.cos(a) + y * math.sin(a) * .6 + 5.5 * math.sin(a))
         gx, gy = x * self.c + y * self.s, -x * self.s + y * self.c
-        return self.w / 2 + gx, self.foot - gy * SI - z * CO, z * SI - gy * CO
+        return self.w / 2 + gx * K, self.foot - (gy * SI + z * CO) * K, (z * SI - gy * CO) * K
 
     def rod(self, p, q, r, mat, r1=None, lift=0.0, loose=False):
-        r1 = r if r1 is None else r1; self.n += 1
-        n = max(1, int(math.dist(p, q) * 1.6)); ramp = np.array(RAMPS[mat], np.uint8); self.base[self.n] = ramp[0]
+        r1 = r if r1 is None else r1; self.n += 1; r, r1 = r * K, r1 * K
+        n = max(1, int(math.dist(p, q) * 1.6 * K)); ramp = np.array(RAMPS[mat], np.uint8); self.base[self.n] = ramp[0]
         for i in range(n + 1):
             t = i / n; X, Y, Z = self._at([a + (b - a) * t for a, b in zip(p, q)], loose); R = r + (r1 - r) * t
             x0, x1, y0, y1 = max(0, int(X - R - 1)), min(self.w, int(X + R + 2)), max(0, int(Y - R - 1)), min(self.h, int(Y + R + 2))
@@ -82,7 +83,7 @@ class Figure:
         on = self.part > 0; out = self.rgb.copy()
         for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
             z2 = np.roll(self.z, (dy, dx), (0, 1)); p2 = np.roll(self.part, (dy, dx), (0, 1))
-            m = on & (p2 != self.part) & (p2 > 0) & (z2 > self.z + 2.6)
+            m = on & (p2 != self.part) & (p2 > 0) & (z2 > self.z + 2.6 * K)
             for j, i in zip(*np.nonzero(m)): out[j, i] = self.base[self.part[j, i]]
         e = np.zeros_like(on); e[:, 1:] |= on[:, :-1]; e[1:] |= on[:-1]; e[:, :-1] |= on[:, 1:]; e[:-1] |= on[1:]; e &= ~on
         out[e] = (18, 14, 18); on = on | e

@@ -7,12 +7,12 @@
 //  Module:      greek_scene_tb
 //  Description:
 //      Greek runs sw/greek_scene.c with the recorded scene in a DDR model (build/scene/scene.bin). It
-//      begins at four places of the scene, one after the other, and every pixel of two pictures
+//      begins at four places of the scene, at 320 x 240 and at 640 x 480, and every pixel of two pictures
 //      each is held against sw/art/greek_scene_image.py's own calculation: while the view zooms, the
-//      most sprites, the busiest line, and the end, where it starts again. Also: no dot too late, no
+//      Hydra, the busiest line at 640 x 480, and the end, where it starts again. Also: no dot too late, no
 //      bus cycle to nowhere, nothing that the AXI port doesn't allow.
 //
-//      +FIRST=<picture> does one of the places only; +PICTURE=<name> writes <name><n>.ppm.
+//      +FIRST=<picture> does one place only, of +SCENE=<scene or scene640>; +PICTURE=<name> writes <name><n>.ppm.
 //
 //  Date:        2026-12-30
 //---------------------------------------------------------------------------------------
@@ -20,7 +20,7 @@
 `default_nettype none
 module greek_scene_tb;
     localparam int PLACES = 4, PICTURES = 2;
-    int           places [PLACES] = '{1916, 3682, 3665, 4325};
+    int           places [PLACES] = '{1916, 2677, 3303, 4325};
 
     logic         clk = 1'b0, rst_n = 1'b0;
     wire          pix_ce, hs_n, vs_n, de, underflow, fault, retire;
@@ -61,7 +61,8 @@ module greek_scene_tb;
     //-----------------------------------------------------------------------------------
     // The display. Picture 0 is the one before the program's first
     //-----------------------------------------------------------------------------------
-    logic [7:0] want [0:PICTURES*640*240*3-1];
+    logic [7:0] want [0:PICTURES*640*480*3-1];
+    int         lines;                                          // 240, each shown twice, or 480
     int         picture, x, y, at, ppm, first;
     bit         de_before;
     string      name = "";
@@ -72,7 +73,7 @@ module greek_scene_tb;
     else if (pix_ce && picture <= PICTURES) begin : DISPLAY
         if (de) begin
             if (picture > 0) begin
-                at = 3 * ((picture - 1) * 640 * 240 + (y / 2) * 640 + x);
+                at = 3 * ((picture - 1) * 640 * lines + (y * lines / 480) * 640 + x);
                 check({8'd0, rgb}, {8'd0, want[at], want[at + 1], want[at + 2]},
                       $sformatf("picture %0d, dot (%0d, %0d)", first + picture - 1, x, y));
                 if (name != "") $fwrite(ppm, "%0d %0d %0d\n", rgb[23:16], rgb[15:8], rgb[7:0]);
@@ -97,19 +98,20 @@ module greek_scene_tb;
         de_before = de;
     end : DISPLAY
 
-    task automatic run(input int n);
+    task automatic run(input string scene, input int n);
         int f, got;
         first = n;
         rst_n <= 1'b0;
         repeat (100) @(posedge clk);                            // The DDR's last answers come in
-        f = $fopen("build/scene/scene.bin", "rb");
-        if (f == 0) begin $display("SIMULATION FAIL: no build/scene/scene.bin (make scene)"); $finish; end
+        f = $fopen({"build/", scene, "/scene.bin"}, "rb");
+        if (f == 0) begin $display("SIMULATION FAIL: no build/%s/scene.bin (make %s)", scene, scene); $finish; end
         got = $fread(u_ddr.mem, f); $fclose(f);
+        lines = {16'd0, u_ddr.mem[29], u_ddr.mem[28]};
         for (int i = 0; i < 4; i++) u_ddr.mem[8 + i] = 8'(n >> 8 * i);
-        f = $fopen($sformatf("build/scene/want_%0d.rgb", n), "rb");
-        if (f == 0) begin $display("SIMULATION FAIL: no build/scene/want_%0d.rgb", n); $finish; end
+        f = $fopen($sformatf("build/%s/want_%0d.rgb", scene, n), "rb");
+        if (f == 0) begin $display("SIMULATION FAIL: no build/%s/want_%0d.rgb", scene, n); $finish; end
         got = $fread(want, f); $fclose(f);
-        check(got, PICTURES * 640 * 240 * 3, "bytes to compare with");
+        check(got, PICTURES * 640 * lines * 3, "bytes to compare with");
         rst_n <= 1'b1;
         @(posedge clk);
         fork
@@ -121,14 +123,16 @@ module greek_scene_tb;
         check(32'(underflow), 0, "no dot too late");
         check(32'(fault), 0, "no bus cycle to nowhere");
         check(m_errors, 0, "what the AXI port doesn't allow");
-        $display("from picture %0d: %0d checks so far, %0d failed; %0d DDR reads", n, checks, failed, m_reads);
+        $display("%s from picture %0d: %0d checks so far, %0d failed; %0d DDR reads", scene, n, checks, failed, m_reads);
     endtask
 
     initial begin : TEST
         int one;
+        string scene;
         if (!$value$plusargs("PICTURE=%s", name)) name = "";
-        if ($value$plusargs("FIRST=%d", one)) run(one);
-        else foreach (places[i]) run(places[i]);
+        if (!$value$plusargs("SCENE=%s", scene)) scene = "scene";
+        if ($value$plusargs("FIRST=%d", one)) run(scene, one);
+        else foreach (places[i]) begin run("scene", places[i]); run("scene640", places[i]); end
         if (failed == 0) $display("PASS: %0d checks", checks);
         else             $display("SIMULATION FAIL: %0d of %0d checks, PC %08x", failed, checks, pc);
         $finish;

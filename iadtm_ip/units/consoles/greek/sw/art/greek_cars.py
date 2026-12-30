@@ -89,7 +89,7 @@ def lab(on, maker="crate"):
     c.box(1, w - 1, 2, 88, 7, 40, "white"); c.box(0, w, 2, 88, 7, 10, ink); c.box(0, w, 2, 88, 37, 39, ink); cab(c, 90, 113, 31, ink); c.box(4, w - 4, 88, 90, 10, 16, "night")
     for y in (6, 20):                                                                             # Windows: someone's work in green light
         c.box(0, w, y, y + 11, 21, 34, "steel"); c.box(0, w, y + 1, y + 10, 22, 33, "glow"); c.box(0, w, y + 3 + 3 * on, y + 5 + 3 * on, 22, 28, "olive"); c.box(0, w, y + 7 - 2 * on, y + 8 - 2 * on, 22, 26, "olive")
-    c.mark(43, 34, mark.split(), {"#": ink, "+": "sand" if ink2 == "bone" else ink2}); c.word(66, 33, name, ink); c.word(66, 21, "LAB", "night")
+    c.mark(43, 34, mark.split(), {"#": ink, "+": "sand" if ink2 == "bone" else ink2}); c.word(66, 31, name, ink); c.word(66, 20, "LAB", "night")
     for y in (12, 24, 36): c.box(6, 14, y, y + 8, 40, 46, "steel"); c.box(7, 13, y + 1, y + 7, 46, 47, "glow")   # Vats
     c.box(19, 27, 12, 24, 40, 43, "steel"); c.box(21, 25, 14, 22, 43, 44, "night"); c.box(20, 27, 32, 44, 40, 42, "night")
     for x in range(-7, 8):

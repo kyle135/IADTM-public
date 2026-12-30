@@ -2,14 +2,14 @@
 /* Greek plays a recorded scene from DDR, over and over. sw/art/greek_scene_image.py makes it, and
    describes its words: textures, a palette, and for each picture what is drawn where, front first.
    For each picture this program looks up every image and writes a new sprite list into work RAM; the
-   engine reads the list there and the textures in DDR. The picture has 240 lines, each shown twice.
-   A texel is two dots wide and one line high, or larger: a picture has its own zoom. */
+   engine reads the list there and the textures in DDR. The recording says whether the picture has 240
+   lines, each shown twice, or 480. Each picture has its own zoom. */
 #include "greek.h"
 
 #define SCENE           ((const u32 *)0x04000000u)
 #define SCENE_MAGIC     0x47524B31u         /* "GRK1" */
 #define MOST            200                 /* Sprites in a list */
-enum { MAGIC, PICTURES, FIRST, IMAGES, INDEX, PALETTE, COLORS };
+enum { MAGIC, PICTURES, FIRST, IMAGES, INDEX, PALETTE, COLORS, LINES, STEP_A, STEP_D };
 
 static sprite_t      list[2][MOST + 1];
 static volatile u32  loaded;                /* Lists that the engine has loaded */
@@ -26,7 +26,7 @@ static void make_list(sprite_t *s, u32 n)
     const u32 *p = (const u32 *)((const u32 *)SCENE[INDEX])[n];
     const u32 *images = (const u32 *)SCENE[IMAGES];
     u32 count = *p & 0xFFFF, color = COLOR(16, (*p >> 16) * 0x010101);
-    u32 a = p[1], d = p[2];                 /* The zoom: steps for a dot and for a line */
+    u32 a = p[1], d = p[2], still_a = SCENE[STEP_A], still_d = SCENE[STEP_D];                 /* The zoom: steps for a dot and for a line */
     if (count > MOST) count = MOST;
     for (p += 3; count; count--, s++, p += 5) {
         const u32 *image = images + 4 * (p[0] & 0xFFFF);
@@ -37,8 +37,8 @@ static void make_list(sprite_t *s, u32 n)
         s->box      = p[2];
         s->tex_row  = image[3];
         s->color    = color;
-        s->a        = p[0] & 0x20000 ? 0x8000 : a;      /* The score does not zoom */
-        s->d        = p[0] & 0x20000 ? 0x10000 : d;
+        s->a        = p[0] & 0x20000 ? still_a : a;     /* The score does not zoom */
+        s->d        = p[0] & 0x20000 ? still_d : d;
         s->u0       = p[3];
         s->v0       = p[4];
     }
@@ -53,14 +53,14 @@ int main(void)
     color = (const u32 *)SCENE[PALETTE];
     SE_PAL_ADR = 0;
     for (i = 0; i < SCENE[COLORS]; i++) SE_PAL_DAT = color[i];
-    SE_SCREEN     = SIZE(640, 240);
+    SE_SCREEN     = SIZE(640, SCENE[LINES]);
     SE_BACKDROP   = 0;
     n = SCENE[FIRST];
     make_list(list[0], n);
     show_list(list[0]);
     SE_IRQ_STATUS = 0xFF;
     SE_IRQ_ENABLE = SE_IRQ_LIST;
-    SE_CTRL       = SE_CTRL_ON | SE_CTRL_DOUBLE;
+    SE_CTRL       = SE_CTRL_ON | (SCENE[LINES] == 240 ? SE_CTRL_DOUBLE : 0);
     irq_on();
     for (i = 1; ; i++) {
         while (loaded < i) ;                /* List i - 1 is on chip: the other one is free */

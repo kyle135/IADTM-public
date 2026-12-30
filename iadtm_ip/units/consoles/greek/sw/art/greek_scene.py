@@ -13,16 +13,24 @@ import numpy as np
 from PIL import Image, ImageEnhance
 import greek_art as ga, greek_people as gp, greek_cars as gc, greek_drops as gd
 
-W, H, SI, CO = 320, 240, gp.SI, gp.CO
+W, H, SI, CO, K = 320, 240, gp.SI, gp.CO, gp.K
 rnd = random.Random(7)
 
+
+def double(p):
+    """Twice the size, slants kept smooth (the rule of Scale2x): for what is drawn dot by dot."""
+    a = np.asarray(p); k = (a.astype(np.uint32) * np.array([1, 1 << 8, 1 << 16, 1 << 24], np.uint32)).sum(2, np.uint32); q = np.pad(k, 1, "edge"); up, down, left, right = q[:-2, 1:-1], q[2:, 1:-1], q[1:-1, :-2], q[1:-1, 2:]
+    out = a.repeat(2, 0).repeat(2, 1); m = (up != down) & (left != right); n = np.pad(a, ((1, 1), (1, 1), (0, 0)), "edge"); L, R_ = n[1:-1, :-2], n[1:-1, 2:]
+    for j, i, e, src in ((0, 0, left == up, L), (0, 1, up == right, R_), (1, 0, left == down, L), (1, 1, down == right, R_)): c = m & e; out[j::2, i::2][c] = src[c]
+    return Image.fromarray(out, "RGBA")
 
 class Atlas:
     """Every picture that the scene uses, once: a mirrored one only counts as a flag."""
     def __init__(self): self.ids, self.ims, self.off, self.bytes, self.seen = {}, [], [], 0, set()
-    def get(self, key, make, ax, ay, plain=None):
+    def get(self, key, make, ax, ay, plain=None, fine=False):
+        """fine: make draws it at K dots a unit by itself."""
         if key not in self.ids:
-            p = make(); b = p.getchannel("A").getbbox() or (0, 0, 1, 1); self.ids[key] = len(self.ims)
+            p = make() if fine or K == 1 else double(make()); ax, ay = ax * K, ay * K; b = p.getchannel("A").getbbox() or (0, 0, 1, 1); self.ids[key] = len(self.ims)
             self.ims.append(p.crop(b)); self.off.append((b[0] - ax, b[1] - ay))
             if (plain or key) not in self.seen: self.seen.add(plain or key); self.bytes += (b[2] - b[0] + 15) // 16 * 8 * (b[3] - b[1])
         return self.ids[key]
@@ -39,10 +47,10 @@ class Atlas:
 A = Atlas(); ga.make()
 picture = []                                    # The sprites of the picture that is being made
 
-def draw(i, x, y, add=0, fixed=0): picture.append((i, round(x), round(y), add, fixed))     # fixed: on the screen, not on the road
+def draw(i, x, y, add=0, fixed=0): picture.append((i, round(x * K) / K, round(y * K) / K, add, fixed))     # fixed: on the screen, not on the road
 def body(n, turn, act, i, parts="both"):
     turn %= 8; d = turn if turn < 5 else 8 - turn
-    return A.get((n, turn, act, i, parts), lambda: gp.frame(n, turn, act, i, parts), gp.WHO and gp.WIDE.get(n, 88) // 2, gp.FOOT[n.split(":")[0]], (n, d, act, i, parts))
+    return A.get((n, turn, act, i, parts), lambda: gp.frame(n, turn, act, i, parts), gp.WHO and gp.WIDE.get(n, 88) // 2, gp.FOOT[n.split(":")[0]], (n, d, act, i, parts), True)
 def art(n, size=None, turn=0.0, anchor=None):
     def make():
         p = ga.SPRITES[n]
@@ -53,10 +61,10 @@ def art(n, size=None, turn=0.0, anchor=None):
 def soft(key, w, h, rgb, steps):
     """An ellipse in steps from its middle out: (share of the radius, opacity)."""
     def make():
-        y, x = np.mgrid[0:h, 0:w] + .5; d = np.hypot((x - w / 2) / (w / 2), (y - h / 2) / (h / 2)); q = np.zeros((h, w, 4), np.uint8); q[..., :3] = rgb
+        y, x = (np.mgrid[0:h * K, 0:w * K] + .5) / K; d = np.hypot((x - w / 2) / (w / 2), (y - h / 2) / (h / 2)); q = np.zeros((h * K, w * K, 4), np.uint8); q[..., :3] = rgb
         for r, o in sorted(steps, reverse=True): q[d <= r, 3] = o
         return Image.fromarray(q, "RGBA")
-    return A.get(key, make, w // 2, h // 2)
+    return A.get(key, make, w // 2, h // 2, None, True)
 def puff(k, size, rgb):
     def make():
         f = ga.blob_field(9, 4, 32, 3 + 2.6 * k, 7.5 - 1.5 * k); q = np.zeros((32, 32, 4), np.uint8); m = f > .05
@@ -222,7 +230,7 @@ class World:
         for i in range(14 if big else 7):
             t = rnd.uniform(0, 6.28); v = rnd.uniform(1, 2.8); Fx([soft(("spark", k), 3 - k // 2, 3 - k // 2, c, ((2, 255),)) for k, c in enumerate(((255, 240, 160), (252, 183, 58), (238, 106, 30), (160, 42, 18)))], 7, x, y - 10, v * math.cos(t), v * .7 * math.sin(t) - .4, add=1, drag=.96)
         dust(x, y, 10, 30, 2.0, 6); self.shake = 7 if big else 4
-        self.floor.append(soft("scorch", 72, 44, (10, 8, 10), ((1, 60), (.75, 110), (.45, 150))) and ("scorch", x, y)); 
+        if not [1 for k, X, Y in self.floor if k == "scorch" and math.hypot(X - x, (Y - y) / SI) < 30]: self.floor.append(("scorch", x, y))       # Black is black: one is enough
         for a in self.who:
             d = math.hypot(a.x - x, (a.y - y) / SI)
             if d < 72 and a.act != "die" and a.k == "hydra": a.hurt(12 if big or d < 34 else 1, x, y)
@@ -335,7 +343,7 @@ class Vehicle:
     def blocks(self):
         n = {"lab": 4, "government": 2}.get(self.kind, 3); return [(self.x + (i - (n - 1) / 2) * 26, self.y, 17) for i in range(n)] if self.here() else []
     def light(self):
-        l = self.long; draw(A.get(("under", l), lambda: Image.new("RGBA", (l, 26), (0, 0, 0, 120)), l // 2, 13), self.x + 4, self.y + 3)
+        l = self.long; draw(A.get(("under", l), lambda: Image.new("RGBA", (l, 13), (0, 0, 0, 120)), l // 2, 0), self.x + 4, self.y + 3)
         if self.kind == "lab" or self.dead: return
         c = (255, 150, 50) if self.kind == "army" else (90, 130, 255) if self.on else (255, 70, 50)
         draw(soft(("beacon", c), 96, 44, c, ((1, 12), (.7, 26), (.4, 44))), self.x + (12 if self.turn == 2 else -12), self.y + 20, 1)
@@ -514,15 +522,15 @@ class Foe:
         elif self.k == "hound" and self.c < old: dust(self.x, self.y, 1, 12, .2)
     def show(self):
         if self.act == "climb":
-            k = max(0, 7 - int(self.c * 12)) if self.c < .6 else 0; t = self.turn; cut = lambda: hidden(gp.frame(self.k, t, "attack", 4), gp.FOOT[self.k], k * (5 if self.k != "rat" else 2))
-            draw(A.get(("climb", self.k, t, k), cut, gp.WIDE.get(self.k, 88) // 2, gp.FOOT[self.k]), self.x, self.y); return
+            k = max(0, 7 - int(self.c * 12)) if self.c < .6 else 0; t = self.turn; cut = lambda: hidden(gp.frame(self.k, t, "attack", 4), gp.FOOT[self.k] * K, k * K * (5 if self.k != "rat" else 2))
+            draw(A.get(("climb", self.k, t, k), cut, gp.WIDE.get(self.k, 88) // 2, gp.FOOT[self.k], None, True), self.x, self.y); return
         if self.w.hero.drug["lethe"] > 0 and self.act != "die" and self.k != "rat": words("?", self.x, self.y - (66 if self.k in ("brute", "hydra") else 48), GOLD)
         i = body(self.k, self.turn, self.act, int(self.c) % 12 if self.act != "die" else int(self.c)); draw(i, self.x, self.y)
         if self.lit > 0: draw(i, self.x, self.y, 1)
 
 def hidden(p, foot, down):
     """Moved down by so many dots, and nothing of it below the ground."""
-    q = Image.new("RGBA", p.size); q.alpha_composite(p.crop((0, 0, p.width, foot - down + 3)), (0, down)); return q
+    q = Image.new("RGBA", p.size); q.alpha_composite(p.crop((0, 0, p.width, foot - down + 3 * K)), (0, down)); return q
 
 class Hydra(Foe):
     """It stays in its manhole. Three heads: one is gone after each third of what it stands."""
@@ -578,7 +586,7 @@ def ground():
     def put(n, x, y, t=0): p = ga.SPRITES[n].rotate(-t, Image.NEAREST, expand=True); im.alpha_composite(p, (max(0, x + P - p.width // 2), max(0, y + P - p.height // 2)))
     for y in range(-8, H + 32, 48): put("stripe", 160, y)
     put("puddle", 262, 172); put("skull", 74, 132, 20); put("skull", 226, 222, -35)
-    return im.convert("RGB")
+    return (double(im) if K > 1 else im).convert("RGB")
 
 def run():
     """Pictures: (shake x, shake y, light 0 to 16, sprites)."""
@@ -590,26 +598,26 @@ def run():
         light = min(16, w.t // 2, 16 if end is None else (end - w.t) // 2); out.append((w.sx, w.sy, light, [p for p in picture if on(p)], w.view()))
         if w.t % 120 == 0: print(f"{w.t:5} hero {w.hero.x:4.0f},{w.hero.y:4.0f}  alive", " ".join(f"{a.k}:{a.act}:{a.hp}" for a in w.who if a.act != "die"))
     print("attacks and explosions:", w.count, "score", w.score, "best multiplier", w.best); return out
-def on(p): i, x, y, *_ = p; w, h = A.ims[i].size; ox, oy = A.off[i]; return -8 < x + ox + w and x + ox < W + 8 and -8 < y + oy + h and y + oy < H + 8
+def on(p): i, x, y, *_ = p; w, h, ox, oy = (v / K for v in (*A.ims[i].size, *A.off[i])); return -8 < x + ox + w and x + ox < W + 8 and -8 < y + oy + h and y + oy < H + 8
 
-def place(pic, size, wide=2):
-    """Where the engine draws each sprite, the front one last, on a screen of wide * W by H dots:
+def place(pic, size, wide=2, tall=K):
+    """Where the engine draws each sprite, the front one last, on a screen of wide * W by tall * H dots:
     (image, x, y, width, height, u0, v0, add, fixed), cut off at the screen's edge, and the steps of U
     and V for a dot. All start on one grid, so that nothing shakes against the rest while it zooms."""
-    sx, sy, _, sprites, (z, cx, cy) = pic; out = []; steps = [(round(65536 / wide / q), round(65536 / q)) for q in (z, 1)]
+    sx, sy, _, sprites, (z, cx, cy) = pic; out = []; steps = [(round(65536 * K / wide / q), round(65536 * K / tall / q)) for q in (z, 1)]
     for i, x, y, add, fixed in [(-1, -16, -16, 0, 0)] + sprites:
-        q = 1 if fixed else z; w, h = size(i); ox, oy = A.off[i] if i >= 0 else (0, 0); a, d = steps[fixed]
-        l, t = (x + ox, y + oy) if fixed else ((x + ox + sx - cx) * z + W / 2, (y + oy + sy - cy) * z + H / 2); l *= wide
-        x0, x1, y0, y1 = max(0, math.ceil(l - .5)), min(wide * W, math.ceil(l + w * q * wide - .5)), max(0, math.ceil(t - .5)), min(H, math.ceil(t + h * q - .5))
+        q = 1 if fixed else z; w, h, ox, oy = (v / K for v in (*size(i), *(A.off[i] if i >= 0 else (0, 0)))); a, d = steps[fixed]
+        l, t = (x + ox, y + oy) if fixed else ((x + ox + sx - cx) * z + W / 2, (y + oy + sy - cy) * z + H / 2); l *= wide; t *= tall
+        x0, x1, y0, y1 = max(0, math.ceil(l - .5)), min(wide * W, math.ceil(l + w * q * wide - .5)), max(0, math.ceil(t - .5)), min(H * tall, math.ceil(t + h * q * tall - .5))
         if x0 < x1 and y0 < y1: out.append((i, x0, y0, x1 - x0, y1 - y0, max(0, round((x0 + .5 - l) * a)), max(0, round((y0 + .5 - t) * d)), add, fixed))
     return out, steps
 def texels(s, steps, size):
     """The rows and columns of its image that a sprite of place() shows, and which of its dots have any."""
     i, _, _, w, h, u0, v0, _, fixed = s; a, d = steps[fixed]; u, v = u0 + a * np.arange(w) >> 16, v0 + d * np.arange(h) >> 16; W1, H1 = size(i); return u.clip(0, W1 - 1), v.clip(0, H1 - 1), (v < H1)[:, None] & (u < W1)[None]
 
-def paint(bg, pic, cache={}):
-    """One picture, the way the engine puts it together, 320 dots wide."""
-    size = lambda i: bg.size if i < 0 else A.ims[i].size; placed, steps = place(pic, size, 1); c = np.zeros((H, W, 3), np.int32); light = pic[2]
+def paint(bg, pic, cache={}, n=1):
+    """One picture, the way the engine puts it together, 320 dots wide, or n times that."""
+    size = lambda i: bg.size if i < 0 else A.ims[i].size; placed, steps = place(pic, size, n, n); c = np.zeros((H * n, W * n, 3), np.int32); light = pic[2]
     for s in placed:
         i, x, y, w, h, _, _, add, _ = s
         if i not in cache: cache[i] = np.asarray((bg.convert("RGBA") if i < 0 else A.ims[i])).astype(np.int32)
