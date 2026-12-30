@@ -41,6 +41,7 @@ package sprite_engine_model_pkg;
         input chandle model, input int unsigned adr);
     import "DPI-C" function void sprite_engine_bad_memory(
         input chandle model, input int unsigned adr, input int unsigned bytes);
+    import "DPI-C" function void sprite_engine_good_memory(input chandle model); // no bad ranges
 
     // Vertical blank: the list is loaded. descriptors is -1, or how many were read before
     // time ran out.
@@ -67,6 +68,9 @@ package sprite_engine_model_pkg;
     // CRC-32 of the frame's R, G and B, as the program prints it
     import "DPI-C" function int unsigned sprite_engine_crc(input chandle model);
 
+    // A palette entry as the engine holds it
+    import "DPI-C" function int unsigned sprite_engine_palette(
+        input chandle model, input int entry);
     // The table: a descriptor's 16 words with origin, animation and matrix settled
     import "DPI-C" function int sprite_engine_table_size(input chandle model);
     import "DPI-C" function int unsigned sprite_engine_table(

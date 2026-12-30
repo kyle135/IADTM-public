@@ -45,6 +45,7 @@ int sprite_engine_irq(void* h) { return model(h).irq(); }
 void sprite_engine_poke(void* h, unsigned adr, unsigned data) { model(h).poke32(adr, data); }
 unsigned sprite_engine_peek(void* h, unsigned adr) { return model(h).peek32(adr); }
 void sprite_engine_bad_memory(void* h, unsigned adr, unsigned bytes) { model(h).bad_memory(adr, bytes); }
+void sprite_engine_good_memory(void* h) { model(h).good_memory(); }
 
 // The raster
 void sprite_engine_frame_go(void* h, int descriptors) { model(h).frame_go(descriptors); }
@@ -68,7 +69,8 @@ unsigned sprite_engine_drawn(void* h, int x, int part) {
 }
 unsigned sprite_engine_crc(void* h) { return model(h).crc(); }
 
-// The table and the line lists
+// The palette, the table and the line lists
+unsigned sprite_engine_palette(void* h, int entry) { return model(h).palette(entry); }
 int sprite_engine_table_size(void* h) { return int(model(h).table().size()); }
 unsigned sprite_engine_table(void* h, int sprite, int word) {
     const auto& t = model(h).table();

@@ -3,7 +3,9 @@
 `FEAT-057` ([GitHub #33](https://github.com/kyle135/IADTM-public/issues/33)). Author: Kyle D. Gilsdorf.
 **Status (2026-12-29): the line-buffer design with smooth scaling in hardware is confirmed (D1, D2),
 and so are the levels of alpha (D11). The other choices stand as proposed. The [reference
-model](#14-verification) is written and passes its hand cases; there is no RTL.** See [section 2](#2-decisions).
+model](#14-verification) is written and passes its hand cases. The RTL has [step 2](#15-build-order):
+registers, list loader and find, equal to the model in simulation. It draws nothing yet.** See
+[section 2](#2-decisions).
 
 This specifies a sprite engine for our own designs. It takes its ideas from the sprite hardware of
 the nine consoles in this repository, read in their RTL at commit `fac8858`. It does not replace any
@@ -11,7 +13,7 @@ console's own sprite logic, and it copies no console's timing.
 
 Figures marked *estimate* are not measured. Figures marked *model* come from
 [`sprite_engine_budget.py`](../scripts/sprite_engine_budget.py), a model of the pipeline below and of
-its arithmetic; no RTL stands behind them.
+its arithmetic; no RTL stands behind them. Figures marked *RTL* were measured in simulation or by Yosys.
 
 1. [What it does](#1-what-it-does)
 2. [Decisions](#2-decisions)
@@ -156,7 +158,7 @@ Each stage is one module, named as `axim_xbar` names its parts:
 | `sprite_engine` | Top: ports and wiring | |
 | `sprite_engine_regs` | Registers, interrupts, palette writes | [`apb_register_bank`](../../../apb/apb_register_bank/README.md) |
 | `sprite_engine_list` | Walks the list, adds origins, picks animation frames, fills the table | |
-| `sprite_engine_find` | Tests Y and X of every table entry, writes the line lists | `true_dual_port_memory` (table) |
+| `sprite_engine_find` | Holds the table; tests Y and X of every entry, writes the line lists | `true_dual_port_memory` (table), `simple_dual_port_memory` (line lists) |
 | `sprite_engine_walk` | Setup and the dot-by-dot step | |
 | `sprite_engine_cache` | Tags, dot FIFO, AXI reads, texture data, the four lines kept for the filter | `simple_dual_port_memory`, `fifo_synchronous` (its reset is asynchronous today) |
 | `sprite_engine_color` | Four texels to colours, the filter, tint | `simple_dual_port_memory` (four copies of the palette) |
@@ -358,7 +360,7 @@ table up to 0x70 read 0, and past it an access is answered with `PSLVERR`. After
 | 0x64 | `STAT_LINE` | RO | 31:16 the busiest line, 15:0 its clocks; last frame |
 | 0x68 | `STAT_LOST` | RO | 31:16 lines with too many sprites, 15:0 lines not finished; last frame |
 | 0x6C | `PAL_ADR` | RW | 9:0 palette entry for the next write |
-| 0x70 | `PAL_DAT` | WO | Writes the entry and goes on to the next |
+| 0x70 | `PAL_DAT` | WO | Writes the entry and goes on to the next, whichever of its bytes are written |
 
 Interrupts: 0 `LIST` loading has ended, with or without an error, and the list's memory is free,
 1 `LINE` the line of `LINE_IRQ` begins to be shown, 2 `FRAME` the last line has been drawn, 3 `OVER` too
@@ -381,7 +383,7 @@ animation goes on by itself.
 | Clock, reset | `i_clk`, `i_rst_n` | One clock for everything here |
 | Registers | APB4 slave, 12-bit address | `apb_register_bank`'s ports; `o_irq` |
 | Memory | AXI read master, 64 bits, 32-bit address | `AR` and `R` only. Aligned INCR bursts of 4 beats (textures) and 8 (list), one ID, up to 8 on their way. Fits AXI3 and AXI4 |
-| Raster | `i_frame_go`, `i_line_go`, `i_line` (signed) | From the video timing, brought into `i_clk`. `i_frame_go`: the picture has ended. `i_line_go`: show line `i_line`, draw the next, find the one after. It starts at line -2. With `CTRL` bit 1 a line's dots are sent twice; the display holds each dot for two pixel clocks |
+| Raster | `i_frame_go`, `i_line_go`, `i_line` (signed) | From the video timing, brought into `i_clk`; pulses of one clock, never both at once. `i_frame_go`: the picture has ended. `i_line_go`: show line `i_line`, draw the next, find the one after. It starts at line -2. Lines are at least `MAX_SPRITES` + 5 clocks apart, for finding. With `CTRL` bit 1 a line's dots are sent twice; the display holds each dot for two pixel clocks |
 | Background | `i_bg_valid`, `o_bg_ready`, `i_bg_rgb`, `i_bg_pri` | Only with parameter `BG_IN` = 1; otherwise `BACKDROP` |
 | Picture | `o_pix_valid`, `i_pix_ready`, `o_pix_rgb`, `o_pix_last` | A line's dots, taken at the display's pace. An asynchronous FIFO outside takes them to the pixel clock |
 
@@ -451,8 +453,11 @@ A smooth 320 x 240 background at double size with 32 smooth sprites, 32 x 32 at 
 So sprites that turn belong in blocks. A turned box also has empty corners, and its dots there
 cost a clock each: at 45 degrees half the box.
 
-**Loading the list:** at most about 45 clocks a descriptor when every one is a jump, so 256 take about
-0.12 ms and 1,024 about 0.46 ms (*estimate*). Vertical blank is 45 lines, 1.44 ms.
+**Loading the list:** one descriptor is read at a time. With 30 clocks to a read's first beat a sprite
+takes 45 clocks (*RTL*), 5 of them for the animation frame, and one that isn't drawn 40. So 256 sprites
+take 0.12 ms, and 1,024 descriptors at most 0.46 ms. Vertical blank is 45 lines, 1.44 ms.
+
+**Finding** takes the number of sprites loaded and 4 clocks more (*RTL*).
 
 ## 11. At the limits
 
@@ -464,7 +469,8 @@ cost a clock each: at 45 degrees half the box.
 | The list is longer than `MAX_SPRITES` | Loading stops there, `LIST_ERR` |
 | A list that never ends | Loading stops after 4 x `MAX_SPRITES` descriptors, `LIST_ERR` |
 | `TYPE` 3 or a format above 4 | `TYPE` 3 ends the list; the format makes the sprite clear. Both raise `LIST_ERR` |
-| The list isn't loaded by line -2 | What is loaded is shown, `LIST_ERR` |
+| The list isn't loaded by line -2, or when a new frame begins | What is loaded is shown, or the new list is loaded; `LIST_ERR`. The descriptor being read is waited for, but not used, and `LIST` comes after it |
+| The next line begins before a line's sprites are found | Those found so far are kept; `LATE`, the line counted as not finished |
 | A read is answered with an error | Its texels are clear, `BUS_ERR`; in the list, loading stops |
 | The display takes dots too slowly | The line that isn't shown yet is lost: the raster never waits |
 | Size 0 | Can't be written: sizes are stored less one |
@@ -478,11 +484,14 @@ All *estimates*, for the parameters above. For comparison, our VDP1 is 3,887 LUT
 
 | Part | LUTs | Block RAM (36 Kb) | DSPs |
 | --- | ---: | ---: | ---: |
-| Registers, list, find | 1,200-1,700 | 4.5 (table, line lists) | 0 |
+| Registers, list, find | 1,200-1,700; **1,210** (*RTL*) | 4.5 (table, line lists); **4** (*RTL*) | 0 |
 | Setup, walk, cache, AXI | 1,900-2,900 | 4 (texture data) | 2 |
 | Texels, palette, filter | 1,200-1,800 | 4 (the palette, four times) | 15-27 |
 | Tint, compose, collision, mix | 1,200-1,600 | 3 (line buffers) | 10 |
 | **Total** | **5,500-8,000** | **about 16** | **27-39** |
+
+The *RTL* figures are from Yosys for the 7 series, each module alone: registers 655 LUTs and 471
+flip-flops, list 398 and 243, find 157 and 93, 48 of its LUTs as memory for the line lists. No latches.
 
 The filter is about 1,500 to 2,000 of those LUTs, 1,000 flip-flops, 3 block RAMs and 15 to 27
 DSPs. With 256 levels of alpha (D11), colour times alpha is 8 x 9 bits for each of four texels and three
@@ -532,6 +541,10 @@ compared.
   simulator, and [`sprite_engine_model_pkg.sv`](../hvl/sprite_engine_model_pkg.sv), which a SystemVerilog
   bench calls over DPI. Checked by hand cases first: every example in this document, each blend, each edge.
   How to run both is in the [unit README](../README.md#reference-model).
+- **Bench so far** (step 2): [`sprite_engine_tb.sv`](../hvl/sprite_engine_tb.sv), with the memory of the
+  next item. Random lists, register traffic and rasters go to the RTL and the model; every register read,
+  interrupt, table entry and line list is compared. `sprite_engine_small_tb` is the same with 16 sprites and
+  8 on a line, so that the limits are met often.
 - **Bench:** the RTL in Verilator 5.052 with an AXI memory that answers after 20 to 60 clocks at
   random, holds back at random, and is shared at times. Whole frames compared with the model.
 - **Scenes:** hand-made ones with a purpose (each format, flip, layout, window edge, box partly
@@ -542,7 +555,7 @@ compared.
   the bench checks that what is shown is the model's picture of the sprites that were drawn.
 - **Speed:** clocks a line against `sprite_engine_budget.py`; a large difference in either
   direction is a fault in one of them.
-- **Planted faults:** at least 40 in copies of the RTL, all caught or explained.
+- **Planted faults:** at least 40 in copies of the RTL, all caught or explained. For step 2: 71, all caught.
 - **Synthesis:** Yosys for size and latches, Vivado for timing, once step 8 is through.
 
 ## 15. Build order
@@ -552,7 +565,7 @@ Each step ends with its own bench passing, the earlier ones still passing, and t
 | Step | Adds | Closes when |
 | --- | --- | --- |
 | 1 | The reference model, its hand cases, and a tool that turns BMP pictures and a scene file into textures and a list | The hand cases pass (2026-12-29: 274 checks), and the author has seen pictures from the model |
-| 2 | Registers, list loader, find | Random lists give the model's table and line lists, with links, calls, skips, origins and all list errors |
+| 2 | Registers, list loader, find | Random lists give the model's table and line lists, with links, calls, skips, origins and all list errors (2026-12-29: 2,150 frames in two sizes, every one equal) |
 | 3 | Line buffers, show, `SOLID` sprites, opaque only | Frames of coloured boxes match: the first picture |
 | 4 | Textures: cache, AXI, all formats, rows and blocks, flips, palette | Upright sprites match at every memory speed, and the clocks agree with the budget |
 | 5 | Scaling and turning, `WRAP` | Scaled and turned scenes match |
@@ -569,7 +582,10 @@ VGA with the PS1's 4 x 4 pattern, and ending a line early once every dot is cove
 
 - **The reference model** has run in Verilator 5.020 only, not yet in 5.052 or Questa. It has no clocks:
   `STAT_LINE` reads 0, and which lines are late is told to it.
-- **100 MHz.** No RTL has been built. The cache, filter and compose stages are the likely slow paths.
+- **The RTL** has run in Verilator 5.020 only as well. Its bench tells the model that every line runs out
+  of time before its first dot, so `COLL`, `LATE` and the texture side of `BUS_ERR` are still to be compared.
+  `BACKDROP`, the windows and `CTRL` bit 1 are stored and read back, but nothing uses them yet.
+- **100 MHz.** Nothing has been through Vivado. The cache, filter and compose stages are the likely slow paths.
 - **The Kintex-7's memory.** Its 300 ns rests on an assumed delay inside AMD's controller, and the
   board has not run. The table in [section 10](#10-memory-clocks-and-budget) shows that 385 ns changes little.
 - **Sharing the memory** with a CPU or a console.

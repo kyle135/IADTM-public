@@ -197,7 +197,7 @@ Whole-system recreations built on the CPU cores above. Board images live under `
   * ✅ [fifo_to_axis](units/fifo/fifo_to_axis/README.md)
   * ✅ [fifo_to_bram](units/fifo/fifo_to_bram/README.md)
 * ❌ graphics
-  * ❌ [sprite_engine](units/graphics/sprite_engine/README.md) — **Stub**: no RTL yet (`FEAT-057`); a [design specification](units/graphics/sprite_engine/doc/SPRITE_ENGINE_SPEC.md) and its C++ reference model are ready to build from
+  * 🚧 [sprite_engine](units/graphics/sprite_engine/README.md) — **Stub** as a whole: it draws nothing yet (`FEAT-057`). Registers, list loader and sprite search equal the C++ reference model in simulation (2026-12-29), build step 2 of 9 of the [design specification](units/graphics/sprite_engine/doc/SPRITE_ENGINE_SPEC.md)
 * ✅ math
   * ✅ [fixed_point](units/math/fixed_point/README.md)
     * ✅ [add](units/math/fixed_point/add/README.md)

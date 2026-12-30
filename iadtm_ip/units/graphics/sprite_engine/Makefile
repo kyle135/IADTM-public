@@ -10,9 +10,8 @@ TOP_NAME   := sprite_engine
 VERILATOR_USE_UVM := 0
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk)
-# sprite_engine_tb is the earlier design's placeholder and tests nothing. The reference
-# model's bench is what there is to run until step 2 of doc/SPRITE_ENGINE_SPEC.md.
-TOPS              := sprite_engine_model
+# The RTL against the reference model, full size and small, and the model's own bench
+TOPS              := sprite_engine sprite_engine_small sprite_engine_model
 VERILOG_INCLUDE   := $(sort $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(sort $(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES := $(sort $(ALL_VERILOG_HVL_FILES))

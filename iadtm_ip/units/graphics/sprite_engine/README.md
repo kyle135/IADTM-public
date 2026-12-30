@@ -2,14 +2,40 @@
 
 Real-time sprite rendering and scaling engine for FPGA, targeting vga display output over a Wishbone bus.
 
-**Maturity:** **Stub**. The document describes the intended architecture; there is no
-RTL yet (`hdl/sprite_engine.sv` declares ports only; `FEAT-057`), and `hvl/sprite_engine_tb.sv` drives a
-placeholder Wishbone slave. The regression runs the reference model's bench only.
+**Maturity:** **Stub** as a whole: it draws nothing yet (`FEAT-057`). Of the nine build steps, the
+second is done in simulation (2026-12-29): registers, list loader and the search for each line's sprites.
 
 **New design:** [`doc/SPRITE_ENGINE_SPEC.md`](doc/SPRITE_ENGINE_SPEC.md) (2026-12-29) specifies a
 new engine from the sprite hardware of the repository's consoles and answers those decisions. The author
 chose its line buffer with smooth scaling in hardware the same day. Its [reference model](#reference-model)
-is written. Until there is RTL for it, the rest of this README describes the earlier design.
+is written, and its [RTL](#rtl) begun. After these two sections, this README still describes the earlier
+design, which was never built.
+
+## RTL
+
+| File | Does |
+| --- | --- |
+| [`hdl/sprite_engine.sv`](hdl/sprite_engine.sv) | Top: the ports of the specification's section 9, and wiring. The picture and background ports are there but idle |
+| [`hdl/sprite_engine_regs.sv`](hdl/sprite_engine_regs.sv) | Registers, interrupts, counts and palette writes, on [`apb_register_bank`](../../apb/apb_register_bank/README.md) |
+| [`hdl/sprite_engine_list.sv`](hdl/sprite_engine_list.sv) | Loads the sprite list over AXI in vertical blank: links, calls, origins, animation, and every way it can end |
+| [`hdl/sprite_engine_find.sv`](hdl/sprite_engine_find.sv) | The sprite table, and the search for the sprites on a line, one a clock |
+| [`hvl/sprite_engine_tb.sv`](hvl/sprite_engine_tb.sv) | The RTL against the reference model over DPI, with random lists, register traffic and memory delays |
+| [`hvl/sprite_engine_small_tb.sv`](hvl/sprite_engine_small_tb.sv) | The same on an engine of 16 sprites, 8 on a line, where the limits come up all the time |
+
+```sh
+make verilator_all                                                  # all three benches
+obj_dir_sprite_engine/Vsprite_engine_tb +SEED=7 +FRAMES=500         # other and more frames
+```
+
+Results on Verilator 5.020 (2026-12-29), not yet run on 5.052, Questa or xsim:
+
+| Bench | Frames | Checks | Went by |
+| --- | ---: | ---: | --- |
+| `sprite_engine_tb` | 150 | 7,906,680 | 16,031 sprites loaded, 9,546 lines searched |
+| `sprite_engine_small_tb` | 2,000 | 8,484,516 | 14,512 sprites, 100,079 lines; 248 lists that never end, 126 with a read that gives an error |
+
+Each also stops loading in every clock there is, 380 short frames more. Other seeds pass as well, and 71 faults planted in copies of the RTL are all caught. Yosys gives 1,210 LUTs
+and 4 block RAMs for the 7 series, and no latches; it has not been through Vivado.
 
 ## Reference model
 
@@ -19,7 +45,7 @@ by itself or from a SystemVerilog bench, and both draw with the same code.
 ```sh
 make model_test      # the hand cases, 274 checks; needs only a C++14 compiler
 make pictures        # draws hvl/scenes/*.txt to build/*.bmp (python3 makes the art first)
-make verilator_all   # the DPI bench: 78 checks in SystemVerilog, then the hand cases again
+make verilator_all   # among others the DPI bench: 78 checks in SystemVerilog, then the hand cases again
 make scene_check     # every scene over DPI, and packed for $readmemh, against the program's CRC
 
 build/sprite_engine_model draw hvl/scenes/7_scene.txt out.bmp   # one scene
