@@ -71,6 +71,22 @@ budget_check: .verilator.compile.timestamp
 	python3 scripts/sprite_engine_budget.py rtl build/budget.txt
 	./obj_dir_sprite_engine/Vsprite_engine_tb +BUDGET=build/budget.txt > build/budget.log
 	@cat build/budget.log; grep -q '^PASS' build/budget.log
+#----------------------------------------------------------------------------------------
+# A Vivado project of the engine alone, for its timing at 100 MHz: made on the first run,
+# opened with the file list's sources on the next.
+#   make vivado_project                              the ZedBoard's part
+#   make vivado_project VIVADO_PART=xc7k325tffg676-1 the QMTECH Kintex-7 board's
+#----------------------------------------------------------------------------------------
+VIVADO_PART ?= xc7z020clg484-1
+vivado_project:
+	@test -x "$(XILINX_SYNTH_VIVADO)" || { \
+		echo "[vivado_project] ERROR: Vivado not found. Set XILINX_SYNTH_VIVADO." 1>&2; \
+		exit 1; \
+	}
+	mkdir -p build/vivado
+	cd build/vivado && $(XILINX_SYNTH_VIVADO) -nojournal -nolog \
+		-source $(CURDIR)/syn/sprite_engine_project.tcl -tclargs $(VIVADO_PART)
+
 # The scene bench draws one that needs its art
 .verilator.simulate.timestamp: build/art/.done
 
@@ -88,4 +104,4 @@ clean:
 verilator_all: .verilator.simulate.timestamp
 xilinx_all:   .xilinx.simulate.timestamp
 questa_all:   .questa.simulate.timestamp
-.PHONY: clean verilator_all xilinx_all questa_all model model_test pictures scene_check rtl_pictures budget_check
+.PHONY: clean verilator_all xilinx_all questa_all model model_test pictures scene_check rtl_pictures budget_check vivado_project

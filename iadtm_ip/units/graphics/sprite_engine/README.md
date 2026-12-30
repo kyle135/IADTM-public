@@ -58,6 +58,25 @@ scaled and smooth ones take exactly the clocks that `sprite_engine_budget.py` gi
 Yosys gives 6,091 LUTs, 15.5 block RAMs and 39 DSPs for the 7 series, each module alone, and no latches; it has not
 been through Vivado.
 
+## Vivado project
+
+For the engine's timing at 100 MHz, the clock that the specification counts on. Vivado has not opened it yet.
+
+```sh
+make vivado_project                                # makes the project and opens it, for the ZedBoard's part
+make vivado_project VIVADO_PART=xc7k325tffg676-1 \
+    XILINX_VIVADO_HOME=<path to>/2026.1/Vivado     # the QMTECH Kintex-7 board's; free from Vivado 2026.1 on
+```
+
+Without `make`: in Vivado, **Tools > Run Tcl Script...** and [`syn/sprite_engine_project.tcl`](syn/sprite_engine_project.tcl).
+Then **Run Implementation**; there is no bitstream to generate. Each part has its own project,
+`build/vivado/<part>/sprite_engine.xpr`, and its reports are in `sprite_engine.runs/impl_1/` beside it:
+`sprite_engine_fit_timing_summary_routed.rpt` and `sprite_engine_fit_utilization_placed.rpt`.
+
+The sources come from `inc/sprite_engine_filelist.mk`; after a change to that list, run the same again and the project
+follows. The top is [`syn/sprite_engine_fit.sv`](syn/sprite_engine_fit.sv), the engine between registers on
+four pins, because it has more ports than the ZedBoard's part has pins. The clock is in [`syn/sprite_engine_fit.xdc`](syn/sprite_engine_fit.xdc).
+
 ## Reference model
 
 A C++ model of the new design, written from the specification: registers and memory in, dots out. It runs
