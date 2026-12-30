@@ -151,6 +151,17 @@ module sprite_engine_tb
     wire  [23:0]        pix_rgb;
     wire                pix_last;
 
+    // Used above the tasks they belong to, and Questa wants them declared first
+    int          next_dots;                     // How many dots of it come
+    bit          for_tex;                       // The oldest is for a texture
+    int unsigned behind_dots [0:LINE_WIDTH-1];  // The line buffer that is shown next, in the model
+    int unsigned first;                         // LIST_ADR
+    bit          begun;                         // The raster is at line -2 already
+    bit          was_loaded;
+    int          was_given;
+    int          ends;                          // Lists that have ended since the last frame_go
+    int          first_reads;                   // Descriptors of the first of them
+
     // What the bench sees inside the design
     int unsigned        clocks;                 // Since the start
     int unsigned        delivered;              // Descriptors read whole since frame_go
@@ -342,7 +353,6 @@ module sprite_engine_tb
     //-----------------------------------------------------------------------------------
     typedef logic [23:0] line_t [0:LINE_WIDTH-1];
     line_t       next_rgb;                      // The line that the next line_go shows
-    int          next_dots;                     // How many dots of it come
     int          next_stop;                     // The display takes this many and no more
     line_t       shown_rgb;                     // The line being shown
     int          shown_line;
@@ -798,7 +808,6 @@ module sprite_engine_tb
     } burst_t;
     burst_t      bursts [$];                    // Taken and not over, the oldest first
     int          on_way;                        // How many
-    bit          for_tex;                       // The oldest is for a texture
     int          beat;
     int          away;                          // Clocks for which no address is taken
     bit          was_waiting;                   // ARVALID stood without ARREADY
@@ -1058,7 +1067,6 @@ module sprite_engine_tb
             end
         for (int x = 0; x < width; x++) behind_dots[x] = (BG_IN) ? sprite_engine_drawn(model, x, 1) : 0;
     endtask
-    int unsigned behind_dots [0:LINE_WIDTH-1];  // The line buffer that is shown next, in the model
 
     // Line n is shown and n + 1 drawn; the model has had its line_go. now: in this very clock
     task automatic pulse_line(input int n, input bit now = 1'b0);
@@ -1431,9 +1439,6 @@ module sprite_engine_tb
                        slot(between(0, slots - 1)));
     endtask
 
-    int unsigned first;                         // LIST_ADR
-    bit          begun;                         // The raster is at line -2 already
-
     task automatic random_list();
         int n;
         slots = 2 * MAX_SPRITES + 32;
@@ -1727,10 +1732,6 @@ module sprite_engine_tb
     endtask
 
     // How things stood in the clock of the last frame_go or line_go
-    bit          was_loaded;
-    int          was_given;
-    int          ends;                          // Lists that have ended since the last frame_go
-    int          first_reads;                   // Descriptors of the first of them
     always @(posedge clk) begin : STANDING
         if (frame_go || line_go) begin
             was_loaded <= loaded || u_dut.w_list_done;
