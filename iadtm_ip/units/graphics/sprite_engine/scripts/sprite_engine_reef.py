@@ -1,8 +1,8 @@
 # Copyright (c) 2026 It's All Digital to Me
 # SPDX-License-Identifier: CERN-OHL-P-2.0
 # Author: Kyle D. Gilsdorf
-"""The art of scene 10_reef, for sprite_engine_art.py: a robot in a small submarine over a coral
-reef. Made here from formulas, at the size it is shown, with every dot either opaque or clear."""
+"""The art of the scenes 10_reef and 11_loop, for sprite_engine_art.py: a robot in a small submarine
+over a coral reef, and the water and sand, both repeating, that it loops the loop in. Made here from formulas, at the size it is shown, with every dot either opaque or clear."""
 import math
 import random
 
@@ -448,7 +448,8 @@ LETTERS = {"I": "111 010 010 010 010 010 111", "T": "11111 00100 00100 00100 001
            "S": "01111 10000 10000 01110 00001 00001 11110", "A": "01110 10001 10001 11111 10001 10001 10001",
            "L": "10000 10000 10000 10000 10000 10000 11111", "D": "11110 10001 10001 10001 10001 10001 11110",
            "G": "01111 10000 10000 10011 10001 10001 01111", "O": "01110 10001 10001 10001 10001 10001 01110",
-           "M": "10001 11011 10101 10101 10001 10001 10001", "E": "11111 10000 10000 11110 10000 10000 11111", " ": "0 0 0 0 0 0 0"}
+           "M": "10001 11011 10101 10101 10001 10001 10001", "E": "11111 10000 10000 11110 10000 10000 11111",
+           "P": "11110 10001 10001 11110 10000 10000 10000", "H": "10001 10001 10001 11111 10001 10001 10001", " ": "0 0 0 0 0 0 0"}
 
 
 def sign(words, size=5):
@@ -479,6 +480,39 @@ def sign(words, size=5):
     return w, h, out
 
 
+def ripples(size=128):
+    """Light in moving water, seen from below. It repeats both ways."""
+    k = 2 * math.pi / size
+    out = []
+    for y in range(size):
+        for x in range(size):
+            p = x + 9 * math.sin(k * y + 1) + 6 * math.sin(2 * k * (x + y)) + 3 * math.sin(5 * k * y)
+            q = y + 9 * math.sin(k * x + 4) + 6 * math.sin(2 * k * (y - x) + 2) + 3 * math.sin(4 * k * x)
+            net = min(abs(math.sin(1.5 * k * (p + q))), abs(math.sin(k * (p - 2 * q))), abs(math.sin(k * (2 * p + q) + 1)))
+            glow = max(0.0, 1 - net * 3.4) ** 1.6
+            deep = 0.5 + 0.25 * math.sin(k * p) + 0.25 * math.sin(k * q + 2)
+            c = mix(mix((30, 116, 176), (44, 146, 198), deep), (178, 238, 236), round(glow * 12) / 12 * 0.62)
+            out.append(tuple(round(v / 4) * 4 for v in c) + (255,))
+    return size, size, out
+
+
+def sand(w=64, h=64):
+    """The floor, 64 dots high; it repeats sideways, and its top edge is uneven."""
+    rnd, out, k = random.Random(9), [], 2 * math.pi / w
+    grain = [[rnd.random() for _ in range(w)] for _ in range(h)]
+    for y in range(h):
+        for x in range(w):
+            top = 7 + 3 * math.sin(k * x + 1) + 2 * math.sin(3 * k * x)
+            if y < top:
+                out.append((0, 0, 0, 0))
+                continue
+            wave = math.sin((y - top) * 0.55 + 1.6 * math.sin(k * x) + 0.8 * math.sin(2 * k * x + y / 9))
+            c = mix((250, 226, 168), (196, 156, 108), 0.45 + 0.35 * wave + (y - top) / 160)
+            c = mix(c, (255, 250, 226), 0.8) if grain[y][x] > 0.985 else mix(c, (120, 88, 74), 0.5) if grain[y][x] < 0.02 else c
+            out.append(tuple(round(v) for v in (mix(c, NIGHT, 0.4) if y < top + 1.2 else c)) + (255,))
+    return w, h, out
+
+
 PICTURES = {
     "sea": sea, "sub": submarine, "chest": chest,
     "fish_round": lambda: fish(56, 36, 0, ROUND), "fish_long": lambda: fish(40, 20, 1, LONG),
@@ -492,5 +526,7 @@ PICTURES = {
     "jelly": lambda: jelly(56, 76),
     "bubble": lambda: bubble(20), "bubble_small": lambda: bubble(10),
     "star": lambda: star(34, (255, 112, 76)),
+    "ripples": ripples, "sand": sand,
+    **{f"letter_{c}": lambda c=c: sign(c, 6) for c in "LOPTHE"},
     "sign1": lambda: sign("IT'S ALL DIGITAL"), "sign2": lambda: sign("TO ME"),
 }

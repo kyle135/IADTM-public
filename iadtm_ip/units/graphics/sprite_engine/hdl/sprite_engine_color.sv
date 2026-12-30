@@ -14,7 +14,7 @@
 //      The palette is written over APB at once, a dot that is looked up later has the new
 //      colour.
 //
-//      Built so far is step 4: one texel a dot and no filter. Only opaque texels are drawn:
+//      Built so far is step 5: one texel a dot and no filter. Only opaque texels are drawn:
 //      one that is partly see-through, or a palette entry with ADD, needs the blending of
 //      step 7 and is left out until then.
 //

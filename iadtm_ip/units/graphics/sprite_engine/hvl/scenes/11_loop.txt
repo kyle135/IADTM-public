@@ -1,0 +1,131 @@
+# The submarine loops the loop: sizes, turns, slants, mirrors and textures that repeat, all opaque and
+# with the nearest texel, so that build step 5 can draw it; the bench sprite_engine_scene_tb holds the
+# RTL's picture against this model's. One submarine is drawn at eleven places on its way, each a step
+# further round and nearer. The water is one texture of 128 x 128 that repeats, at double size and
+# turned by 27 degrees, in twelve strips that get darker; the sand repeats too. The art is made by
+# scripts/sprite_engine_reef.py
+screen 640 480
+picture sub ../../build/art/sub.bmp argb8888 blocks
+picture ripples ../../build/art/ripples.bmp idx8 blocks
+picture sand ../../build/art/sand.bmp argb1555 blocks
+picture star ../../build/art/star.bmp argb1555 blocks
+picture bubble ../../build/art/bubble.bmp argb1555 blocks
+picture jelly ../../build/art/jelly.bmp argb1555 blocks frames 4
+picture weed ../../build/art/weed.bmp argb1555 blocks
+picture coral_red ../../build/art/coral_red.bmp argb1555 blocks
+picture coral_gold ../../build/art/coral_gold.bmp argb8888 blocks
+picture tubes ../../build/art/tubes.bmp argb8888 blocks
+picture fish_round ../../build/art/fish_round.bmp idx4 blocks bank 40
+picture fish_long ../../build/art/fish_long.bmp idx4 blocks bank 44
+picture fish_tall ../../build/art/fish_tall.bmp idx4 blocks bank 48
+picture fish_small ../../build/art/fish_small.bmp idx4 blocks bank 52
+picture letter_L ../../build/art/letter_L.bmp argb1555 blocks
+picture letter_O ../../build/art/letter_O.bmp argb1555 blocks
+picture letter_P ../../build/art/letter_P.bmp argb1555 blocks
+picture letter_T ../../build/art/letter_T.bmp argb1555 blocks
+picture letter_H ../../build/art/letter_H.bmp argb1555 blocks
+picture letter_E ../../build/art/letter_E.bmp argb1555 blocks
+
+# The words, each letter with a turn of its own
+sprite letter_L 88 49 middle turn 0.0 scale 1.1
+sprite letter_O 127 44 middle turn 12.1 scale 1.2
+sprite letter_O 166 35 middle turn 12.1 scale 1.1
+sprite letter_P 205 31 middle turn -0.1 scale 1.1
+sprite letter_T 274 45 middle turn -12.0 scale 1.1
+sprite letter_H 313 49 middle turn 0.2 scale 1.1
+sprite letter_E 352 44 middle turn 12.3 scale 1.2
+sprite letter_L 421 31 middle turn -0.4 scale 1.1
+sprite letter_O 460 36 middle turn -12.3 scale 1.2
+sprite letter_O 499 45 middle turn -11.9 scale 1.1
+sprite letter_P 538 49 middle turn 0.5 scale 1.1
+
+# The submarine, the nearest first
+sprite sub 540 350 middle scale 1.1 turn -6.0
+sprite sub 209 357 middle scale 0.76 turn -318.0
+sprite sub 164 266 middle scale 0.7 turn -272.0
+sprite sub 202 173 middle scale 0.645 turn -226.0
+sprite sub 300 134 middle scale 0.59 turn -180.0
+sprite sub 398 173 middle scale 0.54 turn -134.0
+sprite sub 436 262 middle scale 0.49 turn -90.0
+sprite sub 401 348 middle scale 0.44 turn -48.0
+sprite sub 286 398 middle scale 0.38 turn -4.0
+sprite sub 116 392 middle scale 0.29 turn 6.0
+sprite sub 52 370 middle scale 0.21 turn 12.0
+
+# Fish that go round with it, and a star in the middle
+sprite star 300 262 middle scale 1.3 turn 20
+sprite fish_small 300 295 middle hflip scale 0.71 turn -0.0 tint FF7040
+sprite fish_small 326 283 middle hflip scale 0.79 turn -51.4 tint 70C0FF
+sprite fish_small 332 255 middle hflip scale 0.74 turn -102.9 tint FFD040
+sprite fish_small 314 232 middle hflip scale 0.81 turn -154.3 tint 60F0A0
+sprite fish_small 286 232 middle hflip scale 0.82 turn -205.7 tint FF7040
+sprite fish_small 268 255 middle hflip scale 0.66 turn -257.1 tint 70C0FF
+sprite fish_small 274 283 middle hflip scale 0.64 turn -308.6 tint FFD040
+sprite fish_small 317 317 middle hflip scale 1.09 turn -17.2 tint 70C0FF
+sprite fish_small 341 303 middle hflip scale 0.89 turn -44.9 tint FFD040
+sprite fish_small 355 279 middle hflip scale 0.88 turn -72.6 tint 60F0A0
+sprite fish_small 357 252 middle hflip scale 1.15 turn -100.3 tint FF7040
+sprite fish_small 346 226 middle hflip scale 0.96 turn -128.0 tint 70C0FF
+sprite fish_small 324 209 middle hflip scale 1.09 turn -155.7 tint FFD040
+sprite fish_small 297 204 middle hflip scale 0.97 turn -183.3 tint 60F0A0
+sprite fish_small 270 212 middle hflip scale 1.02 turn -211.0 tint FF7040
+sprite fish_small 250 232 middle hflip scale 0.85 turn -238.7 tint 70C0FF
+sprite fish_small 242 258 middle hflip scale 1.02 turn -266.4 tint FFD040
+sprite fish_small 247 286 middle hflip scale 1.10 turn -294.1 tint 60F0A0
+sprite fish_small 264 308 middle hflip scale 0.98 turn -321.8 tint FF7040
+sprite fish_small 289 319 middle hflip scale 1.06 turn -349.5 tint 70C0FF
+
+# Bubbles behind the propeller, larger as they come nearer
+sprite bubble 456 392 middle scale 0.9 turn 4
+sprite bubble 438 376 middle scale 0.6 turn 10
+sprite bubble 446 356 middle scale 1.2 turn 37
+sprite bubble 424 398 middle scale 0.5 turn 2
+sprite bubble 428 344 middle scale 0.7 turn 19
+sprite bubble 441 322 middle scale 1.0 turn 1
+sprite bubble 430 300 middle scale 0.6 turn 17
+sprite bubble 444 276 middle scale 0.8 turn 30
+
+# One fish at five sizes, and others that lean and grow
+sprite fish_round 66 286 middle scale 2.2 turn -14
+sprite fish_round 60 196 middle scale 1.3 turn 12 hflip
+sprite fish_round 118 158 middle scale 0.8 turn -20
+sprite fish_round 96 128 middle scale 0.5 turn 24 hflip
+sprite fish_round 126 118 middle scale 0.3
+sprite fish_tall 572 232 middle scale 1.5 turn 18
+sprite fish_tall 508 182 middle scale 0.8 turn -16 hflip
+sprite fish_long 492 236 middle scale 1.2 0.9 turn 30
+sprite fish_long 456 160 middle scale 0.7 turn -35
+
+# Jellyfish: one wide, one thin, both leaning in the current
+sprite jelly 584 128 middle scale 1.7 1.25 slant 0.18
+sprite jelly 494 112 middle scale 0.8 1.1 slant -0.25 tint 70B0FF
+
+# The floor: weed that leans, corals of other sizes, stars, and sand that repeats
+sprite weed 26 408 middle scale 1.2 1.3 slant 0.35
+sprite weed 70 424 middle scale 0.9 1.0 slant 0.3
+sprite weed 612 404 middle scale 1.1 1.35 slant 0.4
+sprite weed 344 432 middle scale 0.7 0.8 slant 0.32
+sprite weed 152 436 middle scale 0.6 0.7 slant 0.28
+sprite star 246 452 middle scale 1.1 turn 40
+sprite star 300 466 middle scale 0.7 turn 75 tint FFFF60
+sprite star 508 458 middle scale 1.5 0.9 turn 10 tint 80FFB0
+sprite tubes 132 440 middle scale 0.75 0.9
+sprite coral_gold 30 432 middle scale 1.0 1.15 hflip
+sprite coral_red 396 420 middle scale 0.8 0.75
+sprite coral_gold 204 432 middle scale 0.7
+sprite coral_red 600 420 middle scale 1.15 0.95 hflip
+sprite sand 0 416 box 640 64 wrap scale 2 1
+
+# The water: each strip goes on where the one above it ends
+sprite ripples 0 0 box 640 40 from 0.000 0.000 wrap scale 2 turn 27 tint 8F8D86
+sprite ripples 0 40 box 640 40 from 9.080 17.820 wrap scale 2 turn 27 tint 868581
+sprite ripples 0 80 box 640 40 from 18.160 35.640 wrap scale 2 turn 27 tint 7C7D7C
+sprite ripples 0 120 box 640 40 from 27.239 53.460 wrap scale 2 turn 27 tint 737577
+sprite ripples 0 160 box 640 40 from 36.319 71.281 wrap scale 2 turn 27 tint 696D72
+sprite ripples 0 200 box 640 40 from 45.399 89.101 wrap scale 2 turn 27 tint 60656D
+sprite ripples 0 240 box 640 40 from 54.479 106.921 wrap scale 2 turn 27 tint 565D68
+sprite ripples 0 280 box 640 40 from 63.559 124.741 wrap scale 2 turn 27 tint 4D5563
+sprite ripples 0 320 box 640 40 from 72.638 14.561 wrap scale 2 turn 27 tint 434D5E
+sprite ripples 0 360 box 640 40 from 81.718 32.381 wrap scale 2 turn 27 tint 394659
+sprite ripples 0 400 box 640 40 from 90.798 50.201 wrap scale 2 turn 27 tint 303E54
+sprite ripples 0 440 box 640 40 from 99.878 68.021 wrap scale 2 turn 27 tint 26364F

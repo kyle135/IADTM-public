@@ -20,7 +20,7 @@
 //      next line begins is lost. Then the buffer still holds that line, so it is wiped first
 //      and the drawing waits for that, one clock a dot. A new frame wipes both.
 //
-//      Built so far is step 4: opaque dots only, no collision and no incoming background.
+//      Built so far is step 5: opaque dots only, no collision and no incoming background.
 //
 //  Date:        2026-12-29
 //---------------------------------------------------------------------------------------

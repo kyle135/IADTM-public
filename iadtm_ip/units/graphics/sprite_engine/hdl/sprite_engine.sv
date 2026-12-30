@@ -9,8 +9,8 @@
 //      Top of the sprite engine: ports and wiring. doc/SPRITE_ENGINE_SPEC.md describes the
 //      design, section 9 these ports and section 15 the steps it is built in.
 //
-//      Built so far is step 4: opaque sprites, upright and at full size, with textures of
-//      every format or of one colour. Scaling, turning, the filter and blending are still to
+//      Built so far is step 5: opaque sprites of any size, turn or slant, with textures of
+//      every format or of one colour, which may repeat. The filter and blending are still to
 //      come, and no background is taken; sprite_engine_walk and sprite_engine_color say what
 //      else is left out.
 //

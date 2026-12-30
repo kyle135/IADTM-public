@@ -14,6 +14,9 @@ pipeline the specification proposes, and a check of its arithmetic.
   blend   filter, tint and front-to-back composition against exact arithmetic
 
   python3 sprite_engine_budget.py [clocks] [step] [blend]        (all three by default)
+  python3 sprite_engine_budget.py rtl FILE    the turned and the scaled scenes without the filter,
+                                              each line with its clocks, for sprite_engine_tb to
+                                              hold the RTL against (make budget_check)
 """
 import math
 import random
@@ -87,9 +90,9 @@ class Sprite:
 
 
 def line_clocks(sprites, line, tags, latency):
-    """Clocks from the start of a line to its last dot, and the bytes read. For upright sprites
-    without the filter this is what the RTL takes, clock for clock: sprite_engine_tb has the same
-    rules and holds every line against them. latency: from a read's address to its first beat."""
+    """Clocks from the start of a line to its last dot, and the bytes read. Without the filter this
+    is what the RTL takes, clock for clock, upright or turned: sprite_engine_tb has the same rules
+    and holds every line against them. latency: from a read's address to its first beat."""
     start, go, gone, walk = 1 - SETUP, -4, -4, -4   # reading of a sprite begins; the walk takes it,
     left, asked, came, reads = -4, 0, 0, 0          # and the one before; the last dot walked, out
     fifo, kept, stood = deque(), deque(), deque(maxlen=8)   # of the FIFO; the last read, its end
@@ -191,9 +194,7 @@ def clocks():
         print(f"  {name:46s} rows {r[0]:5d}, blocks {r[1]:5d}")
     print("Eight sprites of 64x64, nearest and smooth, clocks a dot of their boxes at 30 clocks, in blocks")
     for bpp in (4, 8, 16, 32):
-        for what, kw in (("size 2, upright", dict(scale=2.0)), ("size 2, 45 deg", dict(scale=2.0, angle=45.0)),
-                         ("size 1, 45 deg", dict(angle=45.0)), ("size 1/2, upright", dict(scale=0.5)),
-                         ("size 1/2, 45 deg", dict(scale=0.5, angle=45.0))):
+        for what, kw in SIZES:
             out = []
             for sm in (False, True):
                 s = place(8, 64, 64, bpp, block=True, smooth=sm, **kw)
@@ -203,7 +204,7 @@ def clocks():
     print("Eight sprites of 64x64 turned, clocks a dot of their boxes at 30 clocks: worst line / mean")
     print("              " + "".join(f"{t:>26s}" for t in ("rows, 16 KB", "blocks, 16 KB")))
     for bpp in (4, 8, 16, 32):
-        for ang in (0.0, 30.0, 45.0, 90.0):
+        for ang in TURNS:
             out = []
             for block in (False, True):
                 s = place(8, 64, 64, bpp, angle=ang, block=block)
@@ -211,6 +212,39 @@ def clocks():
                 dots = 8 * s[0].w
                 out.append(f"{w / dots:14.2f} / {m / dots:4.2f}     ")
             print(f"  {bpp:2d} bpp {ang:3.0f} deg" + "".join(out))
+
+
+TURNS = (0.0, 30.0, 45.0, 90.0)
+SIZES = (("size 2, upright", dict(scale=2.0)), ("size 2, 45 deg", dict(scale=2.0, angle=45.0)),
+         ("size 1, 45 deg", dict(angle=45.0)), ("size 1/2, upright", dict(scale=0.5)),
+         ("size 1/2, 45 deg", dict(scale=0.5, angle=45.0)))
+
+
+def descriptor(s, top):
+    """Words 0 to 13 of a sprite, for a screen that begins at line `top`."""
+    bh = BLOCK[s.bpp][1] if s.block else 1
+    size = lambda w, h: h - 1 << 16 | w - 1
+    ctrl = 1 << 7 | (4, 8, 16, 32).index(s.bpp) << 8 | s.block << 11
+    return [n & 0xFFFFFFFF for n in (ctrl, 0, (s.y - top & 0xFFFF) << 16 | s.x & 0xFFFF, size(s.w, s.h), s.adr,
+                                     size(s.tw, s.th), s.stride * bh, 0x10808080, s.a, s.b, s.c, s.d, s.u0, s.v0)]
+
+
+def rtl(path):
+    """A scene: its name without spaces, the clocks to a read's first beat, how many sprites and how
+    many lines; then each sprite's words and each line's clocks."""
+    scenes = [(f"{bpp}bpp-turned-{ang:.0f}-{'blocks' if block else 'rows'}", bpp, dict(angle=ang, block=block))
+              for bpp in BLOCK for ang in TURNS for block in (False, True)]
+    scenes += [(f"{bpp}bpp-{what.replace(', ', '-').replace(' ', '-').replace('1/2', 'half')}-blocks", bpp, dict(kw, block=True))
+               for bpp in BLOCK for what, kw in SIZES if what != "size 1, 45 deg"]
+    with open(path, "w") as f:
+        for name, bpp, kw in scenes:
+            sprites, tags = place(8, 64, 64, bpp, **kw), [None] * CACHE_LINES
+            lines = range(100, 100 + sprites[0].h)
+            print(name, 30, len(sprites), len(lines), file=f)
+            for s in sprites:
+                print(*(f"{w:08x}" for w in descriptor(s, 100)), file=f)
+            print(*(line_clocks(sprites, n, tags, 30)[0] for n in lines), file=f)
+    print(f"{path}: {len(scenes)} scenes")
 
 
 def step():
@@ -292,5 +326,7 @@ def blend():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["rtl"] and len(sys.argv) == 3:
+        sys.exit(rtl(sys.argv[2]))
     for name in sys.argv[1:] or ["clocks", "step", "blend"]:
         {"clocks": clocks, "step": step, "blend": blend}[name]()

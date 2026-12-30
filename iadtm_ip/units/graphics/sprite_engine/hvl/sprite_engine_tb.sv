@@ -12,9 +12,10 @@
 //      animation, lists that never end or are too long, reads with errors, and lists that
 //      aren't loaded in time.
 //
-//      Two frames in three have only what the build steps up to 4 draw, opaque and upright
-//      sprites with textures of every format or of one colour, among others with nothing but
-//      clear texels, so every dot has to be the model's. Textures are random bits; some change
+//      Two frames in three have only what the build steps up to 5 draw, opaque sprites with
+//      textures of every format or of one colour, half of them scaled, turned or slanted and
+//      some of them repeating, among others with nothing but clear texels, so every dot has to
+//      be the model's. SMOOTH is only on upright ones. Textures are random bits; some change
 //      between frames, and some can't be read. The display takes dots at its own pace, and at
 //      times stops, so that a line is lost. Some lines are cut short: the next one is made to
 //      begin at a dot chosen beforehand, and the model is told which. Some frames end early.
@@ -26,11 +27,14 @@
 //      the model is told that no line gets as far as its first dot: LATE, the low half of
 //      STAT_LOST and COLL are then not compared.
 //
-//      By hand: the clocks, searches and drawing cut short, loading stopped in each clock
-//      there is, and the scenes of scripts/sprite_engine_budget.py. The AXI memory takes up to
-//      eight reads and answers each after 20 to 60 clocks, holds back at random and is away at
-//      times; or it is slower, or always as fast. +SEED=<n> and +FRAMES=<n> give other and
-//      more frames.
+//      By hand: the clocks, searches and drawing cut short, loading stopped in each clock there
+//      is, every format turned by eight angles over each side of the screen, texels that drive
+//      each other out of the cache, steps and places at the ends of their range, and the
+//      upright scenes of sprite_engine_budget.py. +BUDGET=<file> runs that script's turned and
+//      scaled scenes in place of all this, and holds each line's clocks against the script's
+//      (make budget_check). The AXI memory takes up to eight reads and answers each after 20 to
+//      60 clocks, holds back at random and is away at times; or it is slower, or always as
+//      fast. +SEED=<n> and +FRAMES=<n> give other and more frames.
 //
 //  Date:        2026-12-29
 //---------------------------------------------------------------------------------------
@@ -165,6 +169,7 @@ module sprite_engine_tb
     int                 n_frames, n_sprites, n_lines, n_entries, n_over, n_list_err, n_bus_err;
     int                 n_full, n_endless, n_stopped, n_again, n_off, n_reads, n_writes;
     int                 n_tex_reads, n_tex_bad, n_clocked, n_format [0:4], n_blocks;
+    int                 n_affine, n_wrap, n_turned_lines, n_turned_dots, n_turned_tex;
 
     //-----------------------------------------------------------------------------------
     // Random numbers, the same in every simulator
@@ -400,26 +405,58 @@ module sprite_engine_tb
         return (e < width ? e : width) - (x > 0 ? x : 0);
     endfunction
 
-    // The cache line that a dot's texel is in, or -1: it has none. Upright sprites only
-    function automatic longint cache_line(input int sprite, input int line, input int n);
-        automatic int unsigned c = sprite_engine_table(model, sprite, 0);
+    // What the cache line of a sprite's dots depends on
+    typedef struct {
+        int unsigned ctrl;
+        int unsigned adr;
+        int unsigned row;
+        int          x;
+        int          y;
+        int          w;                         // Of the texture, less one
+        int          h;
+        longint      a, b, c, d, u0, v0;
+    } place_t;
+    function automatic longint step_of(input int sprite, input int w);
+        return longint'(signed'(22'(sprite_engine_table(model, sprite, w))));
+    endfunction
+    function automatic place_t place_of(input int sprite);
+        automatic int unsigned xy   = sprite_engine_table(model, sprite, 2);
         automatic int unsigned size = sprite_engine_table(model, sprite, 5);
-        automatic int unsigned adr = sprite_engine_table(model, sprite, 4);
-        automatic int unsigned row = sprite_engine_table(model, sprite, 6) & 'hFFFF;
-        automatic int xy = sprite_engine_table(model, sprite, 2);
-        automatic int x = int'(signed'(16'(xy)));
-        automatic int u = (x < 0 ? -x : 0) + n;
-        automatic int v = line - int'(signed'(16'(xy >> 16)));
-        automatic int w = int'(size & 1023), h = int'(size >> 16 & 1023);
-        automatic int bits, wide, high;
-        if (c[10:8] > 3'd3 || u > w || v > h) return -1;
-        if (c[5]) u = w - u;
-        if (c[6]) v = h - v;
-        bits = 4 << c[9:8];
-        if (!c[11]) return longint'((adr & ~32'd7) + 32'(v) * (row & ~32'd7) + 32'(u * bits / 8)) >> 5;
+        place_of.ctrl = sprite_engine_table(model, sprite, 0);
+        place_of.adr  = sprite_engine_table(model, sprite, 4);
+        place_of.row  = sprite_engine_table(model, sprite, 6) & 'hFFFF;
+        place_of.x    = int'(signed'(16'(xy)));
+        place_of.y    = int'(signed'(16'(xy >> 16)));
+        place_of.w    = int'(size & 1023);
+        place_of.h    = int'(size >> 16 & 1023);
+        place_of.a    = step_of(sprite, 8);
+        place_of.b    = step_of(sprite, 9);
+        place_of.c    = step_of(sprite, 10);
+        place_of.d    = step_of(sprite, 11);
+        place_of.u0   = longint'(signed'(sprite_engine_table(model, sprite, 12)));
+        place_of.v0   = longint'(signed'(sprite_engine_table(model, sprite, 13)));
+    endfunction
+
+    // The cache line that a dot's texel is in, or -1: it has none
+    function automatic longint cache_line(input place_t s, input int line, input int n);
+        automatic longint dx = longint'((s.x < 0 ? -s.x : 0) + n);
+        automatic longint dy = longint'(line - s.y);
+        automatic longint u = (s.u0 + s.a * dx + s.b * dy) >>> 16;
+        automatic longint v = (s.v0 + s.c * dx + s.d * dy) >>> 16;
+        automatic int bits, wide, high, tu, tv;
+        if (s.ctrl[10:8] > 3'd3) return -1;
+        if (s.ctrl[12]) begin
+            u &= longint'(s.w);
+            v &= longint'(s.h);
+        end
+        else if (u < 0 || v < 0 || u > longint'(s.w) || v > longint'(s.h)) return -1;
+        tu = s.ctrl[5] ? s.w - int'(u) : int'(u);
+        tv = s.ctrl[6] ? s.h - int'(v) : int'(v);
+        bits = 4 << s.ctrl[9:8];
+        if (!s.ctrl[11]) return longint'((s.adr & ~32'd7) + 32'(tv) * (s.row & ~32'd7) + 32'(tu * bits / 8)) >> 5;
         wide = bits > 8 ? 4 : 8;
         high = 256 / bits / wide;
-        return longint'((adr & ~32'd31) + 32'(v / high) * (row & ~32'd31) + 32'(u / wide * 32)) >> 5;
+        return longint'((s.adr & ~32'd31) + 32'(tv / high) * (s.row & ~32'd31) + 32'(tu / wide * 32)) >> 5;
     endfunction
 
     // Clocks from line_go to a line's last dot, by section 10. Setup takes eight clocks a sprite
@@ -450,17 +487,22 @@ module sprite_engine_tb
         automatic int kept  [READS];            // And those that had missed
         foreach (stood_to[i]) stood_to[i] = -100;
         for (int i = 0; i < n; i++) begin
-            automatic int ready, sprite;
+            automatic int     ready, sprite;
+            automatic place_t place;
             start = start + 8 > gone + 1 ? start + 8 : gone + 1;
             ready = (start + 10 > go ? start + 10 : go) + 1;
             gone  = go;
             go    = ready > walk + 1 ? ready : walk + 1;
             walk  = go;
             sprite = sprite_engine_find(model, line, i);
+            place  = place_of(sprite);
+            if (place.ctrl[7]) n_turned_lines++;
             for (int d = 0; d < dots_of(sprite); d++) begin
-                automatic longint tex = cache_line(sprite, line, d);
+                automatic longint tex = cache_line(place, line, d);
                 automatic bit     miss = tex >= 0 && tags[int'(tex % CACHE_LINES)] != tex;
                 automatic int     at, put, late;
+                n_turned_dots += int'(place.ctrl[7]);
+                n_turned_tex  += int'(place.ctrl[7] && tex >= 0);
                 // The walk stands still while a dot before waits to go into the FIFO, and so
                 // does this dot in the five clocks that it takes to get there
                 walk++;
@@ -488,6 +530,7 @@ module sprite_engine_tb
             end
         end
         clocks_ = n == 0 ? 1 : left + 6;
+        if (clocks_ > 65_535) clocks_ = 65_535; // STAT_LINE's largest
         reads_  = reads > 0;
         if (reads_ && speed != 3) clocks_ = 0;
         if (!tags_known) for (int i = 0; i < n && clocks_ != 0; i++)
@@ -753,6 +796,10 @@ module sprite_engine_tb
         automatic int unsigned row, bank, step;
         if (wide > 1023 || one_in(40)) wide = 1023;
         if (high > 1023 || one_in(40)) high = 1023;
+        if (ctrl[12] && !one_in(5)) begin       // What repeats should be a power of two
+            wide = (1 << between(0, one_in(9) ? 10 : 6)) - 1;
+            high = (1 << between(0, one_in(9) ? 10 : 6)) - 1;
+        end
         // Its own width in bytes, or something else; the bits that don't count are random
         row = 32'((wide + 1) * bits / 8 + 7) & ~32'd7;
         if (ctrl[11]) row = 32'(((wide + 8) / (bits > 8 ? 4 : 8)) * 32);
@@ -769,6 +816,87 @@ module sprite_engine_tb
         poke(adr + 24, {10'(rnd()), 6'(bank), 16'(row)});
         poke(adr + 56, step);
         if (ctrl[9:8] == 2'd3 && tex < TEXTURES) $fatal(1, "a texture out of place");
+    endtask
+
+    // Words 8 to 13 of a sprite with AFFINE that is drawn: sizes, turns, slants, any small steps,
+    // and the ends of the range. The upper ten bits of a step don't count and are random
+    function automatic int unsigned step_word(input longint step);
+        return {10'(rnd()), 22'(step)};
+    endfunction
+    function automatic longint any_step();
+        case (between(0, 9))
+            0:       return 64'h1F_FFFF;                    // Just under 32
+            1:       return -64'h20_0000;                   // -32
+            2:       return 0;
+            3:       return longint'(between(-1, 1));
+            4:       return one_in(2) ? 64'h1_0000 : -64'h1_0000;
+            5:       return one_in(2) ? 64'h8000 : -64'h8000;
+            6:       return longint'(signed'(22'(rnd())));
+            default: return longint'(between(-150000, 150000));
+        endcase
+    endfunction
+    // A place in 16.16 that is `texel`, or just before or behind where one begins
+    function automatic longint place_in(input int texel);
+        case (between(0, 3))
+            0:       return longint'(texel) <<< 16;
+            1:       return (longint'(texel) <<< 16) - 1;
+            2:       return (longint'(texel) <<< 16) + 'hFFFF;
+            default: return (longint'(texel) <<< 16) + longint'(between(0, 'hFFFF));
+        endcase
+    endfunction
+    function automatic int unsigned word_of(input longint value);     // In 32 bits, or as near as can be
+        if (value > longint'(2147483647)) return 32'h7FFF_FFFF;        // Signed, unlike 64'h7FFF_FFFF
+        if (value < -longint'(2147483647) - 1) return 32'h8000_0000;
+        return 32'(value);
+    endfunction
+    task automatic steps(input int unsigned adr, input longint a, input longint b, input longint c,
+                         input longint d, input longint u0, input longint v0);
+        poke(adr + 32, step_word(a));
+        poke(adr + 36, step_word(b));
+        poke(adr + 40, step_word(c));
+        poke(adr + 44, step_word(d));
+        poke(adr + 48, word_of(u0));
+        poke(adr + 52, word_of(v0));
+    endtask
+    // About the middle of the texture and the box, as in section 5
+    task automatic turn(input int unsigned adr, input real degrees, input real across, input real down,
+                        input real slant);
+        automatic int unsigned box  = word(adr + 12), size = word(adr + 20);
+        automatic real         t    = degrees * 3.14159265358979 / 180.0;
+        automatic longint a = longint'($rtoi($floor($cos(t) / across * 65536.0 + 0.5)));
+        automatic longint b = longint'($rtoi($floor(($sin(t) / across + slant) * 65536.0 + 0.5)));
+        automatic longint c = longint'($rtoi($floor(-$sin(t) / down * 65536.0 + 0.5)));
+        automatic longint d = longint'($rtoi($floor($cos(t) / down * 65536.0 + 0.5)));
+        automatic longint w = longint'(box[9:0]), h = longint'(box[25:16]);
+        steps(adr, a, b, c, d, ((longint'(size[9:0]) + 1) <<< 15) - (a * w + b * h) / 2,
+              ((longint'(size[25:16]) + 1) <<< 15) - (c * w + d * h) / 2);
+    endtask
+    task automatic affine(input int unsigned adr);
+        automatic int unsigned box = word(adr + 12), size = word(adr + 20);
+        automatic int bw = int'(box[9:0]) + 1, bh = int'(box[25:16]) + 1;
+        automatic int tw = int'(size[9:0]) + 1, th = int'(size[25:16]) + 1;
+        automatic longint a, b, c, d;
+        automatic int dx, dy;
+        case (between(0, 9))
+            0, 1: begin                         // The whole texture onto the box, mirrored at times
+                a = longint'((tw <<< 16) / bw);
+                d = longint'((th <<< 16) / bh);
+                b = one_in(4) ? (longint'(tw) <<< 16) - a / 2 : a / 2;
+                c = one_in(4) ? (longint'(th) <<< 16) - d / 2 : d / 2;
+                steps(adr, b > a ? -a : a, 0, 0, c > d ? -d : d, b, c);
+            end
+            2, 3, 4: turn(adr, one_in(3) ? 45.0 * between(0, 7) : real'(between(0, 359)),
+                          2.0 ** (real'(between(-24, 24)) / 10.0), 2.0 ** (real'(between(-24, 24)) / 10.0),
+                          one_in(3) ? real'(between(-20, 20)) / 10.0 : 0.0);
+            default: begin                      // Any steps, so that some dot in the box has a texel
+                {a, b, c, d} = {any_step(), any_step(), any_step(), any_step()};
+                dx = between(0, bw - 1);
+                dy = between(0, bh > 40 ? 40 : bh - 1);
+                steps(adr, a, b, c, d,
+                      place_in(one_in(3) ? tw * between(0, 1) : between(0, tw - 1)) - a * dx - b * dy,
+                      place_in(one_in(3) ? th * between(0, 1) : between(0, th - 1)) - c * dx - d * dy);
+            end
+        endcase
     endtask
 
     //-----------------------------------------------------------------------------------
@@ -873,12 +1001,15 @@ module sprite_engine_tb
             end
             else begin
                 texture(adr, ctrl, box);
+                if (ctrl[7]) affine(adr);
                 poke(adr + 28, {3'(rnd()), one_in(12) ? 5'd0 : 5'(between(16, 31)),
                                 one_in(3) ? 24'h80_8080 : one_in(8) ? 24'd0 : {shade(), shade(), shade()}});
             end
             if ((ctrl & 7) == 0) begin
                 if (ctrl[10:8] < 3'd5) n_format[ctrl[10:8]] += int'(!clear_);
                 n_blocks += int'(!clear_ && ctrl[11] && !ctrl[10]);
+                n_affine += int'(!clear_ && ctrl[7]);
+                n_wrap   += int'(!clear_ && ctrl[12]);
             end
         end
     endtask
@@ -898,10 +1029,12 @@ module sprite_engine_tb
         automatic int unsigned format = one_in(drawable ? 80 : 300) ? between(5, 7) : between(0, 4);
         if (drawable) begin
             automatic bit clear_ = (format < 4) && one_in(6);
-            // What is drawn isn't AFFINE, WRAP, ADD, MESH or WIN_EN, and is in no group. Bit 23,
-            // half of WIN's number, says that the texture is to be clear
+            // What is drawn isn't ADD, MESH or WIN_EN, and is in no group. Bit 23, half of WIN's
+            // number, says that the texture is to be clear. SMOOTH changes nothing at full size
             if (!clear_) begin
-                c = c & ~32'h01B8_D080;
+                c = c & ~32'h01B8_C000;
+                if (!one_in(4)) c &= ~32'h0000_1000;
+                if (c[7]) c &= ~32'h0400_0000;
                 if (one_in(4)) c |= 32'(between(5, 7)) << 19;
             end
             else c = (c & ~32'h0000_2000) | 32'h0080_0000;      // Index 0 stays clear
@@ -1065,26 +1198,31 @@ module sprite_engine_tb
 
     // The lines and the counts; the model has had its frame_go
     task automatic lines();
-        int unsigned status;
+        int unsigned status, earlier;
         int          stop_after;                // The frame ends early, after this line
         int          cut;                       // Dots of the line drawn after which it is cut, or 0
         bit          whole;                     // They are all of them
+        bit          after_cut;                 // The line before was cut
         bit          now;                       // The next line begins in this very clock
         stop_after = (drawable && height > 3 && one_in(12)) ? between(-2, height - 3) : NEVER;
         pace       = between(0, 3);
         now        = 1'b0;
+        cut        = 0;
         in_lines   = 1'b1;
         for (int n = -2; n < height; n++) begin
             automatic int unsigned went;
+            after_cut = (cut > 0);
             cut   = 0;
             whole = 1'b0;
             if (drawable && !begun && n >= -1 && n + 1 < height && stop_after == NEVER && one_in(3))
                 choose_cut(n + 1, cut, whole);
+            void'(sprite_engine_read(model, IRQ_STATUS, earlier));
             sprite_engine_line_go(model, n);
             next_stop = (n >= 0 && one_in(15)) ? between(0, times * width - 1) : NEVER;
             next_expected = 0;
             if (drawable && n >= -1 && n + 1 < height) line_clocks(n + 1, next_expected, next_reading);
             if (cut > 0) tags_known = 1'b0;     // How far it got ahead isn't known
+            if (after_cut) next_expected = 0;   // Its dots wait for what the last line asked for
             stats_move = (n + 2 == height);
             if (stats_move && !drawable) lost_known = 1'b0;
             if (!begun) pulse_line(n, now);     // stopped_frame has given line -2 already
@@ -1108,6 +1246,9 @@ module sprite_engine_tb
                 // The frame ends while this line is still being shown and the next one drawn
                 while (!found) tick();
                 repeat (between(0, 40)) tick();
+                // The model has drawn all of that line. If this raised BUS_ERR, the design gets as far
+                void'(sprite_engine_read(model, IRQ_STATUS, status));
+                if ((status & ~earlier & I_BUS_ERR) != 0) while (!drawn) tick();
                 n_short++;
                 return;
             end
@@ -1549,7 +1690,7 @@ module sprite_engine_tb
         write(SCREEN, 'h0003_001F);
         write(CTRL, 1);
         write(LIST_ADR, pool);
-        for (int turn = 0; turn < 3; turn++) for (int cut = least; cut < 32 * layers + 150; cut++) begin
+        for (int round = 0; round < 3; round++) for (int cut = least; cut < 32 * layers + 150; cut++) begin
             automatic bit bad;
             delay = between(10, 70);
             if (cut >= 32 * layers) begin
@@ -1567,7 +1708,7 @@ module sprite_engine_tb
                 repeat (cut - 32 * layers) tick();
             end
             // The third time the first dot that isn't drawn has a texel that can't be read
-            bad = (turn == 2) && (cut < 32 * layers) && ((cut - cut / 32) % 4 == 0) && (cut % 32 != 0);
+            bad = (round == 2) && (cut < 32 * layers) && ((cut - cut / 32) % 4 == 0) && (cut % 32 != 0);
             if (bad) begin
                 automatic int unsigned a = TEXTURES + 32'(288 * (cut / 32) + 8 * (cut % 32 + (-(cut / 32) & 3)));
                 delay = between(1, 12);
@@ -1604,6 +1745,223 @@ module sprite_engine_tb
         end
     endtask
 
+    // A frame of what is in the list, with time enough, each dot held against the model
+    task automatic whole_frame();
+        pulse_frame();
+        sprite_engine_frame_go(model, -1);
+        cut_lines();
+        while (!loaded) tick();
+        for (int n = -2; n < height; n++) begin
+            sprite_engine_line_go(model, n);
+            next_expected = 0;
+            if (n >= -1 && n + 1 < height) line_clocks(n + 1, next_expected, next_reading);
+            pulse_line(n);
+            while (!quiet(n)) tick();
+        end
+        tick();
+    endtask
+
+    // Every format, in rows and in blocks, at eight angles, over each side of a screen of 64 x 40,
+    // over a corner and in the middle; flips and sizes are random, and two of the six repeat.
+    // All of it is there without memory's help, so what is wrong is the way through the texture
+    task automatic turned_by_hand();
+        pool      = 'h003A_0000;
+        bad_first = '1;
+        bad_last  = 0;
+        speed     = 3;
+        delay     = 10;
+        pace      = 0;
+        begun     = 1'b0;
+        height    = 40;
+        write(SCREEN, 'h0027_003F);
+        write(CTRL, 1);
+        write(LIST_ADR, pool);
+        descriptor(slot(6), 2, 0);
+        for (int look = 0; look < 9; look++) for (int angle = 0; angle < 8; angle++) begin
+            automatic int format = look / 2;
+            for (int i = 0; i < 6; i++) begin
+                automatic int unsigned ctrl = 32'h80 | 32'(format) << 8 | 32'(look % 2) << 11 |
+                                              32'(i >= 4) << 12 | 32'(between(0, 3)) << 5;
+                automatic int wide = between(8, 40), high = between(8, 40);
+                automatic int tw = i >= 4 ? 8 << (i % 2) : between(5, 30), th = i >= 4 ? 16 : between(5, 30);
+                automatic int x = between(-5, 64 - wide + 5), y = between(-5, 40 - high + 5);
+                case (i)
+                    0:       x = -between(1, wide - 1);
+                    1:       x = 64 - between(1, wide - 1);
+                    2:       y = -between(1, high - 1);
+                    3:       y = 40 - between(1, high - 1);
+                    4:       begin x = 64 - between(1, wide - 1); y = -between(1, high - 1); end
+                    default: ;
+                endcase
+                poke(slot(i), ctrl);
+                poke(slot(i) + 8, {16'(y), 16'(x)});
+                poke(slot(i) + 12, 32'((high - 1) << 16 | (wide - 1)));
+                poke(slot(i) + 16, TEXTURES + 32'(1024 * i));
+                poke(slot(i) + 20, 32'((th - 1) << 16 | (tw - 1)));
+                poke(slot(i) + 24, 32'(between(0, 63)) << 16 | 32'(32 * between(1, 4)));
+                poke(slot(i) + 28, {8'h10, 8'(rnd() | 'h40), 8'(rnd() | 'h40), 8'(rnd() | 'h40)});
+                poke(slot(i) + 56, 0);
+                turn(slot(i), 45.0 * angle + (one_in(3) ? real'(between(-20, 20)) : 0.0),
+                     real'(between(5, 25)) / 10.0, real'(between(5, 25)) / 10.0, 0.0);
+            end
+            whole_frame();
+        end
+        write(IRQ_STATUS, 'hFF);
+    endtask
+
+    // Textures whose rows are as far apart as the cache is large, one row on for every dot or two:
+    // each line drives the one just asked for out of its place, and is wanted again soon after
+    task automatic conflicts_by_hand();
+        pool      = 'h003C_0000;
+        bad_first = '1;
+        bad_last  = 0;
+        pace      = 0;
+        begun     = 1'b0;
+        height    = 4;
+        write(SCREEN, 'h0003_003F);
+        write(CTRL, 1);
+        write(LIST_ADR, pool);
+        descriptor(slot(4), 2, 0);
+        for (int f = 0; f < 24; f++) begin
+            speed = f % 2 == 0 ? 3 : 1;
+            delay = between(1, 40);
+            for (int i = 0; i < 4; i++) begin
+                poke(slot(i), 'h1080 | 32'(between(0, 3)) << 8);
+                poke(slot(i) + 8, 32'(between(0, 40)));
+                poke(slot(i) + 12, 32'(3 << 16 | between(8, 63)));
+                poke(slot(i) + 16, TEXTURES + 32'(32 * between(0, 7)));
+                poke(slot(i) + 20, one_in(2) ? 'h0003_000F : 'h0001_0007);
+                poke(slot(i) + 24, 32'(between(0, 63)) << 16 | 32'(1024 * CACHE_KB));
+                poke(slot(i) + 28, 'h1080_8080);
+                poke(slot(i) + 56, 0);
+                steps(slot(i), longint'(between(0, 40000)), 0, longint'(between(25000, 80000)), 'h4000,
+                      longint'(between(0, 'hFFFFF)), longint'(between(0, 'hFFFFF)));
+            end
+            whole_frame();
+        end
+        write(IRQ_STATUS, 'hFF);
+    endtask
+
+    // Steps at the ends of their range in the largest box there is, whose far corner is on the
+    // screen: sums of up to three times 2^31. A dot has a texel where the sum is in the texture,
+    // and none where it is off by 2^32, which 32 bits would take for the same
+    task automatic ends_by_hand();
+        automatic int n_in = 0, n_off_ = 0;
+        pool      = 'h003B_0000;
+        bad_first = '1;
+        bad_last  = 0;
+        speed     = 3;
+        delay     = 10;
+        pace      = 0;
+        begun     = 1'b0;
+        height    = 34;
+        write(SCREEN, 'h0021_003F);
+        write(CTRL, 1);
+        write(LIST_ADR, pool);
+        descriptor(slot(6), 2, 0);
+        for (int f = 0; f < 60; f++) begin
+            for (int i = 0; i < 6; i++) begin
+                automatic int     dx = 960 + between(0, 63), dy = 990 + between(0, 33);
+                automatic bit     up = one_in(2), vp = one_in(2), same = one_in(2);
+                automatic longint less = longint'(between(0, 40000));
+                // With A and B of one sign U0 is out of its reach by 2^32, and what is written
+                // is right in its 32 bits only
+                automatic longint a = up ? 64'h1F_FFFF - less : -64'h20_0000 + less;
+                automatic longint b = (up == same) ? 64'h1F_FFFF : -64'h20_0000;
+                automatic longint c = one_in(2) ? 0 : (vp ? 64'h1F_FFFF : -64'h20_0000);
+                automatic longint d = (c == 0) ? (one_in(2) ? 64'h100 : (vp ? 64'h1F_FFFF : -64'h20_0000)) :
+                                      (vp ? -64'h20_0000 : 64'h1F_FFFF);
+                automatic longint u = place_in(between(0, 1023)) - a * dx - b * dy;
+                automatic longint v = place_in(between(0, 1023)) - c * dx - d * dy;
+                if (u != longint'(signed'(32'(u)))) begin
+                    u = longint'(signed'(32'(u)));
+                    n_off_++;
+                end
+                else n_in++;
+                poke(slot(i), one_in(2) ? 'h480 : 'h2180);
+                poke(slot(i) + 8, {-16'd990, -16'd960});
+                poke(slot(i) + 12, 'h03FF_03FF);
+                poke(slot(i) + 16, TEXTURES);
+                poke(slot(i) + 20, 'h03FF_03FF);
+                poke(slot(i) + 24, 32'(between(0, 63)) << 16 | 32'd8);
+                poke(slot(i) + 28, {8'h10, 8'(rnd() | 'h40), 8'(rnd() | 'h40), 8'(rnd() | 'h40)});
+                poke(slot(i) + 56, 0);
+                if (i % 2 == 0) steps(slot(i), a, b, c, d, u, v);
+                else            steps(slot(i), c, d, a, b, v, u);
+            end
+            whole_frame();
+        end
+        check(32'(n_in > 60 && n_off_ > 60), 1, "sums that are in the texture, and some off by 2^32");
+        write(IRQ_STATUS, 'hFF);
+    endtask
+
+    // The scenes that sprite_engine_budget.py has written to a file, each line's clocks held
+    // against the script's own, and the script's against line_clocks
+    task automatic budget_from_file(input string path);
+        automatic int file = $fopen(path, "r");
+        automatic int scenes = 0, n_lines_ = 0, wait_, sprites, lines_, got;
+        string        name;
+        check(32'(file != 0), 1, {"can read ", path});
+        pool      = 'h0060_0000;
+        bad_first = '1;
+        bad_last  = 0;
+        speed     = 3;
+        pace      = 0;
+        begun     = 1'b0;
+        while (file != 0 && $fscanf(file, "%s %d %d %d", name, wait_, sprites, lines_) == 4) begin
+            automatic int unsigned most = 0, all_ = 0;
+            automatic int          want [] = new [lines_];
+            for (int i = 0; i < sprites; i++)
+                for (int w = 0; w < 14; w++) begin
+                    automatic int unsigned data;
+                    got = $fscanf(file, "%h", data);
+                    check(got, 1, "a word of a sprite");
+                    poke(slot(i) + 32'(4 * w), data);
+                end
+            for (int i = 0; i < lines_; i++) begin
+                got = $fscanf(file, "%d", want[i]);
+                check(got, 1, "a line's clocks");
+            end
+            for (int i = 0; i < sprites; i++) begin
+                poke(slot(i) + 56, 0);
+                poke(slot(i) + 60, 0);
+            end
+            descriptor(slot(sprites), 2, 0);
+            height = lines_;
+            delay  = wait_;
+            write(SCREEN, 32'((lines_ - 1) << 16) | 32'(LINE_WIDTH - 1));
+            write(CTRL, 1);
+            write(LIST_ADR, pool);
+            pulse_frame();
+            sprite_engine_frame_go(model, -1);
+            cut_lines();
+            wait_loaded();
+            for (int n = -2; n < height; n++) begin
+                sprite_engine_line_go(model, n);
+                next_expected = 0;
+                if (n >= -1 && n + 1 < height) begin
+                    line_clocks(n + 1, next_expected, next_reading);
+                    check(want[n + 1], next_expected, $sformatf("%s, line %0d: the script's clocks", name, n + 1));
+                    next_expected = want[n + 1];
+                    n_lines_++;
+                end
+                pulse_line(n);
+                while (!quiet(n)) tick();
+                if (n >= -1 && n + 1 < height) begin
+                    all_ += 32'(u_dut.w_clocks);
+                    if (32'(u_dut.w_clocks) > most) most = 32'(u_dut.w_clocks);
+                end
+            end
+            tick();
+            $display("%-26s busiest line %5d clocks, mean %5d", name, most, all_ / 32'(lines_));
+            write(IRQ_STATUS, 'hFF);
+            scenes++;
+        end
+        if (file != 0) $fclose(file);
+        check(32'(scenes > 0), 1, "there are scenes");
+        $display("%0d scenes, %0d lines: every line takes the clocks of the script", scenes, n_lines_);
+    endtask
+
     // Loading stopped in each clock there is, by line -2 and by a new frame. Only the first
     // sprite is on the screen, so a search that starts wrongly loses it
     task automatic stops_by_hand();
@@ -1636,7 +1994,10 @@ module sprite_engine_tb
     // The test
     //-----------------------------------------------------------------------------------
     initial begin : TEST
-        int frames;
+        int    frames;
+        string budget;
+        bit    only_budget;
+        only_budget = ($value$plusargs("BUDGET=%s", budget) != 0);
         seed   = 1;
         frames = FRAMES;
         void'($value$plusargs("SEED=%d", seed));
@@ -1664,12 +2025,22 @@ module sprite_engine_tb
         model = sprite_engine_new(MAX_SPRITES, LINE_SPRITES, LINE_WIDTH, CACHE_KB, 0);
         reset();
         for (int unsigned a = 0; a < 32'(POOL); a += 4) poke(TEXTURES + a, texture_word());
-        clocks_by_hand();
-        late_by_hand();
-        stops_by_hand();
-        clearing_by_hand();
-        late_reads_by_hand();
-        if (MAX_SPRITES >= 136 && LINE_SPRITES >= 128 && LINE_WIDTH == 640 && CACHE_KB == 16) budget_by_hand();
+        if (only_budget) begin
+            budget_from_file(budget);
+            frames = 0;
+        end
+        else begin
+            clocks_by_hand();
+            late_by_hand();
+            stops_by_hand();
+            clearing_by_hand();
+            late_reads_by_hand();
+            turned_by_hand();
+            conflicts_by_hand();
+            ends_by_hand();
+        end
+        if (!only_budget && MAX_SPRITES >= 136 && LINE_SPRITES >= 128 && LINE_WIDTH == 640 && CACHE_KB == 16)
+            budget_by_hand();
         repeat (frames) if (failed <= 40) random_frame();
         for (int i = 0; i < 1024; i++) check(pal[i], sprite_engine_palette(model, i), $sformatf("palette %0d", i));
 
@@ -1679,6 +2050,8 @@ module sprite_engine_tb
                  n_drawable, n_dots, n_double);
         $display("textures: %0d IDX4, %0d IDX8, %0d ARGB1555, %0d ARGB8888, %0d in blocks; %0d SOLID;",
                  n_format[0], n_format[1], n_format[2], n_format[3], n_blocks, n_format[4]);
+        $display("%0d scaled, turned or slanted, %0d lines and %0d dots of them, %0d with a texel to read; %0d repeat;",
+                 n_affine, n_turned_lines, n_turned_dots, n_turned_tex, n_wrap);
         $display("reads of textures: %0d; %0d frames with some that can't be read;", n_tex_reads, n_tex_bad);
         $display("lines: %0d shown whole, %0d not taken in time; %0d cut short, %0d just finished;",
                  n_shown, n_unshown, n_cut, n_whole);
@@ -1692,7 +2065,8 @@ module sprite_engine_tb
         if (frames >= 100)
             check(32'(n_full > 0 && n_endless > 0 && n_stopped > 0 && n_again > 0 && n_list_err > 0 &&
                       n_bus_err > 0 && n_off > 0 && n_over > 0 && n_double > 0 && n_unshown > 0 &&
-                      n_cut > 0 && n_whole > 0 && n_short > 0), 1, "every kind of frame came up");
+                      n_cut > 0 && n_whole > 0 && n_short > 0 &&
+                      n_affine > 0 && n_wrap > 0), 1, "every kind of frame came up");
         if (failed == 0)
             $display("PASS: %0d checks, seed %0d, %0d x %0d sprites", checks, seed, MAX_SPRITES, LINE_SPRITES);
         else
