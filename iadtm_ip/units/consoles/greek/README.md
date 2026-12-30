@@ -44,7 +44,23 @@ writes `/tmp/greek0.ppm` to `/tmp/greek2.ppm`.
 | `sw/greek.h` | The hardware for C programs |
 | `sw/greek_crt0.S`, `sw/greek.ld` | A program's start and memory layout |
 | `sw/greek_demo.c`, `.hex` | The demo, and its committed image |
+| `sw/art/*.py` | Art for the first game, below |
 | `hvl/greek_tb.sv` | The bench |
+
+## The first game's art
+
+A top-down shooter after the end of the world, in 16-colour pixel art, all of it our own. It is a
+draft, and it runs on a PC only: none of it is in Greek's program yet.
+
+```bash
+python3 sw/art/greek_scene.py build/scene     # a fight that plays by itself: open scene.html
+python3 sw/art/greek_people.py build/people   # every character's movements, as GIFs
+```
+
+`greek_people.py` poses six characters as figures of rods and balls and draws them for eight
+directions; `greek_art.py` has the scenery, fire and ground. The scene is a list of sprites for each
+picture, of kinds that the sprite engine has: up to 109 at once, about 510 KB of textures at 4 bits
+a texel. That is more than the 128 KB of work RAM. They need Python 3 with NumPy and Pillow.
 
 ## Checks
 

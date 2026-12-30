@@ -1,0 +1,345 @@
+#!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
+"""The characters of Greek's first game, seen from above at a slant.
+
+    greek_people.py <out directory>
+
+A character is a posed figure of rods and balls in space, drawn once for each direction and step. So
+all directions agree, and the light always comes from the upper left of the screen. x is to its right,
+y ahead, z up, in dots. Directions go clockwise in eighths from up the screen; 5 to 7 are 3 to 1
+mirrored, which the engine's HFLIP does. The survivor's legs and upper body are sprites of their own, so
+that they run one way and shoot another.
+
+Every character has the acts of ACTS. A run is one stride of each leg: the foot lands ahead, passes
+under the body, pushes off behind, kicks up and swings forward with a high knee. Hips and shoulders
+turn against each other, the body is highest between two landings, and cloth and heads follow late.
+"""
+import math, os, sys
+import numpy as np
+from PIL import Image
+import greek_art as ga
+
+SLANT = math.radians(52)                        # The camera's height above the ground's plane
+SI, CO = math.sin(SLANT), math.cos(SLANT)
+RAMPS = {k: [tuple(int(c[i:i+2], 16) for i in (0, 2, 4)) for c in v.split()] for k, v in {
+    "skin":  "5b2e20 95583a c98a5a e5b07c",  "dark":  "3b2018 63392a 8e5a3e b07c58",
+    "sand":  "5c4427 93723f c7a25c e6cb88",  "jeans": "1c2740 2f4468 4b6a94 7391b3",
+    "red":   "5a0f18 9c1f22 d83c2c f0764a",  "hair":  "20140f 3e261a 60402a 7f5b3c",
+    "gun":   "15161b 2c2f37 4d525c 7b828a",  "olive": "252d1a 414c28 646f38 8a9450",
+    "teal":  "0c3a40 14666a 22a096 6cd6bc",  "black": "121116 25242c 3d3c47 5b5a66",
+    "rust":  "42200f 7a3c18 b05e24 d58a40",  "yellow":"5f4308 a37a10 e0b323 f6dc62",
+    "ghoul": "2c4026 4f6e3c 7f9d58 b4c983",  "cloth": "2b2036 4b3a5c 705a86 9883a8",
+    "bone":  "6b5c49 a08e72 cdbd9a ebdfc0",  "glow":  "2c7a26 62c437 b6f05c f0ffb0",
+    "fire":  "a02a12 ee6a1e fcb73a fff0a0",  "steel": "2c333a 535e66 838e94 b1bab9",
+    "fur":   "2b1c16 4b3225 72503a 957257"}.items()}
+VIEW = np.array([-.42, -.55, .72]); VIEW /= np.linalg.norm(VIEW)
+
+
+class Figure:
+    def __init__(self, w, h, foot, turn, lean=0.0, twist=0.0, tilt=0.0, slide=0.0):
+        """Ground point at (w / 2, foot); turned by eighths; the body leans ahead by so much a dot of
+        height. twist turns the shoulders one way and the hips the other; tilt lays it on its back."""
+        self.w, self.h, self.foot, self.lean, self.twist, self.tilt, self.slide = w, h, foot, lean, twist, tilt, slide
+        a = turn * math.pi / 4; self.c, self.s = math.cos(a), math.sin(a)
+        self.z = np.full((h, w), -1e9); self.part = np.zeros((h, w), int); self.n = 0
+        self.rgb = np.zeros((h, w, 3), np.uint8); self.base = {}
+        y, x = np.mgrid[0:h, 0:w]; self.px, self.py = x + .5, y + .5
+
+    def _at(self, p, loose):
+        x, y, z = p
+        if not loose:
+            y += self.lean * max(z - 14, 0); a = self.twist * min(max((z - 18) / 9, -1), 1)
+            x, y = x * math.cos(a) + y * math.sin(a), y * math.cos(a) - x * math.sin(a)
+            a = self.tilt; y, z = (y * math.cos(a) - z * math.sin(a) + 20 * math.sin(a) - self.slide, z * math.cos(a) + y * math.sin(a) * .6 + 5.5 * math.sin(a))
+        gx, gy = x * self.c + y * self.s, -x * self.s + y * self.c
+        return self.w / 2 + gx, self.foot - gy * SI - z * CO, z * SI - gy * CO
+
+    def rod(self, p, q, r, mat, r1=None, lift=0.0, loose=False):
+        r1 = r if r1 is None else r1; self.n += 1
+        n = max(1, int(math.dist(p, q) * 1.6)); ramp = np.array(RAMPS[mat], np.uint8); self.base[self.n] = ramp[0]
+        for i in range(n + 1):
+            t = i / n; X, Y, Z = self._at([a + (b - a) * t for a, b in zip(p, q)], loose); R = r + (r1 - r) * t
+            x0, x1, y0, y1 = max(0, int(X - R - 1)), min(self.w, int(X + R + 2)), max(0, int(Y - R - 1)), min(self.h, int(Y + R + 2))
+            if x0 >= x1 or y0 >= y1: continue
+            w = (slice(y0, y1), slice(x0, x1))
+            dx, dy = (self.px[w] - X) / R, (self.py[w] - Y) / R; d = dx * dx + dy * dy; m = d <= 1
+            nz = np.sqrt(np.clip(1 - d, 0, 1)); depth = Z + nz * R; m &= depth > self.z[w]
+            lit = np.clip(.1 + .82 * np.clip(dx * VIEW[0] + dy * VIEW[1] + nz * VIEW[2], 0, 1) + lift, 0, .999)
+            self.rgb[w][m] = ramp[(lit * 4).astype(int)][m]; self.z[w][m] = depth[m]; self.part[w][m] = self.n
+
+    def ball(self, p, r, mat, lift=0.0): self.rod(p, p, r, mat, lift=lift)
+
+    def limb(self, a, c, l1, l2, pole, r, mat, r1=None, r2=None, mat2=None):
+        """Two bones from a towards c, bent to the side of pole; gives where it ends."""
+        a, c, pole = (np.array(v, float) for v in (a, c, pole)); d = c - a; n = np.linalg.norm(d) + 1e-9; u = d / n
+        n2 = min(n, (l1 + l2) * .995); c = a + u * n2; k = (l1 * l1 - l2 * l2 + n2 * n2) / (2 * n2); h = math.sqrt(max(l1 * l1 - k * k, 0))
+        q = pole - u * pole.dot(u); q /= np.linalg.norm(q) + 1e-9; m = a + u * k + q * h; r1 = r1 or r * .86; r2 = r2 or r * .74
+        self.rod(a, m, r, mat, r1); self.rod(m, c, r1, mat2 or mat, r2); return c
+
+    def done(self):
+        """Where a part passes in front of another, the one behind gets a dark edge; and all of it an outline."""
+        on = self.part > 0; out = self.rgb.copy()
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            z2 = np.roll(self.z, (dy, dx), (0, 1)); p2 = np.roll(self.part, (dy, dx), (0, 1))
+            m = on & (p2 != self.part) & (p2 > 0) & (z2 > self.z + 2.6)
+            for j, i in zip(*np.nonzero(m)): out[j, i] = self.base[self.part[j, i]]
+        e = np.zeros_like(on); e[:, 1:] |= on[:, :-1]; e[1:] |= on[:-1]; e[:, :-1] |= on[:, 1:]; e[:-1] |= on[1:]; e &= ~on
+        out[e] = (18, 14, 18); on = on | e
+        a = ga.Art(self.w, self.h); a.rgb, a.on = out, on
+        return a.done(False)
+
+
+# ---- Motion ----------------------------------------------------------------------------------------
+def mix(a, b, t):
+    t = min(max(t, 0), 1); return tuple(x + (y - x) * t for x, y in zip(a, b))
+def ease(t): t = min(max(t, 0), 1); return t * t * (3 - 2 * t)
+def keys(t, *pts):
+    """A value between key points (time, value), eased."""
+    for (t0, v0), (t1, v1) in zip(pts, pts[1:]):
+        if t <= t1: return v0 + (v1 - v0) * ease((t - t0) / (t1 - t0))
+    return pts[-1][1]
+
+class Pose:
+    """What an act does to any body at time t, 0 to 1."""
+    def __init__(self, act, t):
+        self.act, self.t = act, t; w = 2 * math.pi * t; self.w = w
+        self.run = act in ("run", "legs"); self.b = self.crouch = self.tilt = self.slide = self.flail = self.hit = self.twist = 0.0; self.breath = 0.0; self.a = None
+        if self.run: self.b = 2.0 * abs(math.sin(w + .35)) - .6; self.twist = .26 * math.sin(w)
+        elif act == "idle": self.breath = .5 - .5 * math.cos(w); self.b = -.7 + .8 * self.breath
+        elif act == "die":                      # Struck, thrown back, the knees go, down, a last bounce
+            self.hit = keys(t, (0, 0), (.1, 1), (.4, .4), (1, 0)); self.flail = keys(t, (0, 0), (.16, 1), (.7, .8), (1, .55))
+            self.crouch = keys(t, (0, 0), (.22, 1), (.5, 7), (.7, 2), (1, 1)); self.tilt = keys(t, (0, 0), (.15, .22), (.35, .4), (.66, 1.5), (.76, 1.38), (.86, 1.52), (1, 1.52))
+            self.slide = keys(t, (0, 0), (.3, 4), (.7, 9), (1, 10)); self.b = -self.crouch
+        else: self.a = t; self.b = -1.0
+
+def legs(f, p, cloth, boot, reach=8.5, wide=3.1, thick=2.7, hip=17, kick=8.5):
+    """Hips at hip + p.b. Gives nothing back; the pelvis is the caller's."""
+    for side in (-1, 1):
+        w = p.w + (0 if side < 0 else math.pi); toe = (0, 3.0, -.3)
+        if p.run:
+            y = reach * math.sin(w) - 1.2; up = kick * max(0, math.cos(w + .55)) ** 1.3 + max(0, 1.5 * math.cos(w))
+            down = min(up * .34, 2.6) if math.sin(w) < .5 else -1.2 if up > .5 else 0; toe = (0, 2.8, -down)
+        else:
+            y, up = side * (-2.2 if p.a is None else -4.5), 0
+            if p.act == "die": y += 7 * p.tilt / 1.5 * (1 if side > 0 else .3); up = max(0, 5 * math.sin(p.tilt * 2)) * (1 if side > 0 else .5)
+        h = (side * wide * .85, 0, hip + p.b); l = (hip - 1.2) / 2 + .8
+        c = f.limb(h, (side * wide, y, 2.2 + up), l, l, (side * .18, 1, .1), thick, cloth)
+        f.rod(c, tuple(np.array(c) + toe), 2.15, boot)
+
+def figure(turn, p, lean, w=88, h=96, foot=62):
+    k = lean + (.05 if p.run else 0) - .12 * p.hit
+    return Figure(w, h, foot, turn, k, p.twist, p.tilt, p.slide)
+
+def lost(f, p, a, b, r, mat):
+    """What was in the hand flies off and falls beside the body."""
+    t = p.t; z = max(1.5, 26 + 46 * t - 130 * t * t); y = 8 + 16 * min(t, .6); q = 7 * min(t, .62)
+    f.rod((9 + 9 * min(t, .6), y - 6 * math.cos(q), z), (9 + 9 * min(t, .6), y + 6 * math.cos(q), z + 4 * math.sin(q) * (z > 2)), r, mat, loose=True)
+
+# ---- The survivor ------------------------------------------------------------------------------------
+def survivor(turn, act, t, parts="both"):
+    p = Pose(act, t); f = figure(turn, p, .1); b = p.b; fl = p.flail; w = p.w
+    rec = keys(t, (0, 0), (.12, 4.2), (.4, 1.6), (1, 0)) if act == "fire" else 0; f.lean -= rec * .018; g = -rec + (.6 * math.sin(w * 2) if p.run else 0) + .4 * p.breath
+    if parts != "top":
+        legs(f, p, "jeans", "black"); f.rod((-2, 0, 17 + b), (2, 0, 17 + b), 3.6, "jeans")
+        if parts == "legs": return f.done()
+    up = b + .5 * p.breath; sway = (1.8 * math.sin(w * 2 - 1.1) if p.run else .5 * math.sin(w)) + rec * .5; drag = 3.4 if p.run else 0
+    f.rod((0, 0, 18 + b), (0, .6, 28 + up), 4.6, "sand", 5.4)
+    for x in (-4, 0, 4):                                                                        # Coat tails, late by a quarter step
+        y = -4 - drag - sway * (1 - .15 * abs(x)); f.rod((x, -2.5, 19 + b), (x * 1.2, y * .75, 14 + b), 2.5, "sand", 2.2, lift=-.1); f.rod((x * 1.2, y * .75, 14 + b), (x * 1.4, y - 1.2, 10 + b + max(sway, 0) + drag * .5), 2.2, "sand", 1.5, lift=-.14)
+    f.rod((-4.3, 1.2, 19 + b), (4.3, 1.2, 19 + b), 3.4, "hair"); f.rod((-5.6, .4, 29.5 + up), (5.6, .4, 29.5 + up), 3.2 + .25 * p.breath, "sand")
+    j = -.7 * math.sin(w * 2 - .9) if p.run else 0                                             # The pack jolts behind the body
+    f.rod((0, -5.4, 22 + up + j), (0, -5.6, 28 + up + j), 4, "olive"); f.rod((-5, -6, 31.5 + up + j), (5, -6, 31.5 + up + j), 2.1, "rust")
+    R, L = (4.4, 4.6 + g, 24.6 + up), (3, 11.8 + g, 25 + up)
+    f.limb((6.6, .4, 29 + up), mix(R, (13, -4, 37 + b), fl), 6.6, 6.4, (1, -.7, -.6), 2.6, "sand", 2.2, 1.9); f.limb((-6.6, .4, 29 + up), mix(L, (-13, 2, 39 + b), fl), 7.6, 7.6, (-1, .2, -.7), 2.6, "sand", 2.2, 1.8)
+    f.ball(mix(R, (13, -4, 38 + b), fl), 1.9, "skin"); f.ball(mix(L, (-13, 2, 40 + b), fl), 1.9, "skin")
+    if fl < .3:
+        rise = rec * .35; f.rod((3.8, -1 + g, 24.5 + up), (3.8, 9 + g, 25.5 + up + rise * .5), 2.0, "gun"); f.rod((3.8, 9 + g, 25.5 + up + rise * .5), (3.8, 18 + g, 26 + up + rise), 1.4, "gun", lift=.12); f.rod((3.8, 5 + g, 24 + up), (3.8, 6.5 + g, 19.5 + up), 1.5, "gun")
+        if act == "fire" and .1 < t < .75: q = (t - .1) / .65; f.rod((6 + 9 * q, 3 - 2 * q, 27 + 9 * q - 22 * q * q), (7.2 + 9 * q, 3 - 2 * q, 27 + 9 * q - 22 * q * q), .9, "yellow", loose=False)
+    else: lost(f, p, 0, 0, 1.7, "gun")
+    n = up - .35 * (2 * abs(math.sin(w - .1)) if p.run else 0) - .5 * rec * .2                       # The head stays calmer than the body
+    f.rod((-2.6, 1.6, 32.5 + up), (2.6, 1.6, 32.5 + up), 3.5, "red")
+    q = (-2.5, -3, 32 + up)
+    for i in range(1, 5):                                                                      # The scarf's end, a wave that runs down it
+        a = w * (2 if p.run else 1) - i * 1.05; e = (-2.5 - 1.0 * i - .5 * math.sin(a), -3 - (2.7 if p.run else 1.2) * i, 32 + up - i * (.2 if p.run else 2.0) + (.45 * i) * math.sin(a)); f.rod(q, e, 2.1 - .2 * i, "red", 1.9 - .2 * i); q = e
+    y = 1.6 + (2 * p.hit); f.ball((0, y, 37.5 + n), 4.5, "skin"); f.ball((0, y - 1.5, 39 + n), 4.9, "hair"); f.ball((0, y - 3.8, 37 + n), 4.1, "hair"); f.rod((-3.4, y + 2.4, 39.6 + n), (3.4, y + 2.4, 39.6 + n), 1.2, "black")
+    for x in (-1.9, 1.9): f.ball((x, y + 3.5, 38.2 + n), 1.5, "glow", lift=.1)
+    return f.done()
+
+# ---- The others --------------------------------------------------------------------------------------
+def scrapper(turn, act, t):
+    """A raider with a pipe: teal crest, tyre on one shoulder, bare arms. Attack: a swing from over the head."""
+    p = Pose(act, t); f = figure(turn, p, .2); b, w, fl = p.b, p.w, p.flail; s = math.sin(w) if p.run else 0
+    swing = 1.15 + .22 * s
+    if act == "attack": swing = keys(t, (0, 1.1), (.38, 2.75), (.46, 2.8), (.6, -.45), (.72, -.35), (1, 1.1)); f.lean += keys(t, (0, 0), (.42, -.24), (.6, .4), (.75, .3), (1, 0)); f.twist = keys(t, (0, 0), (.42, .5), (.6, -.5), (1, 0))
+    legs(f, p, "rust", "black"); f.rod((-4.2, .6, 18.5 + b), (4.2, .6, 18.5 + b), 3.4, "black"); f.rod((0, 0, 18 + b), (0, .6, 28 + b), 4.4, "dark", 5.6 + .3 * p.breath)
+    f.rod((3, -3.6, 18 + b), (4 - s, -5.4 - 1.4 * s, 10 + b), 1.8, "red", 1.4)                                                    # A rag at the belt
+    f.rod((-6, .4, 29.5 + b), (6, .4, 29.5 + b), 3.2, "dark")
+    for a, c in (((-5, 4.4, 30 + b), (4, 4.2, 20 + b)), ((-5, -4.4, 30 + b), (4, -3.8, 20 + b))): f.rod(a, c, 1.4, "black")
+    k = b + .8 * p.breath; f.ball((-7.4, .4, 30.5 + k), 4.2, "black", lift=.06)
+    for q in ((-12.5, .4, 32), (-9, 4.8, 33), (-9, -4, 33), (-8, .4, 36)): f.rod((-7.4, .4, 30.5 + k), (q[0], q[1], q[2] + k), 1.4, "bone", .8)
+    f.ball(f.limb((-7.2, .4, 28 + b), mix((-7.5, 5 - 7 * s, 23 + b + 2 * abs(s)), (-14, 0, 38 + b), fl), 6.4, 6, (-1, -.8, -.4), 2.5, "dark", 2.1, 1.8), 1.9, "black")
+    S = (7, .4, 29 + b); H = mix((8.5, .4 + 10 * math.cos(swing), 29 + b + 10 * math.sin(swing)), (14, -3, 38 + b), fl)
+    H = tuple(f.limb(S, H, 5.8, 5.6, (1, -.5, -.6), 2.6, "dark", 2.1, 1.9)); f.ball(H, 1.9, "black")
+    if fl < .3:
+        a = swing - .15 - (.6 if act == "attack" and .5 < t < .75 else 0); e = (H[0] - .6, H[1] + 13 * math.cos(a), H[2] + 13 * math.sin(a)); f.rod((H[0], H[1] - 3 * math.cos(a), H[2] - 3 * math.sin(a)), e, 1.4, "steel"); f.ball(e, 2.3, "steel")
+    else: lost(f, p, 0, 0, 1.5, "steel")
+    n = b - .4 * (2 * abs(math.sin(w - .1)) if p.run else 0); y = 1.8 + 2 * p.hit
+    f.ball((0, y, 37 + n), 4.5, "dark"); f.rod((-2.4, y + 3.2, 37.6 + n), (2.4, y + 3.2, 37.6 + n), 1.3, "black"); f.rod((-1.6, y + 3.2, 34.6 + n), (1.6, y + 3.2, 34.6 + n - (1.2 if act == "attack" else 0)), 1.1, "bone")
+    for i in range(8): q = i / 7; d = .9 * math.sin(w * 2 - 2 * q) if p.run else 0; f.rod((0, y + 3.2 - 9.5 * q, 39.5 + 2.6 * math.sin(math.pi * q) + n), (d * q, y + 3.2 - 11.5 * q - (1 if p.run else 0), 43.2 + 3 * math.sin(math.pi * q) + n), 1.5, "teal", 1.0)
+    return f.done()
+
+def burner(turn, act, t):
+    """A yellow suit, a gas mask, tanks and a flame thrower. Attack: braced, it sweeps from side to side."""
+    p = Pose(act, t); f = figure(turn, p, .08); b, w, fl = p.b, p.w, p.flail; g = .5 * math.sin(w * 2) if p.run else 0
+    if act == "attack": f.twist = .42 * math.sin(w); g = -1.2 + .5 * math.sin(w * 9); f.lean = .02
+    legs(f, p, "yellow", "black", 7, 3.6, 3.2, 17, 6.5); j = b - (.8 * math.sin(w * 2 - .9) if p.run else 0)
+    f.rod((0, 0, 18 + b), (0, .4, 28 + b), 5.4, "yellow", 6 + .4 * p.breath); f.rod((-4.6, .8, 20 + b), (4.6, .8, 20 + b), 3.8, "black"); f.rod((-5.8, .4, 29 + b), (5.8, .4, 29 + b), 3.5, "yellow")
+    for x in (-3.1, 3.1): f.rod((x, -7.2, 21 + j), (x, -7.2, 32 + j), 3, "red"); f.ball((x, -7.2, 34 + j), 1.8, "steel")
+    f.rod((-3, -7.2, 27 + j), (3, -7.2, 27 + j), 3.2, "black", lift=-.05)
+    R, L = (5, 5.5 + g, 23.8 + b), (3, 11 + g, 23.8 + b)
+    f.ball(f.limb((7, .4, 29 + b), mix(R, (14, -3, 37 + b), fl), 6.8, 6.6, (1, -.7, -.6), 2.9, "yellow", 2.5, 2.1), 2.2, "black"); f.ball(f.limb((-7, .4, 29 + b), mix(L, (-14, 1, 38 + b), fl), 7.8, 7.6, (-1, .2, -.7), 2.9, "yellow", 2.5, 2.1), 2.2, "black")
+    if fl < .3: f.rod((4, -2 + g, 23.5 + b), (4, 15 + g, 24 + b), 1.8, "gun"); f.ball((4, 17 + g, 24 + b), 2.4, "gun"); f.ball((4, 19.4 + g, 24.8 + b), 1.2 + .4 * math.sin(w * 5), "fire", lift=.2); f.rod((6, -6, 24 + b), (5.4, 0 + g, 22 + b), 1.0, "gun")
+    else: lost(f, p, 0, 0, 1.9, "gun")
+    n = b - .3 * (2 * abs(math.sin(w)) if p.run else 0); y = .8 + 2 * p.hit; k = .35 * p.breath
+    f.ball((0, y, 37 + n), 5.4, "yellow"); f.ball((0, y + 3.2, 36.4 + n), 3.6, "black"); f.ball((0, y + 6.8, 34.2 + n), 1.9 + k, "gun", lift=.1)
+    for x in (-2.1, 2.1): f.ball((x, y + 5.4, 38 + n), 1.5, "fire")
+    return f.done()
+
+def ghoul(turn, act, t):
+    """Bent and thin; it limps, and its arms hang and reach. Attack: a lunge with both claws."""
+    p = Pose(act, t); f = figure(turn, p, .46); b, w, fl = p.b, p.w, p.flail; s = math.sin(w) if p.run else .25 * math.sin(w)
+    if p.run: b += .9 * math.sin(w); f.twist = .34 * math.sin(w)                                                             # The limp: one step is lower
+    q = keys(t, (0, 0), (.35, -1), (.5, 1.25), (.68, 1), (1, 0)) if act == "attack" else 0; f.lean += .22 * q; b -= 2 * max(0, -q); p.b = b
+    legs(f, p, "cloth", "ghoul", 7.2, 2.8, 2.3, 16.5, 5.5); f.rod((-3.6, .5, 17.5 + b), (3.6, .5, 17.5 + b), 3.2, "cloth")
+    for x in (-3, 2.6): f.rod((x, -2, 16 + b), (x * 1.1, -4 - s * x * .5, 11 + b), 1.6, "cloth", .9)
+    f.rod((0, 0, 17 + b), (0, .4, 26 + b), 3.6, "ghoul", 4.7 + .3 * p.breath); f.rod((-5, .4, 27.5 + b), (5, .4, 27.5 + b), 2.8, "ghoul")
+    for i in range(4): f.ball((0, -4.2, 19 + 2.7 * i + b), 1.2, "bone")
+    f.ball((3.4, -3, 25 + b), 1.8, "glow"); f.ball((-3, -3.4, 21.5 + b), 1.4, "glow")
+    for x in (-1, 1):
+        d = x * s; H = mix((x * (6.4 - 2 * max(q, 0)), 10 + 3.4 * d + 6 * q, 21 + b + 2.4 * d + 9 * max(0, -q)), (x * 13, 0, 36 + b), fl); H = tuple(f.limb((x * 6, .4, 27 + b), H, 7.4, 7.6, (x, -.4, -.5), 2.1, "ghoul", 1.8, 1.6))
+        for c in (-1.7, 0, 1.7): f.rod(H, (H[0] + c * (1 + .5 * max(-q, 0)), H[1] + 3.8, H[2] - .8 + max(0, -q) * 2), 1.0, "bone", .6)
+    n = b + (.8 * math.sin(w - .8) if p.run else 0); tip = .9 * math.sin(w - .5); y = 3 - 1.5 * p.hit
+    f.ball((tip, y, 33 + n), 4.3, "ghoul", lift=.05); jaw = 1.2 + 1.6 * max(q, 0) + .5 * p.breath; f.rod((tip - 1.4, y + 3.4, 31.4 + n), (tip + 1.4, y + 3.4, 31.4 + n - jaw * .4), jaw, "red"); f.rod((tip - 1.4, y + 4.1, 32.2 + n), (tip + 1.4, y + 4.1, 32.2 + n), .8, "bone")
+    for x in (-1.8, 1.8): f.ball((tip + x, y + 3.4, 34.4 + n), 1.2, "glow", lift=.25)
+    a = w * 2 - 1; f.rod((tip - 2.6, y - 2.5, 35 + n), (tip - 4, y - 7 - math.sin(a), 32.5 + n + math.sin(a)), 1.5, "bone", .8); f.rod((tip + 1.5, y - 3, 35.5 + n), (tip + 2.4, y - 7.5 - math.cos(a), 33 + n), 1.4, "bone", .7)
+    return f.done()
+
+def brute(turn, act, t):
+    """The big one: a mutant with one huge arm and an iron jaw. Attack: the arm goes up and comes down on the ground."""
+    p = Pose(act, t); f = figure(turn, p, .26, 112, 112, 80); w, fl = p.w, p.flail; s = math.sin(w) if p.run else 0; p.b *= 1.4; b = p.b
+    q = keys(t, (0, 0), (.4, 1), (.48, 1.05), (.6, -1), (.78, -.92), (1, 0)) if act == "attack" else 0
+    if act == "attack": f.lean += -.2 * q if q > 0 else -.34 * q; b -= 3 * max(0, -q); p.b = b; f.twist = .4 * q
+    legs(f, p, "rust", "black", 8.5, 5.6, 4.7, 20, 6); f.rod((-6, 1, 21 + b), (6, 1, 21 + b), 6.4, "black"); f.rod((0, 0, 21 + b), (0, .5, 34 + b), 8, "ghoul", 11 + .5 * p.breath); f.rod((-10, .5, 38 + b), (9, .5, 37 + b), 6, "ghoul")
+    f.rod((-9, 9.4, 40 + b), (7, 8.6, 26 + b), 1.8, "hair"); f.rod((-9, -9, 40 + b), (7, -7, 26 + b), 1.8, "hair")
+    H = (-15, 13 + 7 * s, 19 + b + 2 * abs(s)); H = mix(H, (-12, -1, 62 + b), q) if q > 0 else mix(H, (-9, 24, 5), -q); H = mix(H, (-26, -4, 46 + b), fl); H = tuple(f.limb((-12, .5, 38 + b), H, 13.5, 13, (-1, -.5, -.4), 7.4, "ghoul", 6.2, 6.8)); f.ball(H, 7, "ghoul", lift=.04)
+    v = np.array(H) - np.array((-12, .5, 38 + b)); v /= np.linalg.norm(v)
+    for c in (-4, 0, 4): a = np.array(H) + v * 5 + (c, 1, 0); f.rod(a, a + v * 5 + (c * .2, 1.4, 0), 1.9, "bone", .8)
+    G = tuple(f.limb((10, .5, 37 + b), mix((13, 9 - 6 * s, 23 + b), (20, 0, 44 + b), fl), 10, 9.6, (1, -.6, -.4), 4.7, "ghoul", 4.1, 3.8)); f.rod((G[0] - 3, G[1], G[2]), (G[0] + 3, G[1], G[2]), 3.5, "steel")
+    for i in range(1, 4): f.ball((G[0] + 1.6 * i - 3, G[1] + (1.6 * s * i if p.run else 0), G[2] - 2.6 * i), 1.3, "gun")                         # A broken chain
+    for i, (c, r) in enumerate((((-12, -4, 43), 3.4), ((-6, -9, 37), 2.6), ((5, -10, 33), 2.4), ((-18, 0, 35), 2.6), ((8, -5, 41), 2))): f.ball((c[0], c[1], c[2] + b), r * (1 + .14 * math.sin(w * (2 if p.run else 1) + i * 1.7)), "glow", lift=-.05)
+    n = b - .3 * abs(s); o = 2.2 if act == "attack" and t > .3 and t < .8 else .5 * p.breath; f.ball((0, 7, 45 + n), 5.6, "ghoul"); f.rod((-2.4, 11.4, 43 + n), (2.4, 11.4, 43 + n), 2, "red"); f.rod((-3, 11, 42 + n - o), (3, 11, 42 + n - o), 2.7, "steel")
+    for x in (-2.4, 2.4): f.ball((x, 11.6, 46.9 + n), 1.4, "fire", lift=.1)
+    return f.done()
+
+def hound(turn, act, t):
+    """Run: a gallop, the back bends and stretches. Attack: a leap with open jaws."""
+    p = Pose(act, t); w = p.w; run, leap = act == "run", act == "attack"; tilt = p.tilt
+    f = Figure(80, 72, 46, turn); z = 2.6 * max(0, math.sin(w + .5)) if run else -.4 + .6 * p.breath; bend = math.sin(w) if run else 0; ahead = 0; jaw = .8
+    if leap: q = keys(t, (0, -1), (.2, -1), (.5, 1), (.78, .3), (1, -1)); z = 15 * max(0, math.sin(math.pi * min(max((t - .2) / .6, 0), 1))) - 3 * max(0, -q) * (t < .3); bend = -q; jaw = 3 * max(q, 0) + .8
+    side = keys(t, (0, 0), (.2, .15), (.6, 1), (1, 1)) if act == "die" else 0; z += keys(t, (0, 0), (.16, 5), (.5, -6), (.62, -5), (.74, -7), (1, -7)) if act == "die" else 0
+    l = 1 + .1 * bend * -1; arch = 1.8 * max(bend, 0)
+    def P(x, y, h): return (x + side * (h - 6) * .9, y * l, (h - 6) * (1 - side * .8) + 6 + z * (h > 3))
+    for x, y, ph in ((-3, 8, 0), (3, 8, .55), (-3.2, -8, math.pi - .5), (3.2, -8, math.pi)):
+        front = y > 0
+        if run: d = (8.5 if front else 9) * math.sin(w + ph); u = 5.5 * max(0, math.cos(w + ph))
+        elif leap: d = (7 if front else -8) * max(-bend, 0) + (-2 if front else 3) * max(bend, 0); u = z * (.9 if t > .22 else 0)
+        else: d = (.8 if x > 0 else -.6); u = 0
+        if act == "die": d = (5 if front else -5) + 2.5 * math.sin(w * 3 + x) * (1 - t); u = 1
+        a, c = P(x, y, 12), P(x * 1.15, y + d, 2 + u); c = (c[0] + side * 7, c[1], max(c[2], 1.6))
+        f.limb(a, c, 6, 6.4, (0, -1 if front else 1, .15), 2.5 if not front else 2.2, "fur", 1.7, 1.4); f.rod(c, (c[0], c[1] + 1.8, c[2] - .3), 1.5, "fur")
+    f.rod(P(0, -8, 12.5), P(0, 0, 13 + arch), 4, "fur", 4.1); f.rod(P(0, 0, 13 + arch), P(0, 8, 14), 4.1, "fur", 4.9 + .3 * p.breath)
+    q = P(0, -11, 14)
+    for i in range(1, 5): a = w * (1 if run or leap else 2) - i * .7; e = P((1.6 if not run else .8) * math.sin(a) * i * .6, -11 - 2.2 * i, 14 + (1.0 * i if not run else .3 * i) + 1.5 * math.sin(a)); f.rod(q, e, 1.5 - .15 * i, "fur", 1.4 - .15 * i); q = e
+    for i in range(7): y = -9 + 2.9 * i; h = 16.4 + arch * (1 - abs(y) / 10); f.rod(P(0, y, h), P(0, y - 1.4, h + 3), 1.1, "bone", .6)
+    f.ball(P(3, -4, 14.5 + arch * .5), 2.4, "red"); f.ball(P(-3.4, 1, 14.8 + arch), 1.8, "glow")
+    n = -.8 * bend if run else 0; o = 1.6 * p.breath if act == "idle" else 0
+    f.rod(P(0, 10, 15), P(0, 12.5, 17.5 + n), 3.2, "fur"); f.rod(P(0, 10.5, 15), P(0, 11, 16), 3.8, "steel"); f.ball(P(0, 14, 18.5 + n), 3.7, "fur", lift=.04); f.rod(P(0, 16, 17.9 + n), P(0, 20.5, 17 + n + jaw * .3), 2.0, "fur", 1.5); f.ball(P(0, 21.6, 17.4 + n + jaw * .3), 1.1, "black")
+    f.rod(P(0, 16, 16.6 + n), P(0, 19.6, 15.6 + n - jaw - o * .3), 1.6, "red", 1.1); f.rod(P(-1.2, 19, 16.2 + n), P(1.2, 19, 16.2 + n), .8, "bone")
+    for x in (-1, 1): f.rod(P(x * 2.4, 12.6, 21 + n), P(x * 3.4, 10.6 - (1.6 if run else 0), 24 + n), 1.5, "fur", .7); f.ball(P(x * 1.9, 16.6, 20 + n), 1.0, "fire", lift=.1)
+    return f.done()
+
+def solid(kind):
+    """Things that stand about, at the same slant."""
+    a = ga.Art(32, 40)
+    if kind == "crate":
+        for x in range(4, 28):
+            for y in range(8, 36):
+                top = y < 24; edge = x in (4, 5, 26, 27) or y in (8, 9, 22, 23, 24, 25, 34, 35); plank = (x - 4) % 6 == 0
+                a.rgb[y, x] = RAMPS["sand" if edge else "hair"][(2 if edge else 3 - plank) if top else (1 if edge else 2 - plank)]; a.on[y, x] = True
+        for i in range(10): a.dots([(6 + 2 * i, 32 - i // 2 * 1), (7 + 2 * i, 32 - i // 2)], "leather", 0)
+    else:
+        m = {"fuel": "red", "toxic": "yellow", "rust": "rust"}[kind]; r = 9.5
+        for z in range(19, -1, -1):
+            cy = 13 + z; u = (a.x - 16) / r; v = (a.y - cy) / (r * SI); d = u * u + v * v <= 1
+            band = z in (6, 7, 13, 14); lit = np.clip(.5 - .42 * u - .32 * (u > .55) - (.16 if band else 0) + (np.random.default_rng(z).random(a.x.shape) - .5) * .1, 0, .99); a.rgb[d] = np.array(RAMPS[m], np.uint8)[(lit * 4).astype(int)][d]; a.on |= d
+        u = (a.x - 16) / r; v = (a.y - 13) / (r * SI); d = u * u + v * v; a.rgb[d <= 1] = RAMPS[m][3 if kind != "rust" else 2]; a.rgb[d <= .72] = RAMPS[m][1]; a.rgb[(d <= .72) & (v > -.45)] = RAMPS[m][2]
+        a.dots([(12, 10), (13, 10), (20, 15)], "black", 0)
+        if kind == "toxic":
+            for q in (90, 210, 330): t = math.radians(q); a.poly([(15.5, 26)] + [(15.5 + 5 * math.cos(t + e), 26 + 5 * math.sin(t + e)) for e in (-.5, 0, .5)], "black", 0)
+        if kind == "fuel": a.poly([(15, 20), (19, 26), (18, 30), (12, 30), (11, 26)], "fire", 2); a.poly([(15, 25), (17, 28), (15, 30), (13, 28)], "red", 1)
+    return a.done()
+
+
+WHO = {"survivor": survivor, "scrapper": scrapper, "burner": burner, "ghoul": ghoul, "hound": hound, "brute": brute}
+FOOT = {"survivor": 62, "scrapper": 62, "burner": 62, "ghoul": 62, "hound": 46, "brute": 80}
+ACTS = {"idle": (8, 110), "run": (12, 45), "attack": (12, 55), "die": (14, 65)}      # Frames, and milliseconds each
+def acts(n): return {**ACTS, "fire": (6, 40)} if n == "survivor" else ACTS
+
+_kept = {}
+def frame(n, turn, act, i, parts="both"):
+    turn %= 8; d = turn if turn < 5 else 8 - turn; key = (n, d, act, i, parts)
+    if key not in _kept:
+        c = acts(n)[act][0]; t = i / (c - 1) if act == "die" else i / c
+        _kept[key] = WHO[n](d, act, t, parts) if n == "survivor" else WHO[n](d, act, t)
+    p = _kept[key]; return p if turn < 5 else p.transpose(Image.FLIP_LEFT_RIGHT)
+
+def gif(path, ims, ms, zoom):
+    ims = [i.resize((i.width * zoom, i.height * zoom), Image.NEAREST) for i in ims]
+    pal = Image.new("RGB", (ims[0].width, ims[0].height * min(4, len(ims))))
+    for k in range(min(4, len(ims))): pal.paste(ims[k * len(ims) // min(4, len(ims))], (0, k * ims[0].height))
+    pal = pal.quantize(255, dither=Image.Dither.NONE); q = [i.quantize(palette=pal, dither=Image.Dither.NONE) for i in ims]
+    q[0].save(path, save_all=True, append_images=q[1:], duration=ms, loop=0)
+
+def show(n):
+    """All acts of one character: a row each, five directions."""
+    a = acts(n); w, h = (112, 100) if n == "brute" else (72, 66); T = 40; out = []
+    for tick in range(72):
+        im = Image.new("RGBA", (5 * w, len(a) * h), (58, 56, 62, 255)); ms = tick * T
+        for r, (act, (c, d)) in enumerate(a.items()):
+            if act == "attack" and n == "survivor": act = "run"
+            i = ms // d % c if act != "die" else min(ms % (72 * T // 2) // d, c - 1)
+            for t in range(5):
+                if n == "survivor" and list(a)[r] == "attack":                                # Runs one way, shoots another
+                    ps = (frame(n, t, "run", ms // 45 % 12, "legs"), frame(n, t + 2, "fire", ms // 40 % 6, "top"))
+                else: ps = (frame(n, t, act, i),)
+                for p in ps: im.alpha_composite(p, (t * w + (w - p.width) // 2, max(0, r * h + h - 14 - FOOT[n]))) if h * r + h - 14 - FOOT[n] >= 0 else im.alpha_composite(p.crop((0, FOOT[n] + 14 - h, p.width, p.height)), (t * w + (w - p.width) // 2, 0))
+        out.append(im.convert("RGB"))
+    return out, T
+
+if __name__ == "__main__":
+    import multiprocessing as mp
+    out = sys.argv[1]; os.makedirs(out, exist_ok=True)
+    def one(n):
+        ims, ms = show(n); gif(f"{out}/{n}.gif", ims, ms, 3 if n != "brute" else 2)
+        a = acts(n); b = 0; cut = 0; c = 0
+        im = Image.new("RGB", (14 * (96 if n == "brute" else 60), len(a) * (96 if n == "brute" else 76)), (58, 56, 62))
+        for r, (act, (k, _)) in enumerate(a.items()):
+            if n == "survivor" and act == "attack": continue
+            for i in range(k):
+                for d in range(5):
+                    p = frame(n, d, act, i); x0, y0, x1, y1 = p.getchannel("A").getbbox(); b += (x1 - x0 + 15) // 16 * 8 * (y1 - y0); c += 1; cut += x0 == 0 or y0 == 0 or x1 == p.width or y1 == p.height
+                p = frame(n, 2 if act != "die" else 3, act, i); W, H = (96, 96) if n == "brute" else (60, 76); im.paste(p.convert("RGB"), (i * W + (W - p.width) // 2, r * H + H - 20 - FOOT[n]), p)
+        im.resize((im.width * 2, im.height * 2), Image.NEAREST).save(f"{out}/{n}_strip.png"); print(f"{n}: {c} frames, {b // 1024} KB of textures" + (f", {cut} cut off" if cut else ""))
+    ps = [mp.Process(target=one, args=(n,)) for n in WHO]
+    for p in ps: p.start()
+    for p in ps: p.join()
