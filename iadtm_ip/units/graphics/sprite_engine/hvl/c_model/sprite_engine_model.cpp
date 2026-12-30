@@ -133,6 +133,11 @@ void Model::background(int x, int y, uint32_t rgb, int pri) {
         m_back[size_t(y) * m_par.line_width + x] = uint32_t(pri & 7) << 24 | (rgb & 0xFFFFFF);
 }
 
+uint32_t Model::back(int x, int y) const {
+    if (!m_par.bg_in || x < 0 || x >= m_par.line_width || y < 0 || y >= BACK_ROWS) return 0;
+    return m_back[size_t(y) * m_par.line_width + x];
+}
+
 //---------------------------------------------------------------------------------------
 // The list (5)
 //---------------------------------------------------------------------------------------

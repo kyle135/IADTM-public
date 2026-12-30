@@ -1,0 +1,72 @@
+# A background from outside the engine makes this picture with the sprites: build step 7. The water, the arches far
+# away, the columns with their beam and steps, and the rocks and sea grass in front are one picture that comes in dot
+# by dot, as from another unit's tile planes; none of it is a sprite, and memory isn't read for it. Each of its
+# dots has a priority, by which it is in front of a sprite or behind it: the submarine, a robot and some fish
+# pass behind the columns, others are in front of them and behind the grass. Lights are added to the
+# background, and jellyfish, a whale and bubbles let it through.
+#   water, arches 1 | submarine, whale 2 | columns 3 | robot, chest 4 | rocks, grass 5 | words, bubbles 7
+# Sprites of two priorities don't mix (specification, section 7), so none is seen through another one here.
+# The art is made by scripts/sprite_engine_ruins.py, sprite_engine_deep.py and sprite_engine_reef.py
+screen 640 480
+background ../../build/art/sea.bmp 1
+background ../../build/art/ruins_far.bmp 1
+background ../../build/art/ruins_near.bmp 3
+background ../../build/art/ruins_front.bmp 5
+picture sign ../../build/art/sign_hide.bmp idx8 blocks
+picture sub ../../build/art/sub.bmp argb8888 blocks
+picture beam ../../build/art/beam.bmp argb8888 blocks
+picture whale ../../build/art/whale.bmp argb8888 blocks
+picture robot ../../build/art/robot.bmp idx4 blocks
+picture halo ../../build/art/halo.bmp argb8888 blocks
+picture soap ../../build/art/soap.bmp argb8888 blocks
+picture chest ../../build/art/chest.bmp argb1555 blocks
+picture jelly ../../build/art/jelly.bmp argb1555 blocks frames 4
+picture fish_round ../../build/art/fish_round.bmp idx4 blocks
+picture fish_tall ../../build/art/fish_tall.bmp idx4 blocks
+picture fish_long ../../build/art/fish_long.bmp idx4 blocks
+picture fish_small ../../build/art/fish_small.bmp idx4 blocks
+picture star ../../build/art/star.bmp idx8 blocks
+text l1 90D8FF "1 WATER, ARCHES"
+text l2 FFE080 "2 SUBMARINE, WHALE"
+text l3 90D8FF "3 COLUMNS"
+text l4 FFE080 "4 ROBOT, CHEST"
+text l5 90D8FF "5 ROCKS, GRASS"
+text l7 FFE080 "7 WORDS"
+
+# In front of everything
+sprite sign 320 30 middle pri 7
+sprite l1 14 464 pri 7
+sprite l2 124 464 pri 7
+sprite l3 252 464 pri 7
+sprite l4 326 464 pri 7
+sprite l5 430 464 pri 7
+sprite l7 534 464 pri 7
+sprite soap 68 196 middle smooth pri 7
+sprite soap 90 160 middle scale 0.7 smooth pri 7
+sprite soap 76 132 middle scale 0.5 smooth pri 7
+sprite soap 602 330 middle scale 0.8 smooth pri 7
+sprite soap 616 298 middle scale 0.5 smooth pri 7
+
+# In front of the columns and behind the grass
+sprite halo 552 268 middle scale 2.2 smooth add color C09040 pri 4
+sprite robot 552 354 middle scale 5 pri 4
+sprite halo 172 384 middle scale 2 1.2 smooth add color C08030 pri 4
+sprite chest 172 392 middle pri 4
+sprite jelly 366 170 middle scale 1.5 turn 12 smooth alpha 11 pri 4 hold 4
+sprite fish_round 84 334 middle scale 1.4 pri 4
+sprite fish_long 268 330 middle hflip pri 4
+sprite star 300 414 middle pri 4
+sprite star 440 418 middle scale 0.8 pri 4
+
+# Behind the columns and in front of the arches
+sprite sub 166 236 middle scale 1.3 smooth pri 2
+sprite beam 352 262 middle scale 1.1 smooth add color FFE8A0 pri 2
+sprite robot 414 350 middle scale 5 pri 2
+sprite whale 520 156 middle smooth alpha 9 pri 2
+sprite fish_tall 262 376 middle pri 2
+sprite fish_small 292 356 middle pri 2
+sprite fish_small 318 346 middle pri 2
+sprite fish_small 312 372 middle pri 2
+sprite fish_small 344 362 middle pri 2
+sprite fish_small 356 340 middle pri 2
+sprite fish_small 338 384 middle pri 2

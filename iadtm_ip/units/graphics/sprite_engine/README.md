@@ -3,10 +3,12 @@
 Real-time sprite rendering and scaling engine for FPGA, targeting vga display output over a Wishbone bus.
 
 **Maturity:** **Stub** as a whole: it draws sprites of any size, turn or slant, sharp or smooth, opaque, see-through
-or glowing, cut off by windows or meshed, reports which groups of them touch, and has no incoming background yet (`FEAT-057`).
-Of the nine build steps, six and nearly all of the seventh are done in simulation (2026-12-30): registers, list loader, the search
+or glowing, cut off by windows or meshed, before or behind a picture from another unit, and reports which groups of them touch,
+but it hasn't been synthesised or run on a board (`FEAT-057`).
+Of the nine build steps, seven are done in simulation (2026-12-30): registers, list loader, the search
 for each line's sprites, the line buffers, textures, scaling and turning, the smooth filter with soft edges, alpha and `ADD` of
-sprites, texels and palette entries, the four clip windows and `MESH`, and collisions between four groups.
+sprites, texels and palette entries, the four clip windows and `MESH`, collisions between four groups, and an incoming background
+with a priority for each dot. Open are the limits checked row by row (8), and synthesis, timing and a demo on a board (9).
 
 **New design:** [`doc/SPRITE_ENGINE_SPEC.md`](doc/SPRITE_ENGINE_SPEC.md) (2026-12-29) specifies a
 new engine from the sprite hardware of the repository's consoles and answers those decisions. The author
@@ -18,44 +20,53 @@ design, which was never built.
 
 | File | Does |
 | --- | --- |
-| [`hdl/sprite_engine.sv`](hdl/sprite_engine.sv) | Top: the ports of the specification's section 9, and wiring. The background ports are there but idle |
+| [`hdl/sprite_engine.sv`](hdl/sprite_engine.sv) | Top: the ports of the specification's section 9, and wiring. `BG_IN` = 1 has a background come in; [section 9](doc/SPRITE_ENGINE_SPEC.md#9-interfaces) says what its source has to do |
 | [`hdl/sprite_engine_regs.sv`](hdl/sprite_engine_regs.sv) | Registers, interrupts, counts and palette writes, on [`apb_register_bank`](../../apb/apb_register_bank/README.md) |
 | [`hdl/sprite_engine_list.sv`](hdl/sprite_engine_list.sv) | Loads the sprite list over AXI in vertical blank: links, calls, origins, animation, and every way it can end |
 | [`hdl/sprite_engine_find.sv`](hdl/sprite_engine_find.sv) | The sprite table, and the search for the sprites on a line, one a clock |
 | [`hdl/sprite_engine_walk.sv`](hdl/sprite_engine_walk.sv) | Sets up each sprite on a line and goes through its dots, one a clock, with the addresses of each one's texel, or of four for a smooth sprite: any size, turn or slant, flips, soft or repeated edges, and textures that repeat. The clip windows and `MESH` leave dots out here |
 | [`hdl/sprite_engine_cache.sv`](hdl/sprite_engine_cache.sv) | The texture cache: 16 KB, up to eight AXI reads asked for ahead while the dots wait in a FIFO, and the four lines used last, which all texels are picked from |
 | [`hdl/sprite_engine_color.sv`](hdl/sprite_engine_color.sv) | Texels to colours in all formats, with 256 levels of alpha or a palette's 16, four palettes, the filter, and the sprite's tint; and whether a dot counts for collisions |
-| [`hdl/sprite_engine_line.sv`](hdl/sprite_engine_line.sv) | The two line buffers: one is drawn into, front to back, by each sprite's `ALPHA` and `ADD`, while the other is shown over the backdrop and cleared. Each dot also has a flag for each collision group |
+| [`hdl/sprite_engine_line.sv`](hdl/sprite_engine_line.sv) | The two line buffers: one is drawn into, front to back, by each sprite's `ALPHA` and `ADD`, while the other is shown and cleared. Each dot also has a flag for each collision group |
+| [`hdl/sprite_engine_mix.sv`](hdl/sprite_engine_mix.sv) | The last stage: the sprites over the backdrop, or over the incoming background or behind it, by the priority of each of its dots |
 | [`hvl/sprite_engine_tb.sv`](hvl/sprite_engine_tb.sv) | The RTL against the reference model over DPI, with random lists and textures, register traffic, memory delays and a display at its own pace |
 | [`hvl/sprite_engine_small_tb.sv`](hvl/sprite_engine_small_tb.sv) | The same on an engine of 16 sprites, 8 on a line, 64 dots and 2 KB of cache, where the limits come up all the time |
+| [`hvl/sprite_engine_bg_tb.sv`](hvl/sprite_engine_bg_tb.sv) | The small one with a background that comes in: any colours and priorities, at any pace, and at times it stops |
+| [`hvl/sprite_engine_two_tb.sv`](hvl/sprite_engine_two_tb.sv) | Two engines, the picture of the first as the background of the second, each against a model of its own |
+| [`hvl/sprite_engine_scene_bg_tb.sv`](hvl/sprite_engine_scene_bg_tb.sv) | The next one for scenes with a background |
 | [`hvl/sprite_engine_scene_tb.sv`](hvl/sprite_engine_scene_tb.sv) | A whole scene as on a board, every dot against the model, and the RTL's picture as a BMP file. In a scene with `when` and `unless` it changes the list after the first frame, by the `COLLISION` that it reads from the RTL |
 
 ```sh
-make verilator_all                                                  # all four benches
-make rtl_pictures                                                   # build/<scene>_rtl.bmp, all fifteen scenes drawn by the RTL
+make verilator_all                                                  # all seven benches
+make rtl_pictures                                                   # build/<scene>_rtl.bmp, all sixteen scenes drawn by the RTL
 make budget_check                                                   # each line's clocks in 88 turned, scaled and smooth scenes, against the budget script
 obj_dir_sprite_engine/Vsprite_engine_tb +SEED=7 +FRAMES=500         # other and more frames
+obj_dir_sprite_engine_two/Vsprite_engine_two_tb +PICTURE=two.bmp    # one engine's picture behind another's
 ```
 
 Results on Verilator 5.020 (2026-12-30), not yet run on 5.052, Questa or xsim:
 
 | Bench | Frames | Checks | Dots compared | Went by |
 | --- | ---: | ---: | ---: | --- |
-| `sprite_engine_tb` | 150 | 18,980,520 | 7,106,146 | 16,182 sprites loaded; 3,392 in a collision group, 3,549 lines on which groups meet, the flags of 6,761,969 dots; 3,342 with `MESH` and 3,255 with a window in the lists, 6,220 see-through ones and 2,173 with `ADD`; 73,098 times a smooth one on a line, 94,316 times a scaled, turned or slanted one; 586,620 reads of 32 bytes; 327 lines cut short, 521 that the display didn't take in time |
-| `sprite_engine_small_tb` | 2,000 | 24,413,101 | 9,838,516 | 13,911 sprites loaded; 3,688 in a collision group, 3,751 lines on which groups meet, the flags of 8,911,270 dots; 4,307 with `MESH` and 4,318 with a window in the lists, 7,891 see-through ones and 2,855 with `ADD`; 78,031 times a smooth one on a line, 95,197 times a scaled or turned one; 393,252 reads; 1,105 lines cut short, 6,561 not taken in time; 323 frames with texels that can't be read, 253 lists that never end |
-| `sprite_engine_scene_tb` | 2 | 1,229,773 | 614,400 | Scene `15_treasure`, a dive whose second frame follows from the first one's `COLLISION`, 96 sprites: the busiest line takes 1,787 of 3,200 clocks. `make rtl_pictures` runs it and the fourteen others |
+| `sprite_engine_tb` | 150 | 24,230,725 | 8,524,789 | 13,856 sprites loaded; 2,201 in a collision group, 3,683 lines on which groups meet, the flags of 8,010,961 dots; 2,625 with `MESH` and 2,632 with a window in the lists, 5,077 see-through ones and 1,784 with `ADD`; 78,071 times a smooth one on a line, 96,358 times a scaled, turned or slanted one; 953,505 reads of 32 bytes; 411 lines cut short, 610 that the display didn't take in time |
+| `sprite_engine_small_tb` | 2,000 | 26,718,404 | 10,930,698 | 14,150 sprites loaded; 3,792 in a collision group, 3,719 lines on which groups meet, the flags of 9,790,019 dots; 4,265 with `MESH` and 4,387 with a window in the lists, 8,067 see-through ones and 2,848 with `ADD`; 74,298 times a smooth one on a line, 96,661 times a scaled or turned one; 399,515 reads; 969 lines cut short, 7,060 not taken in time; 325 frames with texels that can't be read, 254 lists that never end |
+| `sprite_engine_scene_tb` | 2 | 1,229,774 | 614,400 | Scene `15_treasure`, a dive whose second frame follows from the first one's `COLLISION`, 96 sprites: the busiest line takes 1,787 of 3,200 clocks. `make rtl_pictures` runs it and the others |
+| `sprite_engine_bg_tb` | 2,000 | 25,084,165 | 10,067,988 | A background comes in: of its dots 867,975 are in front of sprites and 242,536 seen through them; 6,238 lines on which it stops part of the way. 13,865 sprites loaded; 357,504 reads |
+| `sprite_engine_scene_bg_tb` | 1 | 614,888 | 307,200 | Scene `16_ruins`, a temple under water that comes in as background, 32 sprites before, between and behind its columns: 1,699 of 3,200 clocks |
+| `sprite_engine_two_tb` | 1 | 892,931 | 594,686 | Scene `2_turned` over scene `10_reef`, an engine each; the display stops on 30 lines |
 
 No dot differs from the model's, nor which groups meet on a line, nor a dot's groups in the line buffer. Two frames in three
-have likely things in their descriptors and the others anything; since this step the dots of those are compared as well.
-The first two benches also stop loading in every clock there is, cut a line short at every dot there may be while reads are on their way,
+have likely things in their descriptors and the others anything.
+The first three benches also stop loading in every clock there is, cut a line short at every dot there may be while reads are on their way,
 begin a frame there, and draw 18 lists sharp and then smooth at full size, which has to give the same picture, and
-192 stacks of seven layers with every `ALPHA`, and 320 frames of a white box under every kind of window and 400 of things that touch or just don't, for both of which the bench
-goes by a rule of its own. Fourteen more runs with other seeds pass as well, 128.5 million dots.
+192 stacks of seven layers with every `ALPHA`, and 320 frames of a white box under every kind of window and 400 of things that touch or just don't, and 144 of every `PRI` against every priority of the background, for all of which the bench
+goes by a rule of its own. Seventeen more runs pass as well, 177.5 million dots: sixteen with other seeds, and seven of them
+of the full-size bench, five of those built with `-GBG_IN=1`.
 Each line's clocks equal what the specification's rules make of its sprites, reads included where memory always takes the same time, and eight upright scenes and 88 turned,
-scaled and smooth ones take exactly the clocks that `sprite_engine_budget.py` gives. All 80 faults planted for collisions in copies of the RTL are caught. The
+scaled and smooth ones take exactly the clocks that `sprite_engine_budget.py` gives. Of 58 faults planted for the background in copies of the RTL 57 are caught and one changes nothing. The
 [specification](doc/SPRITE_ENGINE_SPEC.md#14-verification) has those of the earlier steps.
 
-Yosys gives 6,091 LUTs, 15.5 block RAMs and 39 DSPs for the 7 series, each module alone, and no latches; it has not
+Yosys gives 6,096 LUTs, 15.5 block RAMs and 39 DSPs for the 7 series, 37 LUTs more with `BG_IN`, each module alone, and no latches; it has not
 been through Vivado.
 
 ## Vivado project
@@ -75,7 +86,8 @@ Then **Run Implementation**; there is no bitstream to generate. Each part has it
 
 The sources come from `inc/sprite_engine_filelist.mk`; after a change to that list, run the same again and the project
 follows. The top is [`syn/sprite_engine_fit.sv`](syn/sprite_engine_fit.sv), the engine between registers on
-four pins, because it has more ports than the ZedBoard's part has pins. The clock is in [`syn/sprite_engine_fit.xdc`](syn/sprite_engine_fit.xdc).
+four pins, because it has more ports than the ZedBoard's part has pins. It leaves `BG_IN` at 0, so the
+stage that takes a background isn't in the numbers. The clock is in [`syn/sprite_engine_fit.xdc`](syn/sprite_engine_fit.xdc).
 
 ## Reference model
 
@@ -83,14 +95,14 @@ A C++ model of the new design, written from the specification: registers and mem
 by itself or from a SystemVerilog bench, and both draw with the same code.
 
 ```sh
-make model_test      # the hand cases, 274 checks; needs only a C++14 compiler
+make model_test      # the hand cases, 277 checks; needs only a C++14 compiler
 make pictures        # draws hvl/scenes/*.txt to build/*.bmp (python3 makes the art first)
 make verilator_all   # among others the DPI bench: 78 checks in SystemVerilog, then the hand cases again
 make scene_check     # every scene over DPI, and packed for $readmemh, against the program's CRC
 
 build/sprite_engine_model draw hvl/scenes/7_scene.txt out.bmp   # one scene
 build/sprite_engine_model list hvl/scenes/7_scene.txt           # the sprites the engine would load
-build/sprite_engine_model pack hvl/scenes/7_scene.txt out       # out_mem.hex and out_reg.hex
+build/sprite_engine_model pack hvl/scenes/7_scene.txt out       # out_mem.hex and out_reg.hex, and out_back.hex with a background
 ```
 
 | File | Is |
@@ -101,7 +113,7 @@ build/sprite_engine_model pack hvl/scenes/7_scene.txt out       # out_mem.hex an
 | [`hvl/c_model/sprite_engine_main.cpp`](hvl/c_model/sprite_engine_main.cpp) | The program |
 | [`hvl/c_model/sprite_engine_dpi.cpp`](hvl/c_model/sprite_engine_dpi.cpp), [`hvl/sprite_engine_model_pkg.sv`](hvl/sprite_engine_model_pkg.sv) | The DPI side; the package says how an RTL bench uses it |
 | [`hvl/sprite_engine_model_tb.sv`](hvl/sprite_engine_model_tb.sv) | A bench that proves the DPI side. No RTL is in it |
-| [`scripts/sprite_engine_art.py`](scripts/sprite_engine_art.py), [`sprite_engine_reef.py`](scripts/sprite_engine_reef.py), [`sprite_engine_deep.py`](scripts/sprite_engine_deep.py), [`sprite_engine_cabin.py`](scripts/sprite_engine_cabin.py), [`sprite_engine_treasure.py`](scripts/sprite_engine_treasure.py) | Draw the art that the scenes use; the second that of `10_reef`, `11_loop` and `12_smooth`, the third most of `13_glow`, the fourth the cabin of `14_cabin`, the last the chest, shell and lamps of `15_treasure` |
+| [`scripts/sprite_engine_art.py`](scripts/sprite_engine_art.py), [`sprite_engine_reef.py`](scripts/sprite_engine_reef.py), [`sprite_engine_deep.py`](scripts/sprite_engine_deep.py), [`sprite_engine_cabin.py`](scripts/sprite_engine_cabin.py), [`sprite_engine_treasure.py`](scripts/sprite_engine_treasure.py), [`sprite_engine_ruins.py`](scripts/sprite_engine_ruins.py) | Draw the art that the scenes use; the second that of `10_reef`, `11_loop` and `12_smooth`, the third most of `13_glow`, the fourth the cabin of `14_cabin`, the fifth the chest, shell and lamps of `15_treasure`, the last the three planes of `16_ruins`' background |
 
 Run with g++ 13.3 and Verilator 5.020 (2026-12-30); not yet with Verilator 5.052, Questa or xsim.
 

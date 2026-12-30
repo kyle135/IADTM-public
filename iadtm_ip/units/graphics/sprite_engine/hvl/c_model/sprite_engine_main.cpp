@@ -19,7 +19,8 @@ static int usage() {
     fputs("sprite_engine_model test                        run the hand cases\n"
           "sprite_engine_model draw SCENE OUT.bmp [FRAME]   draw a scene, or its FRAMEth frame\n"
           "sprite_engine_model list SCENE                   the sprites the engine would load\n"
-          "sprite_engine_model pack SCENE PREFIX            PREFIX_mem.hex and PREFIX_reg.hex for a bench\n"
+          "sprite_engine_model pack SCENE PREFIX            PREFIX_mem.hex and PREFIX_reg.hex for a bench,\n"
+          "                                                 and PREFIX_back.hex if a background comes in\n"
           "sprite_engine_model run PREFIX OUT.bmp           draw what pack wrote\n"
           "A scene's language is described in sprite_engine_scene.cpp.\n", stderr);
     return 2;
@@ -33,7 +34,7 @@ static void report(const Model& m) {
 
 static int draw(Image image, const std::string& out, int frames) {
     Params p;
-    p.bg_in = image.back.w > 0;
+    p.bg_in = image.has_back();
     Model m(p);
     image.apply(m);
     if (frames < 1) frames = image.frames();
@@ -60,7 +61,7 @@ static void pack(Image image, const std::string& prefix) {
 
 static int list(const Image& image) {
     Params p;
-    p.bg_in = image.back.w > 0;
+    p.bg_in = image.has_back();
     Model m(p);
     image.apply(m);
     m.frame_go();

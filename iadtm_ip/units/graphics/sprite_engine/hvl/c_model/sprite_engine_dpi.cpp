@@ -53,6 +53,7 @@ void sprite_engine_frame_go(void* h, int descriptors) { model(h).frame_go(descri
 void sprite_engine_line_go(void* h, int line) { model(h).line_go(line); }
 void sprite_engine_cut(void* h, int line, int sprites, int dots) { model(h).cut(line, sprites, dots); }
 void sprite_engine_background(void* h, int x, int y, unsigned rgb, int pri) { model(h).background(x, y, rgb, pri); }
+unsigned sprite_engine_back(void* h, int x, int y) { return model(h).back(x, y); }
 int sprite_engine_width(void* h) { return model(h).width(); }
 int sprite_engine_height(void* h) { return model(h).height(); }
 
@@ -87,6 +88,10 @@ int sprite_engine_find(void* h, int line, int n) {
 static Image scene;                             // the last one
 int sprite_engine_scene(void* h, const char* path) {
     try { scene = read_scene(path); scene.apply(model(h)); return 1; }
+    catch (const std::exception& e) { printf("%s\n", e.what()); return 0; }
+}
+int sprite_engine_scene_behind(const char* path) {
+    try { return read_scene(path).has_back(); }
     catch (const std::exception& e) { printf("%s\n", e.what()); return 0; }
 }
 int sprite_engine_frames(void*) { return scene.frames(); }

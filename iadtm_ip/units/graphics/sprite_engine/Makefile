@@ -10,9 +10,11 @@ TOP_NAME   := sprite_engine
 VERILATOR_USE_UVM := 0
 include $(abspath $(IADTM_IP_DIRECTORY)/inc/tools.mk)
 include $(abspath $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk)
-# The RTL against the reference model, full size, small and one whole scene, and the model's
-# own bench
-TOPS              := sprite_engine sprite_engine_small sprite_engine_scene sprite_engine_model
+# The RTL against the reference model: full size, small, small with a background that comes in, one
+# whole scene without and one with a background, and two engines one behind the other; and the
+# model's own bench
+TOPS              := sprite_engine sprite_engine_small sprite_engine_bg sprite_engine_scene sprite_engine_scene_bg \
+                     sprite_engine_two sprite_engine_model
 VERILOG_INCLUDE   := $(sort $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(sort $(ALL_VERILOG_HDL_FILES))
 VERILOG_HVL_FILES := $(sort $(ALL_VERILOG_HVL_FILES))
@@ -39,7 +41,7 @@ $(MODEL): $(MODEL_FILES) $(wildcard $(MODEL_DIR)/*.h)
 	mkdir -p build
 	$(CXX) -std=c++14 -O2 -Wall -Wextra -pedantic -o $@ $(MODEL_FILES)
 build/art/.done: scripts/sprite_engine_art.py scripts/sprite_engine_reef.py scripts/sprite_engine_deep.py \
-                 scripts/sprite_engine_cabin.py scripts/sprite_engine_treasure.py
+                 scripts/sprite_engine_cabin.py scripts/sprite_engine_treasure.py scripts/sprite_engine_ruins.py
 	python3 scripts/sprite_engine_art.py build/art
 	touch $@
 model: $(MODEL)
@@ -62,7 +64,8 @@ scene_check: $(MODEL) build/art/.done .verilator.compile.timestamp
 	echo "PASS: $(words $(SCENES)) scenes, the same over DPI and packed"
 rtl_pictures: .verilator.compile.timestamp
 	@mkdir -p build; for s in $(SCENES); do \
-		./obj_dir_sprite_engine_scene/Vsprite_engine_scene_tb +SCENE=hvl/scenes/$$s.txt \
+		bench=sprite_engine_scene; if grep -q '^background' hvl/scenes/$$s.txt; then bench=sprite_engine_scene_bg; fi; \
+		./obj_dir_$$bench/V$${bench}_tb +SCENE=hvl/scenes/$$s.txt \
 			+PICTURE=build/$${s}_rtl.bmp > build/$${s}_rtl.log; \
 		cat build/$${s}_rtl.log; grep -q '^PASS' build/$${s}_rtl.log || exit 1; \
 	done
@@ -87,7 +90,7 @@ vivado_project:
 	cd build/vivado && $(XILINX_SYNTH_VIVADO) -nojournal -nolog \
 		-source $(CURDIR)/syn/sprite_engine_project.tcl -tclargs $(VIVADO_PART)
 
-# The scene bench draws one that needs its art
+# The scene benches draw scenes that need their art
 .verilator.simulate.timestamp: build/art/.done
 
 clean:

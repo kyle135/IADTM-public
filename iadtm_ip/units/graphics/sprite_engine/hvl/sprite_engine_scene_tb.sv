@@ -14,14 +14,24 @@
 //      Those take two frames: after the first the bench does what software would, reads COLLISION
 //      from the RTL and changes the list for it. The second is the picture.
 //
-//        +SCENE=<file>      the scene, hvl/scenes/15_treasure.txt without it
+//      With BG_IN a scene can have a background that comes in from outside. A source of its own gives
+//      its dots with their priorities, at times a few clocks late.
+//
+//        +SCENE=<file>      the scene, SCENE without it
 //        +DELAY=<clocks>    from a read's address to its first beat, 30 without it
 //        +PICTURE=<file>    writes the RTL's dots, not the model's, as a BMP file
+//        +OFF               with the engine switched off, so that only what is behind the sprites is seen
 //
 //  Date:        2026-12-30
 //---------------------------------------------------------------------------------------
 `default_nettype none
-module sprite_engine_scene_tb;
+module sprite_engine_scene_tb
+#(  //------------------------------------------//---------------------------------------
+    // Parameters                               // Descriptions
+    //------------------------------------------//---------------------------------------
+    parameter bit          BG_IN = 1'b0,        // As in the RTL: the scene has a background
+    parameter string       SCENE = "hvl/scenes/15_treasure.txt"
+);
     import sprite_engine_model_pkg::*;
 
     //-----------------------------------------------------------------------------------
@@ -78,7 +88,10 @@ module sprite_engine_scene_tb;
     logic               frame_go;
     logic               line_go;
     logic signed [10:0] line_no;
+    logic               bg_valid;
     wire                bg_ready;
+    logic [23:0]        bg_rgb;
+    logic [2:0]         bg_pri;
     wire                pix_valid;
     logic               pix_ready;
     wire  [23:0]        pix_rgb;
@@ -147,6 +160,24 @@ module sprite_engine_scene_tb;
         end
     end : MEMORY
 
+    // A line's background from its first dot on, when the line begins; one time in eight it is late
+    int          given;
+    int unsigned late = 1;
+    always @(posedge clk) begin : BACKGROUND
+        automatic bit stands = bg_valid && !bg_ready && !line_go && !frame_go;
+        late ^= late << 13;
+        late ^= late >> 17;
+        late ^= late << 5;
+        if (bg_valid && bg_ready) given++;
+        if (!rst_n || line_go || frame_go) given = 0;
+        if (!rst_n) bg_valid <= 1'b0;
+        else if (!stands) begin
+            bg_valid         <= BG_IN && late[10:8] != 0;
+            {bg_pri, bg_rgb} <= 27'(sprite_engine_back(model, given % width, line));
+        end
+        if (!BG_IN && bg_ready) check(1, 0, "a background is taken without BG_IN");
+    end : BACKGROUND
+
     int pixel_clock;
     always @(posedge clk) begin : DISPLAY
         pixel_clock <= (pixel_clock + 1) % 4;
@@ -193,7 +224,7 @@ module sprite_engine_scene_tb;
     // The test
     //-----------------------------------------------------------------------------------
     initial begin : TEST
-        automatic string path = "hvl/scenes/15_treasure.txt";
+        automatic string path = SCENE;
         string           bmp;
         int unsigned     list, busy_line, lost, status, met;
         int              times, frames;
@@ -201,12 +232,15 @@ module sprite_engine_scene_tb;
         void'($value$plusargs("DELAY=%d", delay));
         {rst_n, psel, penable, pwrite, paddr, pwdata, frame_go, line_go, line_no} = '0;
         line  = -3;
-        model = sprite_engine_new(256, 128, 640, 16, 0);
+        width = 640;
+        model = sprite_engine_new(256, 128, 640, 16, int'(BG_IN));
+        check(sprite_engine_scene_behind(path), 32'(BG_IN), "BG_IN is 1 when the scene has a background");
         check(sprite_engine_scene(model, path), 1, "the scene can be read");
         repeat (4) tick();
         rst_n = 1'b1;
         tick();
 
+        if ($test$plusargs("OFF")) void'(sprite_engine_write(model, CTRL, model_reg(CTRL) & ~32'd1, 15));
         // What the scene file left in the model's registers, and the palette
         for (int unsigned a = CTRL; a < STAT_LIST; a += 4) write(a, model_reg(a));
         write(PAL_ADR, 0);
@@ -265,7 +299,7 @@ module sprite_engine_scene_tb;
     //-----------------------------------------------------------------------------------
     // Module instances
     //-----------------------------------------------------------------------------------
-    sprite_engine u_dut
+    sprite_engine #(.BG_IN (BG_IN)) u_dut
     (   .i_clk       (clk),       .i_rst_n    (rst_n),
         .i_psel      (psel),      .i_penable  (penable),  .i_pwrite  (pwrite),  .i_paddr   (paddr),
         .i_pwdata    (pwdata),    .i_pstrb    ({4{pwrite}}), .o_pready (pready), .o_prdata (prdata),
@@ -274,7 +308,7 @@ module sprite_engine_scene_tb;
         .o_arvalid   (arvalid),   .i_arready  (1'b1),     .i_rdata   (rdata),   .i_rresp   (2'b00),
         .i_rlast     (rlast),     .i_rvalid   (rvalid),   .o_rready  (rready),
         .i_frame_go  (frame_go),  .i_line_go  (line_go),  .i_line    (line_no),
-        .i_bg_valid  (1'b0),      .o_bg_ready (bg_ready), .i_bg_rgb  (24'd0),   .i_bg_pri  (3'd0),
+        .i_bg_valid  (bg_valid),  .o_bg_ready (bg_ready), .i_bg_rgb  (bg_rgb),  .i_bg_pri  (bg_pri),
         .o_pix_valid (pix_valid), .i_pix_ready(pix_ready), .o_pix_rgb (pix_rgb), .o_pix_last(pix_last));
 
 endmodule : sprite_engine_scene_tb

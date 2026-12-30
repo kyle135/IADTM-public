@@ -56,6 +56,9 @@ package sprite_engine_model_pkg;
     // A dot of the incoming background, with bg_in
     import "DPI-C" function void sprite_engine_background(
         input chandle model, input int x, input int y, input int unsigned rgb, input int pri);
+    // The same dot: its priority in 26:24, its colour below
+    import "DPI-C" function int unsigned sprite_engine_back(
+        input chandle model, input int x, input int y);
 
     import "DPI-C" function int sprite_engine_width(input chandle model);
     import "DPI-C" function int sprite_engine_height(input chandle model);
@@ -83,6 +86,8 @@ package sprite_engine_model_pkg;
 
     // Loads a scene file (memory, palette, registers); 1 when it could
     import "DPI-C" function int sprite_engine_scene(input chandle model, input string path);
+    // 1 when a background comes in in this scene, so that it needs a model and an RTL with bg_in
+    import "DPI-C" function int sprite_engine_scene_behind(input string path);
     // How many frames until the last scene's picture is as it stays: 2 when it has sprites that are
     // drawn when two groups have met, or unless they have. Between them its list in memory is
     // changed for the COLLISION given, as software would do it

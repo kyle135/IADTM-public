@@ -9,10 +9,11 @@
 //      Top of the sprite engine: ports and wiring. doc/SPRITE_ENGINE_SPEC.md describes the
 //      design, section 9 these ports and section 15 the steps it is built in.
 //
-//      Built so far are step 6 and all of step 7 but an incoming background: sprites of any
-//      size, turn or slant, sharp or smooth, opaque, see-through or added to what is behind them,
-//      cut off by a window or with every second dot left out, with textures of every format or of
-//      one colour, which may repeat; and which of four groups of them touch.
+//      Built so far are steps 1 to 7: sprites of any size, turn or slant, sharp or smooth,
+//      opaque, see-through or added to what is behind them, cut off by a window or with every
+//      second dot left out, with textures of every format or of one colour, which may repeat;
+//      which of four groups of them touch; and behind them or in front of them, by priority, a
+//      picture from another unit, if BG_IN is 1.
 //
 //      The list loader and the texture cache share the AXI port. Neither asks for a read while
 //      the other has one on its way, so the data that comes needs no mark.
@@ -28,7 +29,8 @@ module sprite_engine
     parameter int          LINE_SPRITES = 128,  // Sprites a line, a multiple of 8 up to 2,040
     parameter int          LINE_WIDTH   = 640,  // Dots a line, a multiple of 8 up to 1,024
     parameter int          CACHE_KB     = 16,   // Texture cache in KB, a power of two up to 128
-    parameter int          DOT_FIFO     = 64    // Dots that wait for their texels, a power of two
+    parameter int          DOT_FIFO     = 64,   // Dots that wait for their texels, a power of two
+    parameter bit          BG_IN        = 1'b0  // A background comes in; 0: BACKDROP is behind all
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -68,7 +70,7 @@ module sprite_engine
     input  wire            i_line_go,           // Pulse: show i_line, draw the next, find the one after
     input  wire  signed [10:0] i_line,          // From -2
     //------------------------------------------//---------------------------------------
-    // Incoming background                      // Descriptions
+    // Incoming background, with BG_IN          // From the line's first dot after i_line_go on
     //------------------------------------------//---------------------------------------
     input  wire            i_bg_valid,          // A dot is there
     output logic           o_bg_ready,          // It is taken; 0 while none can be
@@ -180,6 +182,13 @@ module sprite_engine
     wire                w_drawn;                // The drawing of a line has ended
     wire                w_draw_late;
     wire  [15:0]        w_clocks;
+    wire                w_show_valid;           // A dot to be shown, as the sprites made it
+    wire                w_show_ready;
+    wire                w_show_last;
+    wire  [23:0]        w_show_rgb;
+    wire  [8:0]         w_show_cover;
+    wire  [2:0]         w_show_pri;
+    wire  [23:0]        w_show_back;
     wire                w_list_reading;         // Who has the AXI port
     wire  [31:0]        w_list_araddr;
     wire                w_list_arvalid;
@@ -200,9 +209,7 @@ module sprite_engine
     assign o_arsize    = 3'd3;
     assign o_arburst   = 2'b01;
 
-    // For the build steps to come
-    assign o_bg_ready  = 1'b0;
-    assign w_unused    = &{1'b0, i_rlast, i_bg_valid, i_bg_rgb, i_bg_pri, w_frame[31:19]};
+    assign w_unused    = &{1'b0, i_rlast, w_frame[31:19]};
 
     //-----------------------------------------------------------------------------------
     // Module instances
@@ -483,6 +490,37 @@ module sprite_engine
         .o_clocks           ( w_clocks          ), // [O][16]
         .o_bus_err          ( w_tex_bus_err     ), // [O][1]
         .o_pairs            ( w_pairs           ), // [O][10]
+        .o_show_valid       ( w_show_valid      ), // [O][1]    Dots to show
+        .i_show_ready       ( w_show_ready      ), // [I][1]
+        .o_show_last        ( w_show_last       ), // [O][1]
+        .o_show_rgb         ( w_show_rgb        ), // [O][24]
+        .o_show_cover       ( w_show_cover      ), // [O][9]
+        .o_show_pri         ( w_show_pri        ), // [O][3]
+        .o_show_back        ( w_show_back       )); // [O][24]
+
+    sprite_engine_mix
+    #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
+        .BG_IN              ( BG_IN             )) // A background comes in
+    u_sprite_engine_mix                            //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1]    Clock
+        .i_rst_n            ( i_rst_n           ), // [I][1]    Reset active-low
+        .i_stop             ( i_frame_go || i_line_go ), // [I][1]
+        .i_dot_valid        ( w_show_valid      ), // [I][1]    Dots of the line buffer
+        .o_dot_ready        ( w_show_ready      ), // [O][1]
+        .i_dot_last         ( w_show_last       ), // [I][1]
+        .i_dot_rgb          ( w_show_rgb        ), // [I][24]
+        .i_dot_cover        ( w_show_cover      ), // [I][9]
+        .i_dot_pri          ( w_show_pri        ), // [I][3]
+        .i_backdrop         ( w_show_back       ), // [I][24]
+        .i_bg_valid         ( i_bg_valid        ), // [I][1]    Background
+        .o_bg_ready         ( o_bg_ready        ), // [O][1]
+        .i_bg_rgb           ( i_bg_rgb          ), // [I][24]
+        .i_bg_pri           ( i_bg_pri          ), // [I][3]
         .o_pix_valid        ( o_pix_valid       ), // [O][1]    Picture
         .i_pix_ready        ( i_pix_ready       ), // [I][1]
         .o_pix_rgb          ( o_pix_rgb         ), // [O][24]

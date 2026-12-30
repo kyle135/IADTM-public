@@ -28,12 +28,17 @@
 //
 //      The other frames have anything in their descriptors, and are compared in the same way.
 //
+//      With BG_IN a background comes in behind all of this, from a source with a pace of its own that at
+//      times stops, so that a line is lost. Its dots have any colour, and any priority or one near that of
+//      the frame's sprites. Without BG_IN the source offers its dots all the same, and none may be taken.
+//
 //      By hand: the clocks, searches and drawing cut short, loading stopped in each clock there
 //      is, every format turned by eight angles over each side of the screen, sharp, smooth and
 //      with EDGE, smooth sprites at full size against the same ones sharp, layers of every ALPHA
 //      with and without ADD on top of each other, each window of every shape that matters, inside
 //      and outside, with and without MESH, and moved for each line, boxes and textures that touch
-//      or just don't, by a rule of the bench's own, texels that drive
+//      or just don't, and every PRI against every priority of a background, by a rule of the bench's
+//      own, texels that drive
 //      each other out of the cache, steps and places at the ends of their range, and the
 //      upright scenes of sprite_engine_budget.py. +BUDGET=<file> runs that script's turned,
 //      scaled and smooth scenes in place of all this, and holds each line's clocks against the
@@ -54,6 +59,7 @@ module sprite_engine_tb
     parameter int          CACHE_KB     = 16,
     parameter int          DOT_FIFO     = 64,
     parameter int          POOL         = 65536,    // Bytes of textures
+    parameter bit          BG_IN        = 1'b0, // As in the RTL: a background comes in
     parameter int          FRAMES       = 150   // Random frames, without +FRAMES
 );
     import sprite_engine_model_pkg::*;
@@ -136,7 +142,10 @@ module sprite_engine_tb
     logic               frame_go;
     logic               line_go;
     logic signed [10:0] line_no;
+    logic               bg_valid;
     wire                bg_ready;
+    logic [23:0]        bg_rgb;
+    logic [2:0]         bg_pri;
     wire                pix_valid;
     logic               pix_ready;
     wire  [23:0]        pix_rgb;
@@ -183,6 +192,7 @@ module sprite_engine_tb
     int                 n_see, n_add, n_layers;
     int                 n_group, n_box, n_met, n_apart_, n_flags, n_pair [0:9], n_touch;
     int                 n_mesh, n_inside, n_outside, n_hidden, n_ruled;
+    int                 n_back, n_behind, n_starved, n_mixed;
     int                 n_affine, n_wrap, n_turned_lines, n_turned_dots, n_turned_tex;
 
     //-----------------------------------------------------------------------------------
@@ -203,6 +213,14 @@ module sprite_engine_tb
     endfunction
     // The memory has its own, for it runs beside the test
     int unsigned mem_state;
+    // And so has the background, so that without one everything else is as it was
+    int unsigned back_state;
+    function automatic int unsigned back_rnd();
+        back_state ^= back_state << 13;
+        back_state ^= back_state >> 17;
+        back_state ^= back_state << 5;
+        return back_state >> 3;
+    endfunction
     function automatic int mem_between(input int low, input int high);
         mem_state ^= mem_state << 13;
         mem_state ^= mem_state >> 17;
@@ -262,7 +280,6 @@ module sprite_engine_tb
         if (u_dut.w_pal_wr)
             for (int b = 0; b < 4; b++)
                 if (u_dut.w_pal_strb[b]) pal[u_dut.w_pal_adr][8*b +: 8] <= 8'({2'b0, u_dut.w_pal_dat} >> 8*b);
-        must(!bg_ready, "no background is taken yet");
         // A list takes at most 4 x MAX_SPRITES reads, and no read takes this long
         idle <= (frame_go || line_go || !rst_n) ? 0 : idle + 1;
         if (idle > 4 * MAX_SPRITES * 1000) begin
@@ -270,6 +287,55 @@ module sprite_engine_tb
             $finish;
         end
     end : WATCH
+
+    //-----------------------------------------------------------------------------------
+    // The background's source, for a design with BG_IN: a line's dots from the first one, each when it
+    // likes. When a line or a frame begins it drops what is left and starts anew. A dot that stands
+    // waits to be taken; while none does there is anything on its wires. Without BG_IN it offers
+    // dots all the same, and the design must not take one
+    //-----------------------------------------------------------------------------------
+    typedef logic [26:0] back_t [0:LINE_WIDTH-1];   // {priority, R, G, B}
+    back_t       next_back;                     // Behind the line that the next line_go shows,
+    back_t       next_again;                    // and behind it when it is shown a second time
+    int          next_bg_stop;                  // The source gives this many and no more
+    back_t       given_back;
+    back_t       given_again;
+    int          given;                         // Dots taken from it so far
+    int          given_width;
+    int          given_dots;                    // The line has so many
+    int          bg_stop;
+    int          bg_pace;                       // As the display's; 3: only when it is asked for a dot
+    int unsigned bg_state;
+
+    function automatic void source();           // In each clock, before the display
+        automatic bit stands_ = bg_valid && !bg_ready && !line_go && !frame_go;
+        automatic int n;
+        if (bg_ready) must(BG_IN, "a background is taken without BG_IN");
+        if (bg_valid && bg_ready) given++;
+        must(given <= given_dots, "a dot of the background too many");
+        if (BG_IN) must(given >= taken && given <= taken + 4, "dots of the background and dots shown");
+        if (line_go || frame_go) begin
+            given       = 0;
+            given_width = width;
+            given_dots  = line_go ? next_dots : 0;
+            given_back  = next_back;
+            given_again = next_again;
+            bg_stop     = next_bg_stop;
+        end
+        bg_state ^= bg_state << 13;
+        bg_state ^= bg_state >> 17;
+        bg_state ^= bg_state << 5;
+        if (!stands_) begin
+            bg_valid <= (given < bg_stop) &&
+                        ((bg_pace == 0) || (bg_pace == 1 && bg_state[9:8] != 0) ||
+                         (bg_pace == 2 && bg_state[9:8] == 0) || (bg_pace == 3 && bg_ready));
+            n = given % given_width;            // Past the line's end it goes on, and isn't asked
+            {bg_pri, bg_rgb} <= (given / given_width == 0) ? given_back[n] : given_again[n];
+        end
+    endfunction
+    // What isn't valid isn't there
+    wire [23:0] w_bg_rgb = bg_valid ? bg_rgb : 24'(bg_state);
+    wire [2:0]  w_bg_pri = bg_valid ? bg_pri : 3'(bg_state >> 24);
 
     //-----------------------------------------------------------------------------------
     // The display: takes the dots, each at its own pace, and holds them against the model's
@@ -292,6 +358,11 @@ module sprite_engine_tb
     logic [24:0] was_dot;
     int          may_wipe;                      // Clocks for which a buffer may be wiped
     logic [23:0] seen_rgb [0:63][0:63];         // The upper left corner of the design's picture
+    logic [23:0] seen_again [0:63][0:63];       // The same when its lines are shown a second time,
+    bit          again_differs;                 // for they may have another background then
+    int          since_line;                    // Clocks since line_go
+    int          first_dot;                     // At this one the line's first dot was there
+    int          last_dot;                      // and at this one its last was taken
 
     always @(posedge clk) begin : DISPLAY
         if (!rst_n) begin
@@ -299,8 +370,17 @@ module sprite_engine_tb
             shown_dots = 0;
             was_there  = 1'b0;
             may_wipe   = NEVER;
+            given      = 0;
+            given_dots = 0;
+            given_width = 1;
+            bg_stop    = NEVER;
+            bg_valid   <= 1'b0;
+            bg_state   = seed * 32'hD6E8_FEB9 + 32'd1;
         end
         else begin
+            source();
+            since_line++;
+            if (pix_valid && first_dot == 0) first_dot = since_line;
             must(!u_dut.w_hold || may_wipe > 0, "a wipe that isn't needed, or too long a one");
             if (may_wipe > 0) may_wipe--;
             if (was_there) begin
@@ -311,7 +391,9 @@ module sprite_engine_tb
                 must(taken < shown_dots, "a dot too many");
                 if (taken < shown_dots) begin
                     automatic int x = taken % shown_width;
-                    if (shown_known) begin
+                    if (shown_line >= 0 && shown_line < 64 && x < 64 && taken >= shown_width)
+                        seen_again[shown_line][x] = pix_rgb;
+                    if (shown_known && !(again_differs && taken >= shown_width)) begin
                         check({pix_rgb}, {shown_rgb[x]}, $sformatf("dot %0d", x));
                         n_dots++;
                         if (shown_line < 64 && x < 64) seen_rgb[shown_line][x] = pix_rgb;
@@ -319,6 +401,7 @@ module sprite_engine_tb
                     must(pix_last == (x == shown_width - 1), "the line's last dot");
                 end
                 taken++;
+                last_dot = since_line;
             end
             was_there = pix_valid && !pix_ready;
             was_dot   = {pix_last, pix_rgb};
@@ -330,6 +413,8 @@ module sprite_engine_tb
                 else if (shown_dots > 0) n_shown++;
                 was_there   = 1'b0;
                 taken       = 0;
+                since_line  = 0;
+                first_dot   = 0;
                 shown_rgb   = next_rgb;
                 shown_line  = int'(line_no);
                 shown_width = width;
@@ -349,7 +434,7 @@ module sprite_engine_tb
     // All of the line has been taken, or as much as the display wants
     function automatic bit all_shown();
         automatic int n = taken + int'(pix_valid && pix_ready);
-        return n >= shown_dots || n >= shown_stop;
+        return n >= shown_dots || n >= shown_stop || (BG_IN && n >= bg_stop);
     endfunction
 
     //-----------------------------------------------------------------------------------
@@ -935,6 +1020,46 @@ module sprite_engine_tb
         frame_go = 1'b0;
     endtask
 
+    // What is behind line n, for the design and the model. Anything, with priorities about those of the
+    // frame's sprites; or what a test by hand wants there: the backdrop's colour, or a picture
+    int          behind_kind;                   // 0: anything, 1: BACKDROP, 2: hand_back
+    logic [26:0] hand_back [0:63][0:63];
+    logic [26:0] hand_again [0:63][0:63];
+    task automatic behind(input int n);
+        int unsigned back, colour;
+        automatic bit rough = back_rnd() % 4 != 0;
+        if (!BG_IN || n < 0 || n >= height) return;
+        void'(sprite_engine_read(model, BACKDROP, back));
+        colour = back_rnd();
+        for (int x = 0; x < width; x++) begin
+            automatic int unsigned c = back_rnd();
+            if (rough || c % 16 == 0) colour = c >> 2;
+            case (behind_kind)
+                0:       next_back[x] = {c[20] ? 3'(32'(main_pri) + c[22:21] - 1) : c[23:21],
+                                         c[27:24] == 0 ? 24'hFF_FFFF : c[27:24] == 1 ? 24'd0 : colour[23:0]};
+                1:       next_back[x] = {3'd0, back[23:0]};
+                default: next_back[x] = hand_back[n % 64][x % 64];
+            endcase
+            next_again[x] = (behind_kind == 2) ? hand_again[n % 64][x % 64] : next_back[x];
+            sprite_engine_background(model, x, n, 32'(next_back[x][23:0]), int'(next_back[x][26:24]));
+        end
+        n_back += width;
+    endtask
+
+    task automatic model_line(input int n);
+        behind(n);
+        sprite_engine_line_go(model, n);
+        // A dot that sprites were drawn in and the background hides, or shows through
+        if (BG_IN && drawable && n >= 0 && n < height)
+            for (int x = 0; x < width; x++) begin
+                automatic int unsigned dot = behind_dots[x];
+                if (dot[16] && dot[11:9] < next_back[x][26:24]) n_behind++;
+                else if (dot[16] && dot[8:0] != 9'd256) n_mixed++;
+            end
+        for (int x = 0; x < width; x++) behind_dots[x] = (BG_IN) ? sprite_engine_drawn(model, x, 1) : 0;
+    endtask
+    int unsigned behind_dots [0:LINE_WIDTH-1];  // The line buffer that is shown next, in the model
+
     // Line n is shown and n + 1 drawn; the model has had its line_go. now: in this very clock
     task automatic pulse_line(input int n, input bit now = 1'b0);
         if (!now) tick();
@@ -1411,6 +1536,7 @@ module sprite_engine_tb
         bit          now;                       // The next line begins in this very clock
         stop_after = (drawable && height > 3 && one_in(12)) ? between(-2, height - 3) : NEVER;
         pace       = between(0, 3);
+        bg_pace    = int'(back_rnd() % 4);
         now        = 1'b0;
         cut        = 0;
         in_lines   = 1'b1;
@@ -1422,8 +1548,10 @@ module sprite_engine_tb
             if (drawable && !begun && n >= -1 && n + 1 < height && stop_after == NEVER && one_in(3))
                 choose_cut(n + 1, cut, whole);
             void'(sprite_engine_read(model, IRQ_STATUS, earlier));
-            sprite_engine_line_go(model, n);
+            model_line(n);
             next_stop = (n >= 0 && one_in(15)) ? between(0, times * width - 1) : NEVER;
+            next_bg_stop = (BG_IN && n >= 0 && back_rnd() % 15 == 0) ? int'(back_rnd() % 32'(times * width)) : NEVER;
+            if (next_bg_stop != NEVER) n_starved++;
             next_expected = 0;
             if (drawable && n >= -1 && n + 1 < height) line_clocks(n + 1, next_expected, next_reading);
             if (cut > 0) tags_known = 1'b0;     // How far it got ahead isn't known
@@ -1653,7 +1781,7 @@ module sprite_engine_tb
         apb(1'b0, STAT_LOST, 0, 0, status, err);
         check(status, want, what);
         sprite_engine_frame_go(model, -1);
-        for (int n = -2; n < height; n++) sprite_engine_line_go(model, n);
+        for (int n = -2; n < height; n++) model_line(n);
         write(IRQ_STATUS, 'hFF);
         shown_known = 1'b0;
         lost_known  = 1'b0;                     // The model's was whole
@@ -1811,7 +1939,7 @@ module sprite_engine_tb
                 cut_lines();
                 wait_loaded();
                 for (int n = -2; n < height; n++) begin
-                    sprite_engine_line_go(model, n);
+                    model_line(n);
                     next_expected = 0;
                     if (n >= -1 && n + 1 < height) line_clocks(n + 1, next_expected, next_reading);
                     pulse_line(n);
@@ -1860,7 +1988,7 @@ module sprite_engine_tb
             while (!loaded) tick();
             if (f % 2 == 0) repeat (CACHE_LINES) tick();
             for (int n = -2; n < height; n++) begin
-                sprite_engine_line_go(model, n);
+                model_line(n);
                 next_expected = 0;
                 pulse_line(n);
                 while (!quiet(n)) tick();
@@ -1916,7 +2044,7 @@ module sprite_engine_tb
                 sprite_engine_frame_go(model, -1);
                 while (!loaded) tick();
                 for (int n = -2; n < 0; n++) begin
-                    sprite_engine_line_go(model, n);
+                    model_line(n);
                     next_expected = 0;
                     pulse_line(n);
                     if (n == -2) while (!quiet(n)) tick();
@@ -1943,7 +2071,7 @@ module sprite_engine_tb
                 automatic bit err;
                 if (late) sprite_engine_cut(model, 0, cut / 32, cut % 32);
                 void'(sprite_engine_read(model, IRQ_STATUS, want));
-                sprite_engine_line_go(model, n);
+                model_line(n);
                 next_expected = 0;
                 pulse_line(n, n == 0 && cut < 32 * layers);
                 if (n == 0 && bad) begin
@@ -1963,13 +2091,16 @@ module sprite_engine_tb
 
     // A frame of what is in the list, with time enough, each dot held against the model
     task automatic whole_frame();
-        check(32'(next_stop == NEVER), 1, "the display takes every dot of a whole frame");
+        int unsigned control_;
+        check(32'(next_stop == NEVER && next_bg_stop == NEVER), 1, "the display takes every dot of a whole frame");
         pulse_frame();
         sprite_engine_frame_go(model, -1);
         cut_lines();
-        while (!loaded) tick();
+        void'(sprite_engine_read(model, CTRL, control_));
+        while (control_[0] && !loaded) tick();  // Switched off it loads none
+        repeat (2) tick();
         for (int n = -2; n < height; n++) begin
-            sprite_engine_line_go(model, n);
+            model_line(n);
             next_expected = 0;
             if (n >= -1 && n + 1 < height) line_clocks(n + 1, next_expected, next_reading);
             pulse_line(n);
@@ -2128,6 +2259,95 @@ module sprite_engine_tb
         write(IRQ_STATUS, 'hFF);
     endtask
 
+    // What is behind the sprites by a rule of the bench's own, whatever the model says; without BG_IN that is
+    // BACKDROP. Side by side are seven white boxes, opaque, half see-through or added by a half, or none of
+    // them; each has a PRI of its own, and in each frame another of the eight PRIs is missing. On the
+    // first 16 lines there is a black opaque box behind them all. Its PRI is that of one of them at most,
+    // which it is seen through; behind the others it isn't drawn, whatever the background is. Every
+    // priority of the background comes by on eight lines. Lines are shown once, or twice with another
+    // background the second time. In the last frames the engine is switched off, so that only what
+    // is behind it is seen.
+    // Then a line's clocks: with the background and the display ready all the time its first dot is there
+    // four clocks after i_line_go, or five with BG_IN, and then comes one a clock
+    task automatic background_by_hand();
+        pool      = 'h0047_0000;
+        bad_first = '1;
+        bad_last  = 0;
+        speed     = 3;
+        delay     = 10;
+        begun     = 1'b0;
+        height    = 32;
+        behind_kind = 2;
+        write(SCREEN, 'h001F_003F);
+        write(LIST_ADR, pool);
+        for (int i = 0; i < 10; i++) begin
+            for (int w = 0; w < 16; w++) poke(slot(i) + 32'(4 * w), 0);
+            poke(slot(i) + 20, 'h003F_003F);
+        end
+        for (int f = 0; f < 144; f++) begin
+            automatic int unsigned back = back_rnd();
+            automatic bit on    = f < 128;
+            automatic bit twice = f % 3 == 2;
+            automatic int kind  = f / 8 % 4;            // Of the box in front
+            automatic int other = f % 7 + f / 8 % 2;    // PRI of the box behind
+            pace    = f % 5 == 4 ? 1 : 0;
+            bg_pace = f % 4;
+            write(BACKDROP, back);
+            write(CTRL, 32'(twice) << 1 | 32'(on));
+            again_differs = twice && BG_IN;
+            for (int i = 0; i < 8; i++) begin
+                poke(slot(i), kind == 0 || i == f % 8 ? 'h404 : 32'h400 | 32'(kind == 3) << 14 | 32'(i) << 16);
+                poke(slot(i) + 8, 32'(8 * i));
+                poke(slot(i) + 12, 'h001F_0007);
+                poke(slot(i) + 28, kind == 1 ? 32'h1080_8080 : 32'h0880_8080);
+            end
+            poke(slot(8), 32'h400 | 32'(other) << 16);
+            poke(slot(8) + 8, 0);
+            poke(slot(8) + 12, 'h000F_003F);            // On the first 16 lines only
+            poke(slot(8) + 28, 32'h1000_0000);
+            descriptor(slot(9), 2, 0);
+            foreach (hand_back[y, x]) begin
+                hand_back[y][x]  = {3'(y), 24'(back_rnd())};
+                hand_again[y][x] = {3'(back_rnd()), 24'(back_rnd())};
+            end
+            whole_frame();
+            for (int y = 0; y < 32; y++) for (int x = 0; x < 64; x++) for (int t = 0; t < (twice ? 2 : 1); t++) begin
+                automatic logic [26:0] b = !BG_IN ? {3'd0, back[23:0]} : t == 0 ? hand_back[y][x] : hand_again[y][x];
+                automatic int  box  = x / 8;
+                automatic int  first, c, k;             // PRI of the first box there, C and K
+                automatic bit  white = kind != 0 && on && box != f % 8;
+                automatic bit  black = y < 16 && on;
+                automatic logic [23:0] want;
+                first = white ? box : black ? other : -1;
+                c = 0;
+                k = 0;
+                if (white) begin
+                    c = kind == 1 ? 255 : 128;          // White, all of it or a half, which is 127.5
+                    k = kind == 1 ? 256 : kind == 2 ? 128 : 0;
+                end
+                if (black && first == other) k = 256;   // Nothing of the background is seen through both
+                for (int i = 0; i < 3; i++) begin
+                    automatic int v = c + ((int'(b[8*i +: 8]) * (256 - k) + 128) >> 8);
+                    want[8*i +: 8] = v > 255 ? 8'hFF : 8'(v);
+                end
+                if (first < 0 || (BG_IN && first < int'(b[26:24]))) want = b[23:0];
+                check(32'(t == 0 ? seen_rgb[y][x] : seen_again[y][x]), 32'(want),
+                      $sformatf("behind the sprites, frame %0d of them, line %0d, dot %0d, time %0d", f, y, x, t + 1));
+                n_ruled++;
+            end
+            if (pace == 0 && bg_pace == 0) begin
+                check(first_dot, BG_IN ? 5 : 4, "clocks to a line's first dot");
+                check(last_dot, (BG_IN ? 4 : 3) + 64 * times, "clocks to its last");
+            end
+        end
+        again_differs = 1'b0;
+        behind_kind   = 0;
+        pace          = 0;
+        bg_pace       = 0;
+        write(CTRL, 1);
+        write(IRQ_STATUS, 'hFF);
+    endtask
+
     // The windows and MESH by a rule of the bench's own, whatever the model says: a white box over the
     // whole screen, which begins above and to the left of it, is seen where the rule says and the
     // backdrop elsewhere. Each window in turn is used, inside and outside, with and without MESH, and
@@ -2198,7 +2418,7 @@ module sprite_engine_tb
                 while (!loaded) tick();
                 for (int n = -2; n < height; n++) begin
                     automatic bit last_moment = one_in(3);
-                    sprite_engine_line_go(model, n);
+                    model_line(n);
                     next_expected = 0;
                     if (n >= -1 && n + 1 < height) line_clocks(n + 1, next_expected, next_reading);
                     for (int x = 0; x < 64; x++)
@@ -2419,7 +2639,7 @@ module sprite_engine_tb
                 while (!loaded) tick();
                 next_expected = 0;
                 for (int l = -2; l < until_; l++) begin
-                    sprite_engine_line_go(model, l);
+                    model_line(l);
                     pulse_line(l);
                     while (!quiet(l)) tick();
                 end
@@ -2474,7 +2694,7 @@ module sprite_engine_tb
             next_expected = 0;
             for (int n = -2; n < height; n++) begin
                 if (n == 0) sprite_engine_cut(model, 1, 7, cut);
-                sprite_engine_line_go(model, n);
+                model_line(n);
                 pulse_line(n, n == 1);
                 if (n == 0) while (written + int'(writing) < 1 + 6 * 64 + cut) tick();
                 else while (!quiet(n)) tick();
@@ -2604,7 +2824,7 @@ module sprite_engine_tb
                 check(got & I_BUS_ERR, 0, "BUS_ERR of a dot that a new frame has dropped");
                 n_dropped++;
                 for (int n = -2; n < height; n++) begin
-                    sprite_engine_line_go(model, n);
+                    model_line(n);
                     pulse_line(n);
                     while (!quiet(n)) tick();
                 end
@@ -2755,7 +2975,7 @@ module sprite_engine_tb
             cut_lines();
             wait_loaded();
             for (int n = -2; n < height; n++) begin
-                sprite_engine_line_go(model, n);
+                model_line(n);
                 next_expected = 0;
                 if (n >= -1 && n + 1 < height) begin
                     line_clocks(n + 1, next_expected, next_reading);
@@ -2806,7 +3026,9 @@ module sprite_engine_tb
                 lines();
             end
         check(32'(n_stopped > 150 && n_again > 150), 1, "most of them were stopped");
-        next_stop = NEVER;                      // lines() may have left the display a limit
+        next_stop = NEVER;                      // lines() may have left the display a limit,
+        next_bg_stop = NEVER;                   // and the background
+        bg_pace   = 0;
     endtask
 
     //-----------------------------------------------------------------------------------
@@ -2840,10 +3062,16 @@ module sprite_engine_tb
         next_expected = 0;
         next_reading = 1'b0;
         next_stop = NEVER;
+        next_bg_stop = NEVER;
+        bg_pace   = 0;
+        behind_kind = 0;
+        again_differs = 1'b0;
+        foreach (behind_dots[x]) behind_dots[x] = 0;
         draw_line = -1;
         pace_state = seed * 32'hC2B2_AE35 + 32'd1;
+        back_state = seed * 32'h27D4_EB2F + 32'd1;
         foreach (pal[i]) pal[i] = 0;
-        model = sprite_engine_new(MAX_SPRITES, LINE_SPRITES, LINE_WIDTH, CACHE_KB, 0);
+        model = sprite_engine_new(MAX_SPRITES, LINE_SPRITES, LINE_WIDTH, CACHE_KB, int'(BG_IN));
         reset();
         for (int unsigned a = 0; a < 32'(POOL); a += 4) poke(TEXTURES + a, texture_word());
         write(PAL_ADR, 0);
@@ -2859,9 +3087,12 @@ module sprite_engine_tb
             clearing_by_hand();
             late_reads_by_hand();
             turned_by_hand();
+            behind_kind = 1;                    // For these the bench knows what is behind
             full_size_by_hand();
-            blend_by_hand();
             windows_by_hand();
+            behind_kind = 0;
+            blend_by_hand();
+            background_by_hand();
             collisions_by_hand();
             repeats_by_hand();
             errors_by_hand();
@@ -2895,6 +3126,9 @@ module sprite_engine_tb
                  n_pair[0], n_pair[1], n_pair[2], n_pair[3], n_pair[4], n_pair[5], n_pair[6], n_pair[7],
                  n_pair[8], n_pair[9]);
         $display("reads of textures: %0d; %0d frames with some that can't be read;", n_tex_reads, n_tex_bad);
+        if (BG_IN)
+            $display("background: %0d dots given; %0d in front of sprites, %0d seen through them; %0d lines without all of it;",
+                     n_back, n_behind, n_mixed, n_starved);
         $display("lines: %0d shown whole, %0d not taken in time; %0d cut short, %0d just finished;",
                  n_shown, n_unshown, n_cut, n_whole);
         $display("clocks: %0d lines without reads timed, %0d with;",
@@ -2910,7 +3144,8 @@ module sprite_engine_tb
                       n_cut > 0 && n_whole > 0 && n_short > 0 &&
                       n_affine > 0 && n_wrap > 0 && n_smooth > 0 && n_edge > 0 && n_split > 0 && n_apart > 0 &&
                       n_see > 0 && n_add > 0 && n_mesh > 0 && n_inside > 0 && n_outside > 0 && n_hidden > 0 &&
-                      n_group > 0 && n_box > 0 && n_met > 0 && n_apart_ > 0), 1,
+                      n_group > 0 && n_box > 0 && n_met > 0 && n_apart_ > 0 &&
+                      (!BG_IN || (n_behind > 0 && n_mixed > 0 && n_starved > 0))), 1,
                   "every kind of frame came up");
         if (failed == 0)
             $display("PASS: %0d checks, seed %0d, %0d x %0d sprites", checks, seed, MAX_SPRITES, LINE_SPRITES);
@@ -2925,7 +3160,7 @@ module sprite_engine_tb
     //-----------------------------------------------------------------------------------
     sprite_engine
     #(  .MAX_SPRITES (MAX_SPRITES), .LINE_SPRITES (LINE_SPRITES), .LINE_WIDTH (LINE_WIDTH), .CACHE_KB (CACHE_KB),
-        .DOT_FIFO (DOT_FIFO))
+        .DOT_FIFO (DOT_FIFO), .BG_IN (BG_IN))
     u_dut
     (   .i_clk       (clk),       .i_rst_n    (rst_n),
         .i_psel      (psel),      .i_penable  (penable),  .i_pwrite  (pwrite),  .i_paddr   (paddr),
@@ -2935,7 +3170,7 @@ module sprite_engine_tb
         .o_arvalid   (arvalid),   .i_arready  (arready),  .i_rdata   (rdata),   .i_rresp   (rresp),
         .i_rlast     (rlast),     .i_rvalid   (rvalid),   .o_rready  (rready),
         .i_frame_go  (frame_go),  .i_line_go  (line_go),  .i_line    (line_no),
-        .i_bg_valid  (1'b0),      .o_bg_ready (bg_ready), .i_bg_rgb  (24'd0),   .i_bg_pri  (3'd0),
+        .i_bg_valid  (bg_valid),  .o_bg_ready (bg_ready), .i_bg_rgb  (w_bg_rgb), .i_bg_pri (w_bg_pri),
         .o_pix_valid (pix_valid), .i_pix_ready(pix_ready), .o_pix_rgb (pix_rgb), .o_pix_last(pix_last));
 
     sprite_engine_find

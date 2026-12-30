@@ -3,10 +3,10 @@
 `FEAT-057` ([GitHub #33](https://github.com/kyle135/IADTM-public/issues/33)). Author: Kyle D. Gilsdorf.
 **Status (2026-12-30): the line-buffer design with smooth scaling in hardware is confirmed (D1, D2),
 and so are the levels of alpha (D11). The other choices stand as proposed. The [reference
-model](#14-verification) is written and passes its hand cases. The RTL has [step 6 and all of step 7 but an incoming
-background](#15-build-order): sprites of any size, turn or slant, sharp or smooth, opaque, see-through or added
-to what is behind them, cut off by a window or meshed, with textures of every format, which may repeat, and it reports
-which groups of them touch. Every dot and every collision equals
+model](#14-verification) is written and passes its hand cases. The RTL has [steps 2 to 7](#15-build-order), all that
+the engine draws: sprites of any size, turn or slant, sharp or smooth, opaque, see-through or added
+to what is behind them, cut off by a window or meshed, with textures of every format, which may repeat; it reports
+which groups of them touch, and puts them before or behind a picture from another unit. Every dot and every collision equals
 the model's in simulation, at every memory delay tried.** See
 [section 2](#2-decisions).
 
@@ -165,8 +165,8 @@ Each stage is one module, named as `axim_xbar` names its parts:
 | `sprite_engine_walk` | Setup, the dot-by-dot step, and the address of each dot's texel | |
 | `sprite_engine_cache` | Tags, dot FIFO, AXI reads, texture data, and the four lines kept for the filter | `simple_dual_port_memory` (tags, data). The FIFO is its own: `fifo_synchronous` has an asynchronous reset, and a late line empties this one at once |
 | `sprite_engine_color` | Four texels to colours, the palette, colour times alpha, the filter, tint | `simple_dual_port_memory` (the palette, four copies) |
-| `sprite_engine_line` | Line buffers, showing them, blending, and which groups meet in a dot | `simple_dual_port_memory` |
-| `sprite_engine_mix` | Priority against the background (step 7; until then `sprite_engine_line` puts the backdrop in) | |
+| `sprite_engine_line` | Line buffers, reading them to be shown, blending, and which groups meet in a dot | `simple_dual_port_memory` |
+| `sprite_engine_mix` | What is behind the sprites: `BACKDROP`, or with `BG_IN` the incoming background and its priority | |
 
 **Why a line buffer.** A 640 x 480 picture of 16 bits needs 150 block RAM tiles and two need 300; the
 ZedBoard has 140 in all. So frame buffers would be in DDR, and every see-through dot would have to
@@ -364,6 +364,19 @@ one `PRI`. A sprite with `ALPHA` 0 shows
 nothing and takes no part in this. When the backgrounds are
 sprites themselves, all have one `PRI` and none of this matters.
 
+*In the RTL* the priority is compared where a dot of the line buffer and one of the background meet, in a stage that is there only
+with `BG_IN`. If the background is in front the dot goes on with C and K 0, so that step 5 gives B exactly. A
+place where no sprite was drawn has C and K 0 anyway, so there `PRI` needs no look.
+
+**For a scene:** give every plane of the background and every group of sprites between two planes a number of its own, from back
+to front, as in scene `16_ruins`: water 1, submarine 2, columns 3, robot 4, grass 5. The background is one picture
+with one colour and one priority a dot: a source with several planes picks the one that is in front at each dot, and what
+its other planes have there is lost, so a sprite between two planes hides the lower one or is hidden by the upper one, but isn't
+seen through the upper one. Light added by a sprite and see-through sprites act on the background as on a sprite.
+Where a see-through sprite lies over one of another `PRI`, that one vanishes, and the background is seen instead.
+The background takes no drawing time and no memory reads of the engine's; as a sprite over the whole screen it
+would take 644 clocks of every line, and its reads.
+
 **Collision.** Each dot has four flags, one a group. A drawn dot of group g is noted with every group
 already flagged there, its own included, and then sets its own flag. Dots hidden behind others count,
 as on the Mega Drive, and so do those that priority or `ALPHA` 0 keeps from being seen: a sprite with
@@ -439,11 +452,33 @@ animation goes on by itself.
 | Registers | APB4 slave, 12-bit address | `apb_register_bank`'s ports; `o_irq` |
 | Memory | AXI read master, 64 bits, 32-bit address | `AR` and `R` only. Aligned INCR bursts of 4 beats (textures) and 8 (list), one ID, up to 8 on their way (textures; 1 for the list). List and textures are never on their way together: the loader waits for the last texture. Fits AXI3 and AXI4 |
 | Raster | `i_frame_go`, `i_line_go`, `i_line` (signed) | From the video timing, brought into `i_clk`; pulses of one clock, never both at once. `i_frame_go`: the picture has ended. `i_line_go`: show line `i_line`, draw the next, find the one after. It starts at line -2. Lines are at least `MAX_SPRITES` + 5 clocks apart, for finding, and three more than the dots that are sent, for showing. With `CTRL` bit 1 a line's dots are sent twice; the display holds each dot for two pixel clocks |
-| Background | `i_bg_valid`, `o_bg_ready`, `i_bg_rgb`, `i_bg_pri` | Only with parameter `BG_IN` = 1; otherwise `BACKDROP` |
-| Picture | `o_pix_valid`, `i_pix_ready`, `o_pix_rgb`, `o_pix_last` | A line's dots, taken at the display's pace; the first is there four clocks after `i_line_go`. `o_pix_last` comes with a line's last dot, both times when it is sent twice. A dot stays until it is taken, or until the next `i_line_go` or `i_frame_go`. An asynchronous FIFO outside takes them to the pixel clock |
+| Background | `i_bg_valid`, `o_bg_ready`, `i_bg_rgb`, `i_bg_pri` | Only with parameter `BG_IN` = 1; otherwise `BACKDROP`, and the ports do nothing. Below |
+| Picture | `o_pix_valid`, `i_pix_ready`, `o_pix_rgb`, `o_pix_last` | A line's dots, taken at the display's pace; the first is there four clocks after `i_line_go`, or five with a background that is ready. `o_pix_last` comes with a line's last dot, both times when it is sent twice. A dot stays until it is taken, or until the next `i_line_go` or `i_frame_go`. An asynchronous FIFO outside takes them to the pixel clock |
 
 Parameters: `MAX_SPRITES` 256, `LINE_SPRITES` 128, `LINE_WIDTH` 640 (at most 1024), `CACHE_KB` 16
 (a power of two), `DOT_FIFO` 64 (a power of two), `BG_IN` 0.
+
+**A background's source** follows the same raster as the engine:
+
+- After `i_line_go` with `i_line` = n its next dot is the first of line n, then come `SCREEN`'s width of dots, one for each
+  clock in which `i_bg_valid` and `o_bg_ready` are both 1. For lines -2 and -1 none is taken.
+- **What it has left of a line at `i_line_go` or `i_frame_go` it drops.** The engine does the same with the dots it has taken. So a
+  line that the display or the source didn't finish spoils only itself, unless wiping its buffer leaves the drawing of the next
+  one too little time ([section 11](#11-at-the-limits)). A source that goes on where it was would be out
+  of step from there on: a plain FIFO has to be emptied there.
+- It may offer a dot before it is asked for or wait for `o_bg_ready`, and it may leave gaps: the picture waits.
+  `o_bg_ready` depends on `i_pix_ready` in the same clock, never on `i_bg_valid`.
+- It has the time from `i_line_go` to the display's first dot to begin, so a unit that makes its lines when they are
+  shown needs a head start, as this engine has by drawing a line ahead.
+- With `CTRL` bit 1 each line is taken twice, dot for dot. The second time may be another line of the source's,
+  so a background can have 480 lines behind 240 of sprites.
+- Lines have to be at least four clocks further apart than the dots sent, one more than without.
+- With `CTRL` bit 0 off the background still comes through, unchanged.
+
+**One engine behind another** needs nothing between them: the first one's picture port goes to the second one's
+background port, with `i_bg_pri` tied to 0, and both get the same raster and the same `SCREEN` and `CTRL` bit 1. Then
+all of the second one's sprites are in front, and each engine has its own 3,200 clocks a line. The picture port has no
+priority of its own, so the sprites of the two can't be woven into each other by `PRI`.
 
 ## 10. Memory, clocks and budget
 
@@ -558,6 +593,7 @@ take 0.12 ms, and 1,024 descriptors at most 0.46 ms. Vertical blank is 45 lines,
 | The next line begins before a line's sprites are found | Those found so far are kept; `LATE`, the line counted as not finished |
 | A read is answered with an error | Its 32 bytes of texels are clear for as long as they stay in the cache, and a dot that needs one raises `BUS_ERR`; in the list, loading stops |
 | The display takes dots too slowly | What it hasn't taken of a line when the next one begins is lost: the raster never waits, and the next line comes from its first dot. The lost line is still in its buffer, so that is wiped before the line to be drawn next goes into it, a clock a dot |
+| The background comes too slowly | The picture waits for it. What is missing of a line when the next one begins is lost, as with a slow display, and that line's buffer is wiped in the same way: the drawing of the next line starts up to a line's dots in clocks later, and may be late for it. No interrupt says so |
 | A frame begins before the last one is over | What was being shown or drawn is dropped, without an interrupt; both buffers are wiped, a clock a dot |
 | Size 0 | Can't be written: sizes are stored less one |
 | `SCREEN` wider than `LINE_WIDTH` | The width is `LINE_WIDTH` |
@@ -573,14 +609,16 @@ All *estimates*, for the parameters above. For comparison, our VDP1 is 3,887 LUT
 | Registers, list, find | 1,200-1,700; **1,343** (*RTL*) | 4.5 (table, line lists); **4** (*RTL*) | 0 |
 | Setup, walk, cache, AXI, and picking the four texels | 1,900-2,900 without the picking; **3,531** (*RTL*, with the windows) | 4 (texture data); **4.5** (*RTL*, with the tags) | 2; **3** (*RTL*) |
 | Texels, palette, filter | 1,200-1,800 with the picking; **853** (*RTL*, with the tint) | 4 (the palette, four times); **4** (*RTL*) | 15-27; **23** (*RTL*) |
-| Tint, compose, collision, mix | 1,200-1,600; **364** so far (*RTL*) | 3 (line buffers); **3** (*RTL*) | 10; **13** so far (*RTL*) |
-| **Total** | **5,500-8,000**; **6,091** so far (*RTL*) | **about 16**; **15.5** so far (*RTL*) | **27-39**; **39** so far (*RTL*) |
+| Tint, compose, collision, mix | 1,200-1,600; **369**, or **406** with `BG_IN` (*RTL*) | 3 (line buffers); **3** (*RTL*) | 10; **13** (*RTL*) |
+| **Total** | **5,500-8,000**; **6,096**, or **6,133** with `BG_IN` (*RTL*) | **about 16**; **15.5** (*RTL*) | **27-39**; **39** (*RTL*) |
 
 The *RTL* figures are from Yosys for the 7 series, each module alone: registers 789 LUTs and 556
 flip-flops, list 397 and 243, find 157 and 93 (48 of its LUTs as memory for the line lists), walk 916 and
 1,296, cache 2,615 and 2,415 (376 of its LUTs as memory for the FIFO and the reads), colour 853 and 576, line buffers
-364 and 309: 6,091 LUTs and 5,488 flip-flops. List and find are as step 3 measured them. Collisions took 83 LUTs and 88
-flip-flops, more than half of them in the line buffers, and no block RAM or DSP: before them it was 6,008 and 5,400. Windows and mesh took 107 LUTs and 100 flip-flops, all in the walk, and no block RAM or DSP: before
+319 and 252, mix 50 and 68: 6,096 LUTs and 5,499 flip-flops. With `BG_IN` mix takes 87 and 116, so all of it 6,133 and 5,547. (That
+is with `-nowidelut` for mix alone: without it this Yosys copies the comparison of the priorities into each of the 33 bits that
+it clears, 185 LUTs.) List and find are as step 3 measured them. Collisions took 83 LUTs and 88
+flip-flops, more than half of them in the line buffers, and no block RAM or DSP: with them it was 6,091 and 5,488, before them 6,008 and 5,400. Windows and mesh took 107 LUTs and 100 flip-flops, all in the walk, and no block RAM or DSP: before
 them it was 5,901 and 5,300. Step 6, counted the same way, was 5,833 LUTs, 5,034 flip-flops, 14.5 block RAMs and 26 DSPs, so blending took few LUTs, one block RAM and 13
 DSPs: 8 for colour times alpha, 5 for S and V in the filter, 4 for `ALPHA`, less 3 that a better written filter saves and
 one where red and blue of the backdrop share theirs. Step 6 had doubled what step 5 took, and two thirds of that is in the cache: the four
@@ -637,7 +675,7 @@ compared.
   simulator, and [`sprite_engine_model_pkg.sv`](../hvl/sprite_engine_model_pkg.sv), which a SystemVerilog
   bench calls over DPI. Checked by hand cases first: every example in this document, each blend, each edge.
   How to run both is in the [unit README](../README.md#reference-model).
-- **Bench so far** (steps 2 to 7, but for an incoming background): [`sprite_engine_tb.sv`](../hvl/sprite_engine_tb.sv), with the memory of
+- **Bench so far** (steps 2 to 7): [`sprite_engine_tb.sv`](../hvl/sprite_engine_tb.sv), with the memory of
   the next item. Random lists, register traffic and rasters go to the RTL and the model; every register read,
   interrupt, table entry and line list is compared, and every dot of every frame; and for collisions the pairs of each line
 and the four flags of each dot in the line buffer. Two lists in three are made of likely things, as follows; the others have
@@ -672,6 +710,18 @@ anything in their descriptors. Textures
   stops. To cut a line short the bench picks a dot, tells the model, and begins the next line in the clock that
   writes it. `sprite_engine_small_tb` is the same with 16 sprites, 8 on a line and 64 dots, 2 KB of cache and 16
   dots in the FIFO, so that the limits are met often.
+- **With a background:** `sprite_engine_bg_tb` is the small one again with `BG_IN`, and all of the above goes on over a background
+  whose dots have any colour, and any priority or one about that of the frame's sprites. Its source gives them at
+  once, with gaps, or only when it is asked; on one line in fifteen it stops part of the way. While no dot is valid there is
+  anything on its wires. The number of dots taken is held against the number shown in every clock. By hand, and by a rule of
+  the bench's own: every `PRI` against every priority, for boxes that are opaque, see-through or added, with a box of the same or
+  of another `PRI` beneath them, or with none; lines shown twice with another background the second time; the
+  engine switched off; and the clocks to a line's first and last dot. Without `BG_IN` the benches offer a
+  background all the same, and the RTL must not take it.
+- **Two engines:** [`sprite_engine_two_tb.sv`](../hvl/sprite_engine_two_tb.sv) has one behind the other, port to port, with a model
+  each: scene `2_turned` over `10_reef`, dot for dot between the two and behind the second. The display stops on some lines, and
+  both are together again on the next. The first version of this bench let it stop on the reef's busiest lines as well,
+  and there wiping the buffer made the next line late, as [section 11](#11-at-the-limits) says.
 - **Whole scenes:** [`sprite_engine_scene_tb.sv`](../hvl/sprite_engine_scene_tb.sv) runs a scene file as on a
   board, 3,200 clocks a line and a dot every fourth, compares every dot and writes the RTL's picture. In
   `10_reef`, a coral reef of 106 sprites with textures of every format, the busiest line takes 2,793, 2,873 and
@@ -682,7 +732,9 @@ anything in their descriptors. Textures
   see-through, 131 sprites, and 2,882, 2,974 and 3,174 clocks. `14_cabin`, inside the submarine, has all four windows,
   one of them the hole in the hull, and three meshes: 79 sprites, and 2,954, 2,999 and 3,090 clocks. `15_treasure` takes two
   frames: after the first the bench reads `COLLISION` from the RTL and changes the list for it as a game would, so that what lights
-  up in the picture is the RTL's answer; 96 sprites, and 1,745, 1,787 and 1,893 clocks. The model's own
+  up in the picture is the RTL's answer; 96 sprites, and 1,745, 1,787 and 1,893 clocks. `16_ruins`, a temple under water, has its
+  water, columns and sea grass come in as a background of three planes, with sprites before, between and behind them: 32
+  sprites, and 1,543, 1,699 and 2,012 clocks. The model's own
   eight scenes are the same from the RTL too.
 - **Bench:** the RTL in Verilator 5.052 with an AXI memory that answers after 20 to 60 clocks at
   random, holds back at random, and is shared at times. Whole frames compared with the model.
@@ -728,7 +780,10 @@ anything in their descriptors. Textures
   that the filter brings to nothing though its nearest texel isn't quite clear, and the pairs of a dot that a late line drops, taken
   one clock too soon. Two more were caught only now and then: a neighbour that can't be read, and pairs left over from a
   frame that ended early. The bench has all four by hand now. None was found in the RTL, the model or this document.
-  Two of fourteen other seeds showed a mistake of the bench in this step: it looked at the last line's groups with the
+  For the background: 60 planted in the mixer, the line buffers and the wiring, in the engine with `BG_IN` and in the one without. Two that
+  slipped through showed spare logic, now gone: the mixer looked at whether a sprite had been drawn, which C and K say already.
+  Of the other 58, 57 are caught and one changes nothing. None was found in the RTL, the model or this document.
+  Two of fourteen other seeds showed a mistake of the bench in the collisions' step: it looked at the last line's groups with the
   width of the frame that came next, when the test had set that one clock before.
 - **Synthesis:** Yosys for size and latches, Vivado for timing, once step 8 is through.
 
@@ -744,7 +799,7 @@ Each step ends with its own bench passing, the earlier ones still passing, and t
 | 4 | Textures: cache, AXI, all formats, rows and blocks, flips, palette | Upright sprites match at every memory speed, and the clocks agree with the budget (2026-12-29: 7.8 million dots in two sizes and two whole scenes, every one equal, and every line's clocks) |
 | 5 | Scaling and turning, `WRAP` | Scaled and turned scenes match (2026-12-29: 9.5 million dots in two sizes and three whole scenes, every one equal, and every line's clocks) |
 | 6 | The filter: four texels a dot, the kept lines, `EDGE`; and from step 7 the blending of opaque sprites front to back, K and `PRI` in the line buffer and the mix with `BACKDROP`, since a soft edge covers a dot in part | Smooth scenes match, and at size 1 upright they equal the sharp ones (2026-12-29: 8.8 million dots in two sizes and four whole scenes, every one equal, and every line's clocks) |
-| 7 | Alpha of a sprite and of a texel, `ADD` of a sprite and of a palette entry; then windows, mesh, a background and priority against it, collision | Every blend and effect matches (blending, 2026-12-30: 13.4 million dots in two sizes and eleven whole scenes, every one equal, and every line's clocks; windows and mesh, 2026-12-30: 15.6 million dots in two sizes and fourteen whole scenes, the same; collision, 2026-12-30: 21.9 million dots in two sizes and fifteen whole scenes, the same, with every line's pairs and every dot's flags. **An incoming background is open**) |
+| 7 | Alpha of a sprite and of a texel, `ADD` of a sprite and of a palette entry; then windows, mesh, a background and priority against it, collision | Every blend and effect matches (blending, 2026-12-30: 13.4 million dots in two sizes and eleven whole scenes, every one equal, and every line's clocks; windows and mesh, 2026-12-30: 15.6 million dots in two sizes and fourteen whole scenes, the same; collision, 2026-12-30: 21.9 million dots in two sizes and fifteen whole scenes, the same, with every line's pairs and every dot's flags; the background, 2026-12-30: 35.3 million dots in two sizes, with and without a background, in sixteen whole scenes and in two engines at once, the same) |
 | 8 | The limits, counters and errors; planted faults; random scenes in quantity | [Section 11](#11-at-the-limits) is checked row by row |
 | 9 | Synthesis, timing, and a demo on a board: moving, turning, smooth and see-through sprites | It runs on the board, and `STAT_LINE` agrees with the budget |
 
@@ -756,10 +811,12 @@ VGA with the PS1's 4 x 4 pattern, and ending a line early once every dot is cove
 
 - **The reference model** has run in Verilator 5.020 only, not yet in 5.052 or Questa. It has no clocks:
   `STAT_LINE` reads 0, and which lines are late is told to it.
-- **The RTL** has run in Verilator 5.020 only as well. `PRI` counts between sprites only, until there is an incoming
-  background.
+- **The RTL** has run in Verilator 5.020 only as well.
+- **A background from a real source.** The benches' source and a second sprite engine have been behind it, but no tile plane,
+  camera or console yet.
 - **100 MHz.** Nothing has been through Vivado. The likely slow paths are picking a texel's 32 bits out of the four
-  kept lines, one level of the filter in a clock, 25 x 9 bits and an addition, and the products of the blending.
+  kept lines, one level of the filter in a clock, 25 x 9 bits and an addition, and the products of the blending. With
+  `BG_IN` there is one from `i_pix_ready` through `o_bg_ready` into the source, longer with each engine in a chain.
 - **The Kintex-7's memory.** Its 300 ns rests on an assumed delay inside AMD's controller, and the
   board has not run. The table in [section 10](#10-memory-clocks-and-budget) shows that 385 ns changes little.
 - **Sharing the memory** with a CPU or a console.

@@ -13,7 +13,7 @@
 #include <cstdio>
 #include <string>
 
-#include "sprite_engine_model.h"
+#include "sprite_engine_scene.h"
 
 namespace sprite_engine {
 namespace {
@@ -680,6 +680,23 @@ void layers() {                                             // 7: priority, coll
     b.poke32(TEX, 0);
     b.show({D(ARGB8888 | 1u << PRI_SHIFT).box(8, 1).tex(8, 1, 32), solid(0, 0, 8, 1, 0x800000, 16, 6u << PRI_SHIFT)});
     check(b.row(0, 6, 2), {0xFF0000, B}, "nor does a clear dot");
+    b.show({solid(0, 0, 8, 1, 0x808080, 16, 0u), solid(0, 0, 8, 1, 0x800000, 16, 7u << PRI_SHIFT)});
+    check(b.row(0), {W, B, B, B, B, B, B, B}, "a dot covered whole keeps the first one's PRI");
+    b.write(CTRL, 0);
+    b.show({solid(0, 0, 8, 1, 0x808080, 16, 7u << PRI_SHIFT)});
+    check(b.row(0), Row(8, B), "switched off, the background alone");
+    b.write(CTRL, 1);
+    // A scene's backgrounds lie over each other, each with its own priority
+    Image image;
+    Bmp far, near;
+    far.w = 3; far.h = near.h = 1; near.w = 4;
+    far.dots = {0xFF000011, 0xFF000022, 0xFF000033};
+    near.dots = {0xFFAA0000, 0x00BB0000, 0x7FCC0000, 0x80DD0000};
+    image.behind(far, 1);
+    image.behind(near, 5);
+    image.apply(b);
+    check({b.back(0, 0), b.back(1, 0), b.back(2, 0), b.back(3, 0)}, {0x5AA0000, 0x1000022, 0x1000033, 0x5DD0000},
+          "layers of a scene's background");
     group("priority");
 
     // Collision: pairs 11 12 13 14 22 23 24 33 34 44 in bits 0 to 9

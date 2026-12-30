@@ -34,17 +34,17 @@ struct Image {
         bool met;                                           // drawn when it is 1
     };
     std::vector<Reaction> reactions;
-    // An incoming background, for an engine with BG_IN
-    Bmp back;
-    int back_pri;
-    Image() : back_pri(0) {}
+    Bmp back;                   // an incoming background, for an engine with BG_IN: {priority, R, G, B}
+    bool has_back() const { return back.w > 0; }
+    void behind(const Bmp& b, int pri);                     // one more picture over what is in it
 
     void apply(Model& m) const;
     // Sets SKIP in the list for this COLLISION, and in the model's memory if there is one
     void react(uint32_t collision, Model* m = nullptr);
     int frames() const { return reactions.empty() ? 1 : 2; }    // until the picture is as it stays
     // <prefix>_mem.hex for $readmemh, 64-bit words with their addresses / 8; <prefix>_reg.hex,
-    // an address and its data in each 64-bit word. The incoming background is not in them.
+    // an address and its data in each 64-bit word; and with a background <prefix>_back.hex, first
+    // its width and its height, then its dots row by row, in 32-bit words.
     void save(const std::string& prefix) const;
     static Image load(const std::string& prefix);
 };

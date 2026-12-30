@@ -180,7 +180,7 @@ module sprite_engine_model_tb;
         automatic string       bmp;
         automatic int unsigned crc;
         if (!$value$plusargs("SCENE=%s", path)) return;
-        model = sprite_engine_new(256, 128, 640, 16, 0);
+        model = sprite_engine_new(256, 128, 640, 16, sprite_engine_scene_behind(path));
         check(sprite_engine_scene(model, path), 1, "the scene can be read");
         for (int frame = 0; frame < sprite_engine_frames(model); frame++) begin
             if (frame > 0) sprite_engine_react(model, read(COLLISION));

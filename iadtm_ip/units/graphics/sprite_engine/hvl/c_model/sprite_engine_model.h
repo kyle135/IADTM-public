@@ -110,6 +110,7 @@ public:
 
     // The incoming background (9), with BG_IN
     void background(int x, int y, uint32_t rgb, int pri);
+    uint32_t back(int x, int y) const;          // the same dot: priority in 26:24, colour below
 
     // The raster (9). frame_go: vertical blank begins, and the list is loaded; with a limit,
     // time ran out after so many descriptors. line_go: shows line n, draws n + 1, finds n + 2;

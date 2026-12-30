@@ -16,6 +16,7 @@ import sys
 import sprite_engine_cabin
 import sprite_engine_deep
 import sprite_engine_reef
+import sprite_engine_ruins
 import sprite_engine_treasure
 
 # A small robot, one letter a dot: . clear, k outline, b body, d body in shade, w eye, p pupil,
@@ -234,6 +235,7 @@ PICTURES.update(sprite_engine_reef.PICTURES)
 PICTURES.update(sprite_engine_deep.PICTURES)
 PICTURES.update(sprite_engine_cabin.PICTURES)
 PICTURES.update(sprite_engine_treasure.PICTURES)
+PICTURES.update(sprite_engine_ruins.PICTURES)
 
 
 def main():

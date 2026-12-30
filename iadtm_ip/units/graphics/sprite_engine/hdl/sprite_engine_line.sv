@@ -26,12 +26,10 @@
 //      ALPHA is 0 or another PRI is in front, or isn't seen, being covered, changes nothing of
 //      that; then the rest of its place is written back as it was.
 //
-//      SHOW: one dot a clock while the display takes them, over as much of the backdrop as
-//      isn't covered; every line twice with i_double. What the display hasn't taken when the
+//      SHOW: one dot a clock while sprite_engine_mix takes them, which puts what is behind the
+//      sprites in; every line twice with i_double. What hasn't been read when the
 //      next line begins is lost. Then the buffer still holds that line, so it is wiped first
 //      and the drawing waits for that, one clock a dot. A new frame wipes both.
-//
-//      Of step 7 an incoming background is still to come.
 //
 //  Date:        2026-12-30
 //---------------------------------------------------------------------------------------
@@ -80,12 +78,15 @@ module sprite_engine_line
     output logic           o_bus_err,           // A dot that couldn't be read is to be drawn
     output logic [9:0]     o_pairs,             // Groups that meet in the dot written, COLLISION's bits
     //------------------------------------------//---------------------------------------
-    // Picture                                  // Descriptions
+    // Dots to show                             // Descriptions
     //------------------------------------------//---------------------------------------
-    output logic           o_pix_valid,         // A dot is there
-    input  wire            i_pix_ready,         // It is taken
-    output logic [23:0]    o_pix_rgb,           // {R, G, B}
-    output logic           o_pix_last           // The line's last dot
+    output logic           o_show_valid,        // A dot has been read
+    input  wire            i_show_ready,        // It is taken
+    output logic           o_show_last,         // The line's last
+    output logic [23:0]    o_show_rgb,          // C, {R, G, B}
+    output logic [8:0]     o_show_cover,        // K
+    output logic [2:0]     o_show_pri,          // PRI of the first sprite drawn there, if there is one
+    output logic [23:0]    o_show_back          // The line's backdrop
 );
 
     //-----------------------------------------------------------------------------------
@@ -131,10 +132,6 @@ module sprite_engine_line
     logic               r1_last;                // It is the line's last
     logic               r1_clear;               // It isn't needed again
     logic [XW-1:0]      r1_show_x;
-    logic               r2_show;                // The backdrop has been multiplied
-    logic               r2_last;
-    logic [23:0]        r2_show_rgb;
-    logic [47:0]        r2_back;                // {R, G, B}
 
     // Combinational signals
     logic [XW-1:0]      c_end;                  // The last column
@@ -142,8 +139,6 @@ module sprite_engine_line
     logic               c_left;                 // There are dots still to come or to be written
     logic [DW-1:0]      c_sum;                  // What is there with the dot
     logic [9:0]         c_pairs;                // The groups that meet there
-    logic [23:0]        c_show_rgb;             // The dot shown with its backdrop
-    logic [8:0]         c_show_free;            // How much of that is seen
     logic [XW-1:0]      c_rd_adr [0:1];         // Each buffer's ports
     logic               c_rd_ena [0:1];
     logic               c_wr_ena [0:1];
@@ -159,8 +154,7 @@ module sprite_engine_line
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
-    assign w_unused  = &{1'b0, i_dot_x, r3_rgb[0], r3_rgb[1], r3_rgb[2], r3_cover, w_shown,
-                         r2_back};
+    assign w_unused  = &{1'b0, i_dot_x, r3_rgb[0], r3_rgb[1], r3_rgb[2], r3_cover, w_shown};
     assign c_end     = XW'(i_width - 11'd1);
 
     // Drawing
@@ -197,11 +191,13 @@ module sprite_engine_line
 
     // Showing
     assign w_shown   = w_dat[!r_side];
-    assign c_move    = !o_pix_valid || i_pix_ready;
-    assign c_show_free = 9'd256 - w_shown[32:24];
-    always_comb begin : MIX                     // Section 7's step 5
-        for (int c = 0; c < 3; c++) c_show_rgb[8*c +: 8] = added(r2_show_rgb[8*c +: 8], {1'b0, r2_back[16*c+8 +: 8]});
-    end : MIX
+    assign c_move       = !r1_show || i_show_ready;
+    assign o_show_valid = r1_show;
+    assign o_show_last  = r1_last;
+    assign o_show_rgb   = w_shown[23:0];
+    assign o_show_cover = w_shown[32:24];
+    assign o_show_pri   = w_shown[35:33];
+    assign o_show_back  = r_show_back;
 
     always_comb begin : PORTS
         for (int b = 0; b < 2; b++) begin
@@ -270,7 +266,7 @@ module sprite_engine_line
         end
     end : WIPE
 
-    // Read, multiply, then onto the output register; all stand still while the display doesn't take
+    // The dot that has been read stands still until it is taken
     always_ff @(posedge i_clk) begin : SHOW
         if (!i_rst_n) begin
             r_showing   <= 1'b0;
@@ -278,8 +274,6 @@ module sprite_engine_line
             r_show_x    <= '0;
             r_show_back <= '0;
             r1_show     <= 1'b0;
-            r2_show     <= 1'b0;
-            o_pix_valid <= 1'b0;
         end
         else if (i_frame_go || i_line_go) begin
             r_showing   <= i_line_go && i_show_go;
@@ -287,13 +281,9 @@ module sprite_engine_line
             r_show_x    <= '0;
             r_show_back <= r_draw_back;
             r1_show     <= 1'b0;
-            r2_show     <= 1'b0;
-            o_pix_valid <= 1'b0;
         end
         else if (c_move) begin
             r1_show     <= r_showing;
-            r2_show     <= r1_show;
-            o_pix_valid <= r2_show;
             if (r_showing) begin
                 r_show_x <= r_show_x + XW'(1);
                 if (r_show_x == c_end) begin
@@ -306,7 +296,7 @@ module sprite_engine_line
     end : SHOW
 
     // Data beside the valid bits. A dot that is read is cleared in the clock after, whether or
-    // not the display takes it then
+    // not it is taken then
     always_ff @(posedge i_clk) begin : DATA
         r_dot_draw <= {r_dot_draw[1] && (!w_under[36] || (w_under[35:33] == r_dot_pri[1])), i_dot_draw};
         r_dot_pri[1]   <= i_dot_pri;
@@ -339,14 +329,6 @@ module sprite_engine_line
             r1_last    <= (r_show_x == c_end);
             r1_clear   <= !r_again;
             r1_show_x  <= r_show_x;
-            r2_last    <= r1_last;
-            r2_show_rgb <= w_shown[23:0];
-            // R and B share a multiplier: with its half each stays within 16 bits
-            {r2_back[47:32], r2_back[15:0]} <= 32'({r_show_back[23:16], 8'd0, r_show_back[7:0]} * 33'(c_show_free) +
-                                                   33'h0080_0080);
-            r2_back[31:16] <= 16'(r_show_back[15:8]) * 16'(c_show_free) + 16'd128;
-            o_pix_last <= r2_last;
-            o_pix_rgb  <= c_show_rgb;
         end
     end : DATA
 

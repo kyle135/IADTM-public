@@ -38,7 +38,9 @@
 //   origin X Y                         added to what follows, until the next one
 //   part NAME ... end                  a list of its own, drawn where it is called
 //   call NAME
-//   background FILE PRI                an incoming background, for an engine with BG_IN
+//   background FILE PRI                an incoming background, for an engine with BG_IN, from the
+//                                      screen's upper left corner. A later one lies over those before it,
+//                                      where it isn't clear, and its dots have their own priority
 //---------------------------------------------------------------------------------------
 #include "sprite_engine_scene.h"
 
@@ -125,7 +127,25 @@ void Image::apply(Model& m) const {
     for (const auto& b : mem) m.poke8(b.first, b.second);
     for (const auto& r : regs) m.write(r.first, r.second);
     for (int y = 0; y < back.h; y++)
-        for (int x = 0; x < back.w; x++) m.background(x, y, back.dots[size_t(y) * back.w + x], back_pri);
+        for (int x = 0; x < back.w; x++) {
+            const uint32_t b = back.dots[size_t(y) * back.w + x];
+            m.background(x, y, b & 0xFFFFFF, int(b >> 24));
+        }
+}
+
+void Image::behind(const Bmp& b, int pri) {
+    Bmp n;
+    n.w = std::max(back.w, b.w);
+    n.h = std::max(back.h, b.h);
+    n.dots.assign(size_t(n.w) * n.h, 0u);
+    for (int y = 0; y < back.h; y++)
+        for (int x = 0; x < back.w; x++) n.dots[size_t(y) * n.w + x] = back.dots[size_t(y) * back.w + x];
+    for (int y = 0; y < b.h; y++)
+        for (int x = 0; x < b.w; x++) {
+            const uint32_t c = b.dots[size_t(y) * b.w + x];
+            if (c >> 31) n.dots[size_t(y) * n.w + x] = uint32_t(pri) << 24 | (c & 0xFFFFFF);
+        }
+    back = n;
 }
 
 void Image::react(uint32_t collision, Model* m) {
@@ -154,6 +174,17 @@ void Image::save(const std::string& prefix) const {
         g << text;
     }
     if (!f || !g) throw Error("can't write " + prefix + "_mem.hex and " + prefix + "_reg.hex");
+    const std::string name = prefix + "_back.hex";
+    std::remove(name.c_str());                              // of another scene
+    if (!has_back()) return;
+    std::ofstream h(name.c_str());
+    snprintf(text, sizeof text, "%08x\n%08x\n", unsigned(back.w), unsigned(back.h));
+    h << text;
+    for (uint32_t b : back.dots) {
+        snprintf(text, sizeof text, "%08x\n", b);
+        h << text;
+    }
+    if (!h) throw Error("can't write " + name);
 }
 
 Image Image::load(const std::string& prefix) {
@@ -171,6 +202,16 @@ Image Image::load(const std::string& prefix) {
     while (g >> s) {
         const unsigned long long v = std::strtoull(s.c_str(), nullptr, 16);
         m.regs.push_back(std::make_pair(uint32_t(v >> 32), uint32_t(v)));
+    }
+    std::ifstream h((prefix + "_back.hex").c_str());
+    if (h) {
+        uint32_t wide = 0, high = 0, b;
+        h >> std::hex >> wide >> high;
+        while (h >> b) m.back.dots.push_back(b);
+        m.back.w = int(wide);
+        m.back.h = int(high);
+        if (!wide || wide > 16384 || high > 16384 || m.back.dots.size() != size_t(wide) * high)
+            throw Error(prefix + "_back.hex: not as many dots as it says");
     }
     return m;
 }
@@ -384,8 +425,8 @@ private:
             add(d, word("a part"));
         }
         else if (s == "background") {
-            image.back = read_bmp(m_dir + word("a file"));
-            image.back_pri = integer("the priority", 0, 7);
+            const Bmp b = read_bmp(m_dir + word("a file"));
+            image.behind(b, integer("the priority", 0, 7));
         }
         else throw Error("no such statement: " + s);
         if (more()) throw Error("not understood: " + m_w[m_at]);
