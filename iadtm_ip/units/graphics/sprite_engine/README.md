@@ -2,10 +2,11 @@
 
 Real-time sprite rendering and scaling engine for FPGA, targeting vga display output over a Wishbone bus.
 
-**Maturity:** **Stub** as a whole: it draws opaque sprites of any size, turn or slant, sharp or smooth, and can't
-draw see-through ones yet (`FEAT-057`). Of the nine build steps, the sixth is done in simulation (2026-12-29): registers,
-list loader, the search for each line's sprites, the line buffers, textures, scaling and turning, and the smooth
-filter with soft edges.
+**Maturity:** **Stub** as a whole: it draws sprites of any size, turn or slant, sharp or smooth, opaque, see-through
+or glowing, and has no windows, mesh, collisions or incoming background yet (`FEAT-057`). Of the nine build steps, six
+and the blending of the seventh are done in simulation (2026-12-30): registers, list loader, the search for each line's
+sprites, the line buffers, textures, scaling and turning, the smooth filter with soft edges, and alpha and `ADD` of
+sprites, texels and palette entries.
 
 **New design:** [`doc/SPRITE_ENGINE_SPEC.md`](doc/SPRITE_ENGINE_SPEC.md) (2026-12-29) specifies a
 new engine from the sprite hardware of the repository's consoles and answers those decisions. The author
@@ -23,39 +24,38 @@ design, which was never built.
 | [`hdl/sprite_engine_find.sv`](hdl/sprite_engine_find.sv) | The sprite table, and the search for the sprites on a line, one a clock |
 | [`hdl/sprite_engine_walk.sv`](hdl/sprite_engine_walk.sv) | Sets up each sprite on a line and goes through its dots, one a clock, with the addresses of each one's texel, or of four for a smooth sprite: any size, turn or slant, flips, soft or repeated edges, and textures that repeat |
 | [`hdl/sprite_engine_cache.sv`](hdl/sprite_engine_cache.sv) | The texture cache: 16 KB, up to eight AXI reads asked for ahead while the dots wait in a FIFO, and the four lines used last, which all texels are picked from |
-| [`hdl/sprite_engine_color.sv`](hdl/sprite_engine_color.sv) | Texels to colours in all formats, four palettes, the filter, and the sprite's tint. A texel is opaque or clear so far |
-| [`hdl/sprite_engine_line.sv`](hdl/sprite_engine_line.sv) | The two line buffers: one is drawn into, front to back, while the other is shown over the backdrop and cleared |
+| [`hdl/sprite_engine_color.sv`](hdl/sprite_engine_color.sv) | Texels to colours in all formats, with 256 levels of alpha or a palette's 16, four palettes, the filter, and the sprite's tint |
+| [`hdl/sprite_engine_line.sv`](hdl/sprite_engine_line.sv) | The two line buffers: one is drawn into, front to back, by each sprite's `ALPHA` and `ADD`, while the other is shown over the backdrop and cleared |
 | [`hvl/sprite_engine_tb.sv`](hvl/sprite_engine_tb.sv) | The RTL against the reference model over DPI, with random lists and textures, register traffic, memory delays and a display at its own pace |
 | [`hvl/sprite_engine_small_tb.sv`](hvl/sprite_engine_small_tb.sv) | The same on an engine of 16 sprites, 8 on a line, 64 dots and 2 KB of cache, where the limits come up all the time |
 | [`hvl/sprite_engine_scene_tb.sv`](hvl/sprite_engine_scene_tb.sv) | A whole scene as on a board, every dot against the model, and the RTL's picture as a BMP file |
 
 ```sh
 make verilator_all                                                  # all four benches
-make rtl_pictures                                                   # build/9_boxes_rtl.bmp to 12_smooth_rtl.bmp, drawn by the RTL
+make rtl_pictures                                                   # build/<scene>_rtl.bmp, eleven scenes drawn by the RTL
 make budget_check                                                   # each line's clocks in 88 turned, scaled and smooth scenes, against the budget script
 obj_dir_sprite_engine/Vsprite_engine_tb +SEED=7 +FRAMES=500         # other and more frames
 ```
 
-Results on Verilator 5.020 (2026-12-29), not yet run on 5.052, Questa or xsim:
+Results on Verilator 5.020 (2026-12-30), not yet run on 5.052, Questa or xsim:
 
 | Bench | Frames | Checks | Dots compared | Went by |
 | --- | ---: | ---: | ---: | --- |
-| `sprite_engine_tb` | 150 | 6,883,305 | 3,376,906 | 14,548 sprites loaded; 51,480 times a smooth one on a line, 64,479 times a scaled, turned or slanted one; 726,987 reads of 32 bytes; 407 lines cut short, 652 that the display didn't take in time |
-| `sprite_engine_small_tb` | 2,000 | 8,507,409 | 4,237,803 | 13,952 sprites, 44,180 times a smooth one on a line, 58,790 times a scaled or turned one; 386,589 reads; 380 lines cut short, 25,621 not taken in time; 322 frames with texels that can't be read, 236 lists that never end |
-| `sprite_engine_scene_tb` | 1 | 614,886 | 307,200 | Scene `12_smooth`, 70 sprites, half of them sharp and half smooth: the busiest line takes 2,243 of 3,200 clocks. `make rtl_pictures` also runs `9_boxes`, `10_reef` and `11_loop` |
+| `sprite_engine_tb` | 150 | 9,359,054 | 4,228,241 | 13,646 sprites loaded; 4,792 see-through ones and 1,634 with `ADD` in the lists; 64,230 times a smooth one on a line, 87,218 times a scaled, turned or slanted one; 870,969 reads of 32 bytes; 237 lines cut short, 588 that the display didn't take in time |
+| `sprite_engine_small_tb` | 2,000 | 10,146,965 | 5,815,641 | 13,610 sprites loaded; 8,138 see-through ones and 2,846 with `ADD` in the lists; 65,248 times a smooth one on a line, 83,122 times a scaled or turned one; 451,445 reads; 726 lines cut short, 6,299 not taken in time; 340 frames with texels that can't be read, 261 lists that never end |
+| `sprite_engine_scene_tb` | 1 | 614,886 | 307,200 | Scene `13_glow`, the deep sea at night, 131 sprites: the busiest line takes 2,974 of 3,200 clocks. `make rtl_pictures` runs it and ten more, all but the two with a mesh or a window |
 
-No dot differs from the model's. Two frames in three have only what build step 6 can draw, and their dots are
+No dot differs from the model's. Two frames in three have only what is built so far, and their dots are
 compared; the others have anything in their descriptors, and only how many dots come is checked. The first two benches
 also stop loading in every clock there is, cut a line short at every dot there may be while reads are on their way,
-begin a frame there, and draw 18 lists sharp and then smooth at full size, which has to give the same picture. Twelve
-more runs with other seeds pass as well, 58.1 million dots. Each line's clocks equal what the specification's rules
-make of its sprites, reads included where memory always takes the same time, and eight upright scenes and 88 turned,
-scaled and smooth ones take exactly the clocks that `sprite_engine_budget.py` gives. Of 91 faults planted for step 6
-in copies of the RTL 88 are caught, and three were spare logic, now gone; the
-[specification](doc/SPRITE_ENGINE_SPEC.md#14-verification) has those of the earlier steps, and what this step's showed
-about the bench.
+begin a frame there, and draw 18 lists sharp and then smooth at full size, which has to give the same picture, and
+192 stacks of seven layers with every `ALPHA`. Twelve more runs with other seeds pass as well, 62.0 million dots.
+Each line's clocks equal what the specification's rules make of its sprites, reads included where memory always takes the same time, and eight upright scenes and 88 turned,
+scaled and smooth ones take exactly the clocks that `sprite_engine_budget.py` gives. Of 91 faults
+planted for the blending in copies of the RTL 89 are caught, and two change nothing; the
+[specification](doc/SPRITE_ENGINE_SPEC.md#14-verification) has which two, and those of the earlier steps.
 
-Yosys gives 6,012 LUTs, 14.5 block RAMs and 26 DSPs for the 7 series, each module alone, and no latches; it has not
+Yosys gives 5,901 LUTs, 15.5 block RAMs and 39 DSPs for the 7 series, each module alone, and no latches; it has not
 been through Vivado.
 
 ## Reference model
@@ -82,7 +82,7 @@ build/sprite_engine_model pack hvl/scenes/7_scene.txt out       # out_mem.hex an
 | [`hvl/c_model/sprite_engine_main.cpp`](hvl/c_model/sprite_engine_main.cpp) | The program |
 | [`hvl/c_model/sprite_engine_dpi.cpp`](hvl/c_model/sprite_engine_dpi.cpp), [`hvl/sprite_engine_model_pkg.sv`](hvl/sprite_engine_model_pkg.sv) | The DPI side; the package says how an RTL bench uses it |
 | [`hvl/sprite_engine_model_tb.sv`](hvl/sprite_engine_model_tb.sv) | A bench that proves the DPI side. No RTL is in it |
-| [`scripts/sprite_engine_art.py`](scripts/sprite_engine_art.py), [`sprite_engine_reef.py`](scripts/sprite_engine_reef.py) | Draw the art that the scenes use; the second that of `10_reef`, `11_loop` and `12_smooth` |
+| [`scripts/sprite_engine_art.py`](scripts/sprite_engine_art.py), [`sprite_engine_reef.py`](scripts/sprite_engine_reef.py), [`sprite_engine_deep.py`](scripts/sprite_engine_deep.py) | Draw the art that the scenes use; the second that of `10_reef`, `11_loop` and `12_smooth`, the third most of `13_glow` |
 
 Run with g++ 13.3 and Verilator 5.020 (2026-12-29); not yet with Verilator 5.052, Questa or xsim.
 

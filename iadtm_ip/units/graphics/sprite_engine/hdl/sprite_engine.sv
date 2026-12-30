@@ -9,15 +9,15 @@
 //      Top of the sprite engine: ports and wiring. doc/SPRITE_ENGINE_SPEC.md describes the
 //      design, section 9 these ports and section 15 the steps it is built in.
 //
-//      Built so far is step 6: opaque sprites of any size, turn or slant, sharp or smooth, with
-//      textures of every format or of one colour, which may repeat. Smooth edges are blended
-//      with what is behind them. See-through sprites and texels are still to come, and no
-//      background is taken; sprite_engine_walk and sprite_engine_color say what else is left out.
+//      Built so far are step 6 and the blending of step 7: sprites of any size, turn or slant,
+//      sharp or smooth, opaque, see-through or added to what is behind them, with textures of
+//      every format or of one colour, which may repeat. MESH, the clip windows, collisions and
+//      an incoming background are still to come.
 //
 //      The list loader and the texture cache share the AXI port. Neither asks for a read while
 //      the other has one on its way, so the data that comes needs no mark.
 //
-//  Date:        2026-12-29
+//  Date:        2026-12-30
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module sprite_engine
@@ -71,7 +71,7 @@ module sprite_engine
     // Incoming background                      // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire            i_bg_valid,          // A dot is there
-    output logic           o_bg_ready,          // It is taken; 0 until step 7
+    output logic           o_bg_ready,          // It is taken; 0 while none can be
     input  wire  [23:0]    i_bg_rgb,            // {R, G, B}
     input  wire  [2:0]     i_bg_pri,            // Its priority
     //------------------------------------------//---------------------------------------
@@ -88,7 +88,7 @@ module sprite_engine
     //-----------------------------------------------------------------------------------
     localparam int SW = $clog2(MAX_SPRITES);    // Bits of a place in the table
     localparam int LW = $clog2(LINE_SPRITES);   // Bits of a place in a line's list
-    localparam int NW = 68;                     // Bits that a dot carries past the cache
+    localparam int NW = 73;                     // Bits that a dot carries past the cache
 
     //-----------------------------------------------------------------------------------
     // Local nets
@@ -133,7 +133,6 @@ module sprite_engine
     wire                w_ready;                // Dots from the walk move on
     wire                w_walk_valid;           // A dot, with its texels' places
     wire                w_walk_last;
-    wire                w_walk_draw;
     wire  [3:0]         w_walk_has;
     wire                w_walk_read;
     wire  [131:0]       w_walk_place;
@@ -145,13 +144,14 @@ module sprite_engine
     wire                w_walk_key_off;
     wire  [5:0]         w_walk_bank;
     wire  [23:0]        w_walk_tint;
+    wire  [4:0]         w_walk_level;
+    wire                w_walk_add;
     wire  [2:0]         w_walk_pri;
     wire  [9:0]         w_walk_x;
     wire                w_tex_valid;            // The same dot, with the 32 bits each texel is in
     wire  [3:0]         w_tex_bad;
     wire  [127:0]       w_tex_dat;
     wire  [11:0]        w_tex_at;
-    wire                w_tex_draw;
     wire  [3:0]         w_tex_has;
     wire  [7:0]         w_tex_fx;
     wire  [7:0]         w_tex_fy;
@@ -159,15 +159,18 @@ module sprite_engine
     wire                w_tex_key_off;
     wire  [5:0]         w_tex_bank;
     wire  [23:0]        w_tex_tint;
+    wire  [4:0]         w_tex_level;
+    wire                w_tex_add;
     wire  [2:0]         w_tex_pri;
     wire  [9:0]         w_tex_x;
     wire                w_dot_valid;            // And with its colour and alpha
     wire                w_dot_draw;
     wire                w_dot_bad;
+    wire  [4:0]         w_dot_level;
     wire  [2:0]         w_dot_pri;
     wire  [9:0]         w_dot_x;
     wire  [47:0]        w_dot_rgb;
-    wire  [8:0]         w_dot_alpha;
+    wire  [8:0]         w_dot_cover;
     wire                w_tex_bus_err;
     wire                w_drawn;                // The drawing of a line has ended
     wire                w_draw_late;
@@ -340,7 +343,6 @@ module sprite_engine
         .i_rd_dat           ( w_rd_dat          ), // [I][64]
         .o_dot_valid        ( w_walk_valid      ), // [O][1]    Dots
         .o_dot_last         ( w_walk_last       ), // [O][1]
-        .o_dot_draw         ( w_walk_draw       ), // [O][1]
         .o_dot_has          ( w_walk_has        ), // [O][4]
         .o_dot_read         ( w_walk_read       ), // [O][1]
         .o_dot_place        ( w_walk_place      ), // [O][132]
@@ -352,6 +354,8 @@ module sprite_engine
         .o_dot_key_off      ( w_walk_key_off    ), // [O][1]
         .o_dot_bank         ( w_walk_bank       ), // [O][6]
         .o_dot_tint         ( w_walk_tint       ), // [O][24]
+        .o_dot_level        ( w_walk_level      ), // [O][5]
+        .o_dot_add          ( w_walk_add        ), // [O][1]
         .o_dot_pri          ( w_walk_pri        ), // [O][3]
         .o_dot_x            ( w_walk_x          )); // [O][10]
 
@@ -380,14 +384,14 @@ module sprite_engine
         .i_dot_place        ( w_walk_place      ), // [I][132]
         .i_dot_low          ( w_walk_low        ), // [I][2]
         .i_dot_apart        ( w_walk_apart      ), // [I][1]
-        .i_dot_with         ( {w_walk_draw, w_walk_has, w_walk_fx, w_walk_fy, w_walk_format,
-                               w_walk_key_off, w_walk_bank, w_walk_tint, w_walk_pri, w_walk_x} ), // [I][NW]
+        .i_dot_with         ( {w_walk_has, w_walk_fx, w_walk_fy, w_walk_format, w_walk_key_off, w_walk_bank,
+                               w_walk_tint, w_walk_level, w_walk_add, w_walk_pri, w_walk_x} ), // [I][NW]
         .o_dot_valid        ( w_tex_valid       ), // [O][1]    Dots out
         .o_dot_bad          ( w_tex_bad         ), // [O][4]
         .o_dot_dat          ( w_tex_dat         ), // [O][128]
         .o_dot_at           ( w_tex_at          ), // [O][12]
-        .o_dot_with         ( {w_tex_draw, w_tex_has, w_tex_fx, w_tex_fy, w_tex_format,
-                               w_tex_key_off, w_tex_bank, w_tex_tint, w_tex_pri, w_tex_x} ), // [O][NW]
+        .o_dot_with         ( {w_tex_has, w_tex_fx, w_tex_fy, w_tex_format, w_tex_key_off, w_tex_bank,
+                               w_tex_tint, w_tex_level, w_tex_add, w_tex_pri, w_tex_x} ), // [O][NW]
         .i_turn             ( !w_list_reading   ), // [I][1]    AXI
         .o_reading          ( w_tex_reading     ), // [O][1]
         .o_araddr           ( w_tex_araddr      ), // [O][27]
@@ -411,7 +415,6 @@ module sprite_engine
         .i_stop             ( i_frame_go || i_line_go ), // [I][1] Dots in
         .o_left             ( w_color_left      ), // [O][1]
         .i_dot_valid        ( w_tex_valid       ), // [I][1]
-        .i_dot_draw         ( w_tex_draw        ), // [I][1]
         .i_dot_has          ( w_tex_has         ), // [I][4]
         .i_dot_bad          ( w_tex_bad         ), // [I][4]
         .i_dot_dat          ( w_tex_dat         ), // [I][128]
@@ -422,6 +425,8 @@ module sprite_engine
         .i_dot_key_off      ( w_tex_key_off     ), // [I][1]
         .i_dot_bank         ( w_tex_bank        ), // [I][6]
         .i_dot_tint         ( w_tex_tint        ), // [I][24]
+        .i_dot_level        ( w_tex_level       ), // [I][5]
+        .i_dot_add          ( w_tex_add         ), // [I][1]
         .i_dot_pri          ( w_tex_pri         ), // [I][3]
         .i_dot_x            ( w_tex_x           ), // [I][10]
         .o_dot_valid        ( w_dot_valid       ), // [O][1]    Dots out
@@ -429,8 +434,9 @@ module sprite_engine
         .o_dot_bad          ( w_dot_bad         ), // [O][1]
         .o_dot_pri          ( w_dot_pri         ), // [O][3]
         .o_dot_x            ( w_dot_x           ), // [O][10]
+        .o_dot_level        ( w_dot_level       ), // [O][5]
         .o_dot_rgb          ( w_dot_rgb         ), // [O][48]
-        .o_dot_alpha        ( w_dot_alpha       )); // [O][9]
+        .o_dot_cover        ( w_dot_cover       )); // [O][9]
 
     sprite_engine_line
     #(  //-----------------------------------------//------------------------------------
@@ -457,8 +463,9 @@ module sprite_engine
         .i_dot_bad          ( w_dot_bad         ), // [I][1]
         .i_dot_pri          ( w_dot_pri         ), // [I][3]
         .i_dot_x            ( w_dot_x           ), // [I][10]
+        .i_dot_level        ( w_dot_level       ), // [I][5]
         .i_dot_rgb          ( w_dot_rgb         ), // [I][48]
-        .i_dot_alpha        ( w_dot_alpha       ), // [I][9]
+        .i_dot_cover        ( w_dot_cover       ), // [I][9]
         .o_drawn            ( w_drawn           ), // [O][1]    What happened
         .o_late             ( w_draw_late       ), // [O][1]
         .o_clocks           ( w_clocks          ), // [O][16]

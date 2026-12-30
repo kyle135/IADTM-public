@@ -12,11 +12,11 @@
 //
 //      The scene must be one that the RTL's build steps so far can draw.
 //
-//        +SCENE=<file>      the scene, hvl/scenes/12_smooth.txt without it
+//        +SCENE=<file>      the scene, hvl/scenes/13_glow.txt without it
 //        +DELAY=<clocks>    from a read's address to its first beat, 30 without it
 //        +PICTURE=<file>    writes the RTL's dots, not the model's, as a BMP file
 //
-//  Date:        2026-12-29
+//  Date:        2026-12-30
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module sprite_engine_scene_tb;
@@ -190,7 +190,7 @@ module sprite_engine_scene_tb;
     // The test
     //-----------------------------------------------------------------------------------
     initial begin : TEST
-        automatic string path = "hvl/scenes/12_smooth.txt";
+        automatic string path = "hvl/scenes/13_glow.txt";
         string           bmp;
         int unsigned     list, busy_line, lost, status;
         int              times;

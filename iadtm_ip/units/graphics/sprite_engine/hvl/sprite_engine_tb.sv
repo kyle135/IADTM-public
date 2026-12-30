@@ -12,10 +12,11 @@
 //      animation, lists that never end or are too long, reads with errors, and lists that
 //      aren't loaded in time.
 //
-//      Two frames in three have only what the build steps up to 6 draw, opaque sprites with
-//      textures of every format or of one colour, half of them scaled, turned or slanted, half
-//      of them smooth, with soft edges or with EDGE, and some of them repeating, among others
-//      with nothing but clear texels, so every dot has to be the model's. Textures are random
+//      Two frames in three have only what is built so far, sprites with textures of every format
+//      or of one colour, half of them scaled, turned or slanted, half of them smooth, with soft
+//      edges or with EDGE, and some of them repeating; half of them have an ALPHA under 16, a
+//      third ADD, and so have texels and palette entries of their own. With them are sprites
+//      with nothing but clear texels, and every dot has to be the model's. Textures are random
 //      bits; some change between frames, and some can't be read. The display takes dots at its own pace, and at
 //      times stops, so that a line is lost. Some lines are cut short: the next one is made to
 //      begin at a dot chosen beforehand, and the model is told which. Some frames end early.
@@ -29,7 +30,8 @@
 //
 //      By hand: the clocks, searches and drawing cut short, loading stopped in each clock there
 //      is, every format turned by eight angles over each side of the screen, sharp, smooth and
-//      with EDGE, smooth sprites at full size against the same ones sharp, texels that drive
+//      with EDGE, smooth sprites at full size against the same ones sharp, layers of every ALPHA
+//      with and without ADD on top of each other, texels that drive
 //      each other out of the cache, steps and places at the ends of their range, and the
 //      upright scenes of sprite_engine_budget.py. +BUDGET=<file> runs that script's turned,
 //      scaled and smooth scenes in place of all this, and holds each line's clocks against the
@@ -37,7 +39,7 @@
 //      60 clocks, holds back at random and is away at times; or it is slower, or always as
 //      fast. +SEED=<n> and +FRAMES=<n> give other and more frames.
 //
-//  Date:        2026-12-29
+//  Date:        2026-12-30
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module sprite_engine_tb
@@ -161,7 +163,7 @@ module sprite_engine_tb
     bit                 drawable;               // The build steps so far can draw all of it
     int                 spare;                  // A palette bank that isn't on screen
     bit                 in_lines;               // The picture is being drawn
-    bit                 any_palette;            // It may have entries that can't be drawn yet
+    logic [2:0]         main_pri;               // The PRI that most of its sprites have
     bit                 lost_known;             // STAT_LOST is of such a frame
     bit                 stats_move;             // Its last line is being drawn
 
@@ -171,6 +173,7 @@ module sprite_engine_tb
     int                 n_full, n_endless, n_stopped, n_again, n_off, n_reads, n_writes;
     int                 n_tex_reads, n_tex_bad, n_clocked, n_format [0:4], n_blocks;
     int                 n_smooth, n_smooth_lines, n_smooth_dots, n_split, n_edge, n_apart, n_equal;
+    int                 n_see, n_add, n_layers;
     int                 n_affine, n_wrap, n_turned_lines, n_turned_dots, n_turned_tex;
 
     //-----------------------------------------------------------------------------------
@@ -620,7 +623,7 @@ module sprite_engine_tb
             end
             left_first = 1'b1;
         end
-        clocks_ = n == 0 ? 1 : left + 13;
+        clocks_ = n == 0 ? 1 : left + 14;
         if (clocks_ > 65_535) clocks_ = 65_535; // STAT_LINE's largest
         reads_  = reads > 0;
         if (reads_ && speed != 3) clocks_ = 0;
@@ -788,9 +791,14 @@ module sprite_engine_tb
         check(32'(irq), 32'((want & enabled & mask) != 0), {"the interrupt pin ", when_});
     endtask
 
-    // A palette entry that can be drawn: opaque or clear, and not ADD
+    // An ALPHA: opaque in half of all cases, at times 0
+    function automatic logic [4:0] level();
+        return one_in(12) ? 5'd0 : one_in(2) ? 5'(between(16, 31)) : 5'(between(1, 15));
+    endfunction
+
+    // A palette entry: some are added, and entries differ in how much of what is behind they show
     function automatic int unsigned palette_entry();
-        return {2'(rnd()), 1'b0, one_in(8) ? 5'd0 : 5'(between(16, 31)), 24'(rnd())};
+        return {2'(rnd()), one_in(4), level(), 24'(rnd())};
     endfunction
 
     // A line for LINE_IRQ. The lowest ten bits of lines -2 and -1 are 1022 and 1023
@@ -816,8 +824,7 @@ module sprite_engine_tb
             if ((adr & 'hFFC) == PAL_DAT) begin
                 // While it is on screen only a bank that isn't is written
                 if (drawable && in_lines) write(PAL_ADR, 32'(16 * spare + between(0, 15)));
-                if (drawable) data = palette_entry();
-                else any_palette = 1'b1;
+                data = palette_entry();
             end
             if (!(working && (adr & 'hFFC) == IRQ_STATUS)) write(adr, data, strobes);
         end
@@ -861,21 +868,21 @@ module sprite_engine_tb
     //-----------------------------------------------------------------------------------
     // Textures
     //-----------------------------------------------------------------------------------
-    // Any bits will do for a texture, but for one thing: a dot of ARGB8888 has to be opaque
-    // or clear
+    // Any bits will do for a texture. As ARGB8888 a quarter is clear, a quarter opaque, and some
+    // have an alpha next to one of these or to the half, where 255 becomes 256 begins
     function automatic int unsigned texture_word();
-        return {one_in(4) ? 8'h00 : 8'hFF, 24'(rnd())};
+        case (between(0, 7))
+            0, 1:    return {8'h00, 24'(rnd())};
+            2, 3:    return {8'hFF, 24'(rnd())};
+            4:       return {one_in(2) ? 8'(between(1, 3)) : one_in(2) ? 8'(between(126, 129)) : 8'hFE, 24'(rnd())};
+            default: return rnd();
+        endcase
     endfunction
 
-    // Before a frame: some of the texels change, and the palette is put right
+    // Before a frame: some of the texels change, and another bank of the palette is kept for traffic
     task automatic new_textures();
         repeat (between(0, 1000)) poke(TEXTURES + 32'(4 * between(0, POOL / 4 - 1)), texture_word());
         spare = between(0, 63);
-        if (any_palette) begin
-            write(PAL_ADR, 0);
-            for (int i = 0; i < 1024; i++) write(PAL_DAT, palette_entry());
-            any_palette = 1'b0;
-        end
     endtask
 
     // Words 4 to 7, 14 and 15 of a sprite that is drawn. ctrl is its CTRL
@@ -897,8 +904,8 @@ module sprite_engine_tb
         if (one_in(3)) row = 32'(between(0, 700));
         row |= rnd() & (ctrl[11] ? 31 : 7);
         if (one_in(30)) row = rnd() & 'hFFFF;
-        // Over the end of memory. Lists may be there, so not where alpha matters
-        if (one_in(30) && ctrl[9:8] != 2'd3) tex = 32'd0 - 32'(between(8, 2000));
+        // Over the end of memory. Lists may be there, and are as good a texture as any
+        if (one_in(30)) tex = 32'd0 - 32'(between(8, 2000));
         bank = 32'(between(0, 63));
         while (ctrl[8] ? ((spare - int'(bank)) & 63) < 16 : spare == int'(bank)) bank = 32'(between(0, 63));
         step = one_in(2) ? rnd() & 'hFFF : 32'd0;
@@ -906,7 +913,6 @@ module sprite_engine_tb
         poke(adr + 20, {6'(rnd()), 10'(high), 6'(rnd()), 10'(wide)});
         poke(adr + 24, {10'(rnd()), 6'(bank), 16'(row)});
         poke(adr + 56, step);
-        if (ctrl[9:8] == 2'd3 && tex < TEXTURES) $fatal(1, "a texture out of place");
     endtask
 
     // Words 8 to 13 of a sprite with AFFINE that is drawn: sizes, turns, slants, any small steps,
@@ -1093,7 +1099,7 @@ module sprite_engine_tb
             else begin
                 texture(adr, ctrl, box);
                 if (ctrl[7]) affine(adr);
-                poke(adr + 28, {3'(rnd()), one_in(12) ? 5'd0 : 5'(between(16, 31)),
+                poke(adr + 28, {3'(rnd()), level(),
                                 one_in(3) ? 24'h80_8080 : one_in(8) ? 24'd0 : {shade(), shade(), shade()}});
             end
             if ((ctrl & 7) == 0) begin
@@ -1103,6 +1109,8 @@ module sprite_engine_tb
                 n_wrap   += int'(!clear_ && ctrl[12]);
                 n_smooth += int'(!clear_ && ctrl[26]);
                 n_edge   += int'(!clear_ && ctrl[26] && ctrl[27]);
+                n_add    += int'(!clear_ && ctrl[14]);
+                n_see    += int'(!clear_ && (word(adr + 28) >> 24 & 31) inside {[1:15]});
             end
         end
     endtask
@@ -1122,10 +1130,13 @@ module sprite_engine_tb
         automatic int unsigned format = one_in(drawable ? 80 : 300) ? between(5, 7) : between(0, 4);
         if (drawable) begin
             automatic bit clear_ = (format < 4) && one_in(6);
-            // What is drawn isn't ADD, MESH or WIN_EN, and is in no group. Bit 23, half of WIN's
+            // What is drawn isn't MESH or WIN_EN, and is in no group. Bit 23, half of WIN's
             // number, says that the texture is to be clear
             if (!clear_) begin
-                c = c & ~32'h01B8_C000;
+                c = c & ~32'h01B8_8000;
+                if (!one_in(3)) c &= ~32'h0000_4000;
+                // Beneath a dot that something shows through only sprites of its own PRI are drawn
+                if (!one_in(4)) c = c & ~32'h0007_0000 | 32'(main_pri) << 16;
                 if (!one_in(4)) c &= ~32'h0000_1000;
                 if (one_in(4)) c |= 32'(between(5, 7)) << 19;
             end
@@ -1403,6 +1414,7 @@ module sprite_engine_tb
         in_lines = 1'b0;
         settings();
         if (drawable) new_textures();
+        main_pri = 3'(rnd());
         random_list();
         write(LIST_ADR, first | (rnd() & 63));
         void'(sprite_engine_read(model, CTRL, control_));
@@ -1960,6 +1972,55 @@ module sprite_engine_tb
         write(IRQ_STATUS, 'hFF);
     endtask
 
+    // Seven layers that all cover the whole screen, so that each dot goes through as many blends as
+    // there are. The top one has every ALPHA in turn, with and without ADD; the others have any. A
+    // third of the frames has two PRIs, so that a dot which covers nothing, being added, keeps what
+    // is beneath it from being drawn; a third has texels that are nearly clear, whose alpha the filter
+    // brings to 0; and the last bright colours, which reach 255 before all layers are through
+    task automatic blend_by_hand();
+        pool      = 'h0044_0000;
+        bad_first = '1;
+        bad_last  = 0;
+        speed     = 3;
+        delay     = 10;
+        pace      = 0;
+        begun     = 1'b0;
+        height    = 16;
+        write(SCREEN, 'h000F_003F);
+        write(CTRL, 1);
+        write(LIST_ADR, pool);
+        descriptor(slot(7), 2, 0);
+        for (int f = 0; f < 192; f++) begin
+            automatic int kind = f / 64;
+            write(BACKDROP, rnd());
+            for (int i = 0; i < 7; i++) begin
+                automatic int unsigned ctrl = 'h1080 | 32'(kind == 1 ? 3 : between(0, 4)) << 8 | 32'(one_in(2)) << 11 |
+                                              32'(one_in(3)) << 14 | 32'(kind == 0 && one_in(2)) << 16 |
+                                              32'(kind == 1 || one_in(2)) << 26;
+                automatic logic [4:0] much = level();
+                if (i == 0) ctrl = ctrl & ~32'h4000 | 32'(f / 32 % 2) << 14;
+                if (i == 0) much = 5'(f);
+                poke(slot(i), ctrl);
+                poke(slot(i) + 8, 0);
+                poke(slot(i) + 12, 'h000F_003F);
+                poke(slot(i) + 16, TEXTURES + 32'(1024 * i));
+                poke(slot(i) + 20, 'h0007_000F);
+                poke(slot(i) + 24, 32'(between(0, 63)) << 16 | 32'd64);
+                poke(slot(i) + 28, {3'(rnd()), much, kind == 2 ? 24'hFF_FFFF : one_in(2) ? 24'h80_8080 : 24'(rnd())});
+                poke(slot(i) + 56, 0);
+                steps(slot(i), longint'(between('h4000, 'h1_0000)), 0, 0, longint'(between('h4000, 'h1_0000)),
+                      longint'(between(0, 'hF_FFFF)), longint'(between(0, 'h7_FFFF)));
+                if (kind == 1) for (int a = 0; a < 512; a += 4)
+                    poke(TEXTURES + 32'(1024 * i + a), {one_in(3) ? 8'd0 : 8'(between(1, 4)), 24'(rnd())});
+                else if (f % 16 == 0) for (int a = 0; a < 512; a += 4)
+                    poke(TEXTURES + 32'(1024 * i + a), texture_word());
+            end
+            whole_frame();
+            n_layers += 7 * 16 * 64;
+        end
+        write(IRQ_STATUS, 'hFF);
+    endtask
+
     // Smooth textures that repeat and whose last texel in a row, or last row, would have the same
     // place among the four kept lines as the first: rows of 64 bytes that don't begin with a line,
     // and sizes that aren't a power of two, for which each bit of the size less one is ANDed
@@ -2299,7 +2360,7 @@ module sprite_engine_tb
         delay     = 30;
         in_lines  = 1'b0;
         spare     = 0;
-        any_palette = 1'b1;
+        main_pri  = 3'd0;
         begun     = 1'b0;
         drawable     = 1'b1;
         lost_known = 1'b1;
@@ -2315,6 +2376,8 @@ module sprite_engine_tb
         model = sprite_engine_new(MAX_SPRITES, LINE_SPRITES, LINE_WIDTH, CACHE_KB, 0);
         reset();
         for (int unsigned a = 0; a < 32'(POOL); a += 4) poke(TEXTURES + a, texture_word());
+        write(PAL_ADR, 0);
+        for (int i = 0; i < 1024; i++) write(PAL_DAT, palette_entry());
         if (only_budget) begin
             budget_from_file(budget);
             frames = 0;
@@ -2327,6 +2390,7 @@ module sprite_engine_tb
             late_reads_by_hand();
             turned_by_hand();
             full_size_by_hand();
+            blend_by_hand();
             repeats_by_hand();
             errors_by_hand();
             conflicts_by_hand();
@@ -2349,6 +2413,7 @@ module sprite_engine_tb
                  n_smooth, n_edge, n_smooth_lines, n_smooth_dots, n_split);
         $display("%0d texels sent aside where a texture repeats; %0d dots at full size, smooth as sharp;",
                  n_apart, n_equal);
+        $display("%0d with an ALPHA of 1 to 15, %0d with ADD; %0d dots of layers over each other;", n_see, n_add, n_layers);
         $display("reads of textures: %0d; %0d frames with some that can't be read;", n_tex_reads, n_tex_bad);
         $display("lines: %0d shown whole, %0d not taken in time; %0d cut short, %0d just finished;",
                  n_shown, n_unshown, n_cut, n_whole);
@@ -2363,7 +2428,8 @@ module sprite_engine_tb
             check(32'(n_full > 0 && n_endless > 0 && n_stopped > 0 && n_again > 0 && n_list_err > 0 &&
                       n_bus_err > 0 && n_off > 0 && n_over > 0 && n_double > 0 && n_unshown > 0 &&
                       n_cut > 0 && n_whole > 0 && n_short > 0 &&
-                      n_affine > 0 && n_wrap > 0 && n_smooth > 0 && n_edge > 0 && n_split > 0 && n_apart > 0), 1,
+                      n_affine > 0 && n_wrap > 0 && n_smooth > 0 && n_edge > 0 && n_split > 0 && n_apart > 0 &&
+                      n_see > 0 && n_add > 0), 1,
                   "every kind of frame came up");
         if (failed == 0)
             $display("PASS: %0d checks, seed %0d, %0d x %0d sprites", checks, seed, MAX_SPRITES, LINE_SPRITES);

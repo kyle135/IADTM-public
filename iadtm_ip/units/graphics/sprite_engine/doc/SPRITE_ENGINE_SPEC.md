@@ -1,12 +1,13 @@
 # Sprite engine: design specification
 
 `FEAT-057` ([GitHub #33](https://github.com/kyle135/IADTM-public/issues/33)). Author: Kyle D. Gilsdorf.
-**Status (2026-12-29): the line-buffer design with smooth scaling in hardware is confirmed (D1, D2),
+**Status (2026-12-30): the line-buffer design with smooth scaling in hardware is confirmed (D1, D2),
 and so are the levels of alpha (D11). The other choices stand as proposed. The [reference
-model](#14-verification) is written and passes its hand cases. The RTL has [step 6](#15-build-order):
-opaque sprites of any size, turn or slant, sharp or smooth, with soft edges, and textures of every format, which
-may repeat. Every dot equals the model's in simulation, at every memory delay tried. See-through sprites, windows
-and collisions come next.** See [section 2](#2-decisions).
+model](#14-verification) is written and passes its hand cases. The RTL has [step 6 and the blending of
+step 7](#15-build-order): sprites of any size, turn or slant, sharp or smooth, opaque, see-through or added to what
+is behind them, and textures of every format, which may repeat. Every dot equals the model's in simulation, at every
+memory delay tried. Of step 7 windows, mesh, an incoming background and collisions are still to come.** See
+[section 2](#2-decisions).
 
 This specifies a sprite engine for our own designs. It takes its ideas from the sprite hardware of
 the nine consoles in this repository, read in their RTL at commit `fac8858`. It does not replace any
@@ -67,7 +68,7 @@ not changed. The others follow the proposal unless changed.
 | D8 | Texture layout | Rows or 32-byte blocks, chosen for each sprite | Rows are simple to draw into. In blocks, turning costs almost nothing ([section 10](#10-memory-clocks-and-budget)) |
 | D9 | Colour order | 24-bit colour is `{R, G, B}` in bits 23:0, so blue is in the lowest byte | The byte order the README has, with a fourth byte for alpha |
 | D10 | Coding | `i_clk`, synchronous `i_rst_n`; the stub's ports go | [`CODING_STANDARDS.md`](../../../../doc/CODING_STANDARDS.md); the stub's 8-bit X cannot cross the screen |
-| **D11** | **Levels of a texel's alpha** | **Confirmed: 256 for `ARGB8888`.** The first proposal was 16 for every format. A palette entry keeps its 16, and `ALPHA` too | In the model's pictures 16 levels leave rings in large soft shadows and lights (scene `8_alpha_levels` has both). It costs up to about 12 more DSPs (*estimate*) |
+| **D11** | **Levels of a texel's alpha** | **Confirmed: 256 for `ARGB8888`.** The first proposal was 16 for every format. A palette entry keeps its 16, and `ALPHA` too | In the model's pictures 16 levels leave rings in large soft shadows and lights (scene `8_alpha_levels` has both). It costs 8 more DSPs (*RTL*), since red and blue share one |
 
 ## 3. What the consoles teach
 
@@ -162,7 +163,7 @@ Each stage is one module, named as `axim_xbar` names its parts:
 | `sprite_engine_find` | Holds the table; tests Y and X of every entry, writes the line lists | `true_dual_port_memory` (table), `simple_dual_port_memory` (line lists) |
 | `sprite_engine_walk` | Setup, the dot-by-dot step, and the address of each dot's texel | |
 | `sprite_engine_cache` | Tags, dot FIFO, AXI reads, texture data, and the four lines kept for the filter | `simple_dual_port_memory` (tags, data). The FIFO is its own: `fifo_synchronous` has an asynchronous reset, and a late line empties this one at once |
-| `sprite_engine_color` | Four texels to colours, the palette, the filter, tint | `simple_dual_port_memory` (the palette, four copies) |
+| `sprite_engine_color` | Four texels to colours, the palette, colour times alpha, the filter, tint | `simple_dual_port_memory` (the palette, four copies) |
 | `sprite_engine_line` | Line buffers, showing them, blending, collision | `simple_dual_port_memory` |
 | `sprite_engine_mix` | Priority against the background (step 7; until then `sprite_engine_line` puts the backdrop in) | |
 
@@ -315,11 +316,18 @@ already covered, K, from 0 to 256; both start at 0. With `t = 256 - K`:
 So the first opaque dot settles the matter, and later ones add nothing. A dot whose S is 0 is clear
 and changes nothing at all.
 
-*In the RTL* the filter goes across the upper and the lower row and then down, `256 a + (b - a) f` each time with every
-bit kept, which is the sum of the four weights exactly. Colour times alpha comes before it, not among the weights: so
-far a texel is opaque or clear, and a clear one counts as black. Reading a dot of the line buffer, blending and writing
-it back takes four clocks, as many as are left between two sprites. Until step 7 the sprite's `ALPHA` is 16 and there
-is no `ADD`, so V is S, and a dot was drawn where K isn't 0.
+*In the RTL* each texel's colour is multiplied by its alpha first, which is at most 65,280 and so exact in 16 bits. Then
+the filter goes across the upper and the lower row and then down, `256 a + (b - a) f` each time with every bit kept,
+which is the sum of the four weights exactly; P, S and V go through it side by side. A sprite's `ADD` makes V 0.
+Reading a dot of the line buffer, blending and writing it back takes four clocks, as many as are left between two
+sprites: Q and V are multiplied by `ALPHA` in the clock that works out t, and by t in the next. A dot that is only added
+leaves K at 0, so a bit of its own says that something was drawn there, for `PRI` to count.
+
+**For a scene:** light that lies on something comes before it in the list, as it is in front. `ADD` makes nothing darker,
+and where many lights meet the sum stops at 255. White texels take their colour from `TINT` at 80h a channel and less;
+more changes nothing, since white is the most there is. What is see-through, added, hidden or outside a texture takes
+its clocks like any other dot, and large soft lights are mostly such dots: scene `13_glow` first took more than a line
+has, until its lights had closer boxes.
 
 **5. Mix.** With background colour B: `out = min(255, C + ((B * (256 - K) + 128) >> 8))`.
 
@@ -431,9 +439,9 @@ come right behind the last one's. The walk itself leaves one clock.
 
 The *RTL* and the *model* agree to the clock. The bench works out every line of sprites, upright or turned, by the
 same rules as `sprite_engine_budget.py`, reads included when memory answers after a fixed time, and the RTL takes
-exactly that. From the walk to the line buffer a dot takes 21 clocks (columns and rows, addresses, the lines that are
-new, tag, FIFO, line, texels, palette, filter, tint, blending), which each line pays once. It was 11 before the filter,
-so every line of step 5 takes 10 clocks more now, sharp or smooth.
+exactly that. From the walk to the line buffer a dot takes 22 clocks (columns and rows, addresses, the lines that are
+new, tag, FIFO, line, texels, palette, times alpha, filter, tint, blending), which each line pays once. It was 11 before
+the filter and 21 before a texel's alpha, so every line of step 5 takes 11 clocks more now, whatever is in it.
 
 **A smooth dot** can need four cache lines, and the cache gives one a clock. So the four lines used last
 are kept in registers of 32 bytes, from sprite to sprite, and all texels come from there. A dot costs one clock for each
@@ -450,14 +458,14 @@ read's first beat:
 
 | Scene on one line | 247 ns (ZedBoard, measured) | 300 ns (Kintex-7, simulated) | 385 ns | Reads at most |
 | --- | ---: | ---: | ---: | ---: |
-| 80 sprites of 32 x 32, 8 bits | 2,941 | 2,946 | 2,955 | 80 MB/s |
-| 96 sprites of 16 x 16, 4 bits (a full Neo Geo line) | 1,981 | 1,986 | 1,995 | 96 MB/s |
-| 128 sprites of 8 x 8, 4 bits | 1,597 | 1,602 | 1,611 | 128 MB/s |
-| Full background and 64 of 32 x 32, all 8 bits | 3,009 | 3,014 | 3,023 | 84 MB/s |
-| The same, all 16 bits | 3,009 | 3,014 | 3,023 | 168 MB/s |
-| Full background and 32 of 32 x 32, all 32 bits | 1,857 | 1,862 | 1,871 | 208 MB/s |
-| Three full backgrounds and 24 of 32 x 32, 8 bits | 2,857 | 2,862 | 2,871 | 84 MB/s |
-| The same, textures in blocks | 2,857 | 2,862 | 2,871 | 336 MB/s |
+| 80 sprites of 32 x 32, 8 bits | 2,942 | 2,947 | 2,956 | 80 MB/s |
+| 96 sprites of 16 x 16, 4 bits (a full Neo Geo line) | 1,982 | 1,987 | 1,996 | 96 MB/s |
+| 128 sprites of 8 x 8, 4 bits | 1,598 | 1,603 | 1,612 | 128 MB/s |
+| Full background and 64 of 32 x 32, all 8 bits | 3,010 | 3,015 | 3,024 | 84 MB/s |
+| The same, all 16 bits | 3,010 | 3,015 | 3,024 | 168 MB/s |
+| Full background and 32 of 32 x 32, all 32 bits | 1,858 | 1,863 | 1,872 | 208 MB/s |
+| Three full backgrounds and 24 of 32 x 32, 8 bits | 2,858 | 2,863 | 2,872 | 84 MB/s |
+| The same, textures in blocks | 2,858 | 2,863 | 2,872 | 336 MB/s |
 
 All fit in 3,200. A line has room for about **4 screens' width of sprite dots**. The Kintex-7's
 port gave 855 to 905 MB/s in simulation with two ports at 57 MHz, so bandwidth isn't the limit.
@@ -469,12 +477,12 @@ and the mean):
 | Format | Turn | In rows | In blocks |
 | --- | --- | --- | --- |
 | 8 bits | 0 | 1.19 / 1.19 | 1.19 / 1.18 |
-| 8 bits | 45 degrees | 2.20 / 1.56 | 1.20 / 1.15 |
+| 8 bits | 45 degrees | 2.21 / 1.56 | 1.20 / 1.15 |
 | 8 bits | 90 degrees | 4.87 / 3.15 | 1.31 / 1.21 |
-| 16 bits | 90 degrees | 4.87 / 2.74 | 1.31 / 1.22 |
-| 32 bits | 90 degrees | 4.87 / 4.05 | 2.50 / 1.99 |
+| 16 bits | 90 degrees | 4.87 / 2.75 | 1.31 / 1.22 |
+| 32 bits | 90 degrees | 4.87 / 4.06 | 2.50 / 1.99 |
 
-These went up by 2 to 12% with step 4, and with step 6 by the 10 clocks a line. A read takes about eight clocks besides memory's own delay (the queue, its
+These went up by 2 to 12% with step 4, and with steps 6 and 7 by the 11 clocks a line. A read takes about eight clocks besides memory's own delay (the queue, its
 address, four beats, the way into the cache), and its place is taken until its dot has left the FIFO. That counts
 where all eight places are in use, and the first version of the model had only half of it.
 
@@ -490,15 +498,15 @@ and the mean):
 | --- | --- | --- | --- |
 | 8 bits | 2, upright | 1.10 / 1.09 | 1.16 / 1.10 |
 | 8 bits | 2, 45 degrees | 1.07 / 1.06 | 1.14 / 1.07 |
-| 8 bits | 1, 45 degrees | 1.20 / 1.15 | 1.44 / 1.19 |
-| 8 bits | 1/2, upright | 1.44 / 1.39 | 1.44 / 1.39 |
-| 8 bits | 1/2, 45 degrees | 1.65 / 1.37 | 2.04 / 1.49 |
+| 8 bits | 1, 45 degrees | 1.20 / 1.15 | 1.44 / 1.20 |
+| 8 bits | 1/2, upright | 1.44 / 1.40 | 1.44 / 1.40 |
+| 8 bits | 1/2, 45 degrees | 1.65 / 1.37 | 2.04 / 1.50 |
 | 16 bits | 1, 45 degrees | 1.48 / 1.18 | 2.02 / 1.30 |
-| 32 bits | 1, 45 degrees | 1.89 / 1.38 | 2.55 / 1.67 |
-| 32 bits | 1/2, 45 degrees | 3.37 / 2.10 | 4.62 / 2.66 |
+| 32 bits | 1, 45 degrees | 1.89 / 1.39 | 2.55 / 1.67 |
+| 32 bits | 1/2, 45 degrees | 3.37 / 2.11 | 4.62 / 2.66 |
 
 A smooth 320 x 240 background at double size with 32 smooth sprites, 32 x 32 at double size, takes
-3,017 of a line's 3,200 clocks, all of 8 bits. The case to avoid is many 32-bit sprites, turned and shrunk.
+3,018 of a line's 3,200 clocks, all of 8 bits. The case to avoid is many 32-bit sprites, turned and shrunk.
 
 So sprites that turn belong in blocks. A turned box also has empty corners, and its dots there
 cost a clock each: at 45 degrees half the box.
@@ -536,22 +544,25 @@ All *estimates*, for the parameters above. For comparison, our VDP1 is 3,887 LUT
 | Part | LUTs | Block RAM (36 Kb) | DSPs |
 | --- | ---: | ---: | ---: |
 | Registers, list, find | 1,200-1,700; **1,326** (*RTL*) | 4.5 (table, line lists); **4** (*RTL*) | 0 |
-| Setup, walk, cache, AXI, and picking the four texels | 1,900-2,900 without the picking; **3,559** (*RTL*) | 4 (texture data); **4.5** (*RTL*, with the tags) | 2; **3** (*RTL*) |
-| Texels, palette, filter | 1,200-1,800 with the picking; **783** so far (*RTL*, with the tint) | 4 (the palette, four times); **4** (*RTL*) | 15-27; **13** so far (*RTL*) |
-| Tint, compose, collision, mix | 1,200-1,600; **344** so far (*RTL*) | 3 (line buffers); **2** so far (*RTL*) | 10; **10** so far (*RTL*) |
-| **Total** | **5,500-8,000**; **6,012** so far (*RTL*) | **about 16**; **14.5** so far (*RTL*) | **27-39**; **26** so far (*RTL*) |
+| Setup, walk, cache, AXI, and picking the four texels | 1,900-2,900 without the picking; **3,420** (*RTL*) | 4 (texture data); **4.5** (*RTL*, with the tags) | 2; **3** (*RTL*) |
+| Texels, palette, filter | 1,200-1,800 with the picking; **835** (*RTL*, with the tint) | 4 (the palette, four times); **4** (*RTL*) | 15-27; **23** (*RTL*) |
+| Tint, compose, collision, mix | 1,200-1,600; **320** so far (*RTL*) | 3 (line buffers); **3** (*RTL*) | 10; **13** so far (*RTL*) |
+| **Total** | **5,500-8,000**; **5,901** so far (*RTL*) | **about 16**; **15.5** so far (*RTL*) | **27-39**; **39** so far (*RTL*) |
 
 The *RTL* figures are from Yosys for the 7 series, each module alone: registers 772 LUTs and 536
-flip-flops, list 397 and 243, find 157 and 93 (48 of its LUTs as memory for the line lists), walk 875 and
-1,172, cache 2,684 and 2,383 (364 of its LUTs as memory for the FIFO and the reads), colour 783 and 372, line buffers
-344 and 235: 6,012 LUTs and 5,034 flip-flops. Registers, list and find are as step 3 measured them. Step 6 took the
-whole from 2,985 LUTs, 11.5 block RAMs and 5 DSPs to 6,012, 14.5 and 26. Two thirds of that is in the cache: the four
+flip-flops, list 397 and 243, find 157 and 93 (48 of its LUTs as memory for the line lists), walk 809 and
+1,187, cache 2,611 and 2,403 (372 of its LUTs as memory for the FIFO and the reads), colour 835 and 571, line buffers
+320 and 267: 5,901 LUTs and 5,300 flip-flops. Registers, list and find are as step 3 measured them. Step 6, counted the
+same way, was 5,833 LUTs, 5,034 flip-flops, 14.5 block RAMs and 26 DSPs, so blending took few LUTs, one block RAM and 13
+DSPs: 8 for colour times alpha, 5 for S and V in the filter, 4 for `ALPHA`, less 3 that a better written filter saves and
+one where red and blue of the backdrop share theirs. Step 6 had doubled what step 5 took, and two thirds of that is in the cache: the four
 kept lines are 1,028 flip-flops, and each of the four texels has a way of its own to all of them, about 1,200 LUTs
-together (*estimate*). No latches. The blending of step 7 is still to come, and 256 levels of a texel's alpha.
+together (*estimate*). No latches. Of the 39 DSPs ten have no factor above nine bits, those of green and of S and V among them, and
+can be LUTs instead.
 
 The estimate for the filter was 1,500 to 2,000 of those LUTs, 1,000 flip-flops, 3 block RAMs and 15 to 27
 DSPs. With 256 levels of alpha (D11), colour times alpha is 8 x 9 bits for each of four texels and three
-channels: 12 multipliers more, if they don't fit in LUTs.
+channels. Red and blue of a texel share a DSP, 16 bits apart, so that takes 8 and not 12.
 
 | Board | Share of the chip | Fit |
 | --- | --- | --- |
@@ -561,8 +572,8 @@ channels: 12 multipliers more, if they don't fit in LUTs.
 
 A line-buffer dot is 41 bits: C 24, K 9, `PRI` 3, collision 4, and one that says something was drawn.
 Each buffer needs one read and one write a clock, whether it is being drawn or shown and cleared.
-Until step 7 it is 36 bits, C, K and `PRI`, just the width of one block RAM. It was 25 before step 6: with sharp
-opaque sprites a dot is covered or it isn't, but at a smooth sprite's edge it is covered in part.
+So far it is 37 bits, all but the collision flags, which takes one and a half block RAMs a buffer and leaves room for
+them.
 
 ## 13. The old README's open questions
 
@@ -599,15 +610,19 @@ compared.
   simulator, and [`sprite_engine_model_pkg.sv`](../hvl/sprite_engine_model_pkg.sv), which a SystemVerilog
   bench calls over DPI. Checked by hand cases first: every example in this document, each blend, each edge.
   How to run both is in the [unit README](../README.md#reference-model).
-- **Bench so far** (steps 2 to 6): [`sprite_engine_tb.sv`](../hvl/sprite_engine_tb.sv), with the memory of
+- **Bench so far** (steps 2 to 7's blending): [`sprite_engine_tb.sv`](../hvl/sprite_engine_tb.sv), with the memory of
   the next item. Random lists, register traffic and rasters go to the RTL and the model; every register read,
-  interrupt, table entry and line list is compared, and every dot of the frames that step 6 can draw. Textures
+  interrupt, table entry and line list is compared, and every dot of the frames that have only what is built. Textures
   are random bits in every format, in rows and blocks, with flips, odd row lengths, sizes smaller than the box,
   animation, addresses that go over the end of memory, and 32-byte lines that can't be read; between frames some of
   them change. Half of the sprites are `AFFINE`: a texture onto the box, about the middle at any angle, size and
   slant, or any steps at all, -32 and just under 32 among them, that lead some dot of the box to a texel or just
   past the edge; one in eight repeats, and a fifth of those have a size that isn't a power of two. Half of all
-  sprites are smooth, and half of those have `EDGE`. By hand come
+  sprites are smooth, and half of those have `EDGE`. Half have an `ALPHA` under 16 and a third `ADD`; so have palette
+  entries, and texels have any alpha, often one next to clear, half or opaque. Most of a frame's sprites have one `PRI`,
+  so that several are seen through each other. By hand come seven layers over the whole screen, the top one with every
+  `ALPHA` with and without `ADD`, among them layers so thin that the filter brings their alpha to 0, layers whose sum
+  reaches 255, and two `PRI`s where the first dot only adds;
   every format at eight angles over each side of the screen, sharp, smooth and with `EDGE`; sprites at full size, whose
   smooth picture has to be their sharp one dot for dot, whatever the model says; textures that end in the middle of
   the picture where they repeat, up to 1,024 wide and high; smooth sprites with 32 bytes that can't be read, which may
@@ -619,11 +634,13 @@ compared.
   dots in the FIFO, so that the limits are met often.
 - **Whole scenes:** [`sprite_engine_scene_tb.sv`](../hvl/sprite_engine_scene_tb.sv) runs a scene file as on a
   board, 3,200 clocks a line and a dot every fourth, compares every dot and writes the RTL's picture. In
-  `10_reef`, a coral reef of 106 sprites with textures of every format, the busiest line takes 2,792, 2,872 and
-  3,016 of its 3,200 clocks with 25, 30 and 39 to a read's first beat. In `11_loop`, a submarine that loops the
-  loop, 88 sprites, nearly all scaled, turned or slanted, over water that repeats, it takes 2,821, 2,913 and 3,089.
-  `12_smooth` has the same sprites twice, sharp and smooth, all of them cut-outs: 70 sprites, and 2,233, 2,243 and
-  2,261 clocks.
+  `10_reef`, a coral reef of 106 sprites with textures of every format, the busiest line takes 2,793, 2,873 and
+  3,017 of its 3,200 clocks with 25, 30 and 39 to a read's first beat. In `11_loop`, a submarine that loops the
+  loop, 88 sprites, nearly all scaled, turned or slanted, over water that repeats, it takes 2,822, 2,914 and 3,090.
+  `12_smooth` has the same sprites twice, sharp and smooth, all of them cut-outs: 70 sprites, and 2,234, 2,244 and
+  2,262 clocks. `13_glow`, the deep sea at night, has every way of blending: neon, a beam and jellyfish that are added or
+  see-through, 131 sprites, and 2,882, 2,974 and 3,174 clocks. Six of the model's own scenes, those without a mesh or
+  a window, are the same from the RTL too.
 - **Bench:** the RTL in Verilator 5.052 with an AXI memory that answers after 20 to 60 clocks at
   random, holds back at random, and is shared at times. Whole frames compared with the model.
 - **Scenes:** hand-made ones with a purpose (each format, flip, layout, window edge, box partly
@@ -655,7 +672,11 @@ compared.
   two faults of the RTL's first version: it didn't look at `PRI` where a soft edge lets another sprite through, and at
   the end of a repeating texture of 1,024 texels a sum went round in 10 bits. The picture didn't show the second, since
   that texture was clear; the line's clocks did. More seeds showed a mistake of the bench from step 4: it didn't go
-  round at the end of memory when it worked out a line's clocks.
+  round at the end of memory when it worked out a line's clocks. For step 7's blending: 91 planted in
+  the walk, the filter and the line buffers, 89 caught. Two change nothing: a dot of another `PRI` beneath one that is
+  covered whole, to which nothing is added any more, and a `PRI` left behind in a place that is cleared, where the bit
+  that says something was drawn is 0. The first will count once there is an incoming background. No fault slipped
+  through at first, and none was found in the RTL, the model or this document.
 - **Synthesis:** Yosys for size and latches, Vivado for timing, once step 8 is through.
 
 ## 15. Build order
@@ -670,7 +691,7 @@ Each step ends with its own bench passing, the earlier ones still passing, and t
 | 4 | Textures: cache, AXI, all formats, rows and blocks, flips, palette | Upright sprites match at every memory speed, and the clocks agree with the budget (2026-12-29: 7.8 million dots in two sizes and two whole scenes, every one equal, and every line's clocks) |
 | 5 | Scaling and turning, `WRAP` | Scaled and turned scenes match (2026-12-29: 9.5 million dots in two sizes and three whole scenes, every one equal, and every line's clocks) |
 | 6 | The filter: four texels a dot, the kept lines, `EDGE`; and from step 7 the blending of opaque sprites front to back, K and `PRI` in the line buffer and the mix with `BACKDROP`, since a soft edge covers a dot in part | Smooth scenes match, and at size 1 upright they equal the sharp ones (2026-12-29: 8.8 million dots in two sizes and four whole scenes, every one equal, and every line's clocks) |
-| 7 | Alpha of a sprite and of a texel, `ADD`, windows, mesh, a background and priority against it, collision | Every blend and effect matches |
+| 7 | Alpha of a sprite and of a texel, `ADD` of a sprite and of a palette entry; then windows, mesh, a background and priority against it, collision | Every blend and effect matches (blending, 2026-12-30: 13.4 million dots in two sizes and eleven whole scenes, every one equal, and every line's clocks. **Windows, mesh, background and collision are open**) |
 | 8 | The limits, counters and errors; planted faults; random scenes in quantity | [Section 11](#11-at-the-limits) is checked row by row |
 | 9 | Synthesis, timing, and a demo on a board: moving, turning, smooth and see-through sprites | It runs on the board, and `STAT_LINE` agrees with the budget |
 
@@ -682,13 +703,11 @@ VGA with the PS1's 4 x 4 pattern, and ending a line early once every dot is cove
 
 - **The reference model** has run in Verilator 5.020 only, not yet in 5.052 or Questa. It has no clocks:
   `STAT_LINE` reads 0, and which lines are late is told to it.
-- **The RTL** has run in Verilator 5.020 only as well. It draws opaque sprites, sharp or smooth. A sprite
-  with an `ALPHA` under 16 or `ADD` takes its time on the line and reads its texture but isn't drawn, and a texel
-  that is partly see-through, or a palette entry with `ADD`, is left out: the bench gives it none. Nor
-  are `MESH`, `WIN_EN` and `COLL` looked at, so `COLL` is still to be compared, and the windows are stored and read
-  back, but nothing uses them yet. `PRI` counts between sprites only. `TINT` and the animation work already.
+- **The RTL** has run in Verilator 5.020 only as well. `MESH`, `WIN_EN` and `COLL` are not looked at: a sprite with
+  `MESH` is drawn whole and one with a window everywhere, `COLL` is still to be compared, and the windows are stored and
+  read back, but nothing uses them yet. `PRI` counts between sprites only.
 - **100 MHz.** Nothing has been through Vivado. The likely slow paths are picking a texel's 32 bits out of the four
-  kept lines, one level of the filter in a clock, and the products of the blending.
+  kept lines, one level of the filter in a clock, 25 x 9 bits and an addition, and the products of the blending.
 - **The Kintex-7's memory.** Its 300 ns rests on an assumed delay inside AMD's controller, and the
   board has not run. The table in [section 10](#10-memory-clocks-and-budget) shows that 385 ns changes little.
 - **Sharing the memory** with a CPU or a console.

@@ -26,10 +26,12 @@
 //      place is that in its block. A dot outside the texture has no texel but is passed on all
 //      the same, since it takes its clock.
 //
-//      Built so far is step 6. MESH, the windows and COLL are not looked at. A sprite with
-//      an ALPHA under 16 or with ADD is walked and its texture read, but it is not drawn.
+//      A sprite's ALPHA and ADD go along with its dots. One with ALPHA 0 is walked as well and its
+//      texture read, though nothing of it is seen: it takes its time on the line all the same.
 //
-//  Date:        2026-12-29
+//      Of step 7 MESH, the windows and COLL are still to come and not looked at.
+//
+//  Date:        2026-12-30
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module sprite_engine_walk
@@ -66,7 +68,6 @@ module sprite_engine_walk
     //------------------------------------------//---------------------------------------
     output logic           o_dot_valid,         // A dot of a sprite's box
     output logic           o_dot_last,          // The sprite's last
-    output logic           o_dot_draw,          // The sprite may be drawn
     output logic [3:0]     o_dot_has,           // Which of its four texels count: upper left and
                                                 // right, lower left and right
     output logic           o_dot_read,          // They have to be read
@@ -79,6 +80,8 @@ module sprite_engine_walk
     output logic           o_dot_key_off,       // KEY_OFF,
     output logic [5:0]     o_dot_bank,          // palette bank,
     output logic [23:0]    o_dot_tint,          // TINT, {R, G, B},
+    output logic [4:0]     o_dot_level,         // ALPHA, 0 to 16,
+    output logic           o_dot_add,           // ADD
     output logic [2:0]     o_dot_pri,           // and PRI
     output logic [9:0]     o_dot_x              // Its column
 );
@@ -110,11 +113,12 @@ module sprite_engine_walk
     // Type definitions
     //-----------------------------------------------------------------------------------
     typedef struct packed {                     // What a sprite's dots all have
-        logic        draw;                      // Opaque, and not ADD
         logic [2:0]  format;
         logic        key_off;
         logic [5:0]  bank;
         logic [23:0] tint;
+        logic [4:0]  level;                     // ALPHA, 0 to 16
+        logic        add;
         logic [2:0]  pri;
     } look_t;
 
@@ -444,7 +448,7 @@ module sprite_engine_walk
                     r_words.look.format  <= i_rd_dat[10:8];
                     r_words.look.key_off <= i_rd_dat[13];
                     r_words.look.pri     <= i_rd_dat[18:16];
-                    r_words.look.draw    <= !i_rd_dat[14];
+                    r_words.look.add     <= i_rd_dat[14];
                 end
                 R_TEX: begin
                     r_words.tex.adr <= i_rd_dat[31:3];
@@ -452,10 +456,10 @@ module sprite_engine_walk
                     r_words.tex.h   <= i_rd_dat[57:48];
                 end
                 R_COLOR: begin
-                    r_words.tex.row   <= i_rd_dat[15:3];
-                    r_words.look.bank <= i_rd_dat[21:16];
-                    r_words.look.tint <= i_rd_dat[55:32];
-                    r_words.look.draw <= r_words.look.draw && i_rd_dat[60];
+                    r_words.tex.row    <= i_rd_dat[15:3];
+                    r_words.look.bank  <= i_rd_dat[21:16];
+                    r_words.look.tint  <= i_rd_dat[55:32];
+                    r_words.look.level <= i_rd_dat[60] ? 5'd16 : i_rd_dat[60:56];
                 end
                 default: ;
             endcase
@@ -540,7 +544,6 @@ module sprite_engine_walk
                 o_dot_place[33*i +: 4]    <= r_dot3_across[i%2][3:0] | r_dot3_down[i/2][3:0];
             end
             o_dot_last    <= r_dot3_last;
-            o_dot_draw    <= r_dot3_look.draw;
             o_dot_has     <= r_dot3_has;
             o_dot_read    <= !r_dot3_look.format[2];
             o_dot_low     <= r_dot3_low;
@@ -551,6 +554,8 @@ module sprite_engine_walk
             o_dot_key_off <= r_dot3_look.key_off;
             o_dot_bank    <= r_dot3_look.bank;
             o_dot_tint    <= r_dot3_look.tint;
+            o_dot_level   <= r_dot3_look.level;
+            o_dot_add     <= r_dot3_look.add;
             o_dot_pri     <= r_dot3_look.pri;
             o_dot_x       <= r_dot3_x;
         end

@@ -1,0 +1,186 @@
+# The deep sea at night: what gives light is added to what is behind it, and what is see-through lets it
+# show, so that build step 7's blending is what makes the picture; the bench sprite_engine_scene_tb holds the
+# RTL's picture against this model's. ALPHA of a sprite (the whale), of a texel in 256 levels (the jellyfish,
+# the bubbles) and of a palette entry (the yellow fishes' fins), ADD of a sprite (the neon, the beam, all
+# that glows) and of palette entries beside ones that cover (the anemones). What is in front comes
+# first, so light that lies on something comes before it. All of it has one PRI. The art is made by
+# scripts/sprite_engine_deep.py and sprite_engine_reef.py
+screen 640 480
+picture whale ../../build/art/whale.bmp argb8888 blocks
+picture beam ../../build/art/beam.bmp argb8888 blocks
+picture halo ../../build/art/halo.bmp argb8888 blocks
+picture spark ../../build/art/spark.bmp argb8888 blocks
+picture ghost ../../build/art/ghost.bmp argb8888 blocks
+picture soap ../../build/art/soap.bmp argb8888 blocks
+picture angler ../../build/art/angler.bmp argb8888 blocks
+picture sub ../../build/art/sub.bmp argb8888 blocks
+picture deep ../../build/art/deep.bmp idx8 blocks
+picture sand ../../build/art/sand.bmp argb1555 blocks
+picture weed ../../build/art/weed.bmp argb1555 blocks
+picture anemone ../../build/art/anemone.bmp idx4 blocks entry 46DCBE 16 add entry 38B098 16 add entry 2D8D7A 16 add entry 236E5F 16 add entry 1B5448 16 add entry 143E35 16 add entry 0D2A24 16 add entry 081A17 16 add entry 050F0D 16 add entry 020706 16 add
+picture fish_tall ../../build/art/fish_tall.bmp idx4 blocks entry 967233 10 entry F4B032 6 entry F8CC7A 8
+picture fish_small ../../build/art/fish_small.bmp idx4 blocks
+picture tube_D ../../build/art/tube_D.bmp argb8888 blocks
+picture light_D ../../build/art/tubelight_D.bmp argb8888 blocks
+picture tube_E ../../build/art/tube_E.bmp argb8888 blocks
+picture light_E ../../build/art/tubelight_E.bmp argb8888 blocks
+picture tube_P ../../build/art/tube_P.bmp argb8888 blocks
+picture light_P ../../build/art/tubelight_P.bmp argb8888 blocks
+picture tube_G ../../build/art/tube_G.bmp argb8888 blocks
+picture light_G ../../build/art/tubelight_G.bmp argb8888 blocks
+picture tube_L ../../build/art/tube_L.bmp argb8888 blocks
+picture light_L ../../build/art/tubelight_L.bmp argb8888 blocks
+picture tube_O ../../build/art/tube_O.bmp argb8888 blocks
+picture light_O ../../build/art/tubelight_O.bmp argb8888 blocks
+picture tube_W ../../build/art/tube_W.bmp argb8888 blocks
+picture light_W ../../build/art/tubelight_W.bmp argb8888 blocks
+
+# Neon: each letter's tube, and its light at double size
+sprite tube_D 88 52 middle add smooth
+sprite tube_E 146 56 middle add smooth
+sprite tube_E 204 57 middle add smooth
+sprite tube_P 262 54 middle add smooth
+sprite tube_G 378 47 middle add smooth
+sprite tube_L 436 48 middle add smooth
+sprite tube_O 494 52 middle add smooth
+sprite tube_W 552 56 middle add smooth
+sprite light_D 88 52 middle scale 2 add smooth color FF3890
+sprite light_E 146 56 middle scale 2 add smooth color FF5060
+sprite light_E 204 57 middle scale 2 add smooth color FF9030
+sprite light_P 262 54 middle scale 2 add smooth color FFD030
+sprite light_G 378 47 middle scale 2 add smooth color 50FF70
+sprite light_L 436 48 middle scale 2 add smooth color 30E8FF
+sprite light_O 494 52 middle scale 2 add smooth color 5890FF
+sprite light_W 552 56 middle scale 2 add smooth color C060FF
+
+# Bubbles, and what drifts in the light of the beam
+sprite soap 40 276 middle scale 0.9 smooth
+sprite soap 58 244 middle scale 0.55 smooth
+sprite soap 34 214 middle scale 0.7 smooth
+sprite soap 52 176 middle scale 0.4 smooth
+sprite soap 44 150 middle scale 0.5 smooth
+sprite soap 24 240 middle scale 0.35 smooth
+sprite soap 596 300 middle scale 0.5 smooth
+sprite soap 610 262 middle scale 0.8 smooth
+sprite soap 590 236 middle scale 0.35 smooth
+sprite spark 358 331 middle scale 0.73 add smooth alpha 10 color FFF0B0
+sprite spark 273 352 middle scale 0.58 add smooth alpha 13 color FFF0B0
+sprite spark 267 351 middle scale 0.42 add smooth alpha 13 color FFF0B0
+sprite spark 390 321 middle scale 0.45 add smooth alpha 9 color FFF0B0
+sprite spark 387 367 middle scale 0.46 add smooth alpha 9 color FFF0B0
+sprite spark 326 354 middle scale 0.87 add smooth alpha 11 color FFF0B0
+sprite spark 429 339 middle scale 0.89 add smooth alpha 8 color FFF0B0
+sprite spark 262 359 middle scale 0.54 add smooth alpha 13 color FFF0B0
+sprite spark 300 338 middle scale 0.55 add smooth alpha 12 color FFF0B0
+sprite spark 491 315 middle scale 0.69 add smooth alpha 6 color FFF0B0
+sprite spark 446 336 middle scale 0.67 add smooth alpha 8 color FFF0B0
+sprite spark 269 341 middle scale 0.50 add smooth alpha 13 color FFF0B0
+sprite spark 456 340 middle scale 0.56 add smooth alpha 7 color FFF0B0
+sprite spark 432 343 middle scale 0.55 add smooth alpha 8 color FFF0B0
+sprite spark 486 362 middle scale 0.52 add smooth alpha 7 color FFF0B0
+sprite spark 429 348 middle scale 0.84 add smooth alpha 8 color FFF0B0
+sprite spark 469 327 middle scale 0.89 add smooth alpha 7 color FFF0B0
+sprite spark 290 348 middle scale 0.78 add smooth alpha 12 color FFF0B0
+sprite spark 302 350 middle scale 0.42 add smooth alpha 12 color FFF0B0
+sprite spark 453 367 middle scale 0.69 add smooth alpha 7 color FFF0B0
+sprite spark 506 326 middle scale 0.75 add smooth alpha 6 color FFF0B0
+sprite spark 434 352 middle scale 0.63 add smooth alpha 8 color FFF0B0
+
+# Small lights everywhere
+sprite spark 103 234 middle scale 0.83 add smooth alpha 16 color 60FFE0
+sprite spark 74 127 middle scale 1.03 add smooth alpha 10 color 70B0FF
+sprite spark 599 324 middle scale 0.68 add smooth alpha 12 color C080FF
+sprite spark 363 107 middle scale 1.20 add smooth alpha 11 color 80FFA0
+sprite spark 180 408 middle scale 0.54 add smooth alpha 6 color FF80C0
+sprite spark 231 243 middle scale 0.55 add smooth alpha 9 color 60FFE0
+sprite spark 415 296 middle scale 1.18 add smooth alpha 13 color 70B0FF
+sprite spark 90 181 middle scale 0.81 add smooth alpha 14 color C080FF
+sprite spark 292 166 middle scale 1.11 add smooth alpha 14 color 80FFA0
+sprite spark 293 308 middle scale 1.24 add smooth alpha 16 color FF80C0
+sprite spark 397 214 middle scale 0.57 add smooth alpha 8 color 60FFE0
+sprite spark 162 214 middle scale 0.98 add smooth alpha 6 color 70B0FF
+sprite spark 504 397 middle scale 0.60 add smooth alpha 10 color C080FF
+sprite spark 12 170 middle scale 0.79 add smooth alpha 11 color 80FFA0
+sprite spark 587 259 middle scale 1.21 add smooth alpha 14 color FF80C0
+sprite spark 63 329 middle scale 1.17 add smooth alpha 16 color 60FFE0
+sprite spark 580 296 middle scale 0.77 add smooth alpha 12 color 70B0FF
+sprite spark 114 342 middle scale 0.96 add smooth alpha 6 color C080FF
+sprite spark 203 130 middle scale 1.24 add smooth alpha 13 color 80FFA0
+sprite spark 174 152 middle scale 0.72 add smooth alpha 6 color FF80C0
+sprite spark 112 96 middle scale 0.90 add smooth alpha 14 color 60FFE0
+sprite spark 111 282 middle scale 0.94 add smooth alpha 7 color 70B0FF
+sprite spark 220 410 middle scale 0.75 add smooth alpha 16 color C080FF
+sprite spark 266 273 middle scale 0.93 add smooth alpha 13 color 80FFA0
+sprite spark 133 155 middle scale 1.13 add smooth alpha 13 color FF80C0
+sprite spark 499 343 middle scale 0.70 add smooth alpha 8 color 60FFE0
+sprite spark 112 271 middle scale 1.04 add smooth alpha 13 color 70B0FF
+sprite spark 173 360 middle scale 0.47 add smooth alpha 14 color C080FF
+sprite spark 378 171 middle scale 1.00 add smooth alpha 6 color 80FFA0
+sprite spark 548 248 middle scale 1.23 add smooth alpha 7 color FF80C0
+sprite spark 275 361 middle scale 0.74 add smooth alpha 8 color 60FFE0
+sprite spark 372 210 middle scale 0.88 add smooth alpha 14 color 70B0FF
+sprite spark 345 210 middle scale 0.94 add smooth alpha 9 color C080FF
+sprite spark 253 301 middle scale 1.04 add smooth alpha 9 color 80FFA0
+sprite spark 212 361 middle scale 0.84 add smooth alpha 6 color FF80C0
+sprite spark 36 239 middle scale 0.83 add smooth alpha 9 color 60FFE0
+sprite spark 627 272 middle scale 0.81 add smooth alpha 11 color 70B0FF
+sprite spark 381 137 middle scale 0.63 add smooth alpha 9 color C080FF
+sprite spark 489 196 middle scale 0.72 add smooth alpha 13 color 80FFA0
+sprite spark 9 341 middle scale 1.18 add smooth alpha 11 color FF80C0
+sprite spark 94 157 middle scale 1.18 add smooth alpha 9 color 60FFE0
+sprite spark 497 187 middle scale 0.80 add smooth alpha 16 color 70B0FF
+sprite spark 348 140 middle scale 1.09 add smooth alpha 12 color C080FF
+sprite spark 482 301 middle scale 1.04 add smooth alpha 7 color 80FFA0
+
+# The lamp of the submarine and its beam; then the submarine
+sprite halo 217 348 middle scale 1.7 add smooth color FFF0B0
+sprite beam 398 343 middle scale 1.55 1.2 turn -2 add smooth color FFE8A0
+sprite sub 152 336 middle scale 1.15 turn -4 smooth tint 6C7490
+
+# The angler and its lamp
+sprite halo 455 283 middle scale 2.6 add smooth color 60FFD0 alpha 14
+sprite halo 455 283 middle scale 0.9 add smooth color D0FFF0
+sprite angler 524 330 middle scale 1.3 turn 3 smooth tint 8878A0
+
+# Jellyfish: the light round each, and through it whatever is behind
+sprite ghost 92 170 middle scale 0.95 slant 0.12 smooth tint FF70D8
+sprite halo 92 138 middle scale 2.28 2.09 add smooth color A03090
+sprite ghost 572 180 middle scale 1.08 slant -0.14 smooth tint 70F0FF
+sprite halo 572 143 middle scale 2.59 2.38 add smooth color 2080A0
+sprite ghost 300 206 middle scale 0.66 slant 0.1 smooth tint C898FF
+sprite halo 300 184 middle scale 1.58 1.45 add smooth color 6040B0
+sprite ghost 182 132 middle scale 0.42 slant -0.1 smooth tint FFB070
+sprite halo 182 118 middle scale 1.01 0.92 add smooth color A05020
+sprite ghost 470 196 middle scale 0.4 slant 0.12 smooth tint 90FFB0
+sprite halo 470 182 middle scale 0.96 0.88 add smooth color 208050
+
+# Fish: the fins of the yellow ones are see-through, and one is in the beam
+sprite fish_tall 352 330 middle scale 0.95 turn -6 hflip smooth tint B0A888
+sprite fish_tall 264 246 middle scale 0.7 turn 8 smooth tint 586088
+sprite fish_small 390 262 middle scale 0.9 turn 4 smooth tint 6088C0
+sprite fish_small 412 250 middle scale 0.75 turn -4 smooth tint 6088C0
+sprite fish_small 372 248 middle scale 0.7 turn 6 smooth tint 6088C0
+sprite fish_small 398 234 middle scale 0.8 turn 2 smooth tint 6088C0
+sprite fish_small 428 268 middle scale 0.6 turn 0 smooth tint 6088C0
+
+# The floor: anemones, whose light is in the same texture as their stems, weed, sand and light on it
+sprite anemone 74 424 middle scale 1.0 smooth
+sprite anemone 300 436 middle scale 0.8 smooth hflip
+sprite anemone 566 428 middle scale 1.15 smooth hflip
+sprite anemone 424 440 middle scale 0.62 smooth
+sprite weed 22 404 middle scale 1.1 slant 0.2 smooth tint 283C58
+sprite weed 130 424 middle scale 0.8 slant 0.25 smooth tint 283C58
+sprite weed 618 404 middle scale 1.2 slant -0.2 smooth tint 283C58
+sprite weed 486 428 middle scale 0.75 slant 0.2 smooth tint 283C58
+sprite weed 240 434 middle scale 0.6 slant -0.2 smooth tint 283C58
+sprite halo 420 446 middle scale 4.4 0.9 add smooth color 806830 alpha 10
+sprite halo 74 452 middle scale 2.2 0.66 add smooth color 207060
+sprite halo 300 456 middle scale 1.8 0.54 add smooth color 207060
+sprite halo 566 456 middle scale 2.6 0.78 add smooth color 207060
+sprite halo 424 458 middle scale 1.4 0.42 add smooth color 207060
+sprite sand 0 420 box 640 60 wrap scale 2 1 smooth tint 283450
+
+# Behind them all: a whale, and the deep, down to where
+# the sand covers all of it: what is hidden takes its clocks too
+sprite whale 352 172 middle scale 1.32 turn 4 smooth alpha 7
+sprite deep 0 0 box 640 440 from 0 0 scale 2 smooth edge

@@ -197,7 +197,7 @@ Whole-system recreations built on the CPU cores above. Board images live under `
   * ✅ [fifo_to_axis](units/fifo/fifo_to_axis/README.md)
   * ✅ [fifo_to_bram](units/fifo/fifo_to_bram/README.md)
 * ❌ graphics
-  * 🚧 [sprite_engine](units/graphics/sprite_engine/README.md) — **Stub** as a whole: it draws opaque sprites of any size, turn or slant, sharp or smooth, with textures of 4 to 32 bits, and can't draw see-through ones yet (`FEAT-057`). Registers, list loader, sprite search, line buffers, texture cache, scaling and turning, and the smooth filter with soft edges equal the C++ reference model in simulation (2026-12-30), build step 6 of 9 of the [design specification](units/graphics/sprite_engine/doc/SPRITE_ENGINE_SPEC.md)
+  * 🚧 [sprite_engine](units/graphics/sprite_engine/README.md) — **Stub** as a whole: it draws sprites of any size, turn or slant, sharp or smooth, opaque, see-through or glowing, with textures of 4 to 32 bits, and has no windows, mesh, collisions or incoming background yet (`FEAT-057`). Registers, list loader, sprite search, line buffers, texture cache, scaling and turning, the smooth filter with soft edges, and blending equal the C++ reference model in simulation (2026-12-30), build step 6 and part of step 7 of 9 of the [design specification](units/graphics/sprite_engine/doc/SPRITE_ENGINE_SPEC.md)
 * ✅ math
   * ✅ [fixed_point](units/math/fixed_point/README.md)
     * ✅ [add](units/math/fixed_point/add/README.md)

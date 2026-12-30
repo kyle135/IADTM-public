@@ -10,11 +10,12 @@
 //      the line being drawn, the line before is shown from the other and cleared behind the
 //      last dot read. They change places at every line. Each place holds a colour C and how
 //      much of it is covered, K, from 0 to 256; both start at 0. Sprites come front to back,
-//      so a dot gets what its place has left, 256 - K, and an opaque one leaves nothing. The
-//      place also holds the PRI of the first, and a dot of another PRI beneath isn't drawn.
+//      so a dot gets what its place has left, 256 - K, times its sprite's ALPHA. An opaque one
+//      leaves nothing, and one that is added covers nothing. The place also holds whether a dot
+//      has been drawn there and the PRI of the first; a dot of another PRI beneath isn't drawn.
 //
-//      DRAW: what is there is read, then come what is left, the products and the sums, and in
-//      the fourth clock after the read it is written. The next dot of the same place is a
+//      DRAW: what is there is read, then come what is left and the colour times ALPHA, then the
+//      products of the two, the sums, and in the fourth clock after the read it is written. The next dot of the same place is a
 //      sprite further, and so five clocks behind at least. The line has been
 //      drawn when no more dots are to come, or it is late when the next line begins first:
 //      a dot that is written in that clock still counts, the others are dropped.
@@ -24,10 +25,10 @@
 //      next line begins is lost. Then the buffer still holds that line, so it is wiped first
 //      and the drawing waits for that, one clock a dot. A new frame wipes both.
 //
-//      Built so far is step 6: no ALPHA of a sprite, no ADD, no collision and no incoming
-//      background. A dot has 36 bits until then.
+//      Of step 7 collisions and an incoming background are still to come. A dot has 37 bits
+//      until it has the four flags for collisions.
 //
-//  Date:        2026-12-29
+//  Date:        2026-12-30
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module sprite_engine_line
@@ -57,12 +58,13 @@ module sprite_engine_line
     output logic           o_hold,              // The buffer is being wiped: no dots yet
     input  wire            i_left,              // There are dots still to come
     input  wire            i_dot_valid,         // A dot
-    input  wire            i_dot_draw,          // It may be drawn
+    input  wire            i_dot_draw,          // It is drawn, if PRI lets it
     input  wire            i_dot_bad,           // One of its texels couldn't be read
     input  wire  [2:0]     i_dot_pri,           // Its sprite's PRI
     input  wire  [9:0]     i_dot_x,             // Its column
+    input  wire  [4:0]     i_dot_level,         // and ALPHA, 0 to 16
     input  wire  [47:0]    i_dot_rgb,           // Colour times alpha {R, G, B}, each up to 65,280
-    input  wire  [8:0]     i_dot_alpha,         // Its alpha, 0 to 256
+    input  wire  [8:0]     i_dot_cover,         // How much it covers, 0 to 256
     //------------------------------------------//---------------------------------------
     // What happened (one-clock pulses)         // Descriptions
     //------------------------------------------//---------------------------------------
@@ -82,7 +84,7 @@ module sprite_engine_line
     //-----------------------------------------------------------------------------------
     //  Local parameters
     //-----------------------------------------------------------------------------------
-    localparam int DW = 36;                     // A dot of a line buffer: {PRI, K, R, G, B}
+    localparam int DW = 37;                     // A dot of a line buffer: {drawn, PRI, K, R, G, B}
 
     //-----------------------------------------------------------------------------------
     // Local nets
@@ -98,14 +100,15 @@ module sprite_engine_line
     logic [2:0]         r_dot_pri [1:3];
     logic [XW-1:0]      r_dot_x [1:4];
     logic [47:0]        r1_rgb;                 // The dot
-    logic [8:0]         r1_alpha;
-    logic [DW-1:0]      r2_under;               // What is there,
+    logic [8:0]         r1_cover;
+    logic [4:0]         r1_level;
+    logic [32:0]        r2_under;               // What is there, {K, R, G, B},
     logic [8:0]         r2_free;                // and what isn't covered yet
-    logic [47:0]        r2_rgb;
-    logic [8:0]         r2_alpha;
-    logic [DW-1:0]      r3_under;
-    logic [25:0]        r3_rgb [0:2];           // B, G, R times that
-    logic [17:0]        r3_alpha;
+    logic [19:0]        r2_rgb [0:2];           // B, G, R times ALPHA
+    logic [12:0]        r2_cover;
+    logic [32:0]        r3_under;
+    logic [27:0]        r3_rgb [0:2];           // And times what isn't covered
+    logic [20:0]        r3_cover;
     logic [DW-1:0]      r4_dot;                 // And added
     logic [1:0]         r_wipe;                 // Buffers being wiped
     logic [XW-1:0]      r_wipe_x;               // The column
@@ -120,7 +123,7 @@ module sprite_engine_line
     logic               r2_show;                // The backdrop has been multiplied
     logic               r2_last;
     logic [23:0]        r2_show_rgb;
-    logic [16:0]        r2_back [0:2];          // B, G, R
+    logic [47:0]        r2_back;                // {R, G, B}
 
     // Combinational signals
     logic [XW-1:0]      c_end;                  // The last column
@@ -144,8 +147,8 @@ module sprite_engine_line
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
-    assign w_unused  = &{1'b0, i_dot_x, r3_rgb[0], r3_rgb[1], r3_rgb[2], r3_alpha, r3_under, w_shown,
-                         r2_back[0], r2_back[1], r2_back[2]};
+    assign w_unused  = &{1'b0, i_dot_x, r3_rgb[0], r3_rgb[1], r3_rgb[2], r3_cover, w_shown,
+                         r2_back};
     assign c_end     = XW'(i_width - 11'd1);
 
     // Drawing
@@ -157,17 +160,17 @@ module sprite_engine_line
     assign o_clocks  = r_clocks;
     assign o_bus_err = r_dot_valid[3] && r_dot_bad[3] && !i_line_go && !i_frame_go;
 
-    // Section 7's step 4 for a sprite with ALPHA 16 and without ADD, where colour and what
-    // covers have the same alpha. The halves for rounding are in the products
+    // Section 7's step 4. The halves for rounding are in the products
     function automatic logic [7:0] added(input logic [7:0] a, input logic [8:0] b);
         logic [9:0] sum;
         sum   = {2'b00, a} + {1'b0, b};
         added = (sum > 10'd255) ? 8'hFF : sum[7:0];
     endfunction
     always_comb begin : COMPOSE
-        for (int c = 0; c < 3; c++) c_sum[8*c +: 8] = added(r3_under[8*c +: 8], r3_rgb[c][24:16]);
-        c_sum[32:24] = r3_under[32:24] + r3_alpha[16:8];
+        for (int c = 0; c < 3; c++) c_sum[8*c +: 8] = added(r3_under[8*c +: 8], {1'b0, r3_rgb[c][27:20]});
+        c_sum[32:24] = r3_under[32:24] + r3_cover[20:12];
         c_sum[35:33] = r_dot_pri[3];
+        c_sum[36]    = 1'b1;
     end : COMPOSE
 
     // Showing
@@ -175,7 +178,7 @@ module sprite_engine_line
     assign c_move    = !o_pix_valid || i_pix_ready;
     assign c_show_free = 9'd256 - w_shown[32:24];
     always_comb begin : MIX                     // Section 7's step 5
-        for (int c = 0; c < 3; c++) c_show_rgb[8*c +: 8] = added(r2_show_rgb[8*c +: 8], r2_back[c][16:8]);
+        for (int c = 0; c < 3; c++) c_show_rgb[8*c +: 8] = added(r2_show_rgb[8*c +: 8], {1'b0, r2_back[16*c+8 +: 8]});
     end : MIX
 
     always_comb begin : PORTS
@@ -283,10 +286,8 @@ module sprite_engine_line
     // Data beside the valid bits. A dot that is read is cleared in the clock after, whether or
     // not the display takes it then
     always_ff @(posedge i_clk) begin : DATA
-        // While there is no ADD, K tells whether a dot was drawn there. A clear one leaves C and K
-        // as they are, and the PRI that it writes counts only once K isn't 0
         r_dot_draw <= {r_dot_draw[3:2],
-                       r_dot_draw[1] && ((w_under[32:24] == 9'd0) || (w_under[35:33] == r_dot_pri[1])),
+                       r_dot_draw[1] && (!w_under[36] || (w_under[35:33] == r_dot_pri[1])),
                        i_dot_draw};
         r_dot_pri[1] <= i_dot_pri;
         for (int n = 2; n <= 3; n++) r_dot_pri[n] <= r_dot_pri[n-1];
@@ -294,14 +295,15 @@ module sprite_engine_line
         r_dot_x[1] <= i_dot_x[XW-1:0];
         for (int n = 2; n <= 4; n++) r_dot_x[n] <= r_dot_x[n-1];
         r1_rgb     <= i_dot_rgb;
-        r1_alpha   <= i_dot_alpha;
-        r2_under   <= w_under;
+        r1_cover   <= i_dot_cover;
+        r1_level   <= i_dot_level;
+        r2_under   <= w_under[32:0];
         r2_free    <= 9'd256 - w_under[32:24];
-        r2_rgb     <= r1_rgb;
-        r2_alpha   <= r1_alpha;
+        for (int c = 0; c < 3; c++) r2_rgb[c] <= 20'(r1_rgb[16*c +: 16]) * 20'(r1_level);
+        r2_cover   <= 13'(r1_cover) * 13'(r1_level);
         r3_under   <= r2_under;
-        for (int c = 0; c < 3; c++) r3_rgb[c] <= 26'(r2_rgb[16*c +: 16]) * 26'(r2_free) + 26'd32768;
-        r3_alpha   <= 18'(r2_alpha) * 18'(r2_free) + 18'd128;
+        for (int c = 0; c < 3; c++) r3_rgb[c] <= 28'(r2_rgb[c]) * 28'(r2_free) + 28'd524288;
+        r3_cover   <= 21'(r2_cover) * 21'(r2_free) + 21'd2048;
         r4_dot     <= c_sum;
         if (c_move) begin
             r1_last    <= (r_show_x == c_end);
@@ -309,7 +311,10 @@ module sprite_engine_line
             r1_show_x  <= r_show_x;
             r2_last    <= r1_last;
             r2_show_rgb <= w_shown[23:0];
-            for (int c = 0; c < 3; c++) r2_back[c] <= 17'(r_show_back[8*c +: 8]) * 17'(c_show_free) + 17'd128;
+            // R and B share a multiplier: with its half each stays within 16 bits
+            {r2_back[47:32], r2_back[15:0]} <= 32'({r_show_back[23:16], 8'd0, r_show_back[7:0]} * 33'(c_show_free) +
+                                                   33'h0080_0080);
+            r2_back[31:16] <= 16'(r_show_back[15:8]) * 16'(c_show_free) + 16'd128;
             o_pix_last <= r2_last;
             o_pix_rgb  <= c_show_rgb;
         end

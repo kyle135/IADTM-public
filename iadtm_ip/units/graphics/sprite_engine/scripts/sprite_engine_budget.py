@@ -32,8 +32,8 @@ GAP         = 4                     # clocks between dots of two sprites where t
 LOOK        = 6                     # clocks from the walk to where a dot is split into steps of one line
 TAGS        = 2                     # each: columns and rows, addresses, the lines that are new; from
                                     # there to the FIFO: tag
-BEHIND      = 13                    # and from there to the line buffer: line, texels, palette, filter,
-                                    # tint, blending
+BEHIND      = 14                    # and from there to the line buffer: line, texels, palette, times
+                                    # alpha, filter, tint, blending
 CACHE_LINES = 512                   # of 32 bytes: 16 KB
 LINE_BYTES  = 32
 BEATS       = 4                     # of 8 bytes a cache line
