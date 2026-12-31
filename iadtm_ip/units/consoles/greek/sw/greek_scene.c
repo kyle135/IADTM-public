@@ -3,7 +3,7 @@
    describes its words: textures, a palette, and for each picture what is drawn where, front first.
    For each picture this program looks up every image and writes a new sprite list into work RAM; the
    engine reads the list there and the textures in DDR. The recording says whether the picture has 240
-   lines, each shown twice, or 480. Each picture has its own zoom. */
+   lines, each shown twice, or 480. Each picture has its own zoom, tint and slant. */
 #include "greek.h"
 
 #define SCENE           ((const u32 *)0x04000000u)
@@ -25,10 +25,10 @@ static void make_list(sprite_t *s, u32 n)
 {
     const u32 *p = (const u32 *)((const u32 *)SCENE[INDEX])[n];
     const u32 *images = (const u32 *)SCENE[IMAGES];
-    u32 count = *p & 0xFFFF, color = COLOR(16, (*p >> 16) * 0x010101);
-    u32 a = p[1], d = p[2], still_a = SCENE[STEP_A], still_d = SCENE[STEP_D];                 /* The zoom: steps for a dot and for a line */
+    u32 count = *p & 0xFF, color = COLOR(16, *p >> 8);
+    u32 a = p[1], d = p[2], b = p[3], still_a = SCENE[STEP_A], still_d = SCENE[STEP_D];                 /* The zoom: steps for a dot and for a line; b slants it */
     if (count > MOST) count = MOST;
-    for (p += 3; count; count--, s++, p += 5) {
+    for (p += 4; count; count--, s++) {
         const u32 *image = images + 4 * (p[0] & 0xFFFF);
         s->ctrl     = SPR_IDX8 | SPR_AFFINE | (p[0] & 0x10000 ? SPR_ADD : 0);
         s->xy       = p[1];
@@ -39,8 +39,16 @@ static void make_list(sprite_t *s, u32 n)
         s->color    = color;
         s->a        = p[0] & 0x20000 ? still_a : a;     /* The score does not zoom */
         s->d        = p[0] & 0x20000 ? still_d : d;
-        s->u0       = p[3];
-        s->v0       = p[4];
+        s->b        = p[0] & 0x20000 ? 0 : b;
+        if (p[0] & 0x40000) {               /* Both below 1: they share a word */
+            s->u0 = p[3] & 0xFFFF;
+            s->v0 = p[3] >> 16;
+            p += 4;
+        } else {
+            s->u0 = p[3];
+            s->v0 = p[4];
+            p += 5;
+        }
     }
     s->ctrl = SPR_END;
 }

@@ -101,8 +101,8 @@ def shelf(k=0):
     b = Block(96, 22, 74); b.box(0, 96, 0, 22, 0, 74, "steel"); g = np.random.default_rng(k)
     for z in (4, 21, 38, 55): b.box(3, 93, 4, 22, z, z + 14, None); b.box(3, 93, 2, 4, z, z + 14, "night"); [b.box(x, x + 7, 12, 20, z, z + int(g.integers(7, 12)), str(g.choice(["white", "red", "teal", "bone", "white", "yellow"]))) for x in range(5, 88, 9) if g.random() < .72]
     return b
-def desk():
-    b = Block(230, 40, 40); b.box(0, 230, 6, 40, 0, 34, "white"); b.box(0, 230, 4, 40, 34, 38, "steel"); b.box(0, 230, 39, 40, 8, 14, "teal"); b.text(70, 32, "RECEPTION", "teal")
+def desk(t="RECEPTION"):
+    b = Block(230, 40, 40); b.box(0, 230, 6, 40, 0, 34, "white"); b.box(0, 230, 4, 40, 34, 38, "steel"); b.box(0, 230, 39, 40, 8, 14, "teal"); b.text(115 - 5 * len(t), 32, t, "teal")
     b.box(28, 52, 12, 26, 38, 40, "night"); return b
 def screen(): b = Block(34, 12, 34); b.box(12, 22, 3, 10, 0, 6, "night"); b.box(0, 34, 3, 11, 6, 32, "night"); b.box(3, 31, 10, 11, 9, 29, "blue"); b.box(6, 20, 10, 12, 22, 24, "gown"); b.box(6, 26, 10, 12, 16, 18, "gown"); return b
 def chairs():
@@ -138,13 +138,14 @@ FURNITURE = [("bed", ("empty",), 52, 92), ("bed", ("blood",), 108, 92), ("bed", 
              ("bed", ("blood",), 420, 236), ("cart", (), 520, 212), ("chairs", (), 80, 208), ("plant", (), 30, 210), ("plant", (), 684, 210),
              ("sofa", (), 60, 326), ("coffee", (), 62, 358), ("machine", (), 208, 318), ("drawers", (), 282, 314), ("drawers", (), 406, 314), ("bed", ("body",), 290, 384), ("bed", ("body",), 400, 384),
              ("table", (), 640, 384), ("cart", (), 680, 350), ("monitor", (4,), 600, 340), ("cart", (), 480, 330),
-             ("desk", (), 930, 150), ("screen", (), 900, 140), ("chairs", (), 760, 300), ("chairs", (), 760, 350), ("chairs", (), 960, 300), ("chairs", (), 960, 350), ("machine", (), 726, 92), ("plant", (), 830, 92), ("plant", (), 926, 92), ("plant", (), 1006, 420), ("plant", (), 722, 420), ("kiosk", (0,), 640, 280), ("kiosk", (2,), 810, 170), ("stand", (), 250, 220), ("stand", (), 860, 210),
+             ("desk", (), 930, 150), ("screen", (), 900, 140), ("chairs", (), 760, 300), ("chairs", (), 760, 350), ("chairs", (), 960, 300), ("chairs", (), 960, 350), ("machine", (), 726, 92), ("plant", (), 830, 92), ("plant", (), 926, 92), ("plant", (), 1006, 420), ("plant", (), 722, 420),
              ("drawers", (), 60, 520), ("drawers", (), 176, 520), ("cart", (), 210, 600), ("bed", ("body",), 330, 540), ("bed", ("blood",), 372, 540), ("bed", ("body",), 460, 540), ("bed", ("made",), 500, 540), ("monitor", (0,), 352, 506), ("monitor", (4,), 480, 506),
              ("tank", (0,), 556, 512), ("tank", (3,), 588, 512), ("tank", (1,), 620, 512), ("tank", (2,), 716, 512), ("tank", (0,), 748, 512), ("tank", (3,), 776, 512), ("table", (), 570, 604), ("shelf", (5,), 740, 580),
-             ("desk", (), 912, 560), ("screen", (), 880, 550), ("plant", (), 816, 512), ("plant", (), 1006, 512), ("kiosk", (3,), 170, 720), ("kiosk", (1,), 480, 664), ("kiosk", (4,), 780, 722), ("stand", (), 310, 700), ("stand", (), 620, 676), ("stand", (), 930, 690),
+             ("desk", ("THE BOARD",), 912, 560), ("screen", (), 880, 550), ("plant", (), 816, 512), ("plant", (), 1006, 512),
              ("machine", (), 40, 768), ("machine", (), 216, 768), ("pallet", (0,), 60, 860), ("table", (), 270, 850), ("curtain", (), 390, 800), ("drip", (), 420, 800),
              ("pallet", (0,), 484, 790), ("pallet", (1,), 530, 790), ("pallet", (1,), 640, 790), ("pallet", (0,), 676, 860), ("pallet", (1,), 484, 860), ("shelf", (6,), 610, 858),
-             ("tank", (1,), 730, 776), ("tank", (2,), 762, 776), ("tank", (0,), 960, 776), ("tank", (3,), 992, 776), ("pallet", (0,), 740, 866), ("pallet", (1,), 990, 866)]
+             ("tank", (1,), 730, 776), ("tank", (2,), 762, 776), ("tank", (0,), 960, 776), ("tank", (3,), 992, 776), ("pallet", (0,), 740, 866), ("pallet", (1,), 990, 866),
+             ("tv", (0,), 40, 150), ("tv", (1,), 424, 150), ("tv", (2,), 128, 330), ("tv", (3,), 1000, 180), ("tv", (4,), 416, 526), ("tv", (5,), 1000, 600), ("tv", (6,), 548, 580), ("tv", (0,), 420, 860), ("tv", (2,), 470, 420)]
 
 FLOORS = {"ward": ("tiles", "46545a 586a70 66797e"), "lockers": ("tiles", "3c444a 4a555b 576369"), "lift": ("plate", "5a646a 76838a 98a4a8"), "stairs": ("steps", "3a4046 5a636a 7f8a90"), "pharmacy": ("tiles", "4c5a58 5f716d 6f837d"), "corridor": ("lino", "404a4e 4d5a5e 596a6c"),
           "lounge": ("wood", "3a2a20 4a3628 5a4432"), "morgue": ("tiles", "36454c 435660 50666f"), "theatre": ("tiles", "3c5450 4b6964 5a7c75"), "reception": ("big", "4a4c50 5a5d61 696d70")}
@@ -224,16 +225,22 @@ def poster(n):
 class Made:
     def __init__(self, im): self.im = im
     def draw(self): return self.im
-def kiosk(k=0):
-    """A screen on a foot that goes through the makers' advertising."""
-    n = ("lethe", "lyssa", "ate", "ker", "ara")[k]; p = poster(n); im = Image.new("RGBA", (p.width + 10, 84)); a = np.zeros((84, p.width + 10, 4), np.uint8); w = a.shape[1]
-    a[:56] = (*ink("night", 1), 255); a[0] = a[55] = (18, 14, 18, 255); a[1:3] = (*ink("steel"), 255); a[56:80, w // 2 - 6:w // 2 + 6] = (*ink("steel", 1), 255); a[78:84, w // 2 - 22:w // 2 + 22] = (*ink("steel"), 255); a[83, w // 2 - 22:w // 2 + 22] = (18, 14, 18, 255)
-    im = Image.fromarray(a, "RGBA"); im.paste(p, (5, 6)); return Made(im)
-def stand():
-    """The yellow sign that stands on a wet floor. This one is about something else."""
-    a = np.zeros((44, 30, 4), np.uint8)
-    for y in range(44): e = 9 - y * 9 // 44; a[y, e:30 - e] = (*ink("yellow", 2 if y < 40 else 1), 255); a[y, e] = a[y, 29 - e] = (18, 14, 18, 255)
-    a[0, 9:21] = a[43, :] = (18, 14, 18, 255); a[40:43, 7:23] = 0; b = a[..., :3]; mark(b, 10, 8, HAZARD, ink("black", 0), ink("black", 0), 1); letters(b, 7, 24, "BITE", ink("red", 1), 1); letters(b, 7, 31, "RISK", ink("red", 1), 1); return Made(Image.fromarray(a, "RGBA"))
+def tv(k=0):
+    """An old television on a small table: it goes through the makers' advertising, a warning and snow."""
+    a = np.zeros((84, 60, 4), np.uint8); b = a[..., :3]; Y, X = np.mgrid[:84, :60]; line = (18, 14, 18)
+    def box(x0, x1, y0, y1, c): a[y0:y1, x0:x1] = (*line, 255); a[y0 + 1:y1 - 1, x0 + 1:x1 - 1] = (*c, 255)
+    for x in (8, 48): box(x, x + 5, 62, 84, ink("hair"))
+    box(3, 57, 58, 65, ink("dark")); a[59, 4:56, :3] = ink("dark", 3)
+    for i in range(12): a[11 - i, [29 - i, 30 - i, 30 + i, 31 + i]] = (*ink("steel"), 255)                      # The aerial
+    box(4, 56, 10, 59, ink("rust", 1)); a[11:14, 5:55, :3] = ink("rust", 2); a[15:55, 7:44] = (*line, 255); r = (np.abs(X - 25) / 17.5) ** 5 + (np.abs(Y - 34.5) / 18.5) ** 5 < 1          # A bulging screen
+    for y, m in ((20, "bone"), (29, "bone")): a[y:y + 6, 47:53] = (*ink(m), 255); a[y + 1:y + 3, 49:51, :3] = line
+    for y in range(40, 54, 3): a[y, 47:53, :3] = line
+    if k == 6: g = np.random.default_rng(3).integers(0, 3, (84, 60)); b[r] = np.array([ink("night", 1), ink("steel", 1), ink("white")])[g[r]]
+    else:
+        maker = (*("crate", "crate2", "fuel", "toxic", "rust"), None)[k]; c = ink({"crate": "bone", "crate2": "teal", "fuel": "red", "toxic": "yellow", "rust": "sand"}.get(maker, "yellow")); b[r] = c
+        if maker: name, _, _, rows = gp.MAKERS[maker]; rows = rows.split(); dark = maker in ("toxic", "rust"); m = ink("red") if maker == "crate" else ink("black", 0) if dark else ink("bone", 3); mark(b, 25 - len(rows[0]), 19, rows, m, ink("white" if maker == "crate" else "yellow"), 2); letters(b, 26 - 2 * len(name), 43, name, m, 1)
+        else: mark(b, 14, 18, HAZARD, ink("black", 0), ink("black", 0), 2); letters(b, 20, 44, "RUN", ink("red", 1), 1)
+    b[(np.abs(X - 14) + np.abs(Y - 21) < 3) & r] = ink("white", 3); return Made(Image.fromarray(a, "RGBA"))
 def tank(k=0):
     """Glass, green, and somebody in it."""
     a = np.zeros((104, 50, 4), np.uint8); Y, X = np.mgrid[:104, :50]; a[8:96, 3:47] = (*ink("glow", 0), 255); a[8:96, 3:9] = (*ink("glow", 1), 255); a[8:96, 42:47] = (*ink("ghoul", 0), 255)
@@ -246,7 +253,7 @@ def tank(k=0):
 def pallet(k=0):
     """The makers' crates, stacked."""
     p = gp.solid(("crate", "crate2")[k]); im = Image.new("RGBA", (p.width * 2 - 8, p.height * 2 - 14)); [im.alpha_composite(p, q) for q in ((p.width // 2 - 4, 0), (0, p.height - 14), (p.width - 8, p.height - 14))]; return Made(im)
-MAKE.update({f.__name__: f for f in (kiosk, stand, tank, pallet)})
+MAKE.update({f.__name__: f for f in (tv, tank, pallet)})
 # On the walls: what, its middle, the wall's foot
 def hang():
     """Where there is wall: beside doors and signs, as many as fit. Each goes on with the lists where the last one stopped."""
@@ -318,7 +325,7 @@ class Patient(gs.Hero):
 class Hospital(gs.World):
     lw, lh, fence = LW, LH, False
     def __init__(self):
-        super().__init__(); self.waves = []; self.solid = [{"k": k, "x": x, "y": y, "r": 12, "hp": 3} for k, x, y in (("crate", 590, 100), ("crate2", 636, 104))]; self.holes = []; self.cars = [gs.Vehicle(self, "ambulance", 790, 31, 2, 0, 0)]
+        super().__init__(); self.waves = []; self.solid = [{"k": k, "x": x, "y": y, "r": 12, "hp": 3} for k, x, y in (("crate", 590, 100), ("crate2", 636, 104), ("crate", 452, 660), ("crate2", 700, 560), ("crate", 930, 660), ("crate2", 850, 260))]; self.holes = []; self.cars = [gs.Vehicle(self, "ambulance", 790, 31, 2, 0, 0)]
         self.hero = h = Patient(self, 52, 94); h.arm = "pole"; self.things = [list(f) for f in FURNITURE]; self.target = (52, 120); self.z, self.cx, self.cy = 2.0, 70, 84
         self.map = np.zeros((LH // 2 + 1, LW // 2 + 1), bool); self.map[:] = True
         for x0, y0, x1, y1, _ in ROOMS.values(): self.map[y0 // 2:y1 // 2, x0 // 2:x1 // 2] = False
@@ -326,7 +333,7 @@ class Hospital(gs.World):
         self.map[105:135, 348:354] = False; self.fields = {}; self.props = []
         for x0, x1, y0 in ACROSS: self.carve(x0, x1, y0, y0 + 12, True)
         for n, a, x, y in self.things:
-            p = thing(n, *a); w, d = (p.width - 2) / 4, {"bed": 37, "table": 48, "curtain": 39, "desk": 18, "sofa": 20, "coffee": 17, "machine": 17, "kiosk": 5}.get(n, 12); n in ("drip", "lamp", "screen", "stand") or self.props.append((x - w, y - d, x + w, y))
+            p = thing(n, *a); w, d = (p.width - 2) / 4, {"bed": 37, "table": 48, "curtain": 39, "desk": 18, "sofa": 20, "coffee": 17, "machine": 17, "tv": 12}.get(n, 12); n in ("drip", "lamp", "screen") or self.props.append((x - w, y - d, x + w, y))
         self.block(); self.doors = {n: Door(self, n) for n in DOORS}; self.dark = {n: 1.0 for n in ROOMS if n not in ("ward", "reception")}; self.dark["reception"] = 1.0; self.alarm = self.hud_on = False; self.shine = set(); self.fade = 16; self.ride = None; self.streams = []; self.title = None; self.later = []; self.gone_out = False
         self.tale = self.tell(); self.drops = []
     # The walls
@@ -484,7 +491,10 @@ class Hospital(gs.World):
         d = self.doors["exit"]; d.lock = False; self.block(); yield from go(878, 110, 12); self.title = ["LEVEL 1 CLEAR", "", 0]; yield from wait(40); yield from go(878, 40, 8); yield from wait(70); self.gone_out = True
         while True: yield
     def story(self):
-        h = self.hero; next(self.tale); [f() for t, f in self.later if t == self.t]; self.later = [q for q in self.later if q[0] > self.t]
+        h = self.hero
+        for k, c, lines in (("lethe", gs.PALE, ("WHO AM I", "NICE CEILING", "IS IT TUESDAY", "I HAD A HAT", "WHERE ARE MY LEGS")), ("lyssa", gs.HOT, ("GRRR", "BITE", "WOOF", "MINE", "MORE"))):
+            if h.drug[k] > 0 and h.drug[k] % 66 == 30: self.say(lines[h.drug[k] // 66 % 5], h.x, h.y - (50 if k == "lethe" else 58), c)
+        next(self.tale); [f() for t, f in self.later if t == self.t]; self.later = [q for q in self.later if q[0] > self.t]
         if self.title: self.title[2] += 1; self.title[1] = self.title[0][:self.title[2] // 4]
         for s in self.streams[:]:
             who, x, y, every, wait, door = s; s[4] -= 1
@@ -497,7 +507,7 @@ class Hospital(gs.World):
         self.flicker = 16 if self.t % 230 > 9 or self.alarm else (11, 15, 9)[self.t // 3 % 3]
         for i, t in enumerate(self.things):
             if t[0] == "monitor" and t[1] != (4,): t[1] = (self.t // 9 % 4,)
-            if t[0] == "kiosk": t[1] = ((self.t // 150 + i) % 5,)
+            if t[0] == "tv": q = self.t + 47 * i; t[1] = (6 if q % 130 < 12 else q // 130 % 6,)                # Snow between two channels
         self.flicker = min(self.flicker, int(self.fade))
     def front(self):
         q = [(y, lambda n=n, a=a, x=x, y=y: put(n, a, x, y)) for n, a, x, y in self.things if n != "screen"] + [(150.5, lambda: put("screen", (), 900, 141, 19))] + [(d.y0 + 11.9, d.show) for d in self.doors.values()] + [(y + .1, lambda n=n, x=x, y=y: gs.draw(gs.A.get(("poster", n), lambda: poster(n), poster(n).width / 4, 24, None, True), x, y - 1)) for n, x, y in POSTERS] + ([(77, lambda: put("drip", (), 82, 77))] if self.hero.arm == "pole" and not self.hud_on or self.hero.mode != "act" or self.hero.arm == "bare" else [])
@@ -518,6 +528,21 @@ class Hospital(gs.World):
             for i, x in enumerate((90, 316, 530, 660)): o = (10, 26, 44, 26)[(self.t // 8 + i) % 4]; gs.draw(gs.soft(("alarm", o), 130, 74, (255, 40, 30), ((1, o // 3), (.7, o * 2 // 3), (.4, o))), x, 226, 1)
         if self.title: t = self.title[1]; t and big(t, 160, (self.title + [60])[3])
     def hud(self): self.hud_on and super().hud()
+    def trip(self):
+        """Lethe: the colours drift, and the building sways and stretches like jelly. Lyssa: all red, and it beats like a heart."""
+        d = self.hero.drug; t = self.t; out = [1, 1, 1, 1, 1, 0]
+        if self.ride: return None
+        def much(k): left = d[k]; return 0 if left <= 0 else min(1, (gd.UPGRADES[k] - left) / 40, left / 60)
+        s = much("lethe")
+        if s > 0:
+            for i in range(3): out[i] *= 1 + s * (.42 * math.sin(t / 26 + 2.1 * i) - .06)
+            out[3] *= 1 + s * (.07 + .07 * math.sin(t / 19)); out[4] *= 1 + s * (.07 - .07 * math.sin(t / 19)); out[5] += .11 * s * math.sin(t / 31)
+        s = much("lyssa")
+        if s > 0:
+            q = t % 44; beat = max(0, 1 - q / 9) + .7 * max(0, 1 - abs(q - 13) / 7)
+            for i, k in enumerate((.55 + .4 * beat, -.5, -.6)): out[i] *= 1 + s * k
+            out[3] *= 1 + .06 * s * beat; out[4] *= 1 + .06 * s * beat
+        return tuple(out) if out != [1, 1, 1, 1, 1, 0] else None
 def down(y0, y1, end):
     a = np.zeros((2 * (y1 - y0) + (2 * WALL if end else 0), 24, 3), np.uint8); a[:] = TOP[1]; a[:, :2] = TOP[2]; a[:, -2:] = TOP[0]
     if end: a[2 * (y1 - y0):] = wall_face(24)

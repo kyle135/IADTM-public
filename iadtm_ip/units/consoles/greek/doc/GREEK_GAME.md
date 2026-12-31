@@ -69,7 +69,7 @@ The upgrades are the makers' own drugs, and what each does is what its name says
 
 The survivor wakes up in a hospital that has turned. It has two floors with 19 rooms, larger than the screen, with walls that hide
 what is behind them and doors that open. `sw/art/greek_hospital.py` has the map and the story. So far it is a **recording** of 3
-minutes 39 seconds, like the street: nobody can play it yet.
+minutes 48 seconds, like the street: nobody can play it yet.
 
 1. **The ward.** He sleeps, looks about, sits up, swings his legs over the edge and holds his head. Then he takes the IV stand as a weapon. A patient and a nurse come at him.
 2. **The staff's lockers.** His coat and his rifle are there. Then the alarm goes off.
@@ -87,7 +87,7 @@ A room is dark until he comes in or something comes out of it.
 
 ## Advertising and warnings
 
-The tone is absurd. The makers advertise on the walls, on screens that change every 2.5 seconds, and in the lift; the warnings of
+The tone is absurd. The makers advertise on the walls, on old televisions in the rooms (never in a corridor), and in the lift; the warnings of
 the outbreak are yellow and no help. All words are in `ADS` and `WARN` in `greek_hospital.py`; `hang()` puts them where there is free wall.
 
 | Who | Says |
@@ -98,6 +98,16 @@ the outbreak are yellow and no help. All words are in `ADS` and `WARN` in `greek
 | Ate | Feel the burn, it is real. Hot flush: stand back from others |
 | Ara | We see you get better. We know: you left the stove on |
 | Warnings | New outbreak: please act surprised. Bitten: tell a nurse, then run. Wash hands, all of them. Keep calm, the screaming is routine. Quarantine: you are on the wrong side. Lockdown: thank you for staying forever. No days since the last outbreak |
+
+## Drug trips
+
+A drug changes the picture as long as it lasts, and not the score:
+
+- **Lethe:** the colours drift, and the building sways and stretches like jelly. He says "I had a hat" and the like.
+- **Lyssa:** all is red and beats like a heart. He growls.
+- Both at once do both. Level 1 has three crates of each.
+
+The sprite engine does it: a `TINT` for all sprites of a picture, another step for a dot and for a line, and `B`, which slants.
 
 ## Waves, sewers and the view
 

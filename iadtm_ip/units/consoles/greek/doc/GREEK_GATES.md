@@ -41,9 +41,9 @@ demo's picture on a VGA monitor, with LD1 (a dot too late) and LD2 (a bus cycle 
 `sw/greek_scene.c`, which plays the fight of `sw/art/greek_scene.py` from DDR. It is a recording: the SH-2
 looks up each image and builds each list, but the fight's rules ran on a PC.
 
-**Checked** (2026-12-30, Questa 2021.1 and Verilator 5.052, 0 failures). `greek_scene_tb`: 12,922,630 checks,
+**Checked** (2026-12-30, Questa 2021.1 and Verilator 5.052, 0 failures). `greek_scene_tb`: 14,768,720 checks,
 every pixel of eight pictures in four places of the scene, at 320 x 240 and at 640 x 480: while it zooms, the Hydra, the busiest line at 640 x 480, and the end where it starts again.
-The same for six places of level 1, the hospital, at 640 x 480.
+The same for eight places of level 1, the hospital, at 640 x 480, two of them tinted, slanted and stretched.
 `greek_ddr_tb`: 285,000 checks with random traffic from both sides; it finds each of three faults planted in
 `greek_ddr`. The DDR model answers after 25 clocks and up to 48 more.
 
