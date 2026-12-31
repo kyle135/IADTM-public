@@ -86,12 +86,11 @@ def city():
         for k in range(8): out.append((i * 5.2 + g.uniform(-.8, .8), 9 + k * 6.4 + g.uniform(-1, 1), g.uniform(2.2, 3.8), g.uniform(2.2, 3.8), g.uniform(2.5, 6) + 3.4 * (g.random() < .25) + .5 * k, int(g.integers(0, 3)), g.random() < .3))
     return out
 def scene_lift(t, n):
-    """Up the outside of the hospital in a glass lift: the city burns, and turns below."""
+    """A small glass lift climbs its rails outside: the city burns, and turns behind it."""
     me = scene_lift
     if not hasattr(me, "tex"):
         me.tex, g = Texture(), np.random.default_rng(2); fire = [ink("fire", 1), ink("fire", 2), ink("fire", 3)]; me.walls = [me.tex.add(windows(g, c, fire)) for c in ((58, 44, 52), (72, 50, 48), (46, 42, 58))]; me.city = city()
         s = np.zeros((64, 64, 3), np.uint8); s[:] = (38, 28, 34); s[:, 28:36] = (58, 44, 46); s[28:36] = (58, 44, 46); s[::8, 31:33] = ink("fire", 1); s[31:33, ::8] = ink("fire", 1); me.street = me.tex.add(s)
-        b = np.zeros((32, 32, 3), np.uint8); b[:] = ink("teal", 1) if "teal" in gh.gc.R else (54, 84, 88); b[:3] = (120, 140, 140); b[-3:] = (24, 34, 38); b[:, :2] = (30, 44, 48); me.beam = me.tex.add(b)
     f = t / n; up = 2.2 + 11 * (f - math.sin(2 * math.pi * f) / (2 * math.pi)); yaw = .30 * math.sin(2 * math.pi * f) ; g = np.random.default_rng(100 + t // 2); l = List(me.tex, shades((0, (12, 8, 16)), (60, (44, 14, 24)), (110, (128, 38, 22)), (150, (226, 112, 38)), (240, (120, 40, 24)))); l.look((0, up, 0), yaw, -.10 - .24 * f)
     dim = lambda z, c: np.array(c) * max(.28, 1 - z / 75) + np.array((70, 22, 8)) * min(1, z / 60)             # Far away is smoke
     for z in range(4, 60, 14):
@@ -105,18 +104,27 @@ def scene_lift(t, n):
             for i in range(3):
                 p = x0 + w * (i + .5) / 3; e = g.uniform(.7, 1.9); s = g.uniform(-.25, .25); z_ = z0 + d * .5
                 l.poly([(p + s, h + e, z_), (p + w * .28, h, z_), (p - w * .28, h, z_)], [(60, 10, 0), (255, 150, 40), (255, 150, 40)], flags=ADD | BOTH)
-            l.poly([(x, h + 4.6, z0), (x + 2.6, h + .6, z0), (x, h - 2.5, z0), (x - 2.6, h + .6, z0)], [(0, 0, 0), (46, 14, 2), (70, 24, 4), (46, 14, 2)], flags=ADD | BOTH)
-    for i in range(8):                                                                                        # The building's own beams, close outside, go by
-        y = 2.0 * i; l.poly([(-3, y + .12, 1.25), (3, y + .12, 1.25), (3, y - .1, 1.25), (-3, y - .1, 1.25)], (110, 110, 110), [(0, 0), (256, 0), (256, 32), (0, 32)], me.beam)
-    return l, [cabin()] + [person("survivor", 0, "idle", t // 6 % 8, 138, 212), person("nurse", 1, "idle" if "idle" in gp.ACTS else "run", t // 6 % 8, 196, 214)]
-def cabin():
-    """The lift from inside: frame, rail and floor. A sprite."""
+            for e in (-3, 3): l.poly([(x, h + 4.6, z0), (x + e, h, z0), (x, h, z0)], [(0, 0, 0), (0, 0, 0), (84, 28, 5)], flags=ADD | BOTH)          # Its glow, above the roof
+    x, y = 320, 330; who = [person("survivor", 0, "idle", t // 6 % 8, x // 2 - 13, y // 2 - 7), person("nurse", 1, "idle" if "idle" in gp.ACTS else "run", t // 6 % 8, x // 2 + 9, y // 2 - 6)]
+    return l, [rails(x, round(up * 104)), cabin(x, y, False)] + who + [cabin(x, y, True)]
+def rails(x, up):
+    """What the lift climbs on: two rails, their brackets, which go by, and its cables. A sprite."""
     a = np.zeros((480, 640, 4), np.uint8); s = [ink("steel", i) for i in range(3)]
-    def box(x0, y0, x1, y1, c): a[y0:y1, x0:x1] = (*c, 255)
-    for x0, x1 in ((0, 44), (596, 640)): box(x0, 0, x1, 480, s[0]); box(x0 + 6, 0, x1 - 6, 480, s[1]); box(x0 + 6, 0, x0 + 10, 480, s[2])
-    box(0, 0, 640, 40, s[0]); box(0, 6, 640, 34, s[1]); box(0, 34, 640, 40, ink("black", 0)); box(0, 396, 640, 480, s[0]); box(0, 396, 640, 402, s[2])
-    for i in range(0, 640, 40): box(i, 404, i + 38, 478, tuple(v * 8 // 10 for v in s[1]))
-    box(44, 318, 596, 324, s[2]); box(44, 324, 596, 330, s[0]); [box(x, 324, x + 6, 396, s[1]) for x in range(130, 596, 126)]; return Image.fromarray(a, "RGBA"), 0, 0
+    def box(x0, y0, x1, y1, c): a[max(0, y0):max(0, y1), x0:x1] = (*c, 255)
+    for y in range(up % 80 - 80, 480, 80): box(x - 36, y, x + 36, y + 10, ink("black", 0)); box(x - 36, y + 1, x + 36, y + 8, s[0]); box(x - 36, y + 1, x + 36, y + 3, s[1])
+    for r in (x - 40, x + 32): box(r - 1, 0, r + 9, 480, ink("black", 0)); box(r, 0, r + 8, 480, s[0]); box(r + 1, 0, r + 4, 480, s[1])
+    for r in (x - 6, x + 4): box(r, 0, r + 2, 240, ink("black", 0))
+    return Image.fromarray(a, "RGBA"), 0, 0
+def cabin(x, y, front):
+    """The glass lift, as wide as those of the level (96 dots) and a little more; y is its floor. Two sprites: behind those in it, and in front."""
+    a = np.zeros((480, 640, 4), np.uint8); s = [ink("steel", i) for i in range(3)]; k = ink("black", 0); x0, x1, top = x - 56, x + 56, y - 104
+    def box(x0, y0, x1, y1, c, alpha=255): a[y0:y1, x0:x1] = (*c, alpha)
+    if not front:
+        box(x0, top, x1, y, (70, 120, 124), 90); box(x0 + 4, y - 26, x1 - 4, y, s[0]); [box(q, y - 25, q + 14, y - 1, tuple(v * 8 // 10 for v in s[1])) for q in range(x0 + 5, x1 - 14, 15)]; box(x0 + 4, top + 12, x1 - 4, top + 16, (255, 226, 150)); return Image.fromarray(a, "RGBA"), 0, 0
+    for i in range(18): a[top + 18 + i, x0 + 14 + 18 - i:x0 + 22 + 18 - i] = a[top + 26 + i, x0 + 28 + 18 - i:x0 + 31 + 18 - i] = (220, 240, 240, 70)                  # The glass
+    for q in (x0, x1 - 8): box(q - 1, top, q + 9, y, k); box(q, top, q + 8, y, s[0]); box(q + 1, top, q + 5, y, s[1]); box(q + 1, top, q + 2, y, s[2])
+    box(x0 - 5, top - 9, x1 + 5, top + 12, k); box(x0 - 4, top - 8, x1 + 4, top + 11, s[1]); box(x0 - 4, top - 8, x1 + 4, top - 5, s[2]); box(x0 - 4, top + 8, x1 + 4, top + 11, s[0]); box(x - 14, top - 17, x + 14, top - 8, k); box(x - 13, top - 16, x + 13, top - 8, s[0])
+    box(x0 - 5, y - 1, x1 + 5, y + 15, k); box(x0 - 4, y, x1 + 4, y + 14, s[1]); box(x0 - 4, y, x1 + 4, y + 3, s[2]); box(x0 - 4, y + 10, x1 + 4, y + 14, s[0]); return Image.fromarray(a, "RGBA"), 0, 0
 
 def scene_corridor(t, n):
     """Along a corridor of the hospital, and round its corner lights."""

@@ -1,7 +1,8 @@
-# Greek's first game: a draft
+# Charon: Greek's first game, a draft
 
 A top-down shooter after the end of the world. The makers of medicine ended it: their drugs made the
-ghouls, and their employees are still at work. It has no name yet. All numbers here are a **proposal**, except
+ghouls, and their employees are still at work. Its name is **Charon** (the author, 2026-12-31), after the ferryman who takes nobody across without pay, like the
+hospital with its bill. No search for others who use the name has been made, and the game doesn't show it yet. All numbers here are a **proposal**, except
 that the laboratory is the big prize; they are in `sw/art/greek_scene.py` and `greek_drops.py`, which play by these rules.
 
 ## The makers
@@ -263,4 +264,4 @@ and the truck drive in and employees get out. All can be shot to wrecks.
 
 ## Open
 
-What comes after level 1, a bonus for a wave, high scores, whether vehicles can be driven, the name.
+What comes after level 1, a bonus for a wave, high scores, whether vehicles can be driven.

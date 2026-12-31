@@ -21,8 +21,8 @@ What the scenes take, as the model counts it (its dots, and 12 clocks for each t
 | Scene | Triangles, at most | Busiest line, clocks |
 | --- | ---: | ---: |
 | `pill`: a pill that tumbles behind him | 356 | 850 |
-| `lift`: a glass lift, and the burning city | 501 | 5,179 |
+| `lift`: a small glass lift on its rails, and the burning city | 498 | 4,677 |
 | `corridor`: a flight through a corridor | 138 | 892 |
 
 These are the model's figures, not a measurement of hardware: they leave out waiting for textures. Nothing checks the model yet
-except looking at its pictures. Open: the specification, the widths of all numbers, and the author's word on the look.
+except looking at its pictures. Open: the specification, the widths of all numbers, and the author's word on the new lift (the pill is approved).
