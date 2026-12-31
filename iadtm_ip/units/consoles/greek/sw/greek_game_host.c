@@ -48,10 +48,20 @@ static int rules(void)                              /* What a person can do, tri
     }
     {                                               /* Up the stairs with a crowd behind him, then down the room and along the corridor */
         s32 i, off = 0;
-        begin(); wake(F(470), F(1010)); frames(PAD_UP, 1); for (i = 0; i < 6; i++) come('n', g.x + (i - 3) * F(9), g.y + F(40));
-        g.stairs = 0; for (i = 0; i < 40; i++) { g.safe = 9; frames(0, 1); } for (i = 0; i < 90 && g.y < U(3 * FLOOR); i++) { g.safe = 9; frames(PAD_UP, 1); } T("the stairs go up to floor three", g.y >= U(3 * FLOOR));
+        begin(); wake(F(272), U(2 * FLOOR + 210)); frames(PAD_UP, 1); for (i = 0; i < 6; i++) come('n', g.x + (i - 3) * F(9), g.y + F(40));
+        for (i = 0; i < 40; i++) { g.safe = 9; frames(0, 1); } for (i = 0; i < 160 && g.y < U(3 * FLOOR); i++) { g.safe = 9; frames(PAD_UP, 1); } T("the lift goes up to floor three", g.y >= U(3 * FLOOR));
         for (i = 0; i < 400; i++) { s32 y = mul(g.y - view_y, g.z), x = mul(g.x - view_x, g.z); g.safe = 9; frames(i < 200 ? PAD_DOWN : i < 300 ? PAD_RIGHT : PAD_LEFT, 1); off += abs_(x) > F(158) || y > F(118) || y < F(-100); }
         T("and he stays on the screen there", !off);
+        for (i = 0; i < 4; i++) {                   /* Every lift and all stairs, from outside, with the button held: one floor, and no further */
+            static const signed char up[4] = { 2, 0, 3, 3 }, down[4] = { 1, 1, 0, 2 }; s32 k;
+            begin(); wake(F(272), U(i * FLOOR + 215)); for (k = 0; k < 400; k++) { g.safe = 9; frames(PAD_UP, 1); } T(i == 3 ? "the lift on floor three is out of order" : "a lift goes one floor up", (g.y >> 16) / FLOOR == up[i]);
+            if (i < 3) { for (k = 0; k < 90; k++) { g.safe = 9; frames(PAD_DOWN, 1); } T("and he gets out of it there", (g.y >> 16) / FLOOR == up[i] && (g.y >> 16) % FLOOR > 205 && !g.came); }
+            begin(); wake(F(486), U(i * FLOOR + 215)); for (k = 0; k < 400; k++) { g.safe = 9; frames(PAD_UP, 1); } T(i == 1 ? "the stairs in the basement are out of order" : "stairs go one floor down", (g.y >> 16) / FLOOR == down[i]);
+        }
+        {                                           /* Into the lift at the top from below, out, and it's shut for good */
+            begin(); wake(F(272), U(2 * FLOOR + 215)); for (i = 0; i < 400 && g.y < U(3 * FLOOR); i++) { g.safe = 9; frames(PAD_UP, 1); } for (i = 0; i < 90; i++) { g.safe = 9; frames(PAD_DOWN, 1); }
+            for (i = 0; i < 200; i++) { g.safe = 9; frames(PAD_UP, 1); } T("the lift at the top breaks once he is out of it", (g.y >> 16) / FLOOR == 3 && !door[LIFT_DOOR[3]] && (g.y >> 16) % FLOOR > 190);
+        }
         begin(); wake(F(140), F(130)); g.health = 5; g.lethe = 0; leave(LETHE, g.x, g.y); for (i = 0; i < (s32)N(drop); i++) if (drop[i].on) { drop[i].x1 = g.x; drop[i].y1 = g.y; } frames(0, 40); T("Lethe gives 4 of health", g.health == 9 && g.lethe > 0);
         i = g.x; frames(PAD_RIGHT, 20); i = g.x - i; g.lethe = 0; s = (u32)g.x; frames(PAD_LEFT, 20); T("and makes him slow while it lasts", i > F(12) && i < (s32)(s - (u32)g.x) * 4 / 5);
         for (i = 0; i < (s32)N(shot); i++) shot[i].on = 0;

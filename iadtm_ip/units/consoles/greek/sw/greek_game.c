@@ -105,6 +105,7 @@ static const struct { u8 every, shots; s16 far; u8 harm; s32 v; } GUN[] = { { 8,
 #define LYSSA_LASTS     480                         /* Twice as fast and twice as hard; but his hands shake */
 enum { PLAYS, FALLS, BILL, OVER, CLEAR };
 
+#define LIFT_WAITS      32                          /* Pictures from when he is in a lift until it is there */
 #define FOES            26
 #define FXS             96
 #define MARKS           40
@@ -112,8 +113,8 @@ static struct {
     u32 t, mode, since, score, shown, cost, pad, held, idle, demo, paused, busy_by, popped, thrown, chat, beam, beamed;     /* beam: pictures since the X-ray came on, 0 while he is elsewhere; beamed: how often it did */
     s32 z, cx, cy, shake, near, chain, kills;
     s32 x, y, vx, vy, phase;                        /* Him */
-    s32 go, back, aim, turned, gun, recoil, stand, health, safe, lit, arm, ammo, armour, lethe, lyssa, stairs;
-    u32 lit_rooms[2], met[2], beaten, dropped, title, title_t, later;
+    s32 go, back, aim, turned, gun, recoil, stand, health, safe, lit, arm, ammo, armour, lethe, lyssa, stairs, lift, came;     /* lift: for how long he has been in one; came: he hasn't left yet what brought him to this floor */
+    u32 lit_rooms[2], met[2], beaten, dropped, title, title_t, later, told;
     s32 field_new, head, tail, field_x, field_y, field_floor, goal_x, goal_y, goal_t, demo_x, demo_y, lost, lost_way;
 } g;
 static foe_t   foe[FOES];
@@ -440,6 +441,7 @@ static void light(s32 r)
     if (r < 0 || LIT(r)) return;
     g.lit_rooms[r >> 5] |= 1u << (r & 31);
     fill(r);
+    if (r == R_ONE || r == R_TWO_ || r == R_SOUP || r == R_THRONE || r == R_SHOWERS) heard(S_FLUSH, (ROOM[r].x0 + ROOM[r].x1) << 15, ROOM[r].y0 << 16);
     if (r == R_PHARMACY) leave(PUMP, F(606), F(124))->stays = 1;
 }
 static void more(void)                              /* In the corridors it doesn't stay quiet for long */
@@ -518,18 +520,33 @@ static void walk_him(void)
         else { g.lyssa = LYSSA_LASTS; title(B_SHAKY); says(W_LYSSA, g.x, g.y - F(46)); }
     }
 }
-/* The stairs are above each other: at their top, the left half goes up and the right half down */
-static void stairs(void)
+/* Lifts only go up, and stairs only go down. The lift at the top and the stairs at the bottom are out of order */
+static const signed char ABOVE[4] = { 2, 0, 3, -1 }, BELOW[4] = { 1, -1, 0, 2 };     /* Of the first floor, the basement, the second and the third */
+static void change_floor(s32 to)
 {
-    static const signed char up[4] = { 2, 0, 3, -1 }, down[4] = { 1, -1, 0, 2 }; static const u16 name[4] = { B_ONE, B_DOWN, B_TWO, B_THREE };
-    s32 f = (g.y >> 16) / FLOOR, y = (g.y >> 16) - f * FLOOR, x = g.x >> 16, to, i;
-    if (g.stairs > 0 || x < 452 || x > 520 || y > 96) return;
-    to = x < 486 ? up[f] : down[f];
-    if (to < 0) return;
-    g.y += (to - f) * F(FLOOR) + F(26); g.cy += (to - f) * F(FLOOR); g.stairs = 60; g.kills = g.chain = 0; title(name[to]);
+    static const u16 name[4] = { B_ONE, B_DOWN, B_TWO, B_THREE };
+    s32 f = (g.y >> 16) / FLOOR, i;
+    g.y += (to - f) * F(FLOOR); g.cy += (to - f) * F(FLOOR); g.came = 1; g.lift = 0; g.stairs = 60; g.kills = g.chain = 0; title(name[to]);
     for (i = 0; i < FOES; i++) { if (foe[i].act == DIE) foe[i].on = 0; foe[i].sees = 0; foe[i].seen = 0; }       /* Nobody sees him from another floor: the camera would look for them */
     for (i = 0; i < (s32)N(shot); i++) shot[i].on = 0;
     field_begin();
+}
+static void stairs(void)
+{
+    s32 f = (g.y >> 16) / FLOOR, y = (g.y >> 16) - f * FLOOR, x = g.x >> 16;
+    if (g.came) {                                   /* First away from what brought him, so that it doesn't take him on at once */
+        if (x > 440 ? y < 140 : y < 200) return;
+        g.came = 0; if (f == 3 && x < 440) { heard(S_CLANK, g.x, g.y); says(W_NOPE, g.x, g.y - F(46)); }
+    }
+    if (g.stairs > 0) return;
+    if (x >= 452 && x <= 520 && y < (BELOW[f] < 0 ? 104 : 97)) {
+        if (BELOW[f] >= 0) { change_floor(BELOW[f]); g.y += F(26); }
+        else if (g.t - g.told > 150) { g.told = g.t; says(W_NOPE, g.x, g.y - F(46)); }
+    } else if (f == 3 && x > 252 && x < 292 && y >= 194 && y < 208 && g.go >= 0 && (g.go < 2 || g.go > 6) && g.t - g.told > 150) { g.told = g.t; heard(S_CLANK, g.x, g.y); says(W_ASIF, g.x, g.y - F(46)); }
+    if (x >= 248 && x <= 296 && y >= 146 && y <= 172 && ABOVE[f] >= 0) {
+        if (++g.lift < LIFT_WAITS) return;          /* The door shuts behind him first */
+        door[LIFT_DOOR[f]] = 0; carve(&DOOR[LIFT_DOOR[f]], 1); change_floor(ABOVE[f]); g.lift = 0; g.shake = F(3); heard(S_DING, g.x, g.y);
+    } else g.lift = 0;
 }
 
 /* ---- The others ---- */
@@ -671,7 +688,10 @@ static u32 demo_pad(void)
             x = (ROOM[i].x0 + ROOM[i].x1) << 15; y = (ROOM[i].y1 - 34) << 16; d = far(x - g.x, y - g.y);
             if (d < best && field_at(x, y) >= 0) { best = d; r = i; g.goal_x = x; g.goal_y = y; }
         }
-        if (r < 0) { g.goal_x = f == 3 ? F(505) : f == 2 ? F(470) : f == 1 ? F(470) : g.beaten == 3 ? F(878) : (g.lit_rooms[0] >> R_HALL & 1) ? F(470) : F(505); g.goal_y = (f * FLOOR + (f == 0 && g.beaten == 3 ? 60 : 80)) << 16; }
+        if (r < 0) {                                /* All seen here: up to what he hasn't, or down; and out when both bosses are gone */
+            s32 up = ABOVE[f] >= 0 && !(g.beaten == 3 && f != 1) && (f == 1 || (f == 0 ? LIT(R_HALL) : !LIT(R_HALL3)));
+            if (f == 0 && g.beaten == 3) { g.goal_x = F(878); g.goal_y = F(60); } else { g.goal_x = up ? F(272) : F(486); g.goal_y = U(f * FLOOR + (up ? 162 : 80)); }
+        }
     }
     {                                               /* From there back along the field to him: its last cells are where he has to go first */
         const u8 *f = (const u8 *)field[g.field_new ^ 1]; s32 cells[8], n = 0, a = field_at(g.goal_x, g.goal_y);
@@ -700,13 +720,13 @@ static void begin(void)
     for (i = 0; i < DOOR_N; i++) { door[i] = 0; carve(&DOOR[i], 1); }
     for (i = 0; i < ROOM_N; i++) fade[i] = 256;
     g.score = g.shown = score_kept; g.cost = 5000; g.lit_rooms[0] = g.lit_rooms[1] = g.beaten = 0;
-    g.arm = RIFLE; g.ammo = g.armour = 0; seed = 7; g.t = 0; marks = fxs = 0; g.chat = 60; g.thrown = -99; g.popped = g.beam = g.beamed = 0; g.goal_t = g.lost = g.demo_x = g.demo_y = 0;
+    g.arm = RIFLE; g.ammo = g.armour = 0; seed = 7; g.t = 0; marks = fxs = 0; g.chat = 60; g.thrown = -99; g.popped = g.beam = g.beamed = 0; g.told = 0; g.goal_t = g.lost = g.demo_x = g.demo_y = 0;
 }
 static void wake(s32 x, s32 y)
 {
     s32 i;
     g.x = x; g.y = y; g.health = HEALTH; g.safe = 120; g.mode = PLAYS; g.since = g.t; g.aim = 4; g.go = -1; g.recoil = 99; g.gun = g.lit = g.turned = g.stand = 0; g.phase = 0;
-    g.lethe = g.lyssa = g.kills = g.chain = 0; g.cx = x; g.cy = y; g.z = F(1.5); g.stairs = 60; g.shake = g.near = 0;
+    g.lethe = g.lyssa = g.kills = g.chain = g.lift = g.came = 0; g.cx = x; g.cy = y; g.z = F(1.5); g.stairs = 60; g.shake = g.near = 0;
     for (i = 0; i < (s32)N(flung); i++) flung[i].on = 0;
     field_begin(); while (g.head != g.tail) { s32 old = g.field_new; field_more(1); if (g.field_new != old) break; }
 }
@@ -749,7 +769,8 @@ static void step(void)
         const door_t *d = &DOOR[i]; s32 was = door[i], k, x0 = (d->x0 - 14) << 16, x1 = (d->x1 + 14) << 16, y = (d->y0 + 6) << 16, want;
         if (d->y0 / FLOOR != floor_ && !was) continue;
         want = g.x > x0 && g.x < x1 && abs_(g.y - y) < F(34);
-        if (d->shut && !(i == DOOR_EXIT && g.beaten == 3)) want = 0;
+        if (d->shut && !(i == DOOR_EXIT && g.beaten == 3) && !(i == LIFT_DOOR[3] && g.came)) want = 0;
+        else if (i == LIFT_DOOR[floor_] && g.lift > 0) want = 0;
         else for (k = 0; k < FOES && !want; k++) want = foe[k].on && foe[k].act != DIE && foe[k].x > x0 && foe[k].x < x1 && abs_(foe[k].y - y) < F(34);
         door[i] = (s16)max_(0, min_(256, was + (want ? 15 : -10)));
         if ((was > 128) != (door[i] > 128)) carve(d, door[i] <= 128);
@@ -912,7 +933,7 @@ static void scene(void)
                 break; }
             case 2: draw((u32)(E_GOODS + crate[j].kind), crate[j].x << 16, crate[j].y << 16, MUST); break;
             case 3: { drop_t *d = &drop[j]; s32 f = min_(d->t, 26); draw((u32)(E_ICON + d->what), d->x, d->y - F(5) - (d->t > 26 ? F(3) + si((s32)d->t * 4) : F(136) / 676 * f * (26 - f)), MUST); break; }
-            case 4: { const door_t *d = &DOOR[j]; s32 w = d->x1 - d->x0, open = w * door[j] >> 8, y = 2 * (d->y0 + 12) + ((s32)IMAGES[4 * d->panel + 3] >> 16); draw_at(d->panel, 2 * d->x0 - open, y, MUST); draw_at(d->panel, 2 * d->x0 + w + open, y, MUST); break; }
+            case 4: { const door_t *d = &DOOR[j]; s32 w = d->x1 - d->x0, open = w * door[j] >> 8, y = 2 * (d->y0 + 12) + ((s32)IMAGES[4 * d->panel + 3] >> 16); draw_at(d->panel, 2 * d->x0 - open, y, MUST); draw_at(d->panel, 2 * d->x0 + w + open, y, MUST); if (j == LIFT_DOOR[3] && !door[j]) draw(E_ORDER, F(272), U(d->y0 + 1), MUST); break; }
             default: { s32 y = CITY_Y[j], m, x = y < FLOOR ? max_(0, (view_x / 65536 - 80) * 3 / 10) : (view_x / 65536 - 520) * 9 / 20 - 256; for (m = 0; m < (y < FLOOR ? 1 : 3); m++) draw_at(E_CITY, 2 * (x + 512 * m), 2 * (y - 11), MUST); }
             }
         }
@@ -930,8 +951,8 @@ static void scene(void)
         block_(2 * r->x0, 2 * (r->y0 - 26), 2 * (r->x1 - r->x0), 2 * h, 0x030305, (u32)(fade[i] * 15 >> 8), 0);
     }
     for (i = 0; i < (s32)N(label); i++) if (label[i].t < 45) draw(label[i].image, label[i].x, label[i].y - min_(label[i].t, 24) * F(.6), MUST);
-    if (g.stairs < 0 && floor_ < 3) draw(W_UP, F(470), (floor_ * FLOOR + 84) << 16, 0);
-    if (g.stairs < 0 && floor_ != 1) draw(W_DOWN, F(503), (floor_ * FLOOR + 84) << 16, 0);
+    if (g.stairs < 0 && BELOW[floor_] >= 0) draw(W_DOWN, F(486), (floor_ * FLOOR + 84) << 16, 0);
+    if (g.stairs < 0 && ABOVE[floor_] >= 0) draw(W_UP, F(272), (floor_ * FLOOR + 174) << 16, 0);
     for (i = 0; i < (s32)N(flung); i++) if (flung[i].on) at_the_glass(&flung[i]);
     hud();
 }

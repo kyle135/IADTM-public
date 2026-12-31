@@ -1,0 +1,337 @@
+//---------------------------------------------------------------------------------------
+//  Copyright (c) 2026 It's All Digital to Me
+//  SPDX-License-Identifier: CERN-OHL-P-2.0
+//  Company:     It's All Digital to Me
+//  Author:      Kyle D. Gilsdorf
+//  File:        triangle_engine.sv
+//  Module:      triangle_engine
+//  Description:
+//      Draws triangles in space, line by line and without a frame buffer, as the picture behind the sprites
+//      of sprite_engine (specification: doc/TRIANGLE_ENGINE_SPEC.md). A program writes corners and
+//      triangles into one of two sets while the other is shown.
+//
+//        registers --> setup --> find --> edges --> walk --> line --> picture
+//
+//      setup works each triangle out once, find goes through the set for each line, edges and walk give the
+//      dots, and line keeps the nearest.
+//
+//      Build step 2 of the plan: triangles of one colour or shaded, depth, and added light. A triangle with
+//      TEXTURE is drawn as if it had none; setup works out its planes already. So there is no port to memory yet.
+//
+//  Date:        2026-12-31
+//---------------------------------------------------------------------------------------
+`default_nettype none
+module triangle_engine
+(   //------------------------------------------//---------------------------------------
+    // Clocks and resets                        // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire            i_clk,               // Clock
+    input  wire            i_rst_n,             // Active-low synchronous reset
+    //------------------------------------------//---------------------------------------
+    // APB4 slave: registers, corners, triangles// Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire            i_psel,              // Select
+    input  wire            i_penable,           // Access phase
+    input  wire            i_pwrite,            // Write
+    input  wire  [15:0]    i_paddr,             // Byte address
+    input  wire  [31:0]    i_pwdata,            // Write data
+    input  wire  [3:0]     i_pstrb,             // Write byte strobes; only corners look at them
+    output logic           o_pready,            // 0 while a triangle has to wait
+    output logic [31:0]    o_prdata,            // Read data
+    output logic           o_pslverr,           // No register there
+    output logic           o_irq,               // An enabled interrupt is pending
+    //------------------------------------------//---------------------------------------
+    // Raster, in i_clk's domain                // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire            i_frame_go,          // Pulse: the picture has ended
+    input  wire            i_line_go,           // Pulse: show i_line, draw the next
+    input  wire  signed [10:0] i_line,          // From -2
+    //------------------------------------------//---------------------------------------
+    // Picture, to sprite_engine's background   // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic           o_bg_valid,          // A dot is there
+    input  wire            i_bg_ready,          // It is taken
+    output logic [23:0]    o_bg_rgb,            // {R, G, B}
+    output logic [2:0]     o_bg_pri             // Its priority
+);
+
+    //-----------------------------------------------------------------------------------
+    // Local nets
+    //-----------------------------------------------------------------------------------
+    // Combinational signals
+    logic               c_stop;                 // What is being drawn is over
+    logic [10:0]        c_count;                // Triangles in the set shown
+
+    // Registered signals (flip-flop outputs)
+    logic [10:0]        r_count;                // The same, if the engine is on or not
+
+    // Wire / connectivity signals
+    wire                w_new;                  // The engine's next line: the buffers change places
+    wire                w_draw_go;              // With o_new: there is a line to draw
+    wire  [8:0]         w_draw_line;            // Its number
+    wire                w_show_go;              // A line is to be shown, from its first dot
+    wire                w_double;               // Each dot twice, each line twice
+    wire  [9:0]         w_last;                 // The last dot of a line
+    wire                w_corner_wr;            // Write
+    wire  [12:0]        w_corner_adr;           // {corner, word}
+    wire  [31:0]        w_corner_dat;           // Data
+    wire  [3:0]         w_corner_strb;          // Byte strobes
+    wire                w_tri_valid;            // A triangle waits
+    wire  [31:0]        w_tri_a;                // TRI_A
+    wire  [31:0]        w_tri_b;                // TRI_B
+    wire                w_swap;                 // With i_frame_go: the other set is shown now
+    wire                w_front;                // The set that is shown
+    wire                w_enable;               // CTRL bit 0 in this picture
+    wire                w_back_wr;              // Write
+    wire  [8:0]         w_back_adr;             // Line
+    wire  [23:0]        w_back_dat;             // {R, G, B}
+    wire                w_tri_ready;            // It is taken
+    wire                w_setup_busy;           // One is being worked out
+    wire                w_over;                 // Pulse: it was one too many
+    wire  [10:0]        w_kept;                 // So many are kept
+    wire  [9:0]         w_setup_num;            // Its place in the set
+    wire                w_edge_wr;              // Pulse: the next five are there
+    wire  [95:0]        w_edge;                 // Corners {ry, rx, qy, qx, py, px}
+    wire  [11:0]        w_flags;                // {TEX, PRI, HOLES, ADD, TEXTURE}
+    wire  [8:0]         w_y0;                   // First line
+    wire  [8:0]         w_y1;                   // Last line
+    wire                w_plane_wr;             // Pulse: the next four are there
+    wire  [2:0]         w_plane;                // 0 depth, 1 red, 2 green, 3 blue, 4 U x W, 5 V x W
+    wire  [36:0]        w_at;                   // At the middle of dot (0, 0)
+    wire  [36:0]        w_dx;                   // More to the right
+    wire  [36:0]        w_dy;                   // More below
+    wire                w_find_busy;            // There are more to look at
+    wire                w_find_valid;           // One is there
+    wire  [9:0]         w_find_num;             // Its number
+    wire                w_find_ready;           // It is taken
+    wire                w_edges_busy;           // There are more to come
+    wire                w_span_valid;           // One with dots is there
+    wire  [9:0]         w_span_num;             // Its number
+    wire  [9:0]         w_span_left;            // Its first dot
+    wire  [9:0]         w_span_right;           // Its last dot
+    wire                w_span_ready;           // It is taken
+    wire                w_walk_busy;            // There are more to come
+    wire                w_dot_valid;            // A dot
+    wire  [9:0]         w_dot_x;                // Its column
+    wire  [19:0]        w_dot_w;                // Its depth, larger is nearer
+    wire  [23:0]        w_dot_rgb;              // {R, G, B}
+    wire                w_dot_add;              // It is light
+    wire  [2:0]         w_dot_pri;              // PRI
+    wire                w_hold;                 // The line is being wiped: no dots yet
+    wire                w_drawn;                // Pulse: the line has been drawn, or is late
+    wire                w_late;                 // With o_drawn: it is late
+    wire  [15:0]        w_clocks;               // With o_drawn: clocks it took
+    wire                w_unused;
+
+    //-----------------------------------------------------------------------------------
+    // Continuous assignments and combinational logic
+    //-----------------------------------------------------------------------------------
+    // For textures: a flag's meaning, its texture, and two planes that nothing keeps yet
+    assign w_unused = &{1'b0, w_flags[11:6], w_flags[2], w_flags[0]};
+    assign c_stop   = w_new || i_frame_go;
+    assign c_count  = w_enable ? r_count : 11'd0;
+
+    //-----------------------------------------------------------------------------------
+    // Sequential logic
+    //-----------------------------------------------------------------------------------
+    always_ff @(posedge i_clk) begin : COUNT
+        if (!i_rst_n)    r_count <= '0;
+        else if (w_swap) r_count <= w_kept;
+    end : COUNT
+
+    //-----------------------------------------------------------------------------------
+    // Module instances
+    //-----------------------------------------------------------------------------------
+    triangle_engine_regs
+    u_regs                                     //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1] Clock
+        .i_rst_n            ( i_rst_n           ), // [I][1] Active-low synchronous reset
+        .i_psel             ( i_psel            ), // [I][1] Select
+        .i_penable          ( i_penable         ), // [I][1] Access phase
+        .i_pwrite           ( i_pwrite          ), // [I][1] Write
+        .i_paddr            ( i_paddr           ), // [I][16] Byte address
+        .i_pwdata           ( i_pwdata          ), // [I][32] Write data
+        .i_pstrb            ( i_pstrb           ), // [I][4] Write byte strobes; only corners look at them
+        .o_pready           ( o_pready          ), // [O][1] 0 while TRI_B waits
+        .o_prdata           ( o_prdata          ), // [O][32] Read data
+        .o_pslverr          ( o_pslverr         ), // [O][1] No register there
+        .o_irq              ( o_irq             ), // [O][1] An enabled interrupt is pending
+        .i_frame_go         ( i_frame_go        ), // [I][1] The picture has ended
+        .i_line_go          ( i_line_go         ), // [I][1] Show i_line, draw the next
+        .i_line             ( i_line            ), // [I][11] From -2
+        .o_new              ( w_new             ), // [O][1] The engine's next line: the buffers change places
+        .o_draw_go          ( w_draw_go         ), // [O][1] With o_new: there is a line to draw
+        .o_draw_line        ( w_draw_line       ), // [O][9] Its number
+        .o_show_go          ( w_show_go         ), // [O][1] A line is to be shown, from its first dot
+        .o_double           ( w_double          ), // [O][1] Each dot twice, each line twice
+        .o_last             ( w_last            ), // [O][10] The last dot of a line
+        .o_corner_wr        ( w_corner_wr       ), // [O][1] Write
+        .o_corner_adr       ( w_corner_adr      ), // [O][13] {corner, word}
+        .o_corner_dat       ( w_corner_dat      ), // [O][32] Data
+        .o_corner_strb      ( w_corner_strb     ), // [O][4] Byte strobes
+        .o_tri_valid        ( w_tri_valid       ), // [O][1] A triangle waits
+        .i_tri_ready        ( w_tri_ready       ), // [I][1] It is taken
+        .o_tri_a            ( w_tri_a           ), // [O][32] TRI_A
+        .o_tri_b            ( w_tri_b           ), // [O][32] TRI_B
+        .i_setup_busy       ( w_setup_busy      ), // [I][1] One is being worked out
+        .i_kept             ( w_kept            ), // [I][11] So many of this set are kept
+        .i_over             ( w_over            ), // [I][1] Pulse: one too many
+        .o_swap             ( w_swap            ), // [O][1] With i_frame_go: the other set is shown now
+        .o_front            ( w_front           ), // [O][1] The set that is shown
+        .o_enable           ( w_enable          ), // [O][1] CTRL bit 0 in this picture
+        .o_back_wr          ( w_back_wr         ), // [O][1] Write
+        .o_back_adr         ( w_back_adr        ), // [O][9] Line
+        .o_back_dat         ( w_back_dat        ), // [O][24] {R, G, B}
+        .i_drawn            ( w_drawn           ), // [I][1] Pulse: the drawing of a line has ended
+        .i_late             ( w_late            ), // [I][1] With i_drawn: it wasn't finished
+        .i_clocks           ( w_clocks          )); // [I][16] With i_drawn: clocks it took
+
+    triangle_engine_setup
+    u_setup                                    //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1] Clock
+        .i_rst_n            ( i_rst_n           ), // [I][1] Active-low synchronous reset
+        .i_corner_wr        ( w_corner_wr       ), // [I][1] Write
+        .i_corner_adr       ( w_corner_adr      ), // [I][13] {corner, word}
+        .i_corner_dat       ( w_corner_dat      ), // [I][32] Data
+        .i_corner_strb      ( w_corner_strb     ), // [I][4] Byte strobes
+        .i_swap             ( w_swap            ), // [I][1] The set is shown from now on: begin the other
+        .i_tri_valid        ( w_tri_valid       ), // [I][1] A triangle waits
+        .o_tri_ready        ( w_tri_ready       ), // [O][1] It is taken
+        .i_tri_a            ( w_tri_a           ), // [I][32] TRI_A
+        .i_tri_b            ( w_tri_b           ), // [I][32] TRI_B
+        .o_busy             ( w_setup_busy      ), // [O][1] One is being worked out
+        .o_over             ( w_over            ), // [O][1] Pulse: it was one too many
+        .o_kept             ( w_kept            ), // [O][11] So many are kept
+        .o_num              ( w_setup_num       ), // [O][10] Its place in the set
+        .o_edge_wr          ( w_edge_wr         ), // [O][1] Pulse: the next five are there
+        .o_edge             ( w_edge            ), // [O][96] Corners {ry, rx, qy, qx, py, px}
+        .o_flags            ( w_flags           ), // [O][12] {TEX, PRI, HOLES, ADD, TEXTURE}
+        .o_y0               ( w_y0              ), // [O][9] First line
+        .o_y1               ( w_y1              ), // [O][9] Last line
+        .o_plane_wr         ( w_plane_wr        ), // [O][1] Pulse: the next four are there
+        .o_plane            ( w_plane           ), // [O][3] 0 depth, 1 red, 2 green, 3 blue, 4 U x W, 5 V x W
+        .o_at               ( w_at              ), // [O][37] At the middle of dot (0, 0)
+        .o_dx               ( w_dx              ), // [O][37] More to the right
+        .o_dy               ( w_dy              )); // [O][37] More below
+
+    triangle_engine_find
+    u_find                                     //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1] Clock
+        .i_rst_n            ( i_rst_n           ), // [I][1] Active-low synchronous reset
+        .i_stop             ( c_stop            ), // [I][1] The line is over, finished or not
+        .i_draw_go          ( w_draw_go         ), // [I][1] With i_stop: the next one begins
+        .i_draw_line        ( w_draw_line       ), // [I][9] Its number
+        .i_front            ( w_front           ), // [I][1] The set shown
+        .i_count            ( c_count           ), // [I][11] Triangles in it
+        .i_edge_wr          ( w_edge_wr         ), // [I][1] Write
+        .i_num              ( w_setup_num       ), // [I][10] The triangle
+        .i_y0               ( w_y0              ), // [I][9] Its first line
+        .i_y1               ( w_y1              ), // [I][9] Its last line
+        .o_busy             ( w_find_busy       ), // [O][1] There are more to look at
+        .o_valid            ( w_find_valid      ), // [O][1] One is there
+        .i_ready            ( w_find_ready      ), // [I][1] It is taken
+        .o_num              ( w_find_num        )); // [O][10] Its number
+
+    triangle_engine_edges
+    u_edges                                    //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1] Clock
+        .i_rst_n            ( i_rst_n           ), // [I][1] Active-low synchronous reset
+        .i_stop             ( c_stop            ), // [I][1] The line is over, finished or not
+        .i_draw_go          ( w_draw_go         ), // [I][1] With i_stop: the next one begins
+        .i_draw_line        ( w_draw_line       ), // [I][9] Its number
+        .i_last             ( w_last            ), // [I][10] The last dot of a line
+        .i_front            ( w_front           ), // [I][1] The set shown
+        .i_edge_wr          ( w_edge_wr         ), // [I][1] Write
+        .i_edge_num         ( w_setup_num       ), // [I][10] The triangle
+        .i_edge             ( w_edge            ), // [I][96] Corners {ry, rx, qy, qx, py, px}
+        .i_valid            ( w_find_valid      ), // [I][1] One is there
+        .o_ready            ( w_find_ready      ), // [O][1] It is taken
+        .i_num              ( w_find_num        ), // [I][10] Its number
+        .o_busy             ( w_edges_busy      ), // [O][1] There are more to come
+        .o_valid            ( w_span_valid      ), // [O][1] One with dots is there
+        .i_ready            ( w_span_ready      ), // [I][1] It is taken
+        .o_num              ( w_span_num        ), // [O][10] Its number
+        .o_left             ( w_span_left       ), // [O][10] Its first dot
+        .o_right            ( w_span_right      )); // [O][10] Its last dot
+
+    triangle_engine_walk
+    u_walk                                     //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1] Clock
+        .i_rst_n            ( i_rst_n           ), // [I][1] Active-low synchronous reset
+        .i_stop             ( c_stop            ), // [I][1] The line is over, finished or not
+        .i_draw_go          ( w_draw_go         ), // [I][1] With i_stop: the next one begins
+        .i_draw_line        ( w_draw_line       ), // [I][9] Its number
+        .i_front            ( w_front           ), // [I][1] The set shown
+        .i_hold             ( w_hold            ), // [I][1] The line buffer isn't ready
+        .i_edge_wr          ( w_edge_wr         ), // [I][1] Write the flags
+        .i_pri              ( w_flags[5:3]      ), // [I][3] PRI
+        .i_add              ( w_flags[1]        ), // [I][1] ADD
+        .i_plane_wr         ( w_plane_wr        ), // [I][1] Write a plane
+        .i_plane            ( w_plane           ), // [I][3] Which
+        .i_plane_num        ( w_setup_num       ), // [I][10] Of which triangle
+        .i_at               ( w_at              ), // [I][37] Its value at dot (0, 0)
+        .i_dx               ( w_dx              ), // [I][37] and steps
+        .i_dy               ( w_dy              ), // [I][37] //------------------------------------------//---------------------------------------
+        .i_valid            ( w_span_valid      ), // [I][1] One is there
+        .o_ready            ( w_span_ready      ), // [O][1] It is taken
+        .i_num              ( w_span_num        ), // [I][10] Its number
+        .i_left             ( w_span_left       ), // [I][10] Its first dot
+        .i_right            ( w_span_right      ), // [I][10] Its last dot
+        .o_busy             ( w_walk_busy       ), // [O][1] There are more to come
+        .o_valid            ( w_dot_valid       ), // [O][1] A dot
+        .o_x                ( w_dot_x           ), // [O][10] Its column
+        .o_w                ( w_dot_w           ), // [O][20] Its depth, larger is nearer
+        .o_rgb              ( w_dot_rgb         ), // [O][24] {R, G, B}
+        .o_add              ( w_dot_add         ), // [O][1] It is light
+        .o_pri              ( w_dot_pri         )); // [O][3] PRI
+
+    triangle_engine_line
+    u_line                                     //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1] Clock
+        .i_rst_n            ( i_rst_n           ), // [I][1] Active-low synchronous reset
+        .i_stop             ( c_stop            ), // [I][1] The line is over, finished or not
+        .i_new              ( w_new             ), // [I][1] With i_stop: the buffers change places
+        .i_draw_go          ( w_draw_go         ), // [I][1] With i_new: a line is to be drawn
+        .i_draw_line        ( w_draw_line       ), // [I][9] Its number
+        .i_show_go          ( w_show_go         ), // [I][1] A line is to be shown, from its first dot
+        .i_last             ( w_last            ), // [I][10] The last dot of a line
+        .i_double           ( w_double          ), // [I][1] Each dot twice
+        .i_back_wr          ( w_back_wr         ), // [I][1] Write
+        .i_back_adr         ( w_back_adr        ), // [I][9] Line
+        .i_back_dat         ( w_back_dat        ), // [I][24] {R, G, B}
+        .o_hold             ( w_hold            ), // [O][1] The line is being wiped: no dots yet
+        .i_left             ( w_find_busy || w_edges_busy || w_walk_busy ), // [I][1] There are more to come
+        .i_valid            ( w_dot_valid       ), // [I][1] A dot
+        .i_x                ( w_dot_x           ), // [I][10] Its column
+        .i_w                ( w_dot_w           ), // [I][20] Its depth, larger is nearer
+        .i_rgb              ( w_dot_rgb         ), // [I][24] {R, G, B}
+        .i_add              ( w_dot_add         ), // [I][1] It is light
+        .i_pri              ( w_dot_pri         ), // [I][3] PRI
+        .o_drawn            ( w_drawn           ), // [O][1] Pulse: the line has been drawn, or is late
+        .o_late             ( w_late            ), // [O][1] With o_drawn: it is late
+        .o_clocks           ( w_clocks          ), // [O][16] With o_drawn: clocks it took
+        .o_bg_valid         ( o_bg_valid        ), // [O][1] A dot is there
+        .i_bg_ready         ( i_bg_ready        ), // [I][1] It is taken
+        .o_bg_rgb           ( o_bg_rgb          ), // [O][24] {R, G, B}
+        .o_bg_pri           ( o_bg_pri          )); // [O][3] PRI
+
+endmodule : triangle_engine
+`default_nettype wire

@@ -21,8 +21,8 @@
 `default_nettype none
 module greek_game_tb;
     // Pictures to play unseen first, the room to begin in (0: as the game does; and 256 times a gun), the pad, and pictures to look at. The Makefile has them too
-    localparam int CASES = 9, PICTURES = 4;
-    int           places [CASES][3] = '{'{0, 0, 0}, '{60, 9, 0}, '{40, 10, 0}, '{50, 26, 0}, '{40, 38, 0}, '{30, 0, 32'h8028}, '{70, 1053, 0}, '{50, 40, 0}, '{114, 1034, 0}};
+    localparam int CASES = 11, PICTURES = 4;
+    int           places [CASES][3] = '{'{0, 0, 0}, '{60, 9, 0}, '{40, 10, 0}, '{50, 26, 0}, '{40, 38, 0}, '{30, 0, 32'h8028}, '{70, 1053, 0}, '{50, 40, 0}, '{114, 1034, 0}, '{60, 42, 0}, '{90, 2, 0}};
 
     logic         clk = 1'b0, rst_n = 1'b0;
     wire          pix_ce, hs_n, vs_n, de, underflow, fault, retire;

@@ -16,6 +16,7 @@ import greek_people as gp, greek_scene as gs, greek_cars as gc, greek_drops as g
 assert gp.K == 2, "HI=2 is needed"
 LW, LH, FLOOR, WALL, SI = 1040, 1792, 448, 26, gp.SI                 # Four floors, each FLOOR below the last in y: the first, the basement, the second, the third
 TWO, THREE = 2 * FLOOR, 3 * FLOOR
+GAME = os.environ.get("GREEK_GAME") == "1"                            # The game has bathrooms and other signs at its lifts and stairs; the recording stays as it was
 C = {k: [np.array(c) for c in v] for k, v in gc.R.items()}
 HEX = lambda t: [np.array([int(c[i:i + 2], 16) for i in (0, 2, 4)]) for c in t.split()]
 
@@ -162,7 +163,19 @@ def pot():
     [b.box(x, x + 6, y, y + 6, 0, 8, "night") for x in (12, 46) for y in (8, 36)]; b.box(0, 4, 20, 30, 28, 34, "night"); b.box(60, 64, 20, 30, 28, 34, "night")
     b.box(18, 22, 18, 22, 34, 47, "skin" if "skin" in gc.MATS else "sand"); b.box(15, 25, 17, 23, 43, 48, "skin" if "skin" in gc.MATS else "sand"); b.box(38, 48, 26, 32, 35, 40, "night"); b.box(38, 42, 26, 32, 38, 49, "night"); b.box(30, 33, 12, 40, 36, 38, "hair"); return b      # A hand, a boot, a spoon
 def cart(): b = Block(40, 24, 42); [b.box(x, x + 2, y, y + 2, 0, 38, "steel") for x in (1, 37) for y in (2, 20)]; b.box(0, 40, 0, 24, 10, 12, "steel"); b.box(0, 40, 0, 24, 34, 37, "steel"); b.box(6, 14, 6, 14, 37, 41, "white"); b.box(20, 34, 8, 11, 37, 39, "teal"); b.box(8, 30, 6, 18, 12, 20, "gown"); return b
-MAKE = {f.__name__: f for f in (bed, drip, monitor, curtain, locker, bench, shelf, desk, screen, chairs, machine, plant, table, lamp, drawers, sofa, coffee, cart, pot, crib, xray)}
+def toilet(mat="white"): b = Block(28, 36, 46); X, Y = np.mgrid[:28, :36]; d = np.hypot((X - 14) / 11.5, (Y - 22) / 13); b.box(8, 20, 8, 28, 0, 12, mat); b.v[:, :, 12:20][d < 1] = gc.MATS.index(mat) + 1; b.v[:, :, 17:20][d < .62] = 0; b.v[:, :, 14:17][d < .62] = gc.MATS.index("glow") + 1; b.box(3, 25, 0, 8, 16, 38, mat); b.box(2, 26, 0, 9, 36, 39, mat); b.box(12, 16, 8, 9, 31, 34, "steel"); return b
+def stall(): b = Block(6, 62, 36); b.box(1, 5, 0, 62, 6, 34, "teal"); b.box(1, 5, 59, 62, 0, 36, "steel"); b.box(1, 5, 0, 3, 0, 36, "steel"); return b
+def sinks():
+    """Two of them and a mirror, which shows nobody."""
+    b = Block(96, 30, 72); b.box(0, 96, 0, 4, 0, 70, "steel"); b.box(4, 92, 3, 5, 34, 66, "blue"); [b.box(x, x + 3, 4, 6, 38, 62, "gown") for x in (12, 18, 60)]; b.box(2, 94, 4, 30, 18, 24, "white")
+    for x in (10, 56): b.box(x, x + 30, 9, 26, 20, 24, None); b.box(x, x + 30, 9, 26, 18, 20, "gown"); b.box(x + 14, x + 17, 4, 12, 28, 30, "steel"); b.box(x + 14, x + 17, 4, 6, 24, 30, "steel")
+    b.box(6, 10, 6, 28, 0, 18, "steel"); b.box(86, 90, 6, 28, 0, 18, "steel"); return b.stain(26, 16, 8, 4)
+def barrier():
+    """Across stairs that go nowhere any more."""
+    b = Block(132, 14, 44); [b.box(x, x + 5, 0, 14, 0, 42, "steel") for x in (4, 123)]
+    for x in range(132): b.box(x, x + 1, 6, 10, 8, 16, "yellow" if x // 9 % 2 else "night")
+    b.box(0, 132, 5, 11, 22, 42, "yellow"); return b.text(18, 38, "OUT OF ORDER", "night", 11)
+MAKE = {f.__name__: f for f in (toilet, stall, sinks, barrier, bed, drip, monitor, curtain, locker, bench, shelf, desk, screen, chairs, machine, plant, table, lamp, drawers, sofa, coffee, cart, pot, crib, xray)}
 _kept = {}
 def thing(name, *a):
     if (name, a) not in _kept: _kept[name, a] = MAKE[name](*a).draw()
@@ -202,7 +215,26 @@ FURNITURE += [(n, a, x, y + THREE) for n, a, x, y in (
     ("table", (), 130, 384), ("monitor", (4,), 90, 340), ("cart", (), 180, 350), ("film", (0,), 270, 312), ("film", (1,), 304, 312), ("xray", (), 404, 372), ("desk", ("SMILE",), 292, 414),
     ("tank", (0,), 480, 324), ("tank", (1,), 520, 324), ("tank", (2,), 560, 324), ("tank", (3,), 900, 324), ("tank", (0,), 940, 324), ("tank", (1,), 980, 324), ("sofa", (), 600, 390), ("coffee", (), 600, 420), ("sofa", (), 860, 390), ("machine", (), 1000, 400))]
 
-FLOORS = {"ward": ("tiles", "46545a 586a70 66797e"), "lockers": ("tiles", "3c444a 4a555b 576369"), "lift": ("plate", "5a646a 76838a 98a4a8"), "stairs": ("steps", "3a4046 5a636a 7f8a90"), "pharmacy": ("tiles", "4c5a58 5f716d 6f837d"), "corridor": ("lino", "404a4e 4d5a5e 596a6c"),
+def bathrooms():
+    """In the game only. Each takes a piece of the room beside it, and what stood there is gone."""
+    new = {"one": (708, 330, 858, 430, "washroom"), "two_": (870, 330, 1020, 430, "washroom"), "soup": (320, TWO + 298, 440, TWO + 430, "washroom"), "throne": (860, THREE + 298, 1020, THREE + 430, "washroom")}; ROOMS.update(new)
+    for n, k, v in (("reception", 3, 318), ("canteen", 2, 308), ("donors", 2, 848)): q = list(ROOMS[n]); q[k] = v; ROOMS[n] = tuple(q)
+    doors = {"one": 716, "two_": 878, "soup": 326, "throne": 868}; DOORS.update({n: (x, x + 36, ROOMS[n][1] - 12, "door") for n, x in doors.items()})
+    def cut(y, x): i = next(i for i, (a, b, v) in enumerate(ACROSS) if v == y and a < x < b); a, b, _ = ACROSS[i]; ACROSS[i:i + 1] = [(a, x, y), (x + 36, b, y)]
+    ACROSS.append((696, 1032, 318)); [cut(ROOMS[n][1] - 12, x) for n, x in doors.items()]
+    DOWN.extend(((858, 330, 430, 0), (308, TWO + 298, TWO + 430, 0), (848, THREE + 298, THREE + 430, 0)))
+    FURNITURE[:] = [q for q in FURNITURE if not any(x0 - 24 < q[2] < x1 + 24 and y0 - 12 < q[3] < y1 + 20 for x0, y0, x1, y1, _ in new.values()) and q[0::3] != ("chairs", 300)]
+    FURNITURE[:] = [(n, a, {(236, 208): 298, (540, 208): 545}.get((x, y), x), y) for n, a, x, y in FURNITURE]       # Lockers, from before the signs
+    FURNITURE.extend((("chairs", (), 760, 268), ("chairs", (), 900, 268)))
+    for n, x, m, y in (("one", 780, 3, 412), ("two_", 942, 3, 412), ("soup", 388, 2, TWO + 412), ("showers", 268, 2, 850)):
+        y0 = ROOMS[n][1]; FURNITURE.extend(("toilet", (), x + 28 * i, y0 + 24) for i in range(m)); FURNITURE.extend(("stall", (), x - 14 + 28 * i, y0 + 34) for i in range(m + 1)); FURNITURE.append(("sinks", (), {"one": 800, "two_": 965, "soup": 392, "showers": 350}[n], y))
+    FURNITURE.extend((("toilet", ("yellow",), 966, THREE + 332), ("plant", (), 936, THREE + 330), ("plant", (), 996, THREE + 330), ("sinks", (), 966, THREE + 412), ("tv", (2,), 1004, THREE + 366), ("barrier", (), 486, FLOOR + 84)))
+    SIGNS[:] = [(q[0] + 10 * (q[2] == "PHARMACY"), *q[1:]) for q in SIGNS if q[2] not in ("STAIRS", "UP")]
+    SIGNS.extend((x, y, t, "teal") for x, y, t in ((805, 330, "NUMBER ONE"), (967, 330, "NUMBER TWO"), (400, TWO + 298, "NOT SOUP"), (966, THREE + 298, "THE THRONE"), (287, 746, "NO SINGING"), (272, 146, "UP"), (272, FLOOR + 146, "UP"), (272, TWO + 146, "UP"), (272, THREE + 146, "NO"),
+                 (486, 42, "STAIRS DOWN"), (486, FLOOR + 42, "NO STAIRS"), (486, TWO + 42, "STAIRS DOWN"), (486, THREE + 42, "STAIRS DOWN"), (426, 194, "STAIRS"), *[(239 if b == 0 else 236, b + 194, "LIFT") for b in (0, FLOOR, TWO, THREE)]))
+if GAME: bathrooms()
+
+FLOORS = {"washroom": ("tiles", "5c6c70 7c8e90 92a4a4"), "ward": ("tiles", "46545a 586a70 66797e"), "lockers": ("tiles", "3c444a 4a555b 576369"), "lift": ("plate", "5a646a 76838a 98a4a8"), "stairs": ("steps", "3a4046 5a636a 7f8a90"), "pharmacy": ("tiles", "4c5a58 5f716d 6f837d"), "corridor": ("lino", "404a4e 4d5a5e 596a6c"),
           "lounge": ("wood", "3a2a20 4a3628 5a4432"), "morgue": ("tiles", "36454c 435660 50666f"), "theatre": ("tiles", "3c5450 4b6964 5a7c75"), "reception": ("big", "4a4c50 5a5d61 696d70")}
 def floor():
     """The whole level's ground, and what is flat on it."""
@@ -513,7 +545,9 @@ class Giant(gs.Foe):
 class Hospital(gs.World):
     lw, lh, fence = LW, LH, False
     def __init__(self):
-        super().__init__(); self.waves = []; self.solid = [{"k": k, "x": x, "y": y, "r": 12, "hp": 3} for k, x, y in (("crate", 590, 100), ("crate2", 636, 104), ("crate", 452, 660), ("crate2", 700, 560), ("crate", 930, 660), ("crate2", 850, 260), ("crate", 410, TWO + 424), ("crate2", 1000, TWO + 262), ("crate2", 690, THREE + 262), ("crate", 60, THREE + 262), *[("fuel", x, y) for x, y in ((560, 716), (740, 716), (880, 660), (590, TWO + 268), (760, TWO + 262), (930, TWO + 268), (640, THREE + 270), (800, THREE + 264), (930, THREE + 270), (820, 330), (900, 380), (960, 250))])]; self.holes = []; self.cars = [gs.Vehicle(self, "ambulance", 790, 31, 2, 0, 0)]
+        super().__init__(); self.waves = []; self.solid = [{"k": k, "x": x, "y": y, "r": 12, "hp": 3} for k, x, y in (("crate", 590, 100), ("crate2", 636, 104), ("crate", 452, 660), ("crate2", 700, 560), ("crate", 930, 660), ("crate2", 850, 260), ("crate", 410, TWO + 424), ("crate2", 1000, TWO + 262), ("crate2", 690, THREE + 262), ("crate", 60, THREE + 262), *[("fuel", x, y) for x, y in ((560, 716), (740, 716), (880, 660), (590, TWO + 268), (760, TWO + 262), (930, TWO + 268), (640, THREE + 270), (800, THREE + 264), (930, THREE + 270), (820, 330), (900, 380), (960, 250))])]; self.holes = []
+        if GAME: self.solid = [q for q in self.solid if not any(x0 - 26 < q["x"] < x1 + 26 and y0 - 26 < q["y"] < y1 + 26 for n, (x0, y0, x1, y1, k) in ROOMS.items() if k == "washroom")]
+        self.cars = [gs.Vehicle(self, "ambulance", 790, 31, 2, 0, 0)]
         self.hero = h = Patient(self, 52, 94); h.arm = "pole"; self.things = [list(f) for f in FURNITURE]; self.target = (52, 120); self.z, self.cx, self.cy = 2.0, 70, 84
         self.map = np.zeros((LH // 2 + 1, LW // 2 + 1), bool); self.map[:] = True
         for x0, y0, x1, y1, _ in ROOMS.values(): self.map[y0 // 2:y1 // 2, x0 // 2:x1 // 2] = False
@@ -521,7 +555,7 @@ class Hospital(gs.World):
         self.map[105:135, 348:354] = False; self.fields = {}; self.props = []
         for x0, x1, y0 in ACROSS: self.carve(x0, x1, y0, y0 + 12, True)
         for n, a, x, y in self.things:
-            p = thing(n, *a); w, d = (p.width - 2) / 4, {"bed": 37, "table": 48, "curtain": 39, "desk": 18, "sofa": 20, "coffee": 17, "pot": 25, "crib": 25, "xray": 30, "machine": 17, "tv": 12}.get(n, 12); n in ("drip", "lamp", "screen") or self.props.append((x - w, y - d, x + w, y))
+            p = thing(n, *a); w, d = (p.width - 2) / 4, {"bed": 37, "table": 48, "curtain": 39, "desk": 18, "sofa": 20, "coffee": 17, "pot": 25, "crib": 25, "xray": 30, "machine": 17, "tv": 12, "toilet": 18, "stall": 31, "sinks": 15}.get(n, 12); n in ("drip", "lamp", "screen") or self.props.append((x - w, y - d, x + w, y))
         self.block(); self.doors = {n: Door(self, n) for n in DOORS}; self.dark = {n: 1.0 for n in ROOMS if n not in ("ward", "reception")}; self.dark["reception"] = 1.0; self.alarm = self.hud_on = False; self.shine = set(); self.fade = 16; self.ride = None; self.streams = []; self.title = None; self.later = []; self.gone_out = False; self.stuck_lifts = set(); self.stare = None; self.bill = None; self.cost = 5000; self.deaths = 0; self.dying = None; self.given = []; self.wounds = {}; self.paid = {}; self.thrown = self.burst = -99; self.feud = True; self.print = None; self.beam = None
         self.tale = self.tell(); self.drops = []
     # The walls

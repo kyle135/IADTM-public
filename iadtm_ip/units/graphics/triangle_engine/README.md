@@ -2,16 +2,27 @@
 
 Author: Kyle D. Gilsdorf
 
-🚧 **A model only; there is no hardware yet.** It is to be the 3D engine of [Greek](../../consoles/greek/README.md): triangles drawn line by line
+🚧 **In progress: step 2 of 6.** Triangles of one colour or shaded, depth and added light are there in RTL and draw dot for dot what the model does, in Questa and Verilator.
+Textures and the port to memory are not built, and it is not in Greek yet, so it has never been on a board. It is to be the 3D engine of [Greek](../../consoles/greek/README.md): triangles drawn line by line
 without a frame buffer, 320 x 240, behind the sprites of the [sprite engine](../sprite_engine/README.md). The
-[plan](../../consoles/greek/doc/GREEK_3D_PLAN.md) has the reasons and the steps, the [specification](doc/TRIANGLE_ENGINE_SPEC.md) (a draft) says how it is to work. This is step 1.
+[plan](../../consoles/greek/doc/GREEK_3D_PLAN.md) has the reasons and the steps, the [specification](doc/TRIANGLE_ENGINE_SPEC.md) says how it works.
+
+Alone in Vivado 2024.2 for the ZedBoard's xc7z020-1 it meets 100 MHz with 0.70 ns to spare: 2,377 LUTs, 2,659 registers, 34 block RAMs, 10 DSPs.
 
 | File | What it is |
 | --- | --- |
-| [triangle_engine_model.cpp](hvl/c_model/triangle_engine_model.cpp) | Draws lists of triangles in whole numbers, with a depth buffer of one line; textures correct in perspective, or `affine`, bent as on a PS1. Counts clocks a line. The format of a list is at its top; it is the model's own, not the hardware's |
+| [triangle_engine.sv](hdl/triangle_engine.sv) | The engine; its blocks are beside it |
+| [triangle_engine_model.cpp](hvl/c_model/triangle_engine_model.cpp) | The model: by the engine's register writes, in whole numbers, dot for dot; and textures correct in perspective, or `affine`, bent as on a PS1. Counts clocks a line |
+| [triangle_engine_main.cpp](hvl/c_model/triangle_engine_main.cpp) | Lists of triangles to pictures; the format of a list is at its top |
+| [triangle_engine_tb.sv](hvl/triangle_engine_tb.sv) | Random pictures: each plane, each dot and each late line against the model. `+SEED=`, `+PICTURES=` |
+| [triangle_engine_scene_tb.sv](hvl/triangle_engine_scene_tb.sv) | Four pictures of the scenes, at Greek's pace; `+SAVE=<directory>` writes them |
 | [triangle_engine_scenes.py](scripts/triangle_engine_scenes.py) | Four scenes, with Greek's sprites in front |
 
 ```sh
+make questa_all                 # both benches; or make verilator_all
+make model_test                 # the model's hand cases
+make rtl_pictures               # what the engine itself draws: build/pictures/*_rtl.bmp, without textures
+make vivado_project             # for its timing alone
 make pictures                   # build/pictures/*.gif and *.png; needs g++, Python 3, NumPy and Pillow
 make pictures SCENES="pill"
 ```
@@ -21,8 +32,8 @@ What the scenes take, as the model counts it (its dots, and 12 clocks for each t
 | Scene | Triangles, at most | Busiest line, clocks |
 | --- | ---: | ---: |
 | `pill`: a pill that tumbles behind him | 356 | 850 |
-| `lift`: a small glass lift on the hospital's front, one floor up, to a door; and the burning city | 609 | 3,949 |
+| `lift`: a small glass lift on the hospital's front, one floor up, to a door; and the burning city | 610 | 3,949 |
 | `corridor`: a flight through a corridor | 138 | 892 |
 
-These are the model's figures, not a measurement of hardware. They leave out waiting for textures; the model prints that too. Nothing checks the model yet
-except looking at its pictures and a comparison with its first version, which had wider numbers. Open: the author's word on the specification, and hand cases for the model.
+These are the model's figures, with textures. They leave out waiting for them; the model prints that too. What the RTL takes without textures is in
+[section 10](doc/TRIANGLE_ENGINE_SPEC.md#10-clocks) of the specification: at most 2,922 clocks a line in these scenes.

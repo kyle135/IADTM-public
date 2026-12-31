@@ -13,6 +13,7 @@ import math, multiprocessing, os, struct, sys
 os.environ.update(LEVEL="greek_hospital", HI="2")
 import numpy as np
 from PIL import Image
+os.environ["GREEK_GAME"] = "1"                   # The hospital as it is in the game
 import greek_scene as gs, greek_hospital as gh, greek_people as gp, greek_drops as gd, greek_sound
 from greek_scene_image import fewer
 
@@ -22,12 +23,13 @@ FOES = ("nurse", "nurse2", "nurse3", "nurse4", "doctor", "doctor2", "inmate", "c
 # Who waits in a room: n nurse, d doctor, i inmate, c cook, a man in black, b business, l and y the makers' people, h hound, S surgeon, D director
 WAITS = {"ward": "", "lockers": "nn", "stairs": "", "pharmacy": "dly", "corridor": "nn", "lounge": "nnd", "morgue": "iiii", "theatre": "ddnS", "reception": "nnnaa", "kennel": "hhhh", "trials": "iiid", "stairs0": "", "lab": "lylyd", "board": "bbbba",
          "hall": "iih", "burner": "iih", "showers": "iiii", "store": "aah", "vault": "aaaa", "icu": "nnndd", "nursery": "", "stairs2": "", "billing": "bbbb", "waiting": "nniii", "hall2": "nnd", "canteen": "ccnn", "kitchen": "ccccc", "gifts": "nnbb",
-         "cells": "iiiii", "naps": "nnn", "stairs3": "", "market": "bbbaa", "director": "Dbb", "hall3": "aan", "theatre2": "dddn", "xray": "ddna", "donors": "aaanbl", "lift": "", "lift2": "", "lift3": "", "lift4": ""}
-SHUT = ("lift", "lift2", "lift3", "lift4", "exit")
+         "cells": "iiiii", "naps": "nnn", "stairs3": "", "market": "bbbaa", "director": "Dbb", "hall3": "aan", "theatre2": "dddn", "xray": "ddna", "donors": "aaanbl", "lift": "", "lift2": "", "lift3": "", "lift4": "", "one": "n", "two_": "id", "soup": "c", "throne": "b"}
+LIFTS = ("lift", "lift2", "lift3", "lift4")          # By floor. They only go up, and the stairs only down
+SHUT = ("lift4", "exit")                         # The lift at the top goes nowhere
 SAY = {"title": "ASCLEPIUS HOSPITAL", "start": "PRESS START", "pad": "PLUG IN A CONTROLLER", "paused": "PLEASE HOLD", "bill": "RESURRECTION, BASIC", "owe": "YOUR SCORE", "double": "THE NEXT ONE COSTS DOUBLE", "declined": "YOUR INSURANCE HAS BEEN DECLINED",
        "over": "GET WELL SOMEWHERE ELSE", "clear": "LEVEL 1 CLEAR", "out": "THE DOORS TO THE STREET ARE OPEN", "down": "THE BASEMENT", "one": "FLOOR ONE", "two": "FLOOR TWO", "three": "FLOOR THREE", "surgeon": "THE HEAD SURGEON", "director": "THE DIRECTOR", "breath": "HOLD YOUR BREATH", "slow": "MAY CAUSE SLOW LEGS", "shaky": "MAY CAUSE SHAKY HANDS", "demo": "DEMONSTRATION ONLY"}
 CALL = {"armour": "ARMOUR", "scatter": "SCATTER", "repeater": "REPEATER", "rocket": "ROCKET", "pump": gd.NAMES["pump"], "pop": "POP", "lethe": "LETHE", "lyssa": "LYSSA", "up": "UP", "down": "DOWN", "huh": "?", "went": "SO THAT IS WHERE IT WENT", "still": "HOLD STILL", "pinch": "SMALL PINCH", "next": "NEXT PATIENT", "salt": "NEEDS SALT",
-        "budget": "NO BUDGET", "never": "THIS NEVER HAPPENED", "synergy": "SYNERGY", "patient": "PATIENT"}
+        "budget": "NO BUDGET", "never": "THIS NEVER HAPPENED", "synergy": "SYNERGY", "patient": "PATIENT", "asif": "AS IF", "nope": "OUT OF ORDER"}
 
 images, header = [], []                         # What the game calls an image: one of A's, by its place here
 def add(*ids): images.extend(ids); return len(images) - len(ids)
@@ -68,7 +70,7 @@ def effects():
          "RING": [soft(("ring", o), 46, 30, (255, 226, 120), ((1, o), (.7, o // 2))) for o in (90, 60, 30)], **{f"SHADE{w}": [soft(("shade", w), w, w // 2, (0, 0, 0), ((1, 70), (.8, 120)))] for w in (22, 30, 46)},
          "FIND": [soft(("find", c), 34, 21, c, ((1, 26), (.72, 52), (.42, 88))) for c in ((255, 170, 60), (80, 220, 190))], "WOOD": [soft(("wood", 0), 5, 2, (147, 114, 63), ((2, 255),))], "RAG": [soft(("rag", 0), 5, 3, (199, 162, 92), ((2, 255),))],
          "BULLET": [art("bullet", 6, (11.25 * i + 90) % 360) for i in range(32)], "THEIRS": [gs.bullet(22.5 * i) for i in range(16)], "NEEDLE": [gs.syringe(22.5 * i) for i in range(16)], "AIR": [gs.air(k) for k in range(4)], "MISSILE": [gs.missile(22.5 * i) for i in range(16)],
-         "ICON": [gs.icon(k) for k in (*ARMS, "armour", "lethe", "lyssa")], "GOODS": [A.get(("solid", k), lambda k=k: gs.SOLID[k], 16, 33) for k in ("crate", "crate2", "fuel")], "CITY": [A.get("city", gh.city, 0, 0, None, True)],
+         "ICON": [gs.icon(k) for k in (*ARMS, "armour", "lethe", "lyssa")], "GOODS": [A.get(("solid", k), lambda k=k: gs.SOLID[k], 16, 33) for k in ("crate", "crate2", "fuel")], "ORDER": [A.get("order", gh.order, 15, 17, None, True)], "CITY": [A.get("city", gh.city, 0, 0, None, True)],
          "FLUNG": [A.get(("flung", f, k), lambda f=f, k=k: gp.flung(f, k), 22, 22, None, True) for f in gp.FLUNG for k in range(gp.TUMBLE)], "CRACK": [gs.crack(0), gs.crack(1)],
          "DIGIT": [gs.glyph(c, True, *gs.PALE) for c in "0123456789"], "TIMES": [gs.glyph(c, True, *gs.HOT) for c in "x12345"]}
     say("enum { " + ", ".join(f"E_{k} = {add(*v)}" for k, v in e.items()) + " };")
@@ -93,7 +95,7 @@ def building(words):
         if k not in half: half[k] = add(caught(d.show)[0][0])
         return half[k]
     inside = lambda n: "R_" + n.upper() if n in rooms else -1
-    table("door_t", "DOOR", [(d.x0, d.x1, d.y0, panel(n), inside(n), int(n in SHUT)) for n, d in w.doors.items()]); say(f"#define DOOR_EXIT {list(w.doors).index('exit')}")
+    table("door_t", "DOOR", [(d.x0, d.x1, d.y0, panel(n), inside(n), int(n in SHUT)) for n, d in w.doors.items()]); say(f"#define DOOR_EXIT {list(w.doors).index('exit')}"); say(f"static const u8 LIFT_DOOR[4] = {{{', '.join(str(list(w.doors).index(n)) for n in LIFTS)}}};")
     # The floor of each room, without what the wall below it hides; and what is seen of it in the openings of that wall
     tiles = []
     def tile(x0, y0, x1, y1, room):
@@ -103,7 +105,7 @@ def building(words):
     for b in range(0, gh.LH, gh.FLOOR): tile(460, b + 182 - gh.WALL, 512, b + 194, -1)
     tile(708, 0, 1040, 58 - gh.WALL, -1); tile(696, 210, 708, 270, "R_RECEPTION"); table("tile_t", "TILE", tiles)
     # What stands: all that front() draws, but for doors, which move, and the city behind the windows
-    things = []; w.hero.mode = "act"; w.hero.arm = "rifle"; w.hud_on = True; w.stuck_lifts = {"lift", "lift2", "lift3", "lift4"}
+    things = []; w.hero.mode = "act"; w.hero.arm = "rifle"; w.hud_on = True; w.stuck_lifts = set()
     for y, f in w.front():
         if isinstance(getattr(f, "__self__", None), gh.Door): continue
         q = caught(f)
@@ -116,7 +118,7 @@ def building(words):
     def bits(m): m = np.pad(m, ((0, 0), (0, -m.shape[1] % 32))); return struct.pack(f"<{m.size // 32}I", *(int(v) for v in (m.reshape(-1, 32).astype(np.uint64) << np.arange(31, -1, -1, dtype=np.uint64)).sum(1)))
     walk = w.map.copy()
     for x0, y0, x1, y1 in w.props: walk[max(0, int(y0) // 2):int(y1) // 2 + 1, max(0, int(x0) // 2):int(x1) // 2 + 1] = True
-    for n, d in w.doors.items(): d.lock = n in SHUT and n != "exit"
+    for n, d in w.doors.items(): d.lock = False
     w.block(); say(f"enum {{ MAP_W = {(w.map.shape[1] + 31) // 32}, MAP_H = {w.map.shape[0]}, GRID_W = {w.grid.shape[1]}, GRID_H = {w.grid.shape[0]}, GRID_WORDS = {(w.grid.shape[1] + 31) // 32} }};")
     words["SIGHT"], words["WALK"], words["GRID"] = bits(w.map), bits(walk), bits(w.grid)
 

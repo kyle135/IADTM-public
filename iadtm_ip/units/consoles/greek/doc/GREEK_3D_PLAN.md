@@ -1,6 +1,6 @@
 # Greek: plan for a 3D engine
 
-Author: Kyle D. Gilsdorf. **Status (2026-12-31): T1 and T2 are confirmed, and step 1 has been agreed. The other decisions stand as proposed. There is a first [model](../../../graphics/triangle_engine/README.md) in C++, and no hardware.**
+Author: Kyle D. Gilsdorf. **Status (2026-12-31): T1 and T2 are confirmed, and step 1 has been agreed. So are step 2 and 1,024 triangles. The [engine](../../../graphics/triangle_engine/README.md) draws triangles without textures, in simulation; it is not in Greek yet. Step 3 waits for the author's word.**
 
 A second drawing engine for Greek, beside the [sprite engine](../../../graphics/sprite_engine/README.md): it draws
 triangles in space, and its picture goes behind the sprites, or in front of them where a triangle says so. The characters stay
@@ -121,8 +121,8 @@ Each ends with something to look at, and each waits for the author's word before
 | Step | What | Closes when |
 | --- | --- | --- |
 | 0 | This plan | T1 and T2 are decided (2026-12-31) |
-| 1 | Specification, and a model in C++ that draws pictures on the PC | The author has seen a pill and a lift ride as pictures, before any hardware. The pill is approved; the lift now hangs on the hospital's front and goes to a door on each floor, as the author asked (2026-12-31). A draft of the [specification](../../../graphics/triangle_engine/doc/TRIANGLE_ENGINE_SPEC.md) is there: its decisions E1 to E7 wait for the author |
-| 2 | The engine with flat triangles and depth, alone | Every dot is the model's, with random triangles, in Questa and Verilator |
+| 1 | Specification, and a model in C++ that draws pictures on the PC | The author has seen a pill and a lift ride as pictures, before any hardware. The pill is approved; the lift now hangs on the hospital's front and goes to a door on each floor, as the author asked (2026-12-31). Closed with the [specification](../../../graphics/triangle_engine/doc/TRIANGLE_ENGINE_SPEC.md) and 1,024 triangles (2026-12-31) |
+| 2 | The engine with flat triangles and depth, alone | Every dot is the model's, with random triangles, in Questa and Verilator. It is (2026-12-31), and shaded colours and added light are in it already; alone it meets 100 MHz with 0.70 ns to spare |
 | 3 | Into Greek, behind the sprites | A turning pill behind a sprite, on the ZedBoard: 100 MHz met, LD1 and LD2 off |
 | 4 | Shaded colours; light (added) and see-through triangles | As step 2, then on the board |
 | 5 | Textures | As step 2, then a textured corridor on the board |

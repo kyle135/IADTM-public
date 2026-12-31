@@ -168,8 +168,12 @@ def radio():
 def growl(): t = t_(1.1); f = 64 + 10 * np.sin(2 * np.pi * 2.1 * t); s = (np.cumsum(f) / RATE) % 1; return np.tanh(2.5 * (low(2 * s - 1, 700) + .7 * low(noise(t), 900))) * (.55 + .45 * np.sin(2 * np.pi * 27 * t)) * curve(t, (0, 0), (.2, 1), (.8, .8), (1.1, 0))
 def yelp(): t = t_(.3); f = curve(t, (0, 420), (.07, 980), (.3, 380)); p = 2 * np.pi * np.cumsum(f) / RATE; return (np.sin(p) + .5 * np.sin(2 * p) + .25 * np.sin(3 * p)) * curve(t, (0, 0), (.015, 1), (.3, 0))
 def roar(): return np.tanh(2.4 * norm(voice(1.9, ((0, 62), (.4, 92), (1.9, 44)), ((0, "o"), (.5, "a"), (1.9, "o")), ((0, 0), (.15, 1), (1.1, .9), (1.9, 0)), .7, .8)))
+def flush():
+    """Water that turns, faster and lower, and what the pipe says at the end."""
+    t = t_(2.2); x = noise(t); y = (low(x, 2600) - low(x, 500)) * curve(t, (0, 0), (.08, 1), (1.2, .8), (1.7, .15), (2.2, 0)); y *= 1 + .5 * np.sin(2 * np.pi * np.cumsum(curve(t, (0, 5), (1.7, 17), (2.2, 9))) / RATE)
+    return y + .8 * np.sin(2 * np.pi * np.cumsum(curve(t, (0, 90), (1.4, 90), (1.8, 190), (2.2, 70))) / RATE) * curve(t, (0, 0), (1.4, 0), (1.6, .5), (1.8, .9), (2.2, 0)) * (np.sin(2 * np.pi * 11 * t) > 0)
 VOICES = {"moan": (moan, .22, .26), "moan2": (moan2, .22, .24), "moan3": (moan3, .22, .3), "hurt": (hurt, .12, .32), "cry": (cry, .2, .36), "cry2": (cry2, .2, .4), "mask": (mask, .1, .26), "mumble": (mumble, .15, .27), "radio": (radio, .06, .2),
-          "growl": (growl, .12, .32), "yelp": (yelp, .15, .3), "roar": (roar, .25, .6)}
+          "growl": (growl, .12, .32), "yelp": (yelp, .15, .3), "roar": (roar, .25, .6), "flush": (flush, .3, .4)}
 CHATTER = ("moan", "moan2", "moan3", "mask", "mumble", "radio", "growl")          # Never cuts anything off
 
 # ---- What scene.bin gets -------------------------------------------------------------------------------

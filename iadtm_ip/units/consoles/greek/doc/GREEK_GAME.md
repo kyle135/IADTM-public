@@ -130,7 +130,23 @@ there is no second level yet that could take it over.
 way and shoot another. Start holds the game, pays the bill and begins again. After 30 seconds without a button the game plays itself, as a demonstration.
 
 **Health:** the bar at the top left, 12 points; it replaces the recording's three hits. A blow takes 2, a bullet or needle 1, a boss 5, an explosion 4. His coat still shows it: torn from 8 down, the
-hospital gown from 4 down. The other rules are those on this page. All four floors are open; the stairs connect them (left half up, right half down). Whoever waits in a
+hospital gown from 4 down. The other rules are those on this page. All four floors are open.
+
+**Lifts only go up, stairs only go down,** one floor at a time:
+
+| Floor | Lift | Stairs |
+| --- | --- | --- |
+| Three | Out of order: it brings him here and breaks | Down to two |
+| Two | Up to three | Down to one |
+| One | Up to two | Down to the basement |
+| Basement | Up to one | Out of order |
+
+He walks into a lift, its door shuts behind him, and he is there. On the new floor neither takes him on before he has walked out of it.
+
+**Bathrooms,** in the game but not in the recording: Number One and Number Two by the reception, Not Soup beside the canteen, the Throne beside the donors' room,
+and toilets in the showers in the basement, where there is no singing. Something flushes when he first comes in.
+
+Whoever waits in a
 room comes when its door opens, and the corridors don't stay quiet for long. When the Head Surgeon and the Director are beaten, the doors to the street open, in the reception.
 
 **The Second Opinion** is in it, with the bursting heads: one lies in the pharmacy on floor one until he takes it, and a doctor leaves one behind 3 times in 10. It works on
@@ -141,13 +157,13 @@ everyone but the hounds and the two bosses, who only take 2 from it. In a big cr
 **Voices.** Whoever is near is heard: patients and nurses moan, those in hazmat suits talk through a mask, suits mumble, men in black have a radio, hounds growl, the bosses roar.
 Most cry out when they are hit or killed. Two effects at a time at most, besides his guns; idle talk never cuts anything off.
 
-**Not in it yet,** only in the recording: waking up and fetching his things, the lifts, the pole, the flamer, side effects,
+**Not in it yet,** only in the recording: waking up and fetching his things, the rides in the lifts with their advertising, the pole, the flamer, side effects,
 the swaying of the drug trips (there is only their colour), large pixels when he is hit, the Head Nurse, the full bill (it has the first line only, and he wakes where he fell),
 the insurance card, and the discharge form.
 
 ## Level 1: Asclepius Hospital
 
-The survivor wakes up in a hospital that has turned. It has four floors with 41 rooms, corridors, lifts and stairs, each floor larger than the screen, with walls that
+The survivor wakes up in a hospital that has turned. It has four floors with 41 rooms (45 in the game, with its bathrooms), corridors, lifts and stairs, each floor larger than the screen, with walls that
 hide what is behind them and doors that open. `sw/art/greek_hospital.py` has the map and the story. So far it is a **recording** of 9
 minutes 22 seconds, like the street; what can be played is above.
 
