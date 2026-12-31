@@ -94,10 +94,11 @@ busiest lines take about 80 to 200 MB/s of the 800 that the port can do at most.
 | Scene | Triangles, at most | Busiest line, of 6,400 clocks |
 | --- | ---: | ---: |
 | A pill | 356 | 850 |
-| A lift ride with the city | 520 | 4,603 |
+| A lift ride with the city | 609 | 3,949 |
 | A corridor | 138 | 892 |
 
-The lift ride fits, but with only about a quarter to spare: the far city is many small triangles on the same lines, the second risk below.
+With 40 clocks for each row of a texture that has to be fetched, and drawing at a stop meanwhile, the lift ride's worst line would take 6,923: too many. So the
+[specification](../../../graphics/triangle_engine/doc/TRIANGLE_ENGINE_SPEC.md) has the engine draw on while up to eight are on their way.
 
 ## Size
 
@@ -111,6 +112,8 @@ The ZedBoard's XC7Z020 with Greek in it (*measured*, the build of 2026-12-31), a
 | More for textures | 2,500 to 4,000 | 5 to 8 | 10 to 15 |
 | **All together** | **27,000 to 30,000** | **72 to 85** | **62 to 72** |
 
+The specification has since counted the memory: **about 49 block RAMs** for 1,024 triangles, not 20 to 33, so about 101 of 140 all together.
+
 ## Steps
 
 Each ends with something to look at, and each waits for the author's word before the next one.
@@ -118,7 +121,7 @@ Each ends with something to look at, and each waits for the author's word before
 | Step | What | Closes when |
 | --- | --- | --- |
 | 0 | This plan | T1 and T2 are decided (2026-12-31) |
-| 1 | Specification, and a model in C++ that draws pictures on the PC | The author has seen a pill and a lift ride as pictures, before any hardware. **The pill is approved** (2026-12-31). The lift was far too big and is now a small cabin on the hospital's corner that goes up one floor, as the author asked; the word on this version is open. The specification is not written |
+| 1 | Specification, and a model in C++ that draws pictures on the PC | The author has seen a pill and a lift ride as pictures, before any hardware. The pill is approved; the lift now hangs on the hospital's front and goes to a door on each floor, as the author asked (2026-12-31). A draft of the [specification](../../../graphics/triangle_engine/doc/TRIANGLE_ENGINE_SPEC.md) is there: its decisions E1 to E7 wait for the author |
 | 2 | The engine with flat triangles and depth, alone | Every dot is the model's, with random triangles, in Questa and Verilator |
 | 3 | Into Greek, behind the sprites | A turning pill behind a sprite, on the ZedBoard: 100 MHz met, LD1 and LD2 off |
 | 4 | Shaded colours; light (added) and see-through triangles | As step 2, then on the board |

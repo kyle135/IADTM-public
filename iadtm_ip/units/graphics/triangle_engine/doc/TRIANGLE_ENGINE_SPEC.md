@@ -1,0 +1,261 @@
+# Triangle engine: design specification
+
+Author: Kyle D. Gilsdorf. **Status (2026-12-31): a first draft. The [model](../hvl/c_model/triangle_engine_model.cpp) draws by the rules of
+sections 4 to 6 with the widths given here. There is no RTL.** T1 to T6 are those of the
+[plan](../../../consoles/greek/doc/GREEK_3D_PLAN.md); T1 and T2 are confirmed, everything else here is a proposal.
+
+Figures marked *model* were counted by the C++ model in the scenes `pill`, `lift` and `corridor`. *Measured* means in simulation of Greek. All others are *estimates*.
+
+1. [What it does](#1-what-it-does)
+2. [Decisions](#2-decisions)
+3. [What the program writes](#3-what-the-program-writes)
+4. [Setup, once a triangle](#4-setup-once-a-triangle)
+5. [Which dots are drawn](#5-which-dots-are-drawn)
+6. [Depth, texture and colour](#6-depth-texture-and-colour)
+7. [Registers](#7-registers)
+8. [Interfaces](#8-interfaces)
+9. [Blocks](#9-blocks)
+10. [Clocks](#10-clocks)
+11. [At the limits](#11-at-the-limits)
+12. [Size](#12-size)
+13. [Verification](#13-verification)
+14. [Open](#14-open)
+
+## 1. What it does
+
+- **Triangles in space**, 320 x 240, each dot shown 2 x 2, behind or in front of the sprites of the [sprite engine](../../sprite_engine/README.md). 640 x 480 as a mode.
+- **Up to 1,024 triangles a picture** that face the viewer, from up to 2,048 corners.
+- **One colour, shaded, or textured** in perspective; added to what is behind as light; textures with holes.
+- **A depth buffer of one line**, so triangles come in any order and may cut through each other. Only added light has to come last.
+- **No frame buffer.** Each line is made just before it is shown.
+
+It doesn't turn or project anything, and it doesn't cut triangles at the front of the view: the program does. It has no smooth textures, no fog, and no smoothed edges.
+
+## 2. Decisions
+
+| # | Question | Proposal | Why |
+| --- | --- | --- | --- |
+| E1 | How many triangles | **1,024 kept, 2,048 corners** | The lift ride has 609 and 1,533 (*model*), so 512 and 1,024 would not do. It costs 18 more block RAMs than 512 |
+| E2 | How exact | **The widths in sections 3 to 6.** What does not fit is cut off at the top | Against the first model, with wider numbers, at most 0.3% of the dots of any scene change by more than 1 of 255 |
+| E3 | Division | **One slow divider for setup, fast ones in a row for edges and textures** | Every result is exact, so the model and the RTL can be compared dot for dot. No tables of reciprocals |
+| E4 | Texture cache | **8 KB, 128 rows of 64 texels, and up to 8 reads on their way while drawing goes on** | If drawing stopped for each read, the lift ride's worst line would take 6,923 of 6,400 clocks (*model*, 40 clocks a read) |
+| E5 | Textures | **8 bits a texel, 256 colours of its own**, 8 to 1,024 texels each way, powers of two | One size keeps the cache small. The city, the hospital and the pill manage with it |
+| E6 | Corners stay in memory | **A program writes only the words that change** | Colour and texture place of a corner seldom change, so moving it is 2 words, not 4 |
+| E7 | Clear or see-through | **Added light only,** at first | See-through triangles would have to be sorted by the program |
+
+## 3. What the program writes
+
+All of it goes into the engine's own memory, never through the DDR; only textures are there.
+
+**A corner**, 4 words, in the window of [section 7](#7-registers):
+
+| Word | Bits | Name | Meaning |
+| --- | --- | --- | --- |
+| 0 | 31:16 | `X` | Signed, in 1/16 of a dot: -2,048 to 2,047.9 |
+| 0 | 15:0 | `Y` | The same, down |
+| 1 | 31:16 | `W` | 65,535 x nearest / depth, unsigned, at least 1. *Nearest* is where the program cuts off, so near is large |
+| 1 | 15:0 | | 0 |
+| 2 | 31:16 | `U` | Across the texture, unsigned, in 1/16 of a texel |
+| 2 | 15:0 | `V` | Down the texture |
+| 3 | 23:0 | `RGB` | 0 to 255 each. With a texture 128 leaves it as it is, 255 is twice as bright |
+
+Large walls near the viewer reach far off the screen: a wall of the lift ride came to 6,800 dots. **The program cuts them** at 2,000 dots from the middle
+or makes them of smaller pieces.
+
+**A triangle**, 2 words, one after the other into `TRI_A` and `TRI_B`:
+
+| Word | Bits | Name | Meaning |
+| --- | --- | --- | --- |
+| A | 31 | `TEXTURE` | It has one |
+| A | 30 | `ADD` | Added to what is there, as light. Compares depth, doesn't write it |
+| A | 29 | `BOTH` | Seen from both sides |
+| A | 28 | `HOLES` | Texel 0 isn't drawn |
+| A | 27:25 | `PRI` | A sprite is in front if its own `PRI` is as large or larger |
+| A | 21:11, 10:0 | `P1`, `P0` | Corners |
+| B | 21:16 | `TEX` | Which of 64 textures |
+| B | 10:0 | `P2` | Corner |
+
+Seen from its front, `P0`, `P1`, `P2` go clockwise.
+
+**A picture:** the program waits for `FREE`, writes corners, then triangles, then `COMMIT`. A triangle is worked out from its corners
+as soon as it comes, so they have to be there before it. When all are worked out, `READY` is set, and the set is shown from the next `i_frame_go` on, which sets `FREE`
+again. **Sprites that stand in the 3D picture** need the same moment: the program gives the sprite engine its new list only when `READY` is set, before that `i_frame_go`.
+
+## 4. Setup, once a triangle
+
+With corners p, q, r = `P0`, `P1`, `P2`, all in whole numbers:
+
+1. `area = (q.x - p.x)(r.y - p.y) - (r.x - p.x)(q.y - p.y)`, 35 bits. If it is negative and `BOTH` is set, q and r change places and its sign turns.
+   If it is still not above 0, the triangle is left out.
+2. Its first and last line, from the least and the greatest y over 16, kept within the screen. If none is left, it is left out.
+3. For each quantity `a` that it needs, a plane over the screen. F is the number of bits after the point; `/` cuts off toward 0:
+
+```text
+dx = ((a1 - a0)(r.y - p.y) - (a2 - a0)(q.y - p.y)) * 2^(F + 4) / area        a0, a1, a2: at p, q, r
+dy = ((a2 - a0)(q.x - p.x) - (a1 - a0)(r.x - p.x)) * 2^(F + 4) / area
+at = a0 * 2^F + ((dx (8 - p.x) + dy (8 - p.y)) >> 4)                         at the middle of dot (0, 0)
+```
+
+| Quantity | F | Bits kept, with sign | Planes |
+| --- | ---: | ---: | ---: |
+| `W` | 18 | 35 | 1 |
+| Red, green, blue | 12 | 21 | 3 |
+| `U` x `W`, `V` x `W` | 4 | 37 | 2 |
+
+`U` and `V` are not even over the screen, but `U` x `W` and `V` x `W` are; that is what makes textures right in perspective.
+
+**Cutting off at the top is safe.** Far outside a narrow triangle a plane has huge values that don't fit, and nobody asks for them. Inside it, the value lies between those of
+the corners and fits, and sums that overflow on the way come out right. Until `at` is done, `dx` and `dy` keep four bits more, for the `>> 4`.
+
+## 5. Which dots are drawn
+
+A dot belongs to a triangle if its middle is inside; if it is exactly on an edge, only for a left or an upper one. So two triangles that share an edge
+leave no gap and draw no dot twice. For each edge, from corner a to the next one b, on line y:
+
+```text
+ex = a.y - b.y      ey = b.x - a.x
+e  = ex (8 - a.x) + ey (16 y + 8 - a.y) - (0 if ex > 0, or ex = 0 and ey > 0; otherwise 1)
+ex > 0:  left  = the largest of itself and  -floor(e / 16 ex)
+ex < 0:  right = the smallest of itself and  floor(e / -16 ex)
+ex = 0:  nothing on this line if e < 0
+```
+
+`left` begins at 0 and `right` at the last dot. If `left` is beyond `right`, there is nothing.
+
+## 6. Depth, texture and colour
+
+A line begins with its backdrop's colour, `PRI` 0 and depth 0. For each triangle in the order in which they were written, and each of its dots, with the
+planes' values `at + dx x + dy y` at that dot:
+
+1. **Depth:** `w` = the value of `W`, not below 0, `>> 14`: 20 bits, 4 of them after the point. The dot is drawn if `w` is greater than what the depth buffer has. So of two that are equally far away the first stays.
+2. **Texel:** `u` = the value of `U` x `W`, not below 0, divided by `w` (at least 1), at most 65,535, then `>> 4`. The same for `v`. Both repeat at the texture's size. The byte at
+   `address + v * width + u` picks one of 256 colours. With `HOLES`, 0 ends it here.
+3. **Colour:** each of red, green and blue is the plane's value `>> 12`, kept within 0 to 255; with a texture that times the texel's `>> 7`, at most 255.
+4. **Into the line:** with `ADD`, plus what is there, at most 255; depth and `PRI` stay. Otherwise it replaces colour, depth and `PRI`.
+
+## 7. Registers
+
+32 bits, one APB slave of 64 KB. In Greek at H'2010000. The first registers are as in the sprite engine.
+
+| Offset | Name | | Meaning |
+| --- | --- | --- | --- |
+| 0x0000 | `ID` | RO | 0x54450001: "TE", version 1 |
+| 0x0004 | `CAP` | RO | 31:16 corners, 15:0 triangles |
+| 0x0008 | `IRQ_STATUS` | W1C | 0 `READY`, 1 `FREE`, 2 `LATE` a line wasn't finished, 3 `OVER` too many triangles, 4 `BUS_ERR`, 5 `MISUSE` written while not `FREE` |
+| 0x000C | `IRQ_ENABLE` | RW | |
+| 0x0010 | `IRQ_RAW` | RO | |
+| 0x0020 | `CTRL` | RW | 0 enable, 1 double: 320 x 240. Taken over at `i_frame_go`. Not enabled, only the backdrop comes out |
+| 0x0024 | `STATE` | RO | 0 `FREE`, 1 `READY`, 2 setup is at work |
+| 0x0028 | `COMMIT` | WO | The set is complete |
+| 0x0030 | `TRI_A` | WO | |
+| 0x0034 | `TRI_B` | WO | Hands the triangle over. While 16 wait for setup, the write waits |
+| 0x0040 | `TEX_NUM` | RW | 5:0 texture for the next write |
+| 0x0044 | `TEX_DAT` | WO | 31:6 address, 5:3 log2 of the width less 3, 2:0 log2 of the height less 3; then the next one |
+| 0x0048 | `PAL_ADR` | RW | 7:0 |
+| 0x004C | `PAL_DAT` | WO | 23:0 RGB; then the next one |
+| 0x0050 | `BACK_ADR` | RW | 8:0 line |
+| 0x0054 | `BACK_DAT` | WO | 23:0 RGB of the backdrop on that line; then the next one |
+| 0x0060 | `STAT_SET` | RO | 26:16 triangles kept, 10:0 handed over, 2,047 at most |
+| 0x0064 | `STAT_LINE` | RO | 31:16 the busiest line, 15:0 its clocks; last picture |
+| 0x0068 | `STAT_LATE` | RO | 15:0 lines not finished; last picture |
+| 0x006C | `STAT_READS` | RO | 31:0 rows fetched for textures; last picture |
+| 0x8000-0xFFFF | `CORNER` | WO | 2,048 corners of 4 words |
+
+Textures, palette and backdrop have one set only: a change shows at once, so it belongs right after `i_frame_go`.
+
+## 8. Interfaces
+
+| Group | Signals | Notes |
+| --- | --- | --- |
+| Clock, reset | `i_clk`, `i_rst_n` | 100 MHz, one clock for everything; reset is synchronous |
+| Registers | APB4 slave, 16-bit address, `o_irq` | `o_pready` low while `TRI_B` waits |
+| Memory | AXI read master, 64 bits | Aligned INCR bursts of 8 beats, one row of 64 texels; one ID, up to 8 on their way |
+| Raster | `i_frame_go`, `i_line_go`, `i_line` | The sprite engine's own. In Greek a line is 3,200 clocks |
+| Picture | `o_bg_valid`, `i_bg_ready`, `o_bg_rgb`, `o_bg_pri` | To the sprite engine's [background](../../sprite_engine/doc/SPRITE_ENGINE_SPEC.md#9-interfaces), with `BG_IN` = 1, by its rules: what is left of a line at `i_line_go` is dropped |
+
+**Double:** engine line k is shown on screen lines 2k and 2k + 1, each dot sent twice. It is drawn from `i_line_go` with `i_line` = 2k - 2 on, for two screen lines: 6,400 clocks.
+Line 0 is drawn during lines -2 and -1, which the raster already has. In the 640 x 480 mode line n is drawn during n - 1.
+
+## 9. Blocks
+
+```text
+ APB --> registers --> corners --> setup --> planes, 2 sets --> find --> walk --> texture --> colour --> line, 2 --> background
+                       triangles     |                                    |         | ^                    depth
+                                  divider                              dividers     v |
+                                                                                 cache <--> AXI
+```
+
+| Block | What it does |
+| --- | --- |
+| `triangle_engine_regs` | APB, the queue of triangles, the tables |
+| `triangle_engine_setup` | Section 4, with one divider of a bit a clock |
+| `triangle_engine_find` | Goes through all triangles of the set for each line, one a clock, and queues those on it |
+| `triangle_engine_walk` | Section 5 with one divider in a row for all edges, then the planes' values at the first dot, then a dot a clock |
+| `triangle_engine_texture` | Two dividers in a row, 16 steps each; then the cache, whose queue holds dots while rows are on their way |
+| `triangle_engine_colour` | Steps 1, 3 and 4 of section 6. A dot that the depth buffer has just been written for is used at once, not read back |
+| `triangle_engine_line` | Two lines of colour and `PRI`, one shown while the other is drawn, and the depth |
+
+Depth is compared twice: before the texture, so that hidden dots fetch nothing, and again when the dot is drawn, which is the one that counts.
+
+## 10. Clocks
+
+**The SH-2.** *Measured* before: 590 clocks to turn, project and hand over a corner, 50 a triangle. The lift ride has 885 different points in space, 1,533 corners (some differ only in
+colour or texture place) and 740 triangles (*model*):
+about 560,000 of a picture's 1,680,000 clocks, and more for the extra corners and for cutting. It fits a scene of its own. Beside a full fight, which takes up to 1,030,000 (*measured*), it would be too tight.
+
+**Setup.** A plane's numerator has 57 bits for `W`, 43 for a colour and 59 for `U` x `W`, so the 12 divisions take 608 clocks, and with the rest about 650. 1,024 triangles: 670,000 clocks. It
+works while the SH-2 is still at the next ones.
+
+**A line,** 6,400 clocks. A triangle takes its dots and 12 clocks:
+
+| Scene | Triangles kept | Corners | Busiest line | If it stopped for each read | Textures |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `pill` | 356 | 605 | 850 | 1,381 | 3.0 MB/s |
+| `lift` | 609 | 1,533 | 3,949 | **6,923** | 29 MB/s |
+| `corridor` | 138 | 224 | 892 | 1,512 | 4.7 MB/s |
+
+All *model*; a read is taken as 40 clocks, which nobody has measured with three engines at the DDR. With reads ahead, waiting should mostly disappear; how much is left only the RTL will show.
+
+## 11. At the limits
+
+| What | Then |
+| --- | --- |
+| A line isn't finished in time | It is shown as far as it got, later triangles missing; `LATE`. Reads on their way are waited for and not drawn, and the next line begins |
+| The set isn't ready at `i_frame_go` | The last one is shown again |
+| More than 1,024 triangles kept | The rest is left out; `OVER` |
+| A corner number of one never written | What the memory has: a wrong triangle, nothing worse |
+| A read comes with an error | Its texels are 0; `BUS_ERR` |
+| Written while not `FREE` | Ignored; `MISUSE` |
+| `W` = 0 | Never drawn, since depth begins at 0 |
+
+## 12. Size
+
+| Memory | Bits | Block RAMs of 36 Kbit |
+| --- | --- | ---: |
+| Planes: 628 bits a triangle, 1,024, two sets | 2,048 x 648 | 36 |
+| Corners | 2,048 x 104 | 6 |
+| First and last line of each triangle | 2,048 x 18 | 1 |
+| Cache, with tags | 1,024 x 64, and tags | 2.5 |
+| Lines, depth, palette, backdrop | | 3 |
+| **All** | | **about 49** |
+
+**That is more than the plan's 20 to 33.** With Greek's 52 it comes to about 101 of the ZedBoard's 140, which fits, but a fuller part is harder to get to 100 MHz. With 512 triangles it would be about 31, and the lift ride
+would have to lose some of its city. Logic: 7,000 to 10,000 LUTs and 20 to 30 DSPs, *estimates* until step 2.
+
+## 13. Verification
+
+- **The model first.** It gets a second way in: a list of register writes, the format of section 3, so that the same file drives the model and the RTL.
+- **Hand cases** for the model: two triangles that share an edge, one of a single dot, one narrower than a dot, corners at the ends of every range, equal depth, `HOLES`, a texture that repeats.
+- **RTL against model, every dot,** in Questa and Verilator: random triangles of all kinds, the three scenes, and memory that answers after 0 to 200 clocks. Lines that are late are compared as far as they got.
+- **Setup by itself:** each plane, bit for bit, with random corners of the whole range.
+- **Alone in Vivado** for the ZedBoard's part: 100 MHz with 0.5 ns to spare, before it goes into Greek.
+
+Build steps 2 to 6 are the plan's. Setup and the planes' memory are laid out for textures from the start, so that step 5 doesn't have to change what step 2 proved.
+
+## 14. Open
+
+- E1 to E7 are proposals; **E1 matters most**, because it decides the size.
+- The model takes a file format of its own, draws 320 x 240 only and has no hand cases yet.
+- How a program cuts triangles at the front of the view, and what that costs on the SH-2.
+- How long a read from the DDR takes with three engines.
+- See-through triangles (E7), and whether 640 x 480 is ever needed.

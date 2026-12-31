@@ -25,23 +25,32 @@ class Texture:
         self.data += np.array(place, np.uint8)[inv.reshape(-1)].tobytes(); return at, h.bit_length() - 1 << 4 | w.bit_length() - 1
 
 class List:
-    def __init__(self, tex, back): self.tex, self.back, self.corners, self.tris = tex, back, [], []; self.look((0, 0, 0))
+    def __init__(self, tex, back): self.tex, self.back, self.known, self.tris, self.mid, self.level = tex, back, {}, [], W / 2, H / 2; self.look((0, 0, 0))
     def look(self, eye, yaw=0.0, pitch=0.0):
         a, b, c, d = math.cos(yaw), math.sin(yaw), math.cos(pitch), math.sin(pitch); self.eye = np.array(eye, float); self.m = np.array([[1, 0, 0], [0, c, -d], [0, d, c]]) @ np.array([[a, 0, -b], [0, 1, 0], [b, 0, a]])
     def poly(self, points, colors, uv=None, image=None, flags=0):
-        """A flat shape of 3 corners or more, clockwise as seen; what is nearer than NEAR is cut off."""
+        """A flat shape of 3 corners or more, clockwise as seen; what is nearer than NEAR or more than 2,000 dots away from the middle is cut off."""
         p = np.c_[(np.asarray(points, float) - self.eye) @ self.m.T, np.broadcast_to(colors, (len(points), 3)), np.zeros((len(points), 2)) if uv is None else uv]; out = []
-        for a, b in zip(p, np.roll(p, -1, 0)):
-            if a[2] >= NEAR: out.append(a)
-            if (a[2] >= NEAR) != (b[2] >= NEAR): out.append(a + (b - a) * (NEAR - a[2]) / (b[2] - a[2]))
-        if len(out) < 3: return
-        q = np.array(out); x, y = W / 2 + F * q[:, 0] / q[:, 2], H / 2 - F * q[:, 1] / q[:, 2]
+        for side in ((0, 0, 1, -NEAR), (F, 0, 2000, 0), (-F, 0, 2000, 0), (0, F, 2000, 0), (0, -F, 2000, 0)):
+            e = p[:, :3] @ side[:3] + side[3]; out = list(p) if (e >= 0).all() else []
+            if not out:
+                for a, b, k, m in zip(p, np.roll(p, -1, 0), e, np.roll(e, -1)):
+                    if k >= 0: out.append(a)
+                    if (k >= 0) != (m >= 0): out.append(a + (b - a) * k / (k - m))
+                if len(out) < 3: return
+            p = np.array(out)
+        q = p; x, y = self.mid + F * q[:, 0] / q[:, 2], self.level - F * q[:, 1] / q[:, 2]
         if x.max() < 0 or x.min() > W or y.max() < 0 or y.min() > H: return
-        n = len(self.corners); self.corners += [[int(v) for v in np.rint((X * 16, Y * 16, 65535 * NEAR / c[2], *np.clip(c[3:6], 0, 255), c[6] * 16, c[7] * 16))] for X, Y, c in zip(x, y, q)]
-        self.tris += [(n, n + i, n + i + 1, flags | (TEXTURE if image else 0), *(image or (0, 0))) for i in range(1, len(q) - 1)]
+        n = [self.known.setdefault(c, len(self.known)) for c in (tuple(int(v) for v in np.rint((X * 16, Y * 16, 65535 * NEAR / c[2], *np.clip(c[3:6], 0, 255), c[6] * 16, c[7] * 16))) for X, Y, c in zip(x, y, q))]      # Each corner once
+        self.tris += [(n[0], n[i], n[i + 1], flags | (TEXTURE if image else 0), *(image or (0, 0))) for i in range(1, len(q) - 1)]
+    def at(self, p): x, y, z = self.m @ (np.array(p, float) - self.eye); return self.mid + F * x / z, self.level - F * y / z
+    def box(self, x0, x1, y0, y1, z0, z1, c, flags=0):
+        """What is seen of a box from its front, right and above."""
+        c = np.array(c, float); q = lambda p, v: self.poly(p, np.minimum(c * v, 255), flags=flags | BOTH)
+        q([(x0, y1, z0), (x1, y1, z0), (x1, y0, z0), (x0, y0, z0)], 1); q([(x1, y1, z0), (x1, y1, z1), (x1, y0, z1), (x1, y0, z0)], .6); q([(x0, y1, z1), (x1, y1, z1), (x1, y1, z0), (x0, y1, z0)], 1.35)
     def words(self):
         pal = [r << 16 | g << 8 | b for r, g, b in self.tex.pal] + [0] * (256 - len(self.tex.pal)); back = [int(r) << 16 | int(g) << 8 | int(b) for r, g, b in self.back]
-        return b"".join((np.array([0x33495254, len(self.corners), len(self.tris), len(self.tex.data), *pal, *back], "<u4").tobytes(), np.array(self.corners, "<i4").tobytes(), np.array(self.tris, "<u4").tobytes(), bytes(self.tex.data)))
+        return b"".join((np.array([0x33495254, len(self.known), len(self.tris), len(self.tex.data), *pal, *back], "<u4").tobytes(), np.array(list(self.known), "<i4").tobytes(), np.array(self.tris, "<u4").tobytes(), bytes(self.tex.data)))
 
 def shades(*stops): at, c = zip(*stops); return np.stack([np.interp(np.arange(H), at, [q[i] for q in c]) for i in range(3)], 1)
 def turn(p, a, b, c=0.0):
@@ -64,6 +73,7 @@ def pill(l, at, size, angles, image=None, ends=((190, 40, 36), (226, 214, 186)),
 def label():
     a = np.zeros((64, 256, 3), np.uint8); a[:32], a[32:] = ink("red", 2), ink("bone", 2); a[30:34] = ink("bone", 1); gh.letters(a, 20, 14, "LYSSA", ink("bone", 3), 2); gh.letters(a, 148, 14, "LYSSA", ink("bone", 3), 2); gh.letters(a, 14, 40, "BITE THE DAY", ink("red", 1), 1); gh.letters(a, 142, 40, "BITE THE DAY", ink("red", 1), 1); return a
 
+AWAY = 0                                              # He turns his back to us
 def person(who, turn_, act, i, x, y): p = gp.frame(who, turn_, act, i); return p, 2 * x - p.width // 2, 2 * (y - gp.FOOT[who.split(":")[0]])
 def scene_pill(t, n):
     """A large pill tumbles behind him, and small ones go round him: behind him, then in front."""
@@ -86,12 +96,13 @@ def city():
         for k in range(8): out.append((i * 5.2 + g.uniform(-.8, .8), 9 + k * 6.4 + g.uniform(-1, 1), g.uniform(2.2, 3.8), g.uniform(2.2, 3.8), g.uniform(2.5, 6) + 3.4 * (g.random() < .25) + .5 * k, int(g.integers(0, 3)), g.random() < .3))
     return out
 def scene_lift(t, n):
-    """A small glass lift climbs the corner of the hospital, from floor two to floor three as in level 1: the city burns, and turns behind it."""
+    """A small glass lift on the front of the hospital, from floor two to floor three as in level 1. Its open side is to the wall, where each floor has a door; he goes in there. The city burns beyond the corner."""
     me = scene_lift
     if not hasattr(me, "tex"):
         me.tex, g = Texture(), np.random.default_rng(2); fire = [ink("fire", 1), ink("fire", 2), ink("fire", 3)]; me.walls = [me.tex.add(windows(g, c, fire)) for c in ((58, 44, 52), (72, 50, 48), (46, 42, 58))]; me.city = city()
         s = np.zeros((64, 64, 3), np.uint8); s[:] = (38, 28, 34); s[:, 28:36] = (58, 44, 46); s[28:36] = (58, 44, 46); s[::8, 31:33] = ink("fire", 1); s[31:33, ::8] = ink("fire", 1); me.street = me.tex.add(s); me.front, me.side, me.sign, *me.floor = (me.tex.add(q) for q in hospital())
-    f = min(1, max(0, (t - 18) / (n - 40))); f = f * f * (3 - 2 * f); up = 4.55 + 3.5 * f; yaw = -.27 + .25 * f; g = np.random.default_rng(100 + t // 2); l = List(me.tex, shades((0, (12, 8, 16)), (60, (44, 14, 24)), (110, (128, 38, 22)), (150, (226, 112, 38)), (240, (120, 40, 24)))); l.look((0, 0, 0), yaw, -.10 - .10 * f); l.look(np.array((0, up, 5)) - 5 * l.m[2], yaw, -.10 - .10 * f)          # Round the lift, which stays in the middle
+    part = lambda a, b: min(1, max(0, (t - a) / (b - a)))
+    f = part(18, 118); f = f * f * (3 - 2 * f); up = 4.1 + 3.5 * f; yaw = .30 - .10 * f; g = np.random.default_rng(100 + t // 2); l = List(me.tex, shades((0, (12, 8, 16)), (60, (44, 14, 24)), (110, (128, 38, 22)), (150, (226, 112, 38)), (240, (120, 40, 24)))); l.mid, l.level = 118, 44; l.look((5 * math.sin(-yaw), up + 2.1, 5 - 5 * math.cos(yaw)), yaw)     # Round the lift, from above; the lens is moved down, not tilted, so what is upright stays upright
     dim = lambda z, c: np.array(c) * max(.28, 1 - z / 75) + np.array((70, 22, 8)) * min(1, z / 60)             # Far away is smoke
     for z in range(-10, 60, 14):
         for x in range(-42, 42, 14): l.poly([(x, 0, z + 14), (x + 14, 0, z + 14), (x + 14, 0, z), (x, 0, z)], [dim(z + 14, (120, 120, 120))] * 2 + [dim(z, (120, 120, 120))] * 2, [(0, 0), (128, 0), (128, 128), (0, 128)], me.street)
@@ -106,29 +117,40 @@ def scene_lift(t, n):
                 p = x0 + w * (i + .5) / 3; e = g.uniform(.7, 1.9); s = g.uniform(-.25, .25); z_ = z0 + d * .5
                 l.poly([(p + s, h + e, z_), (p + w * .28, h, z_), (p - w * .28, h, z_)], [(60, 10, 0), (255, 150, 40), (255, 150, 40)], flags=ADD | BOTH)
             for e in (-3, 3): l.poly([(x, h + 4.6, z0), (x + e, h, z0), (x, h, z0)], [(0, 0, 0), (0, 0, 0), (84, 28, 5)], flags=ADD | BOTH)          # Its glow, above the roof
-    wx, wz, tall = -.68, 4.5, 10.5                                                                             # The hospital's corner; its floors are 3.5 high
+    wx, wz, tall = .95, 5.5, 10.5                                                                             # The hospital's corner; its floors are 3.5 high
     for k in range(3):
         a, b = 3.5 * k, 3.5 * k + 3.5; c = [np.array((128, 126, 128)) * v + np.array((30, 8, 0)) * (2 - k) / 2 for v in (1, .66)]
         l.poly([(wx - 10.5, b, wz), (wx, b, wz), (wx, a, wz), (wx - 10.5, a, wz)], c[0], [(0, 0), (192, 0), (192, 64), (0, 64)], me.front)
         l.poly([(wx, b, wz), (wx, b, wz + 10.5), (wx, a, wz + 10.5), (wx, a, wz)], [c[1], c[1] * .7, c[1] * .7, c[1]], [(0, 0), (192, 0), (192, 64), (0, 64)], me.side)
-        if k == 1: l.poly([(wx - 2.35, b + .52, wz - .03), (wx - .15, b + .52, wz - .03), (wx - .15, b - .03, wz - .03), (wx - 2.35, b - .03, wz - .03)], (150, 150, 150) if t % 50 not in (7, 8, 12) else (70, 70, 70), [(0, 0), (128, 0), (128, 32), (0, 32)], me.sign)
-        l.poly([(wx - .62, a + 1.9, wz - .02), (wx - .12, a + 1.9, wz - .02), (wx - .12, a + 1.4, wz - .02), (wx - .62, a + 1.4, wz - .02)], c[0], [(0, 0), (32, 0), (32, 32), (0, 32)], me.floor[k])
+        if k == 1: l.poly([(-2.3, b + .47, wz - .03), (-.70, b + .47, wz - .03), (-.70, b + .07, wz - .03), (-2.3, b + .07, wz - .03)], (150, 150, 150) if t % 50 not in (7, 8, 12) else (70, 70, 70), [(0, 0), (128, 0), (128, 32), (0, 32)], me.sign)
+        l.poly([(-1.08, a + 1.75, wz - .02), (-.70, a + 1.75, wz - .02), (-.70, a + 1.37, wz - .02), (-1.08, a + 1.37, wz - .02)], c[0], [(0, 0), (32, 0), (32, 32), (0, 32)], me.floor[k])
+        y, o = a + .6, (0, 1 - part(2, 14), part(120, 132) - part(154, 166))[k]; face = lambda x0, x1, y0, y1, z, q, flags=0: l.poly([(x0, y1, z), (x1, y1, z), (x1, y0, z), (x0, y0, z)], q, flags=flags | BOTH)      # Its door, and how far it is open
+        face(-.36, .36, y - .02, y + .98, wz - .02, (54, 62, 68)); face(-.29, .29, y, y + .9, wz - .03, [(120, 92, 50), (120, 92, 50), (250, 214, 140), (250, 214, 140)]); w = .285 * (1 - o); inside = FRONT if k == 2 and t > 152 else 0
+        for q0, q1 in ((-.29, -.29 + w), (.29 - w, .29)):
+            if w > .01: face(q0, q1, y, y + .9, wz - .04, [ink("teal", 2)] * 2 + [ink("teal", 1)] * 2, inside)
+        if w > .1: [face(x - .03, x + .03, y + .5, y + .76, wz - .045, (206, 196, 140), inside) for x in (-.29 + w * .55, .29 - w * .55)]
+        face(-.10, .10, y + .92, y + .96, wz - .03, (90, 230, 120) if o > 0 else (200, 50, 40))
     l.poly([(wx - 10.5, tall, wz + 10.5), (wx, tall, wz + 10.5), (wx, tall, wz), (wx - 10.5, tall, wz)], (52, 50, 56))
-    steel, dark, light = np.array(ink("steel", 0)), np.array(ink("steel", 0)) * .55, np.array(ink("steel", 1))
-    def bar(x0, x1, y0, y1, z, c): l.poly([(x0, y1, z), (x1, y1, z), (x1, y0, z), (x0, y0, z)], c, flags=BOTH)
-    for i in range(int(tall / .8)):                                                                            # Brackets, from the wall out to both rails
-        y = .4 + .8 * i; bar(wx, .42, y, y + .1, 5.25, steel); bar(wx, .42, y + .07, y + .1, 5.24, light); l.poly([(wx, y + .1, 5.0), (wx, y + .1, 5.5), (wx, y - .12, 5.5), (wx, y - .12, 5.0)], light)
-    for x in (-.40, .34): bar(x, x + .09, 0, tall + .5, 5.2, steel); bar(x + .01, x + .04, 0, tall + .5, 5.19, light)
-    for x in (-.05, .04): bar(x, x + .015, up + .5, tall + .4, 5.1, (14, 14, 18))
-    bar(wx - .7, .55, tall + .3, tall + .55, 5.05, steel); bar(wx - .7, .55, tall + .48, tall + .55, 5.04, light); bar(wx - .6, wx - .4, tall, tall + .3, 5.06, dark)          # What holds the cables, on the roof
-    x, y = 320, 292; who = [person("survivor", 0, "idle", t // 6 % 8, x // 2 - 13, y // 2 - 7), person("nurse", 1, "idle" if "idle" in gp.ACTS else "run", t // 6 % 8, x // 2 + 9, y // 2 - 6)]
-    return l, [cabin(x, y, False)] + who + [cabin(x, y, True)]
+    steel, light, x0, x1, z0, z1 = np.array(ink("steel", 0)) * 1.25, np.array(ink("steel", 1)), -.50, .50, 4.62, 5.40; top = up + 1.06
+    for x in (-.62, .54): l.box(x, x + .08, 0, tall + .5, 5.24, 5.32, steel)                                   # Two rails beside the doors, and what holds them to the wall
+    for i in range(int(tall / .7)): [l.box(x - .02, x + .10, .25 + .7 * i, .33 + .7 * i, 5.30, wz, light) for x in (-.62, .54)]
+    for x in (-.05, .03): l.box(x, x + .02, top, tall + .3, 5.0, 5.02, (20, 20, 24))
+    l.box(-.7, .7, tall + .3, tall + .5, 4.95, 5.2, steel); [l.box(x, x + .1, tall + .1, tall + .3, 4.95, 6.2, steel) for x in (-.7, .6)]
+    for i in range(6): a, b = x0 + (x1 - x0) * i / 6, x0 + (x1 - x0) * (i + 1) / 6; l.poly([(a, up, wz - .05), (b, up, wz - .05), (b, up, z0), (a, up, z0)], light * (.75 if i % 2 else .62))     # The cabin: its floor, as far as the wall; that side is open
+    for x in (x0, x1 - .05): l.box(x, x + .05, up, top, z1 - .05, z1, steel)
+    for x in (x0, x1): l.poly([(x, top, z1), (x, top, z0), (x, up, z0), (x, up, z1)], (12, 30, 32), flags=ADD | BOTH)                                                       # Glass
+    l.box(x0, x0 + .03, up + .42, up + .46, z0, z1, light)
+    for x in (x0, x1 - .05): l.box(x, x + .05, up, top, z0, z0 + .05, light, FRONT)                              # And what is in front of him
+    l.box(x0, x1, up + .36, up + .40, z0, z0 + .03, light, FRONT)
+    l.box(x0 - .03, x1 + .03, up - .12, up + .02, z0 - .02, z0, light, FRONT); l.box(x1, x1 + .03, up - .12, up + .02, z0, z1, light, FRONT)
+    l.box(x0 - .03, x1 + .03, top, top + .1, z0 - .03, z1 + .03, light, FRONT); l.box(-.13, .13, top + .1, top + .18, 4.9, 5.12, steel, FRONT)
+    go = part(134, 152); u, v = l.at((0, up, 5.02 + .43 * go)); return l, [person("survivor", AWAY, "run" if 0 < go < 1 else "idle", t // 2 % 8 if 0 < go < 1 else t // 6 % 8, round(u), round(v))] if t < 166 else []
 def hospital():
     """Its front and its side, a floor high, and its sign."""
     g = np.random.default_rng(8); out = []; night = [(28, 40, 50), (150, 170, 120), (28, 40, 50), (206, 196, 140)]
-    for panes in ((2, 32), (22,)):
+    for panes in ((4,), (22,)):
         a = np.zeros((64, 64, 3), np.uint8); a[:] = (122, 132, 126); a[::16] = (106, 116, 112); a[:, ::32] = (106, 116, 112); a[54:60] = ink("teal", 1); a[60:] = (70, 78, 78)
-        for i, x in enumerate(panes): a[13:43, x - 1:x + 21] = (62, 72, 74); a[14:42, x:x + 20] = night[(i + len(out)) % 4 if len(panes) > 1 else 0]; a[14:42, x + 9:x + 11] = (62, 72, 74); a[43:45, x - 2:x + 22] = (160, 168, 160)
+        for i, x in enumerate(panes): a[13:43, x - 1:x + 21] = (62, 72, 74); a[14:42, x:x + 20] = night[3 if len(out) == 0 else 0]; a[14:42, x + 9:x + 11] = (62, 72, 74); a[43:45, x - 2:x + 22] = (160, 168, 160)
         for _ in range(7): x, y = int(g.integers(0, 60)), int(g.integers(0, 40)); a[y:y + int(g.integers(4, 12)), x] = (92, 98, 92)
         out.append(a)
     b = np.zeros((32, 128, 3), np.uint8); b[:] = (24, 34, 38); b[1:31, 1:127] = (18, 74, 72); gh.letters(b, 11, 9, "ASCLEPIUS", (226, 240, 226), 3); out.append(b)
@@ -168,7 +190,7 @@ def scene_corridor(t, n):
         l.poly([(-1.6, 0, b), (1.6, 0, b), (1.6, 0, a), (-1.6, 0, a)], [nb, nb, na, na], uv, me.floor); l.poly([(-1.6, up, a), (1.6, up, a), (1.6, up, b), (-1.6, up, b)], [na, na, nb, nb], [(0, 0), (32, 0), (32, 32), (0, 32)], me.top)
         l.poly([(-1.6, up, a), (-1.6, up, b), (-1.6, 0, b), (-1.6, 0, a)], [na, nb, nb, na], uv, s); l.poly([(1.6, up, b), (1.6, up, a), (1.6, 0, a), (1.6, 0, b)], [nb, na, na, nb], uv, r)
     pill(l, (.2 * math.sin(6 * math.pi * f), 1.2, z0 + 5.5), .2, (0, 6 * math.pi * f, 4 * math.pi * f), None, around=10, rings=3); return l, []
-SCENES = {"pill": (scene_pill, 96), "lift": (scene_lift, 150), "corridor": (scene_corridor, 120), "affine": (scene_corridor, 120)}
+SCENES = {"pill": (scene_pill, 96), "lift": (scene_lift, 180), "corridor": (scene_corridor, 120), "affine": (scene_corridor, 120)}
 
 def main():
     model, out = sys.argv[1:3]; os.makedirs(out, exist_ok=True)
