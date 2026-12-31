@@ -24,6 +24,7 @@
     logic               frame_go = 1'b0, line_go = 1'b0;
     logic signed [10:0] line = '0;
     logic               bg_ready = 1'b0;
+    wire                bg_on;
     wire                bg_valid;
     wire  [23:0]        bg_rgb;
     wire  [2:0]         bg_pri;
@@ -31,7 +32,7 @@
     triangle_engine dut (
         .i_clk(clk), .i_rst_n(rst_n), .i_psel(psel), .i_penable(penable), .i_pwrite(pwrite), .i_paddr(paddr), .i_pwdata(pwdata), .i_pstrb(pstrb),
         .o_pready(pready), .o_prdata(prdata), .o_pslverr(pslverr), .o_irq(irq), .i_frame_go(frame_go), .i_line_go(line_go), .i_line(line),
-        .o_bg_valid(bg_valid), .i_bg_ready(bg_ready), .o_bg_rgb(bg_rgb), .o_bg_pri(bg_pri));
+        .o_bg_on(bg_on), .o_bg_valid(bg_valid), .i_bg_ready(bg_ready), .o_bg_rgb(bg_rgb), .o_bg_pri(bg_pri));
 
     int                 checks = 0, errors = 0;
     bit                 save_picture = 1'b0;    // Keep what is shown for triangle_engine_save
@@ -139,6 +140,7 @@
             drawn_line = dut.w_draw_go ? int'(dut.w_draw_line) : -1;
         end
         if (line_go) begin
+            check(32'(bg_on) == triangle_engine_on(), "whether the engine is on", 64'(bg_on), 64'(triangle_engine_on()));
             taken      = 0;
             again      = !dut.w_new;
             shown_line = dut.w_show_go ? (dut.w_double ? int'(line) / 2 : int'(line)) : -1;

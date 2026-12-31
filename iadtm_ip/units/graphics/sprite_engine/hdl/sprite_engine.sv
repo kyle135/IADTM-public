@@ -72,6 +72,7 @@ module sprite_engine
     //------------------------------------------//---------------------------------------
     // Incoming background, with BG_IN          // From the line's first dot after i_line_go on
     //------------------------------------------//---------------------------------------
+    input  wire            i_bg_on,             // There is one; 0: BACKDROP. It changes with i_frame_go only
     input  wire            i_bg_valid,          // A dot is there
     output logic           o_bg_ready,          // It is taken; 0 while none can be
     input  wire  [23:0]    i_bg_rgb,            // {R, G, B}
@@ -517,7 +518,8 @@ module sprite_engine
         .i_dot_cover        ( w_show_cover      ), // [I][9]
         .i_dot_pri          ( w_show_pri        ), // [I][3]
         .i_backdrop         ( w_show_back       ), // [I][24]
-        .i_bg_valid         ( i_bg_valid        ), // [I][1]    Background
+        .i_bg_on            ( i_bg_on           ), // [I][1]    Background
+        .i_bg_valid         ( i_bg_valid        ), // [I][1]
         .o_bg_ready         ( o_bg_ready        ), // [O][1]
         .i_bg_rgb           ( i_bg_rgb          ), // [I][24]
         .i_bg_pri           ( i_bg_pri          ), // [I][3]

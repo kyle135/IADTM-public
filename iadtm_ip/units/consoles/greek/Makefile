@@ -12,6 +12,8 @@
 #   make game             Charon (sw/charon), to be played: build/game/game.bin for the DDR (sh-elf, Python 3, NumPy, Pillow)
 #   make game_places      What greek_game_tb compares with, worked out on this PC
 #   make game_soak        The game plays itself on this PC for a long time, also with a pad that is pressed at random
+#   make pill             A pill that turns behind a figure (sw/pill): build/pill/pill.bin for the DDR; the same needs
+#   make pill_places      What greek_pill_tb compares with, drawn by the engines' models on this PC
 #   make fit              Greek alone in the ZedBoard's part at 100 MHz (Vivado 2024.2); build/fit/fit.log
 SHELL                   := /bin/bash
 THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
@@ -23,10 +25,10 @@ TOP_NAME   := greek
 VERILATOR_USE_UVM := 0
 include $(IADTM_IP_DIRECTORY)/inc/tools.mk
 include $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk
-TOPS              := greek greek_ddr greek_scene greek_game
+TOPS              := greek greek_ddr greek_scene greek_game greek_pill
 VERILOG_INCLUDE   := $(sort $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(sort $(ALL_VERILOG_HDL_FILES))
-VERILOG_HVL_FILES := $(addprefix $(GREEK_DIRECTORY)/hvl/, greek_ddr_model.sv greek_tb.sv greek_ddr_tb.sv greek_scene_tb.sv greek_game_tb.sv)
+VERILOG_HVL_FILES := $(addprefix $(GREEK_DIRECTORY)/hvl/, greek_ddr_model.sv greek_tb.sv greek_ddr_tb.sv greek_scene_tb.sv greek_game_tb.sv greek_pill_tb.sv)
 C_INCLUDE         :=
 C_FILES           :=
 
@@ -62,6 +64,25 @@ game_soak: $(GAME_HOST)
 	$(GAME_HOST) build/game/art.bin rules
 	for s in 0 1 2 3 4 5 6 7; do $(GAME_HOST) build/game/art.bin soak 200000 $$s & p="$$p $$!"; done; for q in $$p; do wait $$q || exit 1; done
 
+pill: build/pill/pill.bin
+build/pill/art.bin: sw/pill/pill_data.py $(GAME_ART)
+	python3 sw/pill/pill_data.py build/pill
+build/pill/pill.bin: build/pill/art.bin sw/pill/pill.c sw/greek_game_crt0.S sw/greek_game.ld sw/greek.h sw/greek_game_bin.py
+	$(SH_CROSS)gcc $(SH_FLAGS) -Isw -Ibuild/pill -T sw/greek_game.ld -o build/greek_pill.elf sw/greek_game_crt0.S sw/pill/pill.c -lgcc
+	$(SH_CROSS)objcopy -O binary -j .text build/greek_pill.elf build/greek_pill.bin
+	python3 sw/greek_game_bin.py build/greek_pill.bin build/pill/art.bin $@
+PILL_HOST   := build/greek_pill_host
+PILL_MODELS := $(filter-out %_main.cpp, $(wildcard $(addprefix $(IADTM_IP_DIRECTORY)/units/graphics/, triangle_engine/hvl/c_model/*.cpp sprite_engine/hvl/c_model/*.cpp)))
+$(PILL_HOST): sw/pill/pill_host.c sw/pill/pill.c sw/greek.h build/pill/art.bin $(PILL_MODELS)
+	gcc -O2 -Wall -Wextra -Wno-unused-function -fsanitize=undefined -fno-sanitize-recover=all -Isw -Ibuild/pill -c -o build/greek_pill_host.o $<
+	g++ -std=c++14 -O2 -fsanitize=undefined -o $@ build/greek_pill_host.o $(PILL_MODELS)
+# As in greek_pill_tb: first picture : options of sw/pill/pill.c
+PILL_PLACES := 0:0 100:0 215:1 330:2 60:3 60:4
+pill_places: build/pill/places.timestamp
+build/pill/places.timestamp: $(PILL_HOST) build/pill/pill.bin
+	n=0; for p in $(PILL_PLACES); do $(PILL_HOST) build/pill/art.bin build/pill/want_$$n.rgb $${p%:*} $${p#*:} 3 || exit 1; n=$$((n + 1)); done
+	touch $@
+
 # The places that greek_scene_tb looks at. scene is 320 x 240, scene640 the same fight at 640 x 480
 PLACES := 1916:2 2677:2 3303:2 4325:2
 LEVEL1_PLACES := 300:2 1970:2 2896:2 4250:2 4960:2 7700:2 9166:2 11300:2 11900:2 13800:2 16700:2 20600:2 22700:2 23135:2 25100:2 29300:2 31799:2 33060:2 33350:2 33739:2
@@ -85,7 +106,7 @@ build/writes.timestamp: $(HOST) build/scene/scene.bin build/scene640/scene.bin b
 	touch $@
 sound: $(HOST) build/level1/scene.bin
 	$(HOST) build/level1/scene.bin wav build/level1_sound.wav
-.verilator.simulate.timestamp .questa.simulate.timestamp .xilinx.simulate.timestamp: build/writes.timestamp build/game/places.timestamp
+.verilator.simulate.timestamp .questa.simulate.timestamp .xilinx.simulate.timestamp: build/writes.timestamp build/game/places.timestamp build/pill/places.timestamp
 
 VIVADO ?= /NAS/tools/xilinx/Vivado/2024.2/Vivado/2024.2/bin/vivado
 fit: sw/greek_demo.hex
@@ -101,4 +122,4 @@ clean:
 verilator_all: .verilator.simulate.timestamp
 xilinx_all:    .xilinx.simulate.timestamp
 questa_all:    .questa.simulate.timestamp
-.PHONY: clean sw scene scene640 level1 writes sound fit verilator_all xilinx_all questa_all
+.PHONY: clean sw scene scene640 level1 writes sound pill pill_places fit verilator_all xilinx_all questa_all

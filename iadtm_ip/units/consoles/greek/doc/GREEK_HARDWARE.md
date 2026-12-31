@@ -6,6 +6,9 @@ What Gates 1 to 3 have. The gates to come will change it: [GREEK_GATES.md](GREEK
  boot ROM --+
             |            APB             24-bit dots
  SH-2 ---- greek_bus -----+---- sprite_engine ------- greek_video --- RGB, syncs
+            |            |        ^  |
+            |            |        |  what is behind the sprites
+            |            +---- triangle_engine
             |            |           |
             |            +---- sample_engine ----------------------- left, right
             |                        |    (reads the DDR only)
@@ -31,6 +34,7 @@ from, to and inside it have three clocks; `syn/greek_fit.tcl` tells Vivado so.
 | H'2000000 | 4 KB | The sprite engine's [registers](../../../graphics/sprite_engine/doc/SPRITE_ENGINE_SPEC.md#8-registers) | 3 |
 | H'2001000 | 4 KB | The sample engine's [registers](../../../audio/sample_engine/README.md#registers) | 3 |
 | H'2002000 | 4 bytes | The game pads, to be read only | 3 |
+| H'2010000 | 64 KB | The triangle engine's [registers](../../../graphics/triangle_engine/doc/TRIANGLE_ENGINE_SPEC.md#7-registers), corners from H'2018000 on | 3; longer while 16 triangles wait |
 | H'3000000 | 128 KB | Work RAM: variables, stack, sprite lists, textures | 3 |
 | H'4000000 | 64 MB | DDR, to H'7FFFFFF: textures, sounds, a scene | 10 to 20 |
 
@@ -88,9 +92,19 @@ The C compiler is another matter: it leaves out writes that the program itself n
 lost its whole first list that way. `show_list` in `sw/greek.h` tells the compiler that the engine
 reads them; always use it to hand over a list.
 
+## 3D behind the sprites
+
+Switched on (`TE_CTRL`), the triangle engine's picture takes the place of the sprite engine's `BACKDROP`. A sprite is seen where its `PRI` is at least that of the triangle there,
+so a triangle with a higher one is in front of it. Switched off, as after a reset, `BACKDROP` is there as before, so programs that don't know the engine need no change.
+
+Both engines take over what is new when a picture ends. To keep them together a program waits for the sprite engine's interrupt, then hands over the next triangles and the next list
+within that picture: `sw/pill/pill.c`. Its 462 corners and 768 triangles, 345 of which face the viewer, take it about 1,050,000 of 1,680,000 clocks (*simulation*).
+
+The triangle engine follows the display's own lines, also when the sprites have 240 lines, shown twice each.
+
 ## Interrupt
 
-The engine's `o_irq` comes at level 8, vector 68. A program answers it by clearing the engine's
+The sprite engine's `o_irq` comes at level 8, vector 68, the triangle engine's at level 6, vector 67. No program uses the second yet, and no bench tries it in Greek. A program answers it by clearing the engine's
 `IRQ_STATUS`, and reads that register back before it returns.
 
 ## Raster

@@ -308,6 +308,7 @@ module sprite_engine_scene_tb
         .o_arvalid   (arvalid),   .i_arready  (1'b1),     .i_rdata   (rdata),   .i_rresp   (2'b00),
         .i_rlast     (rlast),     .i_rvalid   (rvalid),   .o_rready  (rready),
         .i_frame_go  (frame_go),  .i_line_go  (line_go),  .i_line    (line_no),
+        .i_bg_on     (1'b1),
         .i_bg_valid  (bg_valid),  .o_bg_ready (bg_ready), .i_bg_rgb  (bg_rgb),  .i_bg_pri  (bg_pri),
         .o_pix_valid (pix_valid), .i_pix_ready(pix_ready), .o_pix_rgb (pix_rgb), .o_pix_last(pix_last));
 

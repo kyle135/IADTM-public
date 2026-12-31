@@ -2,12 +2,12 @@
 
 Author: Kyle D. Gilsdorf
 
-🚧 **In progress: step 2 of 6.** Triangles of one colour or shaded, depth and added light are there in RTL and draw dot for dot what the model does, in Questa and Verilator.
-Textures and the port to memory are not built, and it is not in Greek yet, so it has never been on a board. It is to be the 3D engine of [Greek](../../consoles/greek/README.md): triangles drawn line by line
+🚧 **In progress: steps 1 to 3 of 6 are done.** Triangles of one colour or shaded, depth and added light are there in RTL and draw dot for dot what the model does, in Questa and Verilator.
+Textures and the port to memory are not built. It is the 3D engine of [Greek](../../consoles/greek/README.md), where a [pill](../../consoles/greek/sw/pill/pill.c) runs on the ZedBoard, LD1 and LD2 off (reported by the author, 2026-12-31). Triangles drawn line by line
 without a frame buffer, 320 x 240, behind the sprites of the [sprite engine](../sprite_engine/README.md). The
 [plan](../../consoles/greek/doc/GREEK_3D_PLAN.md) has the reasons and the steps, the [specification](doc/TRIANGLE_ENGINE_SPEC.md) says how it works.
 
-Alone in Vivado 2024.2 for the ZedBoard's xc7z020-1 it meets 100 MHz with 0.70 ns to spare: 2,377 LUTs, 2,659 registers, 34 block RAMs, 10 DSPs.
+Alone in Vivado 2024.2 for the ZedBoard's xc7z020-1 it meets 100 MHz with 0.70 ns to spare: 2,377 LUTs, 2,659 registers, 34 block RAMs, 10 DSPs. In Greek, with everything else, 0.132 ns are left.
 
 | File | What it is |
 | --- | --- |

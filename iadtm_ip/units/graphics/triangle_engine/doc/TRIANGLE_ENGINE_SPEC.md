@@ -1,7 +1,7 @@
 # Triangle engine: design specification
 
 Author: Kyle D. Gilsdorf. **Status (2026-12-31): build step 2 is done in simulation: triangles of one colour or shaded, depth and added light, in RTL that
-draws dot for dot what the [model](../hvl/c_model/triangle_engine_model.cpp) does. Textures and the memory port are not built, and the engine is not in Greek yet.** T1 to T6 are those of the
+draws dot for dot what the [model](../hvl/c_model/triangle_engine_model.cpp) does. It is in Greek, behind the sprites (step 3). Textures and the memory port are not built.** T1 to T6 are those of the
 [plan](../../../consoles/greek/doc/GREEK_3D_PLAN.md); T1, T2 and E1 are confirmed (2026-12-31); E2 to E8 are built as proposed, as far as step 2 needs them.
 
 Figures marked *model* were counted by the C++ model in the scenes `pill`, `lift` and `corridor`. *Measured* means in simulation of the RTL, of Greek where it says so, or in a Vivado build. All others are *estimates*.
@@ -145,7 +145,7 @@ planes' values `at + dx x + dy y` at that dot:
 | 0x0008 | `IRQ_STATUS` | W1C | 0 `READY`, 1 `FREE`, 2 `LATE` a line wasn't finished, 3 `OVER` too many triangles, 4 `BUS_ERR`, 5 `MISUSE` written while not `FREE` |
 | 0x000C | `IRQ_ENABLE` | RW | |
 | 0x0010 | `IRQ_RAW` | RO | |
-| 0x0020 | `CTRL` | RW | 0 enable, 1 double: 320 x 240. Taken over at `i_frame_go`. Not enabled, only the backdrop comes out |
+| 0x0020 | `CTRL` | RW | 0 enable, 1 double: 320 x 240. Taken over at `i_frame_go`. Not enabled, `o_bg_on` is 0, so that the sprite engine shows its own `BACKDROP`; the picture has this engine's backdrop only |
 | 0x0024 | `STATE` | RO | 0 `FREE`, 1 `READY`, 2 setup is at work |
 | 0x0028 | `COMMIT` | WO | The set is complete |
 | 0x0030 | `TRI_A` | WO | This and `TRI_B` take whole words only; corners go by the byte strobes |
@@ -173,8 +173,8 @@ Textures, palette and backdrop have one set only: a change shows at once, so it 
 | Clock, reset | `i_clk`, `i_rst_n` | 100 MHz, one clock for everything; reset is synchronous |
 | Registers | APB4 slave, 16-bit address, `o_irq` | `o_pready` low while `TRI_B` waits |
 | Memory | AXI read master, 64 bits. **From step 5 on** | Aligned INCR bursts of 8 beats, one row of 64 texels; one ID, up to 8 on their way |
-| Raster | `i_frame_go`, `i_line_go`, `i_line` | The sprite engine's own. In Greek a line is 3,200 clocks |
-| Picture | `o_bg_valid`, `i_bg_ready`, `o_bg_rgb`, `o_bg_pri` | To the sprite engine's [background](../../sprite_engine/doc/SPRITE_ENGINE_SPEC.md#9-interfaces), with `BG_IN` = 1, by its rules: what is left of a line at `i_line_go` is dropped |
+| Raster | `i_frame_go`, `i_line_go`, `i_line` | The display's lines, from -2, as the sprite engine's when that one doesn't show its lines twice. In Greek a line is 3,200 clocks |
+| Picture | `o_bg_on`, `o_bg_valid`, `i_bg_ready`, `o_bg_rgb`, `o_bg_pri` | To the sprite engine's [background](../../sprite_engine/doc/SPRITE_ENGINE_SPEC.md#9-interfaces), with `BG_IN` = 1, by its rules: what is left of a line at `i_line_go` is dropped |
 
 **Double:** engine line k is shown on screen lines 2k and 2k + 1, each dot sent twice. It is drawn from `i_line_go` with `i_line` = 2k - 2 on, for two screen lines: 6,400 clocks.
 Line 0 is drawn during lines -2 and -1, which the raster already has. In the 640 x 480 mode line n is drawn during n - 1.

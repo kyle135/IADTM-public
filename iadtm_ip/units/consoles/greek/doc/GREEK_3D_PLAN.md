@@ -1,6 +1,6 @@
 # Greek: plan for a 3D engine
 
-Author: Kyle D. Gilsdorf. **Status (2026-12-31): T1 and T2 are confirmed, and step 1 has been agreed. So are step 2 and 1,024 triangles. The [engine](../../../graphics/triangle_engine/README.md) draws triangles without textures, in simulation; it is not in Greek yet. Step 3 waits for the author's word.**
+Author: Kyle D. Gilsdorf. **Status (2026-12-31): T1 and T2 are confirmed, and step 1 has been agreed. So are step 2 and 1,024 triangles. The [engine](../../../graphics/triangle_engine/README.md) draws triangles without textures, and it is in Greek, behind the sprites. Step 3 is closed: the pill runs on the ZedBoard, and LD1 and LD2 stay off (reported by the author). Step 4 has begun.**
 
 A second drawing engine for Greek, beside the [sprite engine](../../../graphics/sprite_engine/README.md): it draws
 triangles in space, and its picture goes behind the sprites, or in front of them where a triangle says so. The characters stay
@@ -42,8 +42,7 @@ T1 and T2 shape everything else. The others can still change after the first ste
                             greek_ddr -----------+
 ```
 
-The sprite engine already takes in a background dot by dot, each dot with a priority (its parameter `BG_IN`, tested in
-simulation, and not yet used in Greek). So sprites can be behind a 3D pillar and in front of a 3D wall. One limit comes
+The sprite engine already takes in a background dot by dot, each dot with a priority (its parameter `BG_IN`). So sprites can be behind a 3D pillar and in front of a 3D wall. One limit comes
 with that: a see-through sprite shows the 3D behind it, but not another sprite that has a different priority.
 
 `greek_ddr` gets a third engine that reads. Triangles do not go through the DDR: the SH-2 writes them into the engine's own
@@ -107,7 +106,8 @@ The ZedBoard's XC7Z020 with Greek in it (*measured*, the build of 2026-12-31), a
 | | LUTs | Block RAM | DSPs |
 | --- | ---: | ---: | ---: |
 | The part has | 53,200 | 140 | 220 |
-| Greek now | 20,220 | 52 | 42 |
+| Greek without it | 20,220 | 52 | 42 |
+| Greek with step 2's engine in it | 22,731 | 86 | 52 |
 | 3D engine, flat and shaded | 4,000 to 6,000 | 15 to 25 | 10 to 15 |
 | More for textures | 2,500 to 4,000 | 5 to 8 | 10 to 15 |
 | **All together** | **27,000 to 30,000** | **72 to 85** | **62 to 72** |
@@ -123,7 +123,7 @@ Each ends with something to look at, and each waits for the author's word before
 | 0 | This plan | T1 and T2 are decided (2026-12-31) |
 | 1 | Specification, and a model in C++ that draws pictures on the PC | The author has seen a pill and a lift ride as pictures, before any hardware. The pill is approved; the lift now hangs on the hospital's front and goes to a door on each floor, as the author asked (2026-12-31). Closed with the [specification](../../../graphics/triangle_engine/doc/TRIANGLE_ENGINE_SPEC.md) and 1,024 triangles (2026-12-31) |
 | 2 | The engine with flat triangles and depth, alone | Every dot is the model's, with random triangles, in Questa and Verilator. It is (2026-12-31), and shaded colours and added light are in it already; alone it meets 100 MHz with 0.70 ns to spare |
-| 3 | Into Greek, behind the sprites | A turning pill behind a sprite, on the ZedBoard: 100 MHz met, LD1 and LD2 off |
+| 3 | Into Greek, behind the sprites | A turning pill behind a sprite, on the ZedBoard: 100 MHz met, LD1 and LD2 off. It is (2026-12-31): 0.132 ns to spare, every dot right in simulation; LD1 and LD2 off as reported by the author |
 | 4 | Shaded colours; light (added) and see-through triangles | As step 2, then on the board |
 | 5 | Textures | As step 2, then a textured corridor on the board |
 | 6 | In the game: the lift ride | The author likes it |
@@ -133,10 +133,10 @@ Each ends with something to look at, and each waits for the author's word before
 
 | Risk | What to do |
 | --- | --- |
-| **Timing.** Greek meets 100 MHz by only 0.195 ns (*measured*), and a fuller part is harder | Registers at the engine's edges; build the engine alone at 100 MHz in step 2, with at least 0.5 ns to spare; step 3 comes early for this reason |
+| **Timing.** Greek met 100 MHz by only 0.195 ns without the engine and by 0.132 ns with it (*measured*), and a fuller part is harder | Registers at the engine's edges; build the engine alone at 100 MHz in step 2, with at least 0.5 ns to spare; step 3 comes early for this reason |
 | **Too much on one line,** such as a far-away city with hundreds of tiny triangles | Mode 320 x 240; far things as a flat picture; the flag, and a count that the PC program prints beforehand |
 | **Setup takes too long** for 1,024 triangles | It has a whole picture's time, about 1,600 clocks for each |
-| **The sprite engine gets its texels later** with a third reader | The sprite engine goes first; the sound before both. Checked with both busy in step 3 |
+| **The sprite engine gets its texels later** with a third reader | The sprite engine goes first; the sound before both. The engine reads nothing before step 5, so that is when it has to be checked |
 | **The two looks don't match:** smooth 3D behind pixel art | Large dots, few colours, no smoothing. Judged in step 1, while it is still cheap |
 
 ## Not looked into yet

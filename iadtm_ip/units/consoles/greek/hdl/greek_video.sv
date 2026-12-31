@@ -35,6 +35,8 @@ module greek_video
     output logic           o_frame_go,          // Pulse: the picture has ended
     output logic           o_line_go,           // Pulse: line o_line begins
     output logic signed [10:0] o_line,          // From -2
+    output logic           o_screen_go,         // The same for the display's own lines, whatever i_double is:
+    output logic signed [10:0] o_screen_line,   // for the triangle engine
     input  wire            i_pix_valid,         // A dot is there
     output logic           o_pix_ready,         // It is taken
     input  wire  [23:0]    i_pix_rgb,           // {R, G, B}
@@ -100,6 +102,8 @@ module greek_video
         o_frame_go <= i_rst_n && w_begin && (r_v == V_END);
         o_line_go  <= i_rst_n && w_begin && ((r_v < V_END) || w_early) && !(r_double && w_v[0]);
         o_line     <= r_double ? (w_v >>> 1) : w_v;
+        o_screen_go   <= i_rst_n && w_begin && ((r_v < V_END) || (r_v >= V_TOTAL - 10'd2));
+        o_screen_line <= w_v;
         if (!i_rst_n)        r_double <= 1'b0;
         else if (o_frame_go) r_double <= i_double;
     end : EVENTS

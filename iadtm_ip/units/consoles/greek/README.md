@@ -11,7 +11,7 @@ plays 16 sounds at once in stereo. "Greek" is a working name: it has not been ch
 trademarks or other consoles.
 
 **Documents:** [doc/GREEK_HARDWARE.md](doc/GREEK_HARDWARE.md) has the address map and how the RTL
-works; [doc/GREEK_3D_PLAN.md](doc/GREEK_3D_PLAN.md) the 3D engine to come; [doc/GREEK_GATES.md](doc/GREEK_GATES.md) the gates, and what is still to be decided.
+works; [doc/GREEK_3D_PLAN.md](doc/GREEK_3D_PLAN.md) the 3D engine, step by step; [doc/GREEK_GATES.md](doc/GREEK_GATES.md) the gates, and what is still to be decided.
 
 ## Status
 
@@ -32,6 +32,7 @@ make verilator_all   # the same in Verilator (seconds, once built)
 make scene           # the recorded fight for the DDR; needs Python 3 with NumPy and Pillow
 make level1          # level 1, the hospital, at 640 x 480; the same needs
 make game            # the game Charon, for the DDR; needs /NAS/tools/sh-elf too
+make pill            # the pill: build/pill/pill.bin for the DDR; the same needs as make game
 make sound           # level 1's sound as build/level1_sound.wav, as the sample engine plays it
 make sw              # builds the two programs again; needs /NAS/tools/sh-elf
 make fit             # Vivado 2024.2: size and speed on the XC7Z020
@@ -44,8 +45,8 @@ writes `/tmp/greek0.ppm` to `/tmp/greek2.ppm`.
 
 | File | What it is |
 | --- | --- |
-| `hdl/greek.sv` | The console: everything below, the SH-2, the sprite engine and the sample engine |
-| `hdl/greek_bus.sv` | The SH-2's address map, the boot ROM, the bridge to both engines' registers |
+| `hdl/greek.sv` | The console: everything below, the SH-2, the sprite, triangle and sample engines |
+| `hdl/greek_bus.sv` | The SH-2's address map, the boot ROM, the bridge to the engines' registers |
 | `hdl/greek_ram.sv` | 128 KB of work RAM on chip, for the SH-2 and the engine at once |
 | `hdl/greek_ddr.sv` | The way to the DDR, for the SH-2 and both engines at once |
 | `hdl/greek_video.sv` | The 640 x 480 raster, or 240 lines shown twice |
@@ -56,6 +57,8 @@ writes `/tmp/greek0.ppm` to `/tmp/greek2.ppm`.
 | `sw/greek_sound.h` | Plays the tune and the effects; `sw/charon/charon_sound_host.c` runs it on a PC |
 | `sw/greek_game_crt0.S`, `sw/greek_game.ld`, `sw/greek_game_bin.py` | The same for a game that runs from the DDR |
 | `sw/charon/` | The first game, [Charon](sw/charon/README.md) |
+| `sw/pill/` | A pill that turns behind a figure, with smaller ones in front of it and behind: both engines at once |
+| `hvl/greek_pill_tb.sv` | The pill's bench |
 | `hvl/greek_tb.sv` | The demo's bench |
 | `hvl/greek_scene_tb.sv`, `greek_ddr_tb.sv` | The fight from DDR, and `greek_ddr` alone, with `greek_ddr_model.sv` |
 
@@ -80,5 +83,9 @@ same program makes on a PC. Both have 0 failures in both simulators (2026-12-30)
 
 `greek_tb` covers five descriptors a list with no turning, filter, windows or collisions; the sprite
 engine's own benches cover those.
+
+`greek_pill_tb` compares 18 pictures of the pill with those that the reference models of the sprite and the triangle engine make of the same program on a PC (`make pill_places`): the 3D at 320 x 240 and
+640 x 480, the sprites' lines once and twice, and the 3D switched off. 1,230,727 checks in each of six cases, 0 failures in Verilator 5.052 and in Questa 2021.1 (2026-12-31); it finds five of six faults planted in
+the wiring, and the sprite engine's `sprite_engine_bg_tb` the sixth.
 
 `greek_game_tb` has Greek play [Charon](sw/charon/README.md) and compares pictures and sound, dot for dot, with the same program on a PC.

@@ -23,6 +23,9 @@
 //      into 10 ns in a 7-series part. All stages stand still while the display doesn't take the
 //      dot. While a dot of the background is waited for, those before it move on.
 //
+//      i_bg_on = 0 has the backdrop behind the sprites all the same, whatever their PRI, and takes
+//      no dot of the background. It may change with a frame only.
+//
 //      A line that begins drops what is still here of the line before. The source of the
 //      background has to do the same: its next dot is the first of the new line. The output
 //      of another sprite engine on the same raster does just that.
@@ -54,6 +57,7 @@ module sprite_engine_mix
     //------------------------------------------//---------------------------------------
     // Incoming background                      // Descriptions
     //------------------------------------------//---------------------------------------
+    input  wire            i_bg_on,             // There is one; 0: the backdrop
     input  wire            i_bg_valid,          // A dot is there
     output logic           o_bg_ready,          // It is taken
     input  wire  [23:0]    i_bg_rgb,            // {R, G, B}
@@ -112,19 +116,16 @@ module sprite_engine_mix
     //-----------------------------------------------------------------------------------
     generate
         if (BG_IN) begin : gen_background
-            wire         w_unused_backdrop;
-
-            assign w_unused_backdrop = &{1'b0, i_backdrop};
-            assign o_dot_ready       = c_move && i_bg_valid;
-            assign o_bg_ready        = c_move && i_dot_valid;
-            assign w_valid           = i_dot_valid && i_bg_valid;
-            assign w_seen            = (i_dot_pri >= i_bg_pri);
-            assign w_back            = i_bg_rgb;
+            assign o_dot_ready = c_move && (i_bg_valid || !i_bg_on);
+            assign o_bg_ready  = c_move && i_dot_valid && i_bg_on;
+            assign w_valid     = i_dot_valid && (i_bg_valid || !i_bg_on);
+            assign w_seen      = (i_dot_pri >= i_bg_pri) || !i_bg_on;
+            assign w_back      = i_bg_on ? i_bg_rgb : i_backdrop;
         end : gen_background
         else begin : gen_backdrop
             wire         w_unused_background;
 
-            assign w_unused_background = &{1'b0, i_bg_valid, i_bg_rgb, i_bg_pri, i_dot_pri};
+            assign w_unused_background = &{1'b0, i_bg_on, i_bg_valid, i_bg_rgb, i_bg_pri, i_dot_pri};
             assign o_dot_ready         = c_move;
             assign o_bg_ready          = 1'b0;
             assign w_valid             = i_dot_valid;

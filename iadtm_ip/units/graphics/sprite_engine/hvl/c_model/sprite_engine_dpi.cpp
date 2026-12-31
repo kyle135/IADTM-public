@@ -52,6 +52,7 @@ void sprite_engine_good_memory(void* h) { model(h).good_memory(); }
 void sprite_engine_frame_go(void* h, int descriptors) { model(h).frame_go(descriptors); }
 void sprite_engine_line_go(void* h, int line) { model(h).line_go(line); }
 void sprite_engine_cut(void* h, int line, int sprites, int dots) { model(h).cut(line, sprites, dots); }
+void sprite_engine_background_on(void* h, int on) { model(h).background_on(on != 0); }
 void sprite_engine_background(void* h, int x, int y, unsigned rgb, int pri) { model(h).background(x, y, rgb, pri); }
 unsigned sprite_engine_back(void* h, int x, int y) { return model(h).back(x, y); }
 int sprite_engine_width(void* h) { return model(h).width(); }

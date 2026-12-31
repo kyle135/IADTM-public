@@ -49,6 +49,7 @@ module triangle_engine
     //------------------------------------------//---------------------------------------
     // Picture, to sprite_engine's background   // Descriptions
     //------------------------------------------//---------------------------------------
+    output logic           o_bg_on,             // The engine is on in this picture, so there is one
     output logic           o_bg_valid,          // A dot is there
     input  wire            i_bg_ready,          // It is taken
     output logic [23:0]    o_bg_rgb,            // {R, G, B}
@@ -128,6 +129,7 @@ module triangle_engine
     //-----------------------------------------------------------------------------------
     // For textures: a flag's meaning, its texture, and two planes that nothing keeps yet
     assign w_unused = &{1'b0, w_flags[11:6], w_flags[2], w_flags[0]};
+    assign o_bg_on  = w_enable;
     assign c_stop   = w_new || i_frame_go;
     assign c_count  = w_enable ? r_count : 11'd0;
 

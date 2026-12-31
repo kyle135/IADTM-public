@@ -32,7 +32,7 @@ module sprite_engine_fit
     //-----------------------------------------------------------------------------------
     //  Local parameters
     //-----------------------------------------------------------------------------------
-    localparam int NI = 162;                    // Bits of the engine's inputs, less clock and reset
+    localparam int NI = 163;                    // Bits of the engine's inputs, less clock and reset
     localparam int NO = 105;                    // Bits of its outputs
     localparam int NG = (NO + 5) / 6;           // Groups of six of those
 
@@ -100,7 +100,8 @@ module sprite_engine_fit
         .i_frame_go         ( r_in[120]         ), // [I][1]    Raster
         .i_line_go          ( r_in[121]         ), // [I][1]
         .i_line             ( r_in[132:122]     ), // [I][11]
-        .i_bg_valid         ( r_in[133]         ), // [I][1]    Incoming background
+        .i_bg_on            ( r_in[162]         ), // [I][1]    Incoming background
+        .i_bg_valid         ( r_in[133]         ), // [I][1]
         .o_bg_ready         ( w_out[78]         ), // [O][1]
         .i_bg_rgb           ( r_in[157:134]     ), // [I][24]
         .i_bg_pri           ( r_in[160:158]     ), // [I][3]

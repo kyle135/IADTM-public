@@ -16,6 +16,7 @@ package triangle_engine_model_pkg;
     import "DPI-C" function void triangle_engine_reset();
     import "DPI-C" function void triangle_engine_write(input int unsigned adr, input int unsigned data);
     import "DPI-C" function void triangle_engine_frame_go(input int ready);
+    import "DPI-C" function int triangle_engine_on();
     import "DPI-C" function int triangle_engine_width();
     import "DPI-C" function int triangle_engine_height();
     import "DPI-C" function int triangle_engine_line(input int y, input int limit);

@@ -239,7 +239,7 @@ void Model::line_go(int n) {
         for (int x = 0; x < m_width; x++) {
             uint32_t back = m_drawn_backdrop;
             bool sprites = m_drawn[x].drawn;
-            if (m_par.bg_in) {
+            if (m_par.bg_in && m_back_on) {
                 back = m_back[size_t(n) * m_par.line_width + x];
                 sprites = sprites && m_drawn[x].pri >= int(back >> 24);
                 back &= 0xFFFFFF;

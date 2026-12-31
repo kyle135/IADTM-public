@@ -110,6 +110,7 @@ public:
 
     // The incoming background (9), with BG_IN
     void background(int x, int y, uint32_t rgb, int pri);
+    void background_on(bool on) { m_back_on = on; }         // false: BACKDROP all the same
     uint32_t back(int x, int y) const;          // the same dot: priority in 26:24, colour below
 
     // The raster (9). frame_go: vertical blank begins, and the list is loaded; with a limit,
@@ -162,6 +163,7 @@ private:
     std::vector<Sprite> m_table;
     std::vector<Dot> m_drawn;
     uint32_t m_drawn_backdrop;
+    bool m_back_on = true;
     std::map<int, std::pair<int, int> > m_cuts;
     std::vector<uint32_t> m_shown, m_picture, m_back;       // m_back: PRI in 26:24, colour below
 };

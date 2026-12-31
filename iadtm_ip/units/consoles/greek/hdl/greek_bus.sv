@@ -12,6 +12,7 @@
 //        H'2000000-2000FFF  the sprite engine's registers (APB), 32 bits at a time or less
 //        H'2001000-2001FFF  the sample engine's registers, 32 bits at a time
 //        H'2002000          the game pads, one word, to be read only
+//        H'2010000-201FFFF  the triangle engine: registers, and corners from H'2018000 on
 //        H'3000000-301FFFF  work RAM (greek_ram)
 //        H'4000000-7FFFFFF  DDR, 64 MB (greek_ddr)
 //        elsewhere          nothing: reads 0, ignores writes, and sets o_fault
@@ -65,9 +66,10 @@ module greek_bus
     input  wire            i_ddr_done,          // Pulse: it is done
     input  wire  [31:0]    i_ddr_rdat,          // with i_ddr_done
     //------------------------------------------//---------------------------------------
-    // Both engines, APB: A12 says which        // Descriptions
+    // Engines, APB                             // Descriptions
     //------------------------------------------//---------------------------------------
-    output logic           o_psel,
+    output logic           o_psel,              // Sprites, or with A12 sound
+    output logic           o_tri_psel,          // Triangles
     output logic           o_penable,
     input  wire            i_pready,
     input  wire  [31:0]    i_prdata,
@@ -84,7 +86,7 @@ module greek_bus
     //-----------------------------------------------------------------------------------
     // Types and local nets
     //-----------------------------------------------------------------------------------
-    typedef enum logic [2:0] { R_ROM, R_REGS, R_RAM, R_DDR, R_PADS, R_NONE } region_t;
+    typedef enum logic [2:0] { R_ROM, R_REGS, R_RAM, R_DDR, R_PADS, R_TRI, R_NONE } region_t;
 
     region_t         c_region;                  // Of the cycle that is on
     logic [31:0]     c_rdat;
@@ -95,7 +97,7 @@ module greek_bus
     logic [31:0]     r_rom_dat;
     logic [31:0]     m_rom [0:4095];
     wire             w_go   = r_on && !r_begun;
-    wire             w_done = ((c_region == R_REGS) || (c_region == R_DDR)) ? r_reg_done : r_begun;
+    wire             w_done = ((c_region == R_REGS) || (c_region == R_TRI) || (c_region == R_DDR)) ? r_reg_done : r_begun;
     wire             w_unused = &{1'b0, o_adr[1:0]};
 
     initial $readmemh(HEX_FILE, m_rom);
@@ -107,6 +109,7 @@ module greek_bus
         if      (o_adr[26:14] == 13'h0000) c_region = R_ROM;
         else if (o_adr[26:13] == 14'h1000) c_region = R_REGS;
         else if (o_adr[26:2] == 25'h0800800) c_region = R_PADS;
+        else if (o_adr[26:16] == 11'h201)  c_region = R_TRI;
         else if (o_adr[26:17] == 10'h180)  c_region = R_RAM;
         else if (o_adr[26])                c_region = R_DDR;
         else                               c_region = R_NONE;
@@ -115,7 +118,7 @@ module greek_bus
     always_comb begin : READ
         case (c_region)
             R_ROM:   c_rdat = r_rom_dat;
-            R_REGS,
+            R_REGS, R_TRI,
             R_DDR:   c_rdat = r_reg_dat;
             R_RAM:   c_rdat = i_ram_rdat;
             R_PADS:  c_rdat = i_pads;
@@ -126,7 +129,8 @@ module greek_bus
     assign o_ram_ena = w_go && (c_region == R_RAM);
     assign o_ddr_ena = w_go && (c_region == R_DDR);
     assign o_psel    = r_on && (c_region == R_REGS) && !r_reg_done;
-    assign o_penable = o_psel && r_begun;
+    assign o_tri_psel = r_on && (c_region == R_TRI) && !r_reg_done;
+    assign o_penable = (o_psel || o_tri_psel) && r_begun;
 
     //-----------------------------------------------------------------------------------
     // Sequential logic

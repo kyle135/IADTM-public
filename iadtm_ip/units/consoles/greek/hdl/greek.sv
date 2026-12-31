@@ -6,11 +6,12 @@
 //  File:        greek.sv
 //  Module:      greek
 //  Description:
-//      Greek, a console of our own: an SH-2, the sprite engine, the sample engine, work RAM, a way to DDR,
-//      a 640 x 480 picture and stereo sound. doc/GREEK_GATES.md says what is built and what isn't.
+//      Greek, a console of our own: an SH-2, the sprite engine with the triangle engine's picture behind it, the
+//      sample engine, work RAM, a way to DDR, a 640 x 480 picture and stereo sound. doc/GREEK_GATES.md says what is built and what isn't.
 //
 //      One clock of 100 MHz. The SH-2 moves in one of every CPU_DIV, so it runs at 33.3 MHz: with
-//      its cache it needs about 27 ns a clock in the ZedBoard's part. greek_bus has the address map. The sprite engine's interrupt comes at level 8, vector 68.
+//      its cache it needs about 27 ns a clock in the ZedBoard's part. greek_bus has the address map. The sprite engine's interrupt comes at level 8, vector 68,
+//      the triangle engine's at level 6, vector 67.
 //
 //  Date:        2026-12-30
 //---------------------------------------------------------------------------------------
@@ -96,6 +97,8 @@ module greek
     wire  [31:0]     w_ram_rdat;
     wire             w_psel, w_penable;
     wire             w_se_psel = w_psel && !w_cyc_adr[12], w_sm_psel = w_psel && w_cyc_adr[12];
+    wire             w_te_psel, w_te_pready, w_te_pslverr, w_te_irq;
+    wire  [31:0]     w_te_prdata;
     wire             w_se_pready, w_se_pslverr, w_sm_pready, w_sm_pslverr;
     wire  [31:0]     w_se_prdata, w_sm_prdata;
     wire  [31:0]     w_sm_araddr;
@@ -118,11 +121,16 @@ module greek
     wire  [1:0]      w_rresp;
     wire             w_frame_go, w_line_go;
     wire  signed [10:0] w_line;
+    wire             w_screen_go;               // The triangle engine's lines are the display's own
+    wire  signed [10:0] w_screen_line;
+    wire             w_bg_on, w_bg_valid;
+    wire  [23:0]     w_bg_rgb;
+    wire  [2:0]      w_bg_pri;
     wire             w_dot_valid, w_dot_ready, w_dot_last, w_bg_ready;
     wire  [23:0]     w_dot_rgb;
     wire             w_iack, w_txd, w_sck, w_sck_oe;
     wire  [3:0]      w_iack_lvl;
-    wire             w_unused = &{1'b0, w_burst, w_arsize, w_arburst, w_dot_last, w_bg_ready,
+    wire             w_unused = &{1'b0, w_burst, w_arsize, w_arburst, w_dot_last,
                                   w_iack, w_iack_lvl, w_txd, w_sck, w_sck_oe, w_sm_rready};
 
     always_ff @(posedge i_clk) begin : ENABLE
@@ -136,7 +144,7 @@ module greek
             r_ce  <= (r_div == 3'(CPU_DIV - 1));
             r_div <= (r_div == 3'(CPU_DIV - 1)) ? 3'd0 : r_div + 3'd1;
             if (r_ce) begin
-                r_irl       <= w_irq ? 4'd8 : 4'd0;
+                r_irl       <= w_irq ? 4'd8 : w_te_irq ? 4'd6 : 4'd0;
                 r_sh2_rst_n <= 1'b1;
             end
         end
@@ -175,10 +183,10 @@ module greek
         .o_wdat       ( w_cyc_wdat  ),
         .o_ram_ena    ( w_ram_ena   ), .i_ram_rdat   ( w_ram_rdat  ),
         .o_ddr_ena    ( w_ddr_ena   ), .i_ddr_done   ( w_ddr_done  ), .i_ddr_rdat   ( w_ddr_rdat ),
-        .o_psel       ( w_psel      ), .o_penable    ( w_penable   ),
-        .i_pready     ( w_cyc_adr[12] ? w_sm_pready  : w_se_pready  ),
-        .i_prdata     ( w_cyc_adr[12] ? w_sm_prdata  : w_se_prdata  ),
-        .i_pslverr    ( w_cyc_adr[12] ? w_sm_pslverr : w_se_pslverr ),
+        .o_psel       ( w_psel      ), .o_tri_psel   ( w_te_psel   ), .o_penable    ( w_penable   ),
+        .i_pready     ( w_te_psel ? w_te_pready  : w_cyc_adr[12] ? w_sm_pready  : w_se_pready  ),
+        .i_prdata     ( w_te_psel ? w_te_prdata  : w_cyc_adr[12] ? w_sm_prdata  : w_se_prdata  ),
+        .i_pslverr    ( w_te_psel ? w_te_pslverr : w_cyc_adr[12] ? w_sm_pslverr : w_se_pslverr ),
         .i_pads       ( i_pads      ), .o_fault      ( w_bus_fault ));
 
     greek_ddr #( .DDR_BASE ( DDR_BASE ) ) u_ddr (
@@ -207,7 +215,8 @@ module greek
         .o_arready    ( w_ram_arready ), .o_rdata    ( w_ram_rdata ), .o_rresp      ( w_ram_rresp ),
         .o_rlast      ( w_ram_rlast ), .o_rvalid     ( w_ram_rvalid ), .i_rready    ( w_ram_rready ));
 
-    sprite_engine u_sprites (
+    // Behind the sprites, when it is on; otherwise their own backdrop is
+    sprite_engine #( .BG_IN ( 1'b1 ) ) u_sprites (
         .i_clk        ( i_clk       ), .i_rst_n      ( i_rst_n     ),
         .i_psel       ( w_se_psel   ), .i_penable    ( w_penable   ), .i_pwrite     ( w_cyc_we   ),
         .i_paddr      ( w_cyc_adr[11:0] ), .i_pwdata ( w_cyc_wdat  ), .i_pstrb      ( w_cyc_be   ),
@@ -218,10 +227,20 @@ module greek
         .i_rdata      ( w_rdata     ), .i_rresp      ( w_rresp     ), .i_rlast      ( w_rlast    ),
         .i_rvalid     ( w_rvalid    ), .o_rready     ( w_rready    ),
         .i_frame_go   ( w_frame_go  ), .i_line_go    ( w_line_go   ), .i_line       ( w_line     ),
-        .i_bg_valid   ( 1'b0        ), .o_bg_ready   ( w_bg_ready  ),
-        .i_bg_rgb     ( 24'd0       ), .i_bg_pri     ( 3'd0        ),
+        .i_bg_on      ( w_bg_on     ), .i_bg_valid   ( w_bg_valid  ), .o_bg_ready   ( w_bg_ready  ),
+        .i_bg_rgb     ( w_bg_rgb    ), .i_bg_pri     ( w_bg_pri    ),
         .o_pix_valid  ( w_dot_valid ), .i_pix_ready  ( w_dot_ready ),
         .o_pix_rgb    ( w_dot_rgb   ), .o_pix_last   ( w_dot_last  ));
+
+    triangle_engine u_triangles (
+        .i_clk        ( i_clk       ), .i_rst_n      ( i_rst_n     ),
+        .i_psel       ( w_te_psel   ), .i_penable    ( w_penable   ), .i_pwrite     ( w_cyc_we   ),
+        .i_paddr      ( w_cyc_adr[15:0] ), .i_pwdata ( w_cyc_wdat  ), .i_pstrb      ( w_cyc_be   ),
+        .o_pready     ( w_te_pready ), .o_prdata     ( w_te_prdata ), .o_pslverr    ( w_te_pslverr ),
+        .o_irq        ( w_te_irq    ),
+        .i_frame_go   ( w_frame_go  ), .i_line_go    ( w_screen_go ), .i_line       ( w_screen_line ),
+        .o_bg_on      ( w_bg_on     ), .o_bg_valid   ( w_bg_valid  ), .i_bg_ready   ( w_bg_ready ),
+        .o_bg_rgb     ( w_bg_rgb    ), .o_bg_pri     ( w_bg_pri    ));
 
     sample_engine u_samples (
         .i_clk        ( i_clk       ), .i_rst_n      ( i_rst_n     ),
@@ -236,6 +255,7 @@ module greek
         .i_double     ( r_double    ),
         .i_clk        ( i_clk       ), .i_rst_n      ( i_rst_n     ),
         .o_frame_go   ( w_frame_go  ), .o_line_go    ( w_line_go   ), .o_line       ( w_line     ),
+        .o_screen_go  ( w_screen_go ), .o_screen_line ( w_screen_line ),
         .i_pix_valid  ( w_dot_valid ), .o_pix_ready  ( w_dot_ready ), .i_pix_rgb    ( w_dot_rgb  ),
         .o_pix_ce     ( o_pix_ce    ), .o_hs_n       ( o_hs_n      ), .o_vs_n       ( o_vs_n     ),
         .o_de         ( o_de        ), .o_rgb        ( o_rgb       ), .o_underflow  ( o_underflow ));

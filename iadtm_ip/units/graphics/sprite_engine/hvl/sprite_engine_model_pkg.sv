@@ -53,6 +53,8 @@ package sprite_engine_model_pkg;
     // the next one
     import "DPI-C" function void sprite_engine_cut(
         input chandle model, input int line, input int sprites, input int dots);
+    // Whether there is an incoming background, with bg_in; at first there is
+    import "DPI-C" function void sprite_engine_background_on(input chandle model, input int on);
     // A dot of the incoming background, with bg_in
     import "DPI-C" function void sprite_engine_background(
         input chandle model, input int x, input int y, input int unsigned rgb, input int pri);

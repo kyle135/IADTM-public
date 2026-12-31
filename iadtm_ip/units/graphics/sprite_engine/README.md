@@ -44,7 +44,10 @@ obj_dir_sprite_engine/Vsprite_engine_tb +SEED=7 +FRAMES=500         # other and 
 obj_dir_sprite_engine_two/Vsprite_engine_two_tb +PICTURE=two.bmp    # one engine's picture behind another's
 ```
 
-Results on Verilator 5.020 (2026-12-30), not yet run on 5.052, Questa or xsim:
+Since `i_bg_on` came (2026-12-31) all seven pass on Verilator 5.052 and in Questa 2021.1: 22,242,787 checks, 25,384,323 and, with a background that is off in one frame of four,
+25,589,029 in the three random benches on Verilator.
+
+Results on Verilator 5.020 (2026-12-30), before that:
 
 | Bench | Frames | Checks | Dots compared | Went by |
 | --- | ---: | ---: | ---: | --- |
@@ -82,7 +85,7 @@ ZedBoard's part without `BG_IN` (2026-12-30):
 | Block RAMs, DSPs | 16, 38 | 16, 33 |
 
 So 100 MHz is met, with little to spare: the slowest path is in `sprite_engine_color`, from the row's colours to TINT.
-[Greek](../../consoles/greek/README.md), a whole console around the engine, meets it too, on the ZedBoard. The Kintex-7 and `BG_IN` have not been built.
+[Greek](../../consoles/greek/README.md), a whole console around the engine, meets it too, on the ZedBoard. Greek has `BG_IN` since 2026-12-31 and still meets it. The Kintex-7 has not been built.
 
 ```sh
 make vivado_project                                # makes the project and opens it, for the ZedBoard's part

@@ -6,14 +6,14 @@ comes out of the headphone (black) and line-out (green) jacks. USB controllers o
 
 | Field | Value |
 | --- | --- |
-| Status | **Hardware Verified** for the demo without DDR (2026-12-30): its picture seen on a VGA monitor, LD1 and LD2 off. The fight from DDR: loaded over JTAG and its picture seen by the author (2026-12-30), LD1 and LD2 off. With the zoom at 640 x 480: running, LD1 and LD2 stay off (reported by the author, 2026-12-30). Level 1, the hospital, short and long: the same. Level 1 with sound: music and effects heard by the author on the ZedBoard (2026-12-30), LD1 and LD2 off. The longer level 1 with the 64 MB window (CHANGELOG 8.88): running, LD1 and LD2 stay off (reported by the author, 2026-12-31). |
+| Status | **Hardware Verified** for the demo without DDR (2026-12-30): its picture seen on a VGA monitor, LD1 and LD2 off. The fight from DDR: loaded over JTAG and its picture seen by the author (2026-12-30), LD1 and LD2 off. With the zoom at 640 x 480: running, LD1 and LD2 stay off (reported by the author, 2026-12-30). Level 1, the hospital, short and long: the same. Level 1 with sound: music and effects heard by the author on the ZedBoard (2026-12-30), LD1 and LD2 off. The longer level 1 with the 64 MB window (CHANGELOG 8.88): running, LD1 and LD2 stay off (reported by the author, 2026-12-31). The game of 8.97, and the 3D pill with the triangle engine in the bitstream (8.99): the same. |
 | FPGA | Zynq-7000 `XC7Z020-1CLG484C` (Vivado part `xc7z020clg484-1`) |
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`) |
 | Top level | [`hdl/greek_zedboard_top.sv`](hdl/greek_zedboard_top.sv) |
 | Constraints | [`syn/greek_zedboard.xdc`](syn/greek_zedboard.xdc) |
 | Clocks | The board's 100 MHz as it is; the SH-2 moves in every third clock (33.3 MHz). A quarter of it, 25 MHz, for the audio codec |
-| Timing | Met by 0.195 ns, hold 0.010 ns, with `XILINX_IMPL_EXPLORE=1` (2026-12-31) |
-| Resources | 20,220 LUTs (38%), 11,362 registers (11%), 52 block RAM tiles (37%), 42 DSPs (19%) |
+| Timing | Met by 0.132 ns, hold 0.037 ns, with `XILINX_IMPL_EXPLORE=1` (2026-12-31, with the triangle engine) |
+| Resources | 22,731 LUTs (43%), 13,840 registers (13%), 86 block RAM tiles (61%), 52 DSPs (24%) |
 
 ## Build and run
 
@@ -23,6 +23,7 @@ make program                     # set up the DDR, write the scene into it, load
 make program SCENE=../../../../iadtm_ip/units/consoles/greek/build/scene640/scene.bin   # the same fight at 640 x 480 (make scene640 there)
 make program SCENE=../../../../iadtm_ip/units/consoles/greek/build/level1/scene.bin     # level 1, the hospital (make level1 there)
 make program SCENE=../../../../iadtm_ip/units/consoles/greek/build/game/game.bin        # level 1 to be played (make game there)
+make program SCENE=../../../../iadtm_ip/units/consoles/greek/build/pill/pill.bin        # the 3D: a pill behind a figure (make pill there)
 make sim                         # Verilator: the board's top with the demo, the switches and the buttons
 make bit PROGRAM=demo            # the first demo instead, all on chip
 ```
@@ -32,6 +33,8 @@ programmer has to be handed over by Windows first: `usbipd bind --busid <id>` on
 `usbipd attach --wsl --busid <id>`; `usbipd list` shows it as `0403:6014`.
 
 ## What it shows
+
+With the pill: a large one tumbles behind a figure, and six small ones go round both. A changes the 3D between 320 x 240 and 640 x 480, Start stops it.
 
 A fight of 72 seconds on a road at night, which fades out and starts again; or level 1, 9 minutes 22 seconds in a hospital. With `PROGRAM=demo`: a dark blue screen with a colour-gradient square and a red box that go left and right, a small striped sprite that goes
 up and down, and a see-through green bar that stands still in front of the red box.

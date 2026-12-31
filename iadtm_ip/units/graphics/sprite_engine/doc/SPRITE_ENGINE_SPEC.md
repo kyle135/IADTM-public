@@ -452,11 +452,13 @@ animation goes on by itself.
 | Registers | APB4 slave, 12-bit address | `apb_register_bank`'s ports; `o_irq` |
 | Memory | AXI read master, 64 bits, 32-bit address | `AR` and `R` only. Aligned INCR bursts of 4 beats (textures) and 8 (list), one ID, up to 8 on their way (textures; 1 for the list). List and textures are never on their way together: the loader waits for the last texture. Fits AXI3 and AXI4 |
 | Raster | `i_frame_go`, `i_line_go`, `i_line` (signed) | From the video timing, brought into `i_clk`; pulses of one clock, never both at once. `i_frame_go`: the picture has ended. `i_line_go`: show line `i_line`, draw the next, find the one after. It starts at line -2. Lines are at least `MAX_SPRITES` + 5 clocks apart, for finding, and four more than the dots that are sent, for showing. With `CTRL` bit 1 a line's dots are sent twice; the display holds each dot for two pixel clocks |
-| Background | `i_bg_valid`, `o_bg_ready`, `i_bg_rgb`, `i_bg_pri` | Only with parameter `BG_IN` = 1; otherwise `BACKDROP`, and the ports do nothing. Below |
+| Background | `i_bg_on`, `i_bg_valid`, `o_bg_ready`, `i_bg_rgb`, `i_bg_pri` | Only with parameter `BG_IN` = 1; otherwise `BACKDROP`, and the ports do nothing. Below |
 | Picture | `o_pix_valid`, `i_pix_ready`, `o_pix_rgb`, `o_pix_last` | A line's dots, taken at the display's pace; the first is there five clocks after `i_line_go`, if a background that comes in is ready. `o_pix_last` comes with a line's last dot, both times when it is sent twice. A dot stays until it is taken, or until the next `i_line_go` or `i_frame_go`. An asynchronous FIFO outside takes them to the pixel clock |
 
 Parameters: `MAX_SPRITES` 256, `LINE_SPRITES` 128, `LINE_WIDTH` 640 (at most 1024), `CACHE_KB` 16
 (a power of two), `DOT_FIFO` 64 (a power of two), `BG_IN` 0.
+
+**`i_bg_on` = 0** has `BACKDROP` behind the sprites, whatever their `PRI`, as if `BG_IN` were 0, and no dot of the background is taken. It may change with `i_frame_go` only: in the clock after it, as a register does.
 
 **A background's source** follows the same raster as the engine:
 
@@ -716,7 +718,7 @@ anything in their descriptors. Textures
   anything on its wires. The number of dots taken is held against the number shown in every clock. By hand, and by a rule of
   the bench's own: every `PRI` against every priority, for boxes that are opaque, see-through or added, with a box of the same or
   of another `PRI` beneath them, or with none; lines shown twice with another background the second time; the
-  engine switched off; and the clocks to a line's first and last dot. Without `BG_IN` the benches offer a
+  engine switched off; the background switched off, in one frame in four; and the clocks to a line's first and last dot. Without `BG_IN` the benches offer a
   background all the same, and the RTL must not take it.
 - **Two engines:** [`sprite_engine_two_tb.sv`](../hvl/sprite_engine_two_tb.sv) has one behind the other, port to port, with a model
   each: scene `2_turned` over `10_reef`, dot for dot between the two and behind the second. The display stops on some lines, and

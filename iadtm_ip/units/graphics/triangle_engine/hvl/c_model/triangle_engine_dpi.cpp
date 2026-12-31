@@ -57,6 +57,7 @@ extern "C" {
 void triangle_engine_reset() { engine.reset(new Engine); }
 void triangle_engine_write(unsigned adr, unsigned data) { engine->write(adr, data); }
 void triangle_engine_frame_go(int ready) { engine->frame_go(ready != 0); }
+int triangle_engine_on() { return engine->on(); }
 int triangle_engine_width() { return engine->width(); }
 int triangle_engine_height() { return engine->height(); }
 // Draws line y, stopping after so many dots if limit isn't negative; how many it drew

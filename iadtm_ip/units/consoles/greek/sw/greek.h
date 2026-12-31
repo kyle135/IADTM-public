@@ -19,6 +19,25 @@ typedef unsigned int u32;
 #define SE_CTRL_DOUBLE  2u                  /* Shows each line twice, for 240 lines */
 #define SE_IRQ_LIST     1u                  /* The list has been loaded: its memory is free */
 
+/* The triangle engine's, whose picture is behind the sprites, or in front of those with a lower priority
+   (units/graphics/triangle_engine/doc/TRIANGLE_ENGINE_SPEC.md, sections 3 and 7) */
+#define TE_CTRL         0x20u
+#define TE_COMMIT       0x28u               /* All of the set has been handed over */
+#define TE_TRI_A        0x30u
+#define TE_TRI_B        0x34u
+#define TE_BACK_ADR     0x50u
+#define TE_BACK_DAT     0x54u
+#define TE_CTRL_ON      1u                  /* 0: the sprite engine's backdrop is behind the sprites */
+#define TE_CTRL_DOUBLE  2u                  /* 320 x 240 */
+#define TE_FREE         1u                  /* A set can be written */
+#define TE_READY        2u                  /* One waits for the next picture */
+#ifndef TE_PUT                              /* A program on a PC has its own */
+#define TE(offset)      (*(volatile u32 *)(0x22010000u + (offset)))
+#define TE_PUT(o, v)    (TE(o) = (v))
+#define TE_STATE        TE(0x24)
+#endif
+#define TE_CORNER(n, word, v) TE_PUT(0x8000u + 16u * (n) + 4u * (word), v)      /* 0 {x, y} in 1/16 dot, 1 W << 16, 3 RGB */
+
 /* The game pads, past the cache: player 1 in bits 15:0, player 2 in 31:16. 1: pressed */
 #define PADS            (*(volatile u32 *)0x22002000u)
 enum { PAD_UP = 1, PAD_DOWN = 2, PAD_LEFT = 4, PAD_RIGHT = 8, PAD_B = 16, PAD_A = 32, PAD_Y = 64, PAD_X = 128, PAD_L = 256, PAD_R = 512,

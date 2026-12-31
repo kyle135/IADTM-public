@@ -294,6 +294,7 @@ module sprite_engine_two_tb;
                 .o_arvalid   (arvalid),   .i_arready  (1'b1),     .i_rdata   (rdata),   .i_rresp   (2'b00),
                 .i_rlast     (rlast),     .i_rvalid   (rvalid),   .o_rready  (rready),
                 .i_frame_go  (frame_go),  .i_line_go  (line_go),  .i_line    (line_no),
+                .i_bg_on     (1'b1),
                 .i_bg_valid  (w_valid[BEHIND]),       .o_bg_ready  (w_bg_ready[g]),
                 .i_bg_rgb    (w_rgb[BEHIND]),         .i_bg_pri    (3'd0),
                 .o_pix_valid (w_valid[g]),            .i_pix_ready (w_ready[g]),
