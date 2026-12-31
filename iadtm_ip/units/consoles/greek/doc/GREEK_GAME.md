@@ -100,8 +100,8 @@ The upgrades are the makers' own drugs, and what each does is what its name says
 
 | Upgrade | Lasts | What it does | From |
 | --- | --- | --- | --- |
-| Lyssa (rage) | 8 seconds | Shoots twice as fast | A Lyssa crate, the laboratory |
-| Lethe (forgetting) | 6 seconds | Foes forget what they were at: slow, and no new attacks | A Lethe crate |
+| Lyssa (rage) | 8 seconds | Shoots twice as fast, and in the game each shot counts twice; but his hands shake | A Lyssa crate, the laboratory |
+| Lethe (forgetting) | 6 seconds | Foes forget what they were at: slow, and no new attacks. In the game also 4 of health; but he walks a third slower | A Lethe crate |
 | Armour | One hit | Takes it, and the chain goes on | Ambulance, laboratory |
 
 ### Side effects
@@ -132,7 +132,10 @@ way and shoot another. Start holds the game, pays the bill and begins again. Aft
 hospital gown from 4 down. The other rules are those on this page. All four floors are open; the stairs connect them (left half up, right half down). Whoever waits in a
 room comes when its door opens, and the corridors don't stay quiet for long. When the Head Surgeon and the Director are beaten, the doors to the street open, in the reception.
 
-**Not in it yet,** only in the recording: waking up and fetching his things, the lifts, the pole, the flamer and the Second Opinion with its bursting heads, side effects,
+**The Second Opinion** is in it, with the bursting heads: one lies in the pharmacy on floor one until he takes it, and a doctor leaves one behind 3 times in 10. It works on
+everyone but the hounds and the two bosses, who only take 2 from it. In a big crowd the heads swell less, so that the sprite engine can still draw every line in time.
+
+**Not in it yet,** only in the recording: waking up and fetching his things, the lifts, the pole, the flamer, side effects,
 the swaying of the drug trips (there is only their colour), large pixels when he is hit, things thrown at the screen, the X-ray, the Head Nurse, the full bill (it has the first line only, and he wakes where he fell),
 the insurance card, and the discharge form.
 

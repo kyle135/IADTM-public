@@ -35,6 +35,28 @@ static int rules(void)                              /* What a person can do, tri
     g.safe = 0; hurt_him(12); frames(0, 115); T("no money: declined", g.mode == OVER); frames(0, 70); frames(PAD_START, 1); frames(0, 2); T("Start begins again", g.mode == PLAYS && g.score == 0 && g.cost == 5000 && !g.beaten);
     g.x = F(878); g.y = F(84); g.safe = 1 << 20; frames(PAD_UP, 200); T("the street is shut", g.mode == PLAYS && g.y > F(68)); g.beaten = 3; g.x = F(878); g.y = F(84); frames(PAD_UP, 200); T("both bosses beaten: it opens, and the level is clear", g.mode == CLEAR);
     frames(0, 70); frames(PAD_START, 1); frames(0, 2); T("Start begins again after that", g.mode == PLAYS && g.score == 0);
+    {                                               /* The Second Opinion, on a row of three and a hound, in the ward */
+        s32 i, y = F(130), k = 0, x = F(150); foe_t *a = foe;
+        begin(); wake(F(110), y); frames(0, 90); for (i = 0; i < FOES; i++) foe[i].on = 0;
+        g.safe = 1 << 20; g.arm = PUMP; g.ammo = 24; g.aim = 2; come('n', x, y); come('d', x + F(30), y); come('l', x + F(60), y); come('h', x + F(75), y); for (i = 0; i < 4; i++) a[i].rest = 999;
+        for (i = 0; i < 60 && !a[0].pop; i++) frames(PAD_A, 1);
+        T("the Second Opinion: a head swells", a[0].pop && a[0].act == DIE); T("and nobody else's yet", !a[1].pop && !a[2].pop); s = g.ammo; T("it takes shots", s < 24);
+        frames(0, SWELLS + 1); T("it bursts, and the one beside swells", a[0].headless && !a[0].pop && a[1].pop); frames(0, SWELLS); k = a[2].pop || a[2].headless; T("and the next", k); frames(0, SWELLS + 60);
+        T("all three lie there; a hound's head doesn't swell", a[0].down && a[1].down && a[2].down && a[2].headless && !a[3].headless && !a[3].pop);
+        for (i = 0; i < (s32)N(drop); i++) drop[i].on = 0;
+        light(R_PHARMACY); frames(0, 1000); for (i = 0, k = 0; i < (s32)N(drop); i++) k += drop[i].on && drop[i].what == PUMP && drop[i].stays; T("one lies in the pharmacy, for as long as it takes", k == 1);
+    }
+    {                                               /* Up the stairs with a crowd behind him, then down the room and along the corridor */
+        s32 i, off = 0;
+        begin(); wake(F(470), F(1010)); frames(PAD_UP, 1); for (i = 0; i < 6; i++) come('n', g.x + (i - 3) * F(9), g.y + F(40));
+        g.stairs = 0; for (i = 0; i < 40; i++) { g.safe = 9; frames(0, 1); } for (i = 0; i < 90 && g.y < U(3 * FLOOR); i++) { g.safe = 9; frames(PAD_UP, 1); } T("the stairs go up to floor three", g.y >= U(3 * FLOOR));
+        for (i = 0; i < 400; i++) { s32 y = mul(g.y - view_y, g.z), x = mul(g.x - view_x, g.z); g.safe = 9; frames(i < 200 ? PAD_DOWN : i < 300 ? PAD_RIGHT : PAD_LEFT, 1); off += abs_(x) > F(158) || y > F(118) || y < F(-100); }
+        T("and he stays on the screen there", !off);
+        begin(); wake(F(140), F(130)); g.health = 5; g.lethe = 0; leave(LETHE, g.x, g.y); for (i = 0; i < (s32)N(drop); i++) if (drop[i].on) { drop[i].x1 = g.x; drop[i].y1 = g.y; } frames(0, 40); T("Lethe gives 4 of health", g.health == 9 && g.lethe > 0);
+        i = g.x; frames(PAD_RIGHT, 20); i = g.x - i; g.lethe = 0; s = (u32)g.x; frames(PAD_LEFT, 20); T("and makes him slow while it lasts", i > F(12) && i < (s32)(s - (u32)g.x) * 4 / 5);
+        for (i = 0; i < (s32)N(shot); i++) shot[i].on = 0;
+        g.arm = RIFLE; g.lyssa = 400; g.aim = 2; g.gun = 0; frames(PAD_A, 1); T("on Lyssa a shot counts twice", shot[0].on && shot[0].harm == 2);
+    }
     frames(0, 1801); T("nobody there for half a minute: the demonstration", g.demo); return wrong;
 }
 int main(int c, char **a)

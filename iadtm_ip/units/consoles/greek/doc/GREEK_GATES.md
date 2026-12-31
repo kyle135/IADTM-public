@@ -8,9 +8,10 @@ later gates are a **proposal**; their order and content are the author's to deci
 | 1 | SH-2, sprite engine, on-chip memory, 640 x 480 raster | A C program moves sprites and every pixel of several pictures is right, in Questa and Verilator | Criteria met 2026-12-30 |
 | 2 | First board, still without DDR: the ZedBoard | Timing is met and the demo is seen on a display | Criteria met 2026-12-30 |
 | 3 | DDR for lists, textures and programs | The demo runs from DDR with real textures and no dot is late under load | Textures and a recorded scene come from DDR in simulation and on the ZedBoard (seen 2026-12-30, LD1 and LD2 off). Open: lists are still in work RAM, the boot ROM starts a program in the DDR (level 1, 2026-12-31) |
-| 4 | Controllers | A program follows the pads | Two pads are at H'2002000 and level 1 can be played with them: in simulation the SH-2's pictures are those of the PC (2026-12-31). Open: a controller tried on the ZedBoard |
+| 4 | Controllers | A program follows the pads | Two pads are at H'2002000 and level 1 can be played with them: in simulation the SH-2's pictures are those of the PC (2026-12-31). A USB controller works on the ZedBoard (the author, 2026-12-31) |
 | 5 | Sound | A program plays music and effects | Criteria met 2026-12-30: right in simulation, and heard on the ZedBoard |
 | 6 | Programs from a card | A game starts from the card | Proposed |
+| 7 | A 3D engine behind the sprites | A turning shape in 3D is seen behind a sprite on the ZedBoard, and every dot is right in simulation | Proposed: [plan](GREEK_3D_PLAN.md) |
 
 ## Gate 1
 

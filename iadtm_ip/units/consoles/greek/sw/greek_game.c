@@ -26,7 +26,7 @@ typedef struct { u8 kind; s16 x, y; } goods_t;
 #include "greek_game_art.h"
 #ifndef HOST
 #define IMAGES          ((const u32 *)0x04040000u)
-#define OPTION(n)       (((const u32 *)0x04000000u)[2 + (n)])  /* For the benches: pictures to play unseen first, the room to begin in */
+#define OPTION(n)       (((const u32 *)0x04000000u)[2 + (n)])  /* For the benches: pictures to play unseen first, the room to begin in, and 256 times a gun for it */
 #endif
 #include "greek_sound.h"
 
@@ -85,25 +85,27 @@ static const kind_t KIND[] = {                      /* Speed, hits, reach, lengt
 typedef struct {
     s32 x, y, vx, vy, px, py, c, lx, ly, seen;
     s16 hp, gone, rest, turned, lit;
-    u8 on, kind, look, act, turn, down, sees;
+    u8 on, kind, look, act, turn, down, sees, pop, headless;       /* pop: how long his head has been swelling */
 } foe_t;
-typedef struct { s32 x, y, vx, vy; s16 left; u8 on, gun, turn, side; } shot_t;      /* side: 0 his, 1 a bullet, 2 a needle */
+typedef struct { s32 x, y, vx, vy; s16 left; u8 on, gun, turn, side, harm; } shot_t;      /* side: 0 his, 1 a bullet, 2 a needle */
 typedef struct { s32 x, y, vx, vy; u16 image; s16 t; u8 on, frames, ticks, light, back; } fx_t;
 typedef struct { s32 x, y; u16 image; } mark_t;
-typedef struct { s32 x, y, x0, y0, x1, y1; s16 t; u8 on, what; } drop_t;
+typedef struct { s32 x, y, x0, y0, x1, y1; s16 t; u8 on, what, stays; } drop_t;
 typedef struct { s32 x, y; u16 image; s16 t; } label_t;
 typedef struct { s16 x, y, hp; u8 kind; } crate_t;
-enum { RIFLE, SCATTER, REPEATER, ROCKET, ARMOUR, LETHE, LYSSA };
-static const struct { u8 every, shots; s16 far; u8 harm; s32 v; } GUN[] = { { 8, 0, 190, 1, F(5.2) }, { 22, 20, 130, 1, F(5.2) }, { 4, 110, 190, 1, F(5.2) }, { 42, 8, 190, 10, F(2.6) } };
-#define LETHE_LASTS     360
-#define LYSSA_LASTS     480
+enum { RIFLE, SCATTER, REPEATER, ROCKET, PUMP, ARMOUR, LETHE, LYSSA };
+static const struct { u8 every, shots; s16 far; u8 harm; s32 v; } GUN[] = { { 8, 0, 190, 1, F(5.2) }, { 22, 20, 130, 1, F(5.2) }, { 4, 110, 190, 1, F(5.2) }, { 42, 8, 190, 10, F(2.6) }, { 14, 24, 150, 2, F(3.4) } };
+#define AIR_LASTS       44                          /* Pictures that a puff of the Second Opinion flies */
+#define LETHE_LASTS     360                         /* Health, and nobody minds him; but he is slow */
+#define LETHE_HEALS     4
+#define LYSSA_LASTS     480                         /* Twice as fast and twice as hard; but his hands shake */
 enum { PLAYS, FALLS, BILL, OVER, CLEAR };
 
 #define FOES            26
 #define FXS             96
 #define MARKS           40
 static struct {
-    u32 t, mode, since, score, shown, cost, pad, held, idle, demo, paused, busy_by;
+    u32 t, mode, since, score, shown, cost, pad, held, idle, demo, paused, busy_by, popped;
     s32 z, cx, cy, shake, near, chain, kills;
     s32 x, y, vx, vy, phase;                        /* Him */
     s32 go, back, aim, turned, gun, recoil, stand, health, safe, lit, arm, ammo, armour, lethe, lyssa, stairs;
@@ -129,7 +131,7 @@ static u32 fx_on, mood;
 static void heard(u32 what, s32 x, s32 y)
 {
     s32 dx = (x - g.cx) >> 16, dy = (y - g.cy) >> 16, far_ = max_(abs_(dx), abs_(dy)), v = LOUD[what - S_FIRST], left, right;
-    u32 voice = what <= S_REPEATER || what == S_ROCKET ? 13 : 14 + (sounds++ & 1);
+    u32 voice = what <= S_REPEATER || what == S_ROCKET || what == S_PFFT ? 13 : 14 + (sounds++ & 1);
     if (far_ > 260 || g.later) return;
     if (far_ > 160) v = v * (260 - far_) / 100;
     dx = max_(-128, min_(128, dx));
@@ -198,7 +200,7 @@ static s32 room_at(s32 x, s32 y)
     for (i = 0; i < ROOM_N; i++) if (x >= ROOM[i].x0 && x < ROOM[i].x1 && y >= ROOM[i].y0 && y < ROOM[i].y1) return i;
     return -1;
 }
-/* Out of the walls, and round crates */
+/* Out of the walls, and round crates; between a crate and a wall he stops */
 static void keep(s32 *x, s32 *y, s32 r)
 {
     static const signed char side[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
@@ -291,16 +293,17 @@ static void hurt_him(s32 by)
     if (g.health <= 0) { g.health = 0; g.mode = FALLS; g.since = g.t; g.phase = 0; g.shake = F(5); return; }
     if ((g.health + 3) / 4 != coat) for (i = 0; i < 9; i++) puff(E_RAG, 1, 24, g.x, g.y - F(20), co(i * 28) * 3 / 2, si(i * 28), 0, 0);
 }
-static void leave(s32 what, s32 x, s32 y)
+static drop_t *leave(s32 what, s32 x, s32 y)
 {
-    drop_t *d = drop; s32 i, a;
-    for (i = 0; i < (s32)N(drop); i++) { if (!drop[i].on) { d = &drop[i]; break; } if (drop[i].t > d->t) d = &drop[i]; }
-    d->on = 1; d->what = (u8)what; d->t = 0; d->x = d->x0 = d->x1 = x; d->y = d->y0 = d->y1 = y;
+    drop_t *d = 0; s32 i, a;
+    for (i = 0; i < (s32)N(drop); i++) { if (!drop[i].on) { d = &drop[i]; break; } if (!drop[i].stays && (!d || drop[i].t > d->t)) d = &drop[i]; }
+    d->on = 1; d->stays = 0; d->what = (u8)what; d->t = 0; d->x = d->x0 = d->x1 = x; d->y = d->y0 = d->y1 = y;
     for (i = 0; i < 12; i++) {
         s32 r = between(F(18), F(34)), u, v;
         a = below(256); u = x + mul(r, co(a)); v = y + mul(r, si(a)) * 7 / 10;
         if (!blocked(cell(u), cell(v)) && sees(x, y, u, v)) { d->x1 = u; d->y1 = v; break; }
     }
+    return d;
 }
 static void burst(s32 x, s32 y, s32 big);
 static void hurt(foe_t *a, s32 n, s32 x, s32 y)
@@ -315,7 +318,23 @@ static void hurt(foe_t *a, s32 n, s32 x, s32 y)
     if (a->kind == BRUTE) { leave(ROCKET, a->x, a->y); g.beaten |= a->look == L_DIRECTOR ? 2 : 1; if (g.beaten == 3) title(B_OUT); }
     else if (a->kind == AGENT && rnd() & 1) leave(SCATTER, a->x, a->y);
     else if (a->kind == HAZMAT && below(3) == 0) leave(REPEATER, a->x, a->y);
-    else if (a->kind == DOCTOR && below(8) == 0) leave(ARMOUR, a->x, a->y);
+    else if (a->kind == DOCTOR) { d = below(10); if (d < 3) leave(PUMP, a->x, a->y); else if (d == 3) leave(ARMOUR, a->x, a->y); }
+}
+/* The Second Opinion: he is done for, but first his head swells; when it bursts, so do those beside him */
+static void inflate(foe_t *a, s32 x, s32 y)
+{
+    if (a->act == DIE) return;
+    hurt(a, a->hp, x, y); a->pop = 1; a->turn = 4; a->px = a->py = 0; heard(S_SWELL, a->x, a->y);
+}
+static void pop(foe_t *a)
+{
+    s32 i, y = a->y - F(34), many = g.t - g.popped > 20;       /* Of a whole row at once, each makes less of it */
+    g.popped = g.t; g.shake = max_(g.shake, F(3)); says(W_POP, a->x, a->y - F(52)); heard(S_POP, a->x, a->y);
+    dust(a->x, y, many ? 9 : 3, E_DUST16, F(1.5));
+    for (i = 0; i < (many ? 7 : 2); i++) spark(a->x + 15 * co(i * (many ? 37 : 128)), y + 13 * si(i * (many ? 37 : 128)), KIND[a->kind].side ? E_BLOOD : E_GOO);
+    for (i = 0; i < (many ? 4 : 2); i++) stain((u32)((KIND[a->kind].side ? E_OIL : E_SPLAT) + i), a->x + between(F(-26), F(26)), a->y + between(F(-12), F(14)));
+    a->pop = 0; a->headless = 1;
+    for (i = 0; i < FOES; i++) { foe_t *b = &foe[i]; if (b->on && b->act != DIE && b->kind <= HAZMAT && far(b->x - a->x, (b->y - a->y) * 5 / 4) < F(46) && sees(a->x, a->y, b->x, b->y)) inflate(b, a->x, a->y); }
 }
 static void smash(crate_t *c, s32 n)
 {
@@ -357,7 +376,7 @@ static void come(s32 who, s32 x, s32 y)
     {
         foe_t *a = &foe[old];
         a->x = x; a->y = y; a->vx = a->vy = a->px = a->py = a->seen = 0; a->c = below(12) << 16; a->kind = WHO[k].kind; a->look = (u8)(WHO[k].look + below(WHO[k].looks));
-        a->hp = KIND[a->kind].hp; a->gone = a->turned = a->lit = 0; a->rest = (s16)(20 + below(40)); a->act = RUN; a->turn = 4; a->down = a->sees = 0; a->on = 1;
+        a->hp = KIND[a->kind].hp; a->gone = a->turned = a->lit = 0; a->rest = (s16)(20 + below(40)); a->act = RUN; a->turn = 4; a->down = a->sees = a->pop = a->headless = 0; a->on = 1;
     }
 }
 static s32 alive(void) { s32 i, n = 0; for (i = 0; i < FOES; i++) n += foe[i].on && foe[i].act != DIE; return n; }
@@ -378,6 +397,7 @@ static void light(s32 r)
     if (r < 0 || LIT(r)) return;
     g.lit_rooms[r >> 5] |= 1u << (r & 31);
     fill(r);
+    if (r == R_PHARMACY) leave(PUMP, F(606), F(124))->stays = 1;
 }
 static void more(void)                              /* In the corridors it doesn't stay quiet for long */
 {
@@ -404,14 +424,14 @@ static void fire(void)
         if (d < best && abs_((s32)(signed char)(b - t)) < 20) { best = d; k = b; }
     }
     for (i = 0; i < (g.arm == SCATTER ? 5 : 1); i++) {
-        shot_t *s = 0; s32 j, a = k + fan[i] + (g.arm == REPEATER ? below(7) - 3 : below(3) - 1);
+        shot_t *s = 0; s32 j, a = k + fan[i] + (g.arm == REPEATER ? below(7) - 3 : below(3) - 1) + (g.lyssa > 0 ? below(19) - 9 : 0);
         for (j = 0; j < (s32)N(shot); j++) if (!shot[j].on) { s = &shot[j]; break; }
         if (!s) break;
-        s->on = 1; s->side = 0; s->gun = (u8)g.arm; s->x = x; s->y = y; s->vx = mul(GUN[g.arm].v, co(a)); s->vy = mul(GUN[g.arm].v, si(a)); s->left = (s16)(g.arm == ROCKET ? 90 : w * 5 / 26); s->turn = (u8)a;
+        s->on = 1; s->side = 0; s->gun = (u8)g.arm; s->harm = (u8)(GUN[g.arm].harm << (g.lyssa > 0)); s->x = x; s->y = y; s->vx = mul(GUN[g.arm].v, co(a)); s->vy = mul(GUN[g.arm].v, si(a)); s->left = (s16)(g.arm == ROCKET ? 90 : g.arm == PUMP ? AIR_LASTS : w * 5 / 26); s->turn = (u8)a;
     }
-    heard((u32)(g.arm == RIFLE ? S_RIFLE : g.arm == SCATTER ? S_SCATTER : g.arm == REPEATER ? S_REPEATER : S_ROCKET), g.x, g.y);
-    puff((u32)(E_FLASH + 2 * ((((k + 8) >> 4) + 4) & 15)), 2, 2, x + 6 * co(k), y + 6 * si(k), 0, 0, 1, 0);
-    puff(E_LAMP, 2, 2, x, g.y, 0, 0, 1, 1);
+    heard((u32)(g.arm == RIFLE ? S_RIFLE : g.arm == SCATTER ? S_SCATTER : g.arm == REPEATER ? S_REPEATER : g.arm == PUMP ? S_PFFT : S_ROCKET), g.x, g.y);
+    if (g.arm != PUMP) puff((u32)(E_FLASH + 2 * ((((k + 8) >> 4) + 4) & 15)), 2, 2, x + 6 * co(k), y + 6 * si(k), 0, 0, 1, 0);
+    if (g.arm != PUMP) puff(E_LAMP, 2, 2, x, g.y, 0, 0, 1, 1);
     g.gun = GUN[g.arm].every >> (g.lyssa > 0); g.recoil = 0;
     if (g.ammo && !--g.ammo) g.arm = RIFLE;
 }
@@ -423,11 +443,12 @@ static s32 of_pad(u32 up, u32 down, u32 left, u32 right)       /* -1 or a direct
 }
 static void walk_him(void)
 {
-    s32 want, i;
+    s32 want, i, v = g.lethe > 0 ? F(.95) : F(1.4), stride = g.lethe > 0 ? F(.3) : F(.442), x0 = g.x, y0 = g.y;
     g.go = of_pad(PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT); want = of_pad(PAD_X, PAD_B, PAD_Y, PAD_A);
     g.vx = g.vy = 0;
-    if (g.go >= 0) { g.vx = mul(F(1.4), si(g.go * 32)); g.vy = -mul(mul(F(1.4), SI), co(g.go * 32)); }
+    if (g.go >= 0) { g.vx = mul(v, si(g.go * 32)); g.vy = -mul(mul(v, SI), co(g.go * 32)); }
     g.x += g.vx; g.y += g.vy; keep(&g.x, &g.y, 7);
+    if (wall(WALK, g.x, g.y) && !wall(WALK, x0, y0)) { g.x = x0; g.y = y0; }
     g.safe--; g.lit--; g.gun--; g.recoil++; g.turned--; g.lethe--; g.lyssa--; g.stairs--;
     i = want;
     if (want < 0) want = g.go >= 0 && g.recoil > 20 ? g.go : g.aim;
@@ -436,7 +457,7 @@ static void walk_him(void)
     g.back = g.go >= 0 && ((g.go - g.aim) & 7) >= 3 && ((g.go - g.aim) & 7) <= 5;
     if (g.go >= 0) {
         s32 old = g.phase;
-        g.phase += g.back ? -F(.442) : F(.442); if (g.phase < 0) g.phase += F(12); if (g.phase >= F(12)) g.phase -= F(12);
+        g.phase += g.back ? -stride : stride; if (g.phase < 0) g.phase += F(12); if (g.phase >= F(12)) g.phase -= F(12);
         g.stand = 0; if ((old >= F(6)) != (g.phase >= F(6))) dust(g.x, g.y, 1, E_DUST12, F(.2));
     } else g.stand++;
     for (i = 0; i < (s32)N(drop); i++) {
@@ -444,13 +465,13 @@ static void walk_him(void)
         if (!d->on) continue;
         d->t++; f = min_(d->t, 26);
         d->x = d->x0 + (d->x1 - d->x0) / 26 * f; d->y = d->y0 + (d->y1 - d->y0) / 26 * f;
-        if (d->t > 900) d->on = 0;
+        if (d->stays) { if (d->t > 600) d->t -= 64; } else if (d->t > 900) d->on = 0;
         if (d->t <= 26 || far(d->x - g.x, d->y - g.y) > F(15)) continue;
         d->on = 0; heard(S_TAKE, g.x, g.y); puff(E_RING, 3, 4, g.x, g.y, 0, 0, 1, 1);
-        if (d->what <= ROCKET) { g.arm = d->what; g.ammo = GUN[d->what].shots; says((u32)(W_SCATTER + d->what - SCATTER), g.x, g.y - F(46)); }
+        if (d->what <= PUMP) { g.arm = d->what; g.ammo = GUN[d->what].shots; says((u32)(W_SCATTER + d->what - SCATTER), g.x, g.y - F(46)); }
         else if (d->what == ARMOUR) { g.armour = 1; says(W_ARMOUR, g.x, g.y - F(46)); }
-        else if (d->what == LETHE) { g.lethe = LETHE_LASTS; says(W_LETHE, g.x, g.y - F(46)); }
-        else { g.lyssa = LYSSA_LASTS; says(W_LYSSA, g.x, g.y - F(46)); }
+        else if (d->what == LETHE) { g.lethe = LETHE_LASTS; g.health = min_(HEALTH, g.health + LETHE_HEALS); title(B_SLOW); says(W_LETHE, g.x, g.y - F(46)); }
+        else { g.lyssa = LYSSA_LASTS; title(B_SHAKY); says(W_LYSSA, g.x, g.y - F(46)); }
     }
 }
 /* The stairs are above each other: at their top, the left half goes up and the right half down */
@@ -462,7 +483,7 @@ static void stairs(void)
     to = x < 486 ? up[f] : down[f];
     if (to < 0) return;
     g.y += (to - f) * F(FLOOR) + F(26); g.cy += (to - f) * F(FLOOR); g.stairs = 60; g.kills = g.chain = 0; title(name[to]);
-    for (i = 0; i < FOES; i++) if (foe[i].on && foe[i].act == DIE) foe[i].on = 0;
+    for (i = 0; i < FOES; i++) { if (foe[i].act == DIE) foe[i].on = 0; foe[i].sees = 0; foe[i].seen = 0; }       /* Nobody sees him from another floor: the camera would look for them */
     for (i = 0; i < (s32)N(shot); i++) shot[i].on = 0;
     field_begin();
 }
@@ -490,6 +511,7 @@ static void act(foe_t *a, s32 me)
     s32 dx, dy, d, w, i, old, tx = prey ? prey->x : g.x, ty = prey ? prey->y : g.y, calm = g.lethe > 0 && !prey, sx = 0, sy = 0, v, blind;
     if (a->lit > 0) a->lit--;
     a->x += a->px; a->y += a->py; a->px = a->px * 13 / 16; a->py = a->py * 13 / 16;
+    if (a->pop) { if (++a->pop > SWELLS) pop(a); return; }
     if (a->act == DIE) {
         old = a->c; a->c += a->kind == BRUTE ? F(.18) : F(.25);
         if (old < F(9) && a->c >= F(9)) {
@@ -548,14 +570,15 @@ static void act(foe_t *a, s32 me)
 }
 static void fly(shot_t *s)
 {
-    s32 i, hit = 0, harm = s->side ? 1 : GUN[s->gun].harm, rocket = !s->side && s->gun == ROCKET;
+    s32 i, hit = 0, harm = s->side ? 1 : s->harm, rocket = !s->side && s->gun == ROCKET;
     s->x += s->vx; s->y += s->vy; s->left--;
     if (rocket) { s->vx += s->vx >> 5; s->vy += s->vy >> 5; if (s->left % 3 == 0) puff(E_DUST12, 5, 4, s->x - 2 * s->vx, s->y - 2 * s->vy, 0, F(-.1), 0, 0); }
     if (s->side && abs_(s->x - g.x) < F(8) && abs_(s->y - g.y + F(16)) < F(10) && g.mode == PLAYS) { hurt_him(1); hit = 1; }
     for (i = 0; i < FOES && !hit; i++) {
         foe_t *a = &foe[i]; s32 r = a->kind == BRUTE ? F(16) : F(9), h = a->kind == BRUTE ? F(26) : a->kind == HOUND ? F(9) : F(15);
         if (!a->on || a->act == DIE || abs_(s->x - a->x) > r || abs_(s->y - a->y + h) > r + F(3) || (s->side && (!KIND[a->kind].side || KIND[a->kind].side == s->side))) continue;
-        g.busy_by = s->side; hurt(a, s->side ? 2 : harm, s->x - 9 * s->vx, s->y - 9 * s->vy); g.busy_by = 0;
+        g.busy_by = s->side;
+        if (!s->side && s->gun == PUMP && a->kind <= HAZMAT) inflate(a, s->x - 9 * s->vx, s->y - 9 * s->vy); else hurt(a, s->side ? 2 : harm, s->x - 9 * s->vx, s->y - 9 * s->vy); g.busy_by = 0;
         spark(s->x, s->y, KIND[a->kind].side || a->kind == HOUND ? E_BLOOD : E_GOO); hit = 1;
     }
     for (i = 0; i < GOODS_N && !hit; i++) if (crate[i].hp > 0 && abs_(s->x - (crate[i].x << 16)) < F(10) && abs_(s->y - ((crate[i].y - 12) << 16)) < F(11)) {
@@ -619,7 +642,7 @@ static void begin(void)
     for (i = 0; i < DOOR_N; i++) { door[i] = 0; carve(&DOOR[i], 1); }
     for (i = 0; i < ROOM_N; i++) fade[i] = 256;
     g.score = g.shown = score_kept; g.cost = 5000; g.lit_rooms[0] = g.lit_rooms[1] = g.beaten = 0;
-    g.arm = RIFLE; g.ammo = g.armour = 0; seed = 7; g.t = 0; marks = fxs = sounds = 0; g.goal_t = g.lost = g.demo_x = g.demo_y = 0;
+    g.arm = RIFLE; g.ammo = g.armour = 0; seed = 7; g.t = 0; marks = fxs = sounds = 0; g.popped = 0; g.goal_t = g.lost = g.demo_x = g.demo_y = 0;
 }
 static void wake(s32 x, s32 y)
 {
@@ -688,8 +711,8 @@ static void step(void)
 }
 
 /* ---- What is seen: first all of it from the back to the front, then a list from the front to the back ---- */
-enum { STILL = 1, LIGHT = 2, SOLID = 4, MUST = 8 };
-typedef struct { s16 x, y; u16 image, w, h; u8 how, alpha; u32 tint; } cmd_t;      /* A corner in texels; w and h only for SOLID */
+enum { STILL = 1, LIGHT = 2, SOLID = 4, MUST = 8, SIZED = 16 };
+typedef struct { s16 x, y; u16 image, w, h; u8 how, alpha; u32 tint; s16 ax, ay; } cmd_t;      /* A corner in texels; w and h for SOLID; and for SIZED how large, 256 is as it is */
 static cmd_t cmd[330];
 static s32   cmds;
 static u32   colors;
@@ -704,6 +727,19 @@ static void draw(u32 image, s32 x, s32 y, u32 how)
 {
     u32 o = IMAGES[4 * image + 3];
     draw_at(image, ((x + 16384) >> 15) + (s16)o, ((y + 16384) >> 15) + ((s32)o >> 16), how);
+}
+static void draw_sized(u32 image, s32 x, s32 y, u32 how, s32 w, s32 h)      /* Its anchor stays where it is */
+{
+    u32 o = IMAGES[4 * image + 3]; s32 n = cmds;
+    draw_at(image, ((x + 16384) >> 15) + ((s16)o * w >> 8), ((y + 16384) >> 15) + (((s32)o >> 16) * h >> 8), how | SIZED);
+    if (n < cmds) { cmd[n].w = (u16)w; cmd[n].h = (u16)h; cmd[n].ax = (s16)((x + 16384) >> 15); cmd[n].ay = (s16)((y + 16384) >> 15); }
+}
+static void resize(cmd_t *c) { u32 o = IMAGES[4 * c->image + 3]; c->x = (s16)(c->ax + ((s16)o * c->w >> 8)); c->y = (s16)(c->ay + (((s32)o >> 16) * c->h >> 8)); }
+static u32 foe_image(const foe_t *a)
+{
+    if (a->pop) { static const u8 k[4] = { 0, 1, 2, 1 }; return (u32)(FOE_POP[a->look][1] + k[a->pop / 5 & 3]); }
+    if (a->headless) return (u32)(FOE_POP[a->look][2] + (a->c >> 16));
+    return (u32)(FOE_ART[a->look][a->act] + a->turn * (a->act == DIE ? 14 : 12) + (a->c >> 16));
 }
 static void block_(s32 x, s32 y, s32 w, s32 h, u32 tint, u32 alpha, u32 how)
 {
@@ -761,8 +797,8 @@ static void scene(void)
         if (t->y + (s32)(size >> 16) >= top && t->x + (s32)(size & 0xFFFF) >= left) draw_at(t->image, t->x, t->y, MUST);
     }
     for (i = 0; i < MARKS; i++) if (mark[i].image) draw(mark[i].image, mark[i].x, mark[i].y, 0);
-    for (i = 0; i < FOES; i++) if (foe[i].on && foe[i].down && (foe[i].gone < 150 || foe[i].gone / 4 % 2)) draw((u32)(FOE_ART[foe[i].look][2] + foe[i].turn * 14 + 13), foe[i].x, foe[i].y, 0);
-    for (i = 0; i < (s32)N(drop); i++) if (drop[i].on && (drop[i].t < 750 || drop[i].t / 6 % 2)) { if (drop[i].t > 26) draw((u32)(E_FIND + (drop[i].what >= ARMOUR)), drop[i].x, drop[i].y, LIGHT); PUT(drop[i].y, 3, i); }
+    for (i = 0; i < FOES; i++) if (foe[i].on && foe[i].down && (foe[i].gone < 150 || foe[i].gone / 4 % 2)) draw(foe_image(&foe[i]), foe[i].x, foe[i].y, 0);
+    for (i = 0; i < (s32)N(drop); i++) if (drop[i].on && (drop[i].stays || drop[i].t < 750 || drop[i].t / 6 % 2)) { if (drop[i].t > 26) draw((u32)(E_FIND + (drop[i].what >= ARMOUR)), drop[i].x, drop[i].y, LIGHT); PUT(drop[i].y, 3, i); }
     draw(E_SHADE22, g.x + F(2), g.y + F(1), 0); PUT(g.y, 0, 0);
     for (i = 0; i < FOES; i++) if (foe[i].on && !foe[i].down) { draw(foe[i].kind == BRUTE ? E_SHADE46 : foe[i].kind == HOUND ? E_SHADE30 : E_SHADE22, foe[i].x + F(2), foe[i].y + F(1), 0); PUT(foe[i].y, 1, i); }
     for (i = 0; i < GOODS_N; i++) if (crate[i].hp > 0 && crate[i].y / FLOOR == floor_) { draw(E_SHADE30, (crate[i].x + 3) << 16, crate[i].y << 16, 0); PUT(crate[i].y << 16, 2, i); }
@@ -783,8 +819,9 @@ static void scene(void)
             switch (o[k++].what) {
             case 0: him(); break;
             case 1: {
-                foe_t *a = &foe[j]; s32 r = room_at(a->x, a->y); u32 image = (u32)(FOE_ART[a->look][a->act] + a->turn * (a->act == DIE ? 14 : 12) + (a->c >> 16));
+                foe_t *a = &foe[j]; s32 r = room_at(a->x, a->y); u32 image = foe_image(a);
                 if (r >= 0 && fade[r] == 256) break;
+                if (a->pop) { s32 x = a->x + (a->pop & 2 ? a->pop * F(1) / SWELLS : 0); draw(image, x, a->y, MUST); draw_sized(FOE_POP[a->look][0], x, a->y - F(20), MUST, SWELL[a->pop][0], SWELL[a->pop][1]); break; }
                 draw(image, a->x, a->y, MUST); if (a->lit > 0) draw(image, a->x, a->y, LIGHT);
                 if (g.lethe > 0 && a->act != DIE) draw(W_HUH, a->x, a->y - F(48), 0);
                 break; }
@@ -799,6 +836,7 @@ static void scene(void)
         const shot_t *s = &shot[i];
         if (s->side) draw((u32)((s->side == 1 ? E_THEIRS : E_NEEDLE) + ((s->turn + 8) >> 4 & 15)), s->x, s->y, MUST);
         else if (s->gun == ROCKET) draw((u32)(E_MISSILE + ((s->turn + 8) >> 4 & 15)), s->x, s->y, MUST);
+        else if (s->gun == PUMP) draw((u32)(E_AIR + min_(3, (AIR_LASTS - s->left) / 9)), s->x, s->y, MUST);
         else draw((u32)(E_BULLET + ((s->turn + 4) >> 3 & 31)), s->x, s->y, LIGHT | MUST);
     }
     for (i = 0; i < FXS; i++) if (fx[i].on && !fx[i].back && fx[i].t >= 0) draw((u32)(fx[i].image + fx[i].t / fx[i].ticks), fx[i].x, fx[i].y, fx[i].light ? LIGHT : 0);
@@ -825,9 +863,20 @@ static s32 fits(s32 y, s32 h, s32 cost) { s32 i, e = (y + h - 1) >> 3; for (i = 
 static void takes(s32 y, s32 h, s32 cost) { s32 i, e = (y + h - 1) >> 3; for (i = y >> 3; i <= e; i++) band[i] = (u16)(band[i] + cost); }
 typedef struct { s16 x, y, w, h; s32 l, t; } box_t;
 static box_t box[N(cmd)];
+static void place(s32 i, s32 x0, s32 y0)            /* Where it is on the screen; w is 0 if it isn't */
+{
+    cmd_t *c = &cmd[i]; box_t *b = &box[i]; u32 size = c->how & SOLID ? (u32)(c->h - 1) << 16 | (c->w - 1u) : IMAGES[4 * c->image + 1];
+    s32 z = c->how & STILL ? F(1) : g.z, l = c->x * z, t = c->y * z, zx = z, zy = z, r, e, x, y;
+    if (!(c->how & STILL)) { l += x0; t += y0; }
+    if (c->how & SIZED) { zx = (z >> 8) * c->w; zy = (z >> 8) * c->h; }
+    r = l + (s32)((size & 0xFFFF) + 1) * zx; e = t + (s32)((size >> 16) + 1) * zy;
+    x = max_(0, (l + 32767) >> 16); y = max_(0, (t + 32767) >> 16); b->l = l; b->t = t; b->x = (s16)x; b->y = (s16)y;
+    b->w = (s16)(min_(640, (r + 32767) >> 16) - x); b->h = (s16)(min_(480, (e + 32767) >> 16) - y);
+    if (b->w <= 0 || b->h <= 0) b->w = 0;
+}
 static void make_list(sprite_t *s)
 {
-    s32 i, n = 0, cx, cy, half_w, half_h, x0, y0, step_, floor_ = (g.y >> 16) / FLOOR;
+    s32 i, n = 0, must = 0, cx, cy, half_w, half_h, x0, y0, step_, floor_ = (g.y >> 16) / FLOOR;
     colors = 0x808080; cmds = 0;
     if (g.lyssa > 0) { s32 q = (s32)g.t % 44, beat = q < 9 ? 9 - q : 0; colors = (u32)(0x90 + 6 * beat) << 16 | 0x5050; }
     else if (g.lethe > 0) colors = (u32)(0x80 + (si((s32)g.t * 2) >> 11)) << 16 | (u32)(0x80 + (si((s32)g.t * 2 + 85) >> 11)) << 8 | (u32)(0x80 + (si((s32)g.t * 2 + 170) >> 11));
@@ -840,30 +889,31 @@ static void make_list(sprite_t *s)
     step_ = 0x40000000 / (g.z >> 2);                                                     /* Texels a dot */
     for (i = 0; i < BANDS; i++) band[i] = 0;
     for (i = 0; i < cmds; i++) {
-        cmd_t *c = &cmd[i]; box_t *b = &box[i]; u32 size = c->how & SOLID ? (u32)(c->h - 1) << 16 | (c->w - 1u) : IMAGES[4 * c->image + 1];
-        s32 z = c->how & STILL ? F(1) : g.z, l = c->x * z, t = c->y * z, r, e, x, y;
-        if (!(c->how & STILL)) { l += x0; t += y0; }
-        r = l + (s32)((size & 0xFFFF) + 1) * z; e = t + (s32)((size >> 16) + 1) * z;
-        x = max_(0, (l + 32767) >> 16); y = max_(0, (t + 32767) >> 16); b->l = l; b->t = t; b->x = (s16)x; b->y = (s16)y;
-        b->w = (s16)(min_(640, (r + 32767) >> 16) - x); b->h = (s16)(min_(480, (e + 32767) >> 16) - y);
-        if (b->w <= 0 || b->h <= 0) b->w = 0;
-        else if (c->how & MUST) takes(b->y, b->h, b->w + 12);
+        place(i, x0, y0);
+        if (box[i].w && cmd[i].how & MUST) { must++; if (!(cmd[i].how & SIZED)) takes(box[i].y, box[i].h, box[i].w + 12); }
+    }
+    for (i = cmds - 1; i >= 0; i--) if (cmd[i].how & SIZED && box[i].w) {       /* The heads get what the lines have left: in a big crowd they swell less */
+        cmd_t *c = &cmd[i]; s32 k;
+        for (k = 0; k < 4 && !fits(box[i].y, box[i].h, box[i].w + 12); k++) { c->w = (u16)((c->w + 256) >> 1); c->h = (u16)((c->h + 256) >> 1); resize(c); place(i, x0, y0); }
+        if (box[i].w) takes(box[i].y, box[i].h, box[i].w + 12); else must--;
     }
     for (i = cmds - 1; i >= 0 && n < MOST; i--) {
-        cmd_t *c = &cmd[i]; box_t *b = &box[i]; const u32 *image; s32 a;
+        cmd_t *c = &cmd[i]; box_t *b = &box[i]; const u32 *image; s32 a, d;
         if (!b->w) continue;
-        if (!(c->how & MUST)) { if (!fits(b->y, b->h, b->w + 12)) { g.dropped++; continue; } takes(b->y, b->h, b->w + 12); }
+        if (c->how & MUST) must--;
+        else { if (n + must >= MOST || !fits(b->y, b->h, b->w + 12)) { g.dropped++; continue; } takes(b->y, b->h, b->w + 12); }
         s->xy = XY(b->x, b->y); s->box = SIZE(b->w, b->h); s->color = COLOR(c->alpha, c->tint);
         if (c->how & SOLID) { s->ctrl = SPR_SOLID; s->tex_size = s->box; s->tex_adr = 0; s->tex_row = 0; s->u0 = s->v0 = 0; }
         else {
-            image = &IMAGES[4 * c->image]; a = c->how & STILL ? F(1) : step_;
+            image = &IMAGES[4 * c->image]; a = d = c->how & STILL ? F(1) : step_;
+            if (c->how & SIZED) { a = 0x40000000 / ((g.z >> 8) * c->w >> 2); d = 0x40000000 / ((g.z >> 8) * c->h >> 2); }
             s->ctrl = SPR_IDX8 | SPR_AFFINE | (c->how & LIGHT ? SPR_ADD : 0); s->tex_adr = image[0]; s->tex_size = image[1]; s->tex_row = image[2] & 0x7FFFFFFF;
-            s->u0 = (u32)mul((b->x << 16) + 32768 - b->l, a); s->v0 = (u32)mul((b->y << 16) + 32768 - b->t, a); s->a = (u32)a; s->d = (u32)a; s->b = 0;
+            s->u0 = (u32)mul((b->x << 16) + 32768 - b->l, a); s->v0 = (u32)mul((b->y << 16) + 32768 - b->t, d); s->a = (u32)a; s->d = (u32)d; s->b = 0;
             if (image[2] >> 31) { s->u0 = (((image[1] & 0xFFFF) + 1) << 16) - 1 - s->u0; s->a = (u32)-a; }
         }
         s++; n++;
     }
-    if (i >= 0) g.dropped += 1000;
+    if (must > 0) g.dropped += 1000;
     s->ctrl = SPR_END;
 }
 
@@ -883,7 +933,7 @@ static void setup(void)
     for (i = 0, f = 0; f < 5; f++) { while (i < THING_N && THING[i].sort < f * FLOOR * 16) i++; sort_at[f] = i; }
     sort_at[4] = THING_N; mood = 32768u << 16 | 128u << 8 | 9u << 4;
     begin(); g.demo = 1; wake(F(140), F(130));
-    if (OPTION(1)) { const room_t *r = &ROOM[OPTION(1) - 1]; wake((r->x0 + r->x1) << 15, (r->y1 - 30) << 16); g.arm = REPEATER; g.ammo = 110; }
+    if (OPTION(1)) { const room_t *r = &ROOM[(OPTION(1) & 255) - 1]; s32 arm = (s32)(OPTION(1) >> 8); wake((r->x0 + r->x1) << 15, (r->y1 - 30) << 16); g.arm = arm ? arm : REPEATER; g.ammo = GUN[g.arm].shots; }
     title(B_TITLE); g.later = 1;
     for (n = OPTION(0); n; n--) { press(); step(); }
     g.later = 0;
