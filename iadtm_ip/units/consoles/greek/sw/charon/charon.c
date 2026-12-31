@@ -80,6 +80,7 @@ static s32 way(s32 dx, s32 dy) { return ((angle(dx, dy + (dy >> 2) + (dy >> 6)) 
 static s32 turn_to(s32 from, s32 to) { return (from + (((to - from) & 7) <= 4 ? 1 : 7)) & 7; }
 
 #include "charon_ride.h"
+#include "charon_styx.h"
 #include "greek_pill.h"
 
 /* ---- The game ---- */
@@ -101,13 +102,17 @@ typedef struct { s32 x, y, x0, y0, x1, y1; s16 t; u8 on, what, stays; } drop_t;
 typedef struct { s32 x, y; u16 image; s16 t; } label_t;
 typedef struct { s16 x, y, hp; u8 kind; } crate_t;
 typedef struct { s32 x0, y0, x1, y1; s16 t; u8 on, kind, size, at, back; } flung_t;       /* On the screen, in units; size 3 flies past the glass */
-enum { RIFLE, SCATTER, REPEATER, ROCKET, PUMP, ARMOUR, LETHE, LYSSA };
+enum { RIFLE, SCATTER, REPEATER, ROCKET, PUMP, ARMOUR, LETHE, LYSSA, KER };
 static const struct { u8 every, shots; s16 far; u8 harm; s32 v; } GUN[] = { { 8, 0, 190, 1, F(5.2) }, { 22, 20, 130, 1, F(5.2) }, { 4, 110, 190, 1, F(5.2) }, { 42, 8, 190, 10, F(2.6) }, { 14, 24, 150, 2, F(3.4) } };
 #define AIR_LASTS       44                          /* Pictures that a puff of the Second Opinion flies */
 #define LETHE_LASTS     360                         /* Health, and nobody minds him; but he is slow */
 #define LETHE_HEALS     4
 #define LYSSA_LASTS     480                         /* Twice as fast and twice as hard; but his hands shake */
-enum { PLAYS, FALLS, BILL, OVER, CLEAR, TITLE };
+enum { PLAYS, FALLS, BILL, OVER, CLEAR, TITLE, CROSSES, FARE };       /* CROSSES: he is on the Styx; FARE: and pays for it */
+#define KER_TAKES       170                         /* Pictures from the Ker to the river */
+#define KER_X           F(878)
+#define KER_Y           F(68)
+#define STYX_LASTS      5400                        /* Pictures: a minute and a half */
 #define TITLE_LASTS     900                         /* Then the demonstration, and after that the title again */
 #define DEMO_LASTS      3600
 
@@ -120,6 +125,7 @@ static struct {
     s32 z, cx, cy, shake, near, chain, kills;
     s32 x, y, vx, vy, phase;                        /* Him */
     s32 go, back, aim, turned, gun, recoil, stand, health, safe, lit, arm, ammo, armour, lethe, lyssa, stairs, lift, came, ride, lids, out;     /* lift: for how long he has been in one; ride: which picture of the ride it is, 0 for none; lids: how far the lift's doors are shut over the screen, of 256; out: pictures for which he walks out by himself; came: he hasn't left yet what brought him to this floor */
+    u32 afloat, debt, ker, ker_there;               /* afloat: he has left for the river; debt: fares he could not pay; ker: pictures since he took it */
     u32 lit_rooms[2], met[2], beaten, dropped, title, title_t, later, told;
     u32 hits[3], heads, lethes, effects, deaths, total, typed, pays, closes, done, news, news_t, news_at;      /* Since the last bill: what hit him, 0 bullets, 1 needles, 2 all else, heads popped, drugs taken. Of the bill: how far it is typed, and when he pays, its last line comes and it is done. news: how many announcements there were; news_t: how long this one has been on, 0 for none; news_at: until the next */
     s32 field_new, head, tail, field_x, field_y, field_floor, goal_x, goal_y, goal_t, demo_x, demo_y, lost, lost_way;
@@ -525,6 +531,7 @@ static void walk_him(void)
         if (d->t <= 26 || far(d->x - g.x, d->y - g.y) > F(15)) continue;
         d->on = 0; heard(S_TAKE, g.x, g.y); puff(E_RING, 3, 4, g.x, g.y, 0, 0, 1, 1);
         if (d->what <= PUMP) { g.arm = d->what; g.ammo = GUN[d->what].shots; says((u32)(W_SCATTER + d->what - SCATTER), g.x, g.y - F(46)); }
+        else if (d->what == KER) { g.ker = 1; g.safe = 999; g.title = 0; says(W_KER, g.x, g.y - F(46)); }
         else if (d->what == ARMOUR) { g.armour = 1; says(W_ARMOUR, g.x, g.y - F(46)); }
         else if (d->what == LETHE) { g.lethes++; g.lethe = LETHE_LASTS; g.health = min_(HEALTH, g.health + LETHE_HEALS); title(B_SLOW); says(W_LETHE, g.x, g.y - F(46)); }
         else { g.effects++; g.lyssa = LYSSA_LASTS; title(B_SHAKY); says(W_LYSSA, g.x, g.y - F(46)); }
@@ -741,7 +748,7 @@ static void begin(void)
     for (i = 0; i < DOOR_N; i++) { door[i] = 0; carve(&DOOR[i], 1); }
     for (i = 0; i < ROOM_N; i++) fade[i] = 256;
     g.score = g.shown = score_kept; g.cost = 5000; g.lit_rooms[0] = g.lit_rooms[1] = g.beaten = 0;
-    g.arm = RIFLE; g.ammo = g.armour = 0; seed = 7; g.t = 0; marks = fxs = 0; g.chat = 60; g.thrown = -99; g.popped = g.beam = g.beamed = 0; g.told = g.deaths = g.news = g.news_t = 0; g.news_at = 600; paid_up(); g.goal_t = g.lost = g.demo_x = g.demo_y = 0;
+    g.arm = RIFLE; g.ammo = g.armour = 0; seed = 7; g.t = 0; marks = fxs = 0; g.chat = 60; g.thrown = -99; g.popped = g.beam = g.beamed = 0; g.afloat = g.debt = g.ker = g.ker_there = 0; g.told = g.deaths = g.news = g.news_t = 0; g.news_at = 600; paid_up(); g.goal_t = g.lost = g.demo_x = g.demo_y = 0;
 }
 static void wake(s32 x, s32 y)
 {
@@ -781,18 +788,22 @@ static void item(u32 image, s32 n, s32 each, u32 cost)
     if (!cost) return;
     bill[bills].image = (u16)image; bill[bills].n = (s16)n; bill[bills].each = (s16)each; bill[bills].cost = cost; g.total += cost; bills++;
 }
-static void charge(void)                            /* What it costs is what he did in this life. It is typed line by line */
+static void typing(void)                            /* The total and what he has; and when each line comes */
 {
     s32 i; u32 at = 40;
+    bill[bills].image = B_TOTAL_GOLD; bill[bills].n = 0; bill[bills].cost = g.total; bills++;
+    bill[bills].image = B_OWE; bill[bills].n = 0; bill[bills].cost = g.score; bills++;
+    for (i = 0; i < bills; i++) { if (i == bills - 2) at += 20; bill[i].at = at; at += (u32)wide(bill[i].image) >> 4; bill[i].ends = at; at += 12; }
+    g.pays = at + 50; g.closes = g.pays + (g.score >= g.total ? 90 : 0); g.done = g.closes + 45;
+}
+static void charge(void)                            /* What it costs is what he did in this life. It is typed line by line */
+{
     g.mode = BILL; g.since = g.t; g.typed = g.total = 0; g.deaths++; bills = 1; bill[0].image = B_TITLE; bill[0].n = 0; bill[0].cost = 0; g.shown = g.score; g.shake = 0;
     item(B_BILL, 0, 0, g.cost);
     item(B_BULLETS, (s32)g.hits[0], 200, 200 * g.hits[0]); item(B_NEEDLES, (s32)g.hits[1], 100, 100 * g.hits[1]); item(B_WOUNDS, (s32)g.hits[2], 150, 150 * g.hits[2]);
     item(B_COAT, 0, 0, 450); item(B_BED, 0, 0, 750); item(B_MUSIC, 0, 0, 300);
     item(B_HEADS, (s32)g.heads, 50, 50 * g.heads); item(B_EFFECTS, (s32)g.effects, 300, 300 * g.effects); item(B_LETHE, 0, 0, 400 * g.lethes);
-    bill[bills].image = B_TOTAL_GOLD; bill[bills].n = 0; bill[bills].cost = g.total; bills++;
-    bill[bills].image = B_OWE; bill[bills].n = 0; bill[bills].cost = g.score; bills++;
-    for (i = 0; i < bills; i++) { if (i == bills - 2) at += 20; bill[i].at = at; at += (u32)wide(bill[i].image) >> 4; bill[i].ends = at; at += 12; }
-    g.pays = at + 50; g.closes = g.pays + (g.score >= g.total ? 90 : 0); g.done = g.closes + 45;
+    item(B_UNPAID, 0, 0, g.debt); typing();
 }
 static void bed(void)                               /* He wakes up beside the nearest bed on this floor, in a room he has been in, and away from those who run the place */
 {
@@ -813,6 +824,7 @@ static void news(void)                              /* The loudspeakers: only wh
     if (g.news_t == 230) heard(S_NEWS2, g.cx, g.cy);
     if (g.news_t > 400) { g.news_t = 0; g.news++; g.news_at = 1300; }
 }
+static void styx_again(void);
 static void billing(void)
 {
     u32 on = g.pad & ~g.held & PAD_START, t = g.typed; s32 i;
@@ -824,22 +836,44 @@ static void billing(void)
             if (g.score >= g.total && t > g.pays && t <= g.pays + 60 && (t - g.pays) % 6 == 0) heard(t == g.pays + 60 ? S_DING : S_CLANK, g.x, g.y);
             if (g.score < g.total && t == g.closes) heard(S_BUZZ, g.x, g.y);
         }
-        if (g.typed >= g.closes && g.score < g.total) g.mode = OVER;
+        if (g.typed >= g.closes && g.score < g.total && g.mode == BILL) g.mode = OVER;
         return;
     }
     g.typed++;
     if (!on && !(g.demo && g.typed > g.done + 180)) return;
     if (g.mode == OVER) { begin(); wake(F(140), F(130)); title(B_TITLE); return; }
-    g.score -= g.total; g.shown = g.score; g.cost *= 2; paid_up(); g.title = 0; bed();
+    if (g.mode == FARE) { if (g.score >= g.total) g.score -= g.total; else g.debt += g.total; g.shown = g.score; g.mode = CLEAR; g.since = g.t; return; }     /* He crosses all the same */
+    g.score -= g.total; g.shown = g.score; g.cost *= 2; g.debt = 0; paid_up(); g.title = 0; if (g.afloat) styx_again(); else bed();
+}
+static void river_begin(void);                      /* charon_waders.h, below, for it draws too */
+static void river_step(void);
+static s32 fallen(void);
+static void river_bill(void);
+static void to_styx(void) { styx_begin(); g.mode = CROSSES; g.since = g.t; g.ride = g.lift = g.out = 0; g.lids = 0; g.shake = 0; g.aim = 0; g.gun = g.turned = g.lit = 0; g.safe = 90; g.afloat = 1; g.ker = 0; g.phase = 0; g.recoil = 99; title(B_STYX); river_begin(); }
+static void fare(void)                              /* The ferry's receipt, typed as the bill is */
+{
+    g.mode = FARE; g.since = g.t; g.typed = g.total = 0; g.lids = 0; g.shake = 0; g.shown = g.score; bills = 1; bill[0].image = B_FERRY; bill[0].n = 0; bill[0].cost = 0;
+    item(B_CROSSING, 0, 0, 1500); item(B_LANTERN, 0, 0, 300); item(B_JACKET, 0, 0, 200); typing();
+}
+static void crossing(void)
+{
+    s32 fell = fallen();
+    styx_look();
+    if (fell) { river_step(); if (fell > 90) river_bill(); return; }
+    styx_step(g.pad & PAD_LEFT, g.pad & PAD_RIGHT); styx_look(); river_step(); g.stand++;
+    g.lids = max_(0, min_(256, g.lids + (g.t - g.since > STYX_LASTS - 18 ? 16 : -16)));       /* It opens and closes as a lift does */
+    if (g.t - g.since >= STYX_LASTS) fare();
 }
 static void step(void)
 {
-    s32 i, f, floor_ = (g.y >> 16) / FLOOR;
+    s32 i, floor_ = (g.y >> 16) / FLOOR;
     now_++; g.t++; g.shake = g.shake * 14 / 16; g.title_t++;
     if (g.shown < g.score) g.shown += min_((s32)(g.score - g.shown), 10 * (((s32)(g.score - g.shown) + 119) / 120));
     if (g.shown > g.score) g.shown = g.score;
     if (g.mode == TITLE) return;
-    if (g.mode == BILL || g.mode == OVER) { billing(); return; }
+    if (g.mode == CROSSES) { crossing(); return; }
+    if (g.ker) { if (++g.ker > KER_TAKES) { g.score += 5000; to_styx(); } return; }
+    if (g.mode == BILL || g.mode == OVER || g.mode == FARE) { billing(); return; }
     if (g.mode == CLEAR) {
         u32 on = g.pad & ~g.held & PAD_START || (g.demo && g.t - g.since > 240);
         if (g.t - g.since > 60 && on) { begin(); wake(F(140), F(130)); title(B_TITLE); }
@@ -882,14 +916,13 @@ static void step(void)
         if (fx[i].t >= fx[i].ticks * fx[i].frames) fx[i].on = 0;
     }
     for (i = 0; i < (s32)N(flung); i++) if (flung[i].on) flies(&flung[i]);
-    f = g.x > F(850) && g.x < F(906) && g.y < F(50);
-    if (f && g.beaten == 3) { g.mode = CLEAR; g.since = g.t; g.score += 5000; }
+    if (g.beaten == 3 && !g.ker_there) { drop_t *d = leave(KER, KER_X, KER_Y); d->x1 = d->x0; d->y1 = d->y0; d->stays = 1; g.ker_there = 1; }       /* In the doorway: nobody gets to the river without */
     camera();
 }
 
 /* ---- What is seen: first all of it from the back to the front, then a list from the front to the back ---- */
 enum { STILL = 1, LIGHT = 2, SOLID = 4, MUST = 8, SIZED = 16, TOP = 32, TURN = 64 };       /* TOP: in front of the triangle engine's picture, all of it */
-typedef struct { s16 x, y; u16 image, w, h; u8 how, alpha, dye, angle; u32 tint; s16 ax, ay; } cmd_t;      /* A corner in texels; w and h for SOLID; and for SIZED how large, 256 is as it is. What has a TURN goes by angle round its anchor, ax and ay, and only w says how large it is */
+typedef struct { s16 x, y; u16 image, w, h; u8 how, alpha, dye, angle; u32 tint; s16 ax, ay, foot; } cmd_t;      /* A corner in texels; w and h for SOLID; and for SIZED how large, 256 is as it is. What has a TURN goes by angle round its anchor, ax and ay, and only w says how large it is; foot: the dot below which nothing of it is seen, 0 for none */
 static cmd_t cmd[330];
 static s32   cmds;
 static u32   colors, dye;                           /* What all is drawn with from now on: TINT, and the bank of the palette */
@@ -897,7 +930,7 @@ static void draw_at(u32 image, s32 x, s32 y, u32 how)
 {
     cmd_t *c = &cmd[cmds];
     if (cmds == (s32)N(cmd)) return;
-    cmds++; c->image = (u16)image; c->x = (s16)x; c->y = (s16)y; c->how = (u8)how; c->alpha = 16; c->tint = colors; c->dye = (u8)dye;
+    cmds++; c->image = (u16)image; c->x = (s16)x; c->y = (s16)y; c->how = (u8)how; c->alpha = 16; c->tint = colors; c->dye = (u8)dye; c->foot = 0;
 }
 static void draw(u32 image, s32 x, s32 y, u32 how)
 {
@@ -985,9 +1018,9 @@ static void number(u32 n, s32 x, s32 y)
 static void words(u32 image, s32 x, s32 y) { draw(image, x << 16, y << 16, STILL | MUST); }
 static void hud(void)
 {
-    s32 x = 306, i;
-    words(W_PATIENT, 24, 7); bar(8, 15, 98, 9, g.health, HEALTH, g.health > 8 ? 0x2C7038 : g.health > 4 ? 0x785018 : 0x781A14); number(g.shown, 139, 222);
-    if (g.chain > 0) { if (times() > 1) { draw_at(E_TIMES, 370, 444, STILL | MUST); draw_at((u32)(E_TIMES + times()), 384, 444, STILL | MUST); } bar(139, 233, 44, 4, g.chain, 150, 0x784F17); }
+    s32 x = 306, i, sx = g.mode == CROSSES ? 270 : 139, sy = g.mode == CROSSES ? 14 : 222, u = g.mode == CROSSES ? 506 : 370;      /* The boat is where the score was */
+    words(W_PATIENT, 24, 7); bar(8, 15, 98, 9, g.health, HEALTH, g.health > 8 ? 0x2C7038 : g.health > 4 ? 0x785018 : 0x781A14); number(g.shown, sx, sy);
+    if (g.chain > 0) { if (times() > 1) { draw_at(E_TIMES, u, 2 * sy, STILL | MUST); draw_at((u32)(E_TIMES + times()), u + 14, 2 * sy, STILL | MUST); } bar(sx, sy + 11, 44, 4, g.chain, 150, 0x784F17); }
     words((u32)(E_ICON + g.arm), 18, 225); if (g.ammo) bar(6, 233, 24, 4, g.ammo, GUN[g.arm].shots, 0x784F17);
     if (g.lyssa > 0) { words(E_ICON + LYSSA, x, 221); bar(x - 9, 233, 18, 4, g.lyssa, LYSSA_LASTS, 0x784F17); x -= 24; }
     if (g.lethe > 0) { words(E_ICON + LETHE, x, 221); bar(x - 9, 233, 18, 4, g.lethe, LETHE_LASTS, 0x784F17); x -= 24; }
@@ -1100,8 +1133,8 @@ static void the_bill(void)
         if (i == bills - 1) n -= g.total / 60 * (u32)paid + g.total % 60 * (u32)paid / 60;
         sum(n, 600, y, B_GOLD);
     }
-    if (t >= (s32)g.closes) { u32 last = g.mode == OVER ? B_DECLINED : g.deaths > 1 ? B_LOYAL : B_THANKS; typed(last, 320 - wide(last) / 2, 412, t - (s32)g.closes + 1); }
-    if (t >= (s32)g.done) { u32 last = (t - (s32)g.done) / 50 % 2 ? B_START : g.mode == OVER ? B_OVER : B_DOUBLE; draw_at(last, 320 - wide(last) / 2, 442, STILL | MUST); }
+    if (t >= (s32)g.closes) { u32 last = g.mode == FARE ? g.score >= g.total ? B_REFUND : B_LATER : g.mode == OVER ? B_DECLINED : g.deaths > 1 ? B_LOYAL : B_THANKS; typed(last, 320 - wide(last) / 2, 412, t - (s32)g.closes + 1); }
+    if (t >= (s32)g.done) { u32 last = (t - (s32)g.done) / 50 % 2 ? B_START : g.mode == FARE ? B_NEXT : g.mode == OVER ? B_OVER : B_DOUBLE; draw_at(last, 320 - wide(last) / 2, 442, STILL | MUST); }
 }
 static void name(void)                              /* The title: he crosses the Styx, and a pill turns behind him */
 {
@@ -1116,6 +1149,13 @@ static void name(void)                              /* The title: he crosses the
     draw((u32)(HERO_LEGS[0][0] + 32 + i), F(160), F(199) + y * 32768, STILL | MUST); draw((u32)(HERO_TOP[0][RIFLE][0] + 32 + i), F(160), F(199) + y * 32768, STILL | MUST);
     draw_at(E_FERRY, 228, 354 + y, STILL | MUST); draw(E_LAMP + (u32)(t / 5 % 7 == 0), F(208), F(186), STILL | LIGHT);
     if (t / 40 % 2) draw_at(start, 320 - wide(start) / 2, 442, STILL | MUST);
+}
+#include "charon_waders.h"
+static s32 fallen(void) { return river.sinks ? ++river.sinks : 0; }
+static void styx_again(void)                        /* Paid: he is back in the boat where he fell */
+{
+    s32 gone = river.gone;
+    river_begin(); g.mode = CROSSES; g.since = g.t - (u32)gone; g.health = HEALTH; g.safe = 120; g.aim = 0; g.recoil = 99; g.lethe = g.lyssa = g.kills = g.chain = 0; says(W_AGAIN, F(160), F(110));
 }
 static void screen(void)                            /* Black, with words */
 {
@@ -1143,6 +1183,7 @@ static void place(s32 i, s32 x0, s32 y0)            /* Where it is on the screen
         l = c->ax * z; t = c->ay * z; if (!(c->how & STILL)) { l += x0; t += y0; }
         b->l = l; b->t = t; r = l + max_(p * x1, p * x2) - min_(q * y1, q * y2); e = t + max_(q * x1, q * x2) + max_(p * y1, p * y2); l += min_(p * x1, p * x2) - max_(q * y1, q * y2); t += min_(q * x1, q * x2) + min_(p * y1, p * y2);
     } else { b->l = l; b->t = t; r = l + (s32)((size & 0xFFFF) + 1) * zx; e = t + (s32)((size >> 16) + 1) * zy; }
+    if (c->foot) e = min_(e, c->foot << 16);
     x = max_(shut, (l + 32767) >> 16); y = max_(0, (t + 32767) >> 16); b->x = (s16)x; b->y = (s16)y;
     b->w = (s16)(min_(640 - shut, (r + 32767) >> 16) - x); b->h = (s16)(min_(480, (e + 32767) >> 16) - y);
     if (b->w <= 0 || b->h <= 0) b->w = 0;
@@ -1152,6 +1193,21 @@ static s32 clocks(s32 i)                            /* That it takes of a line, 
     s32 w = box[i].w;
     return (cmd[i].how & TURN ? w + w * 96 / max_(32, cmd[i].w) : w) + 12;
 }
+static void dark(s32 n) { if (n > 0) block_(0, 0, 640, 480, 0x000000, (u32)(min_(256, n) >> 4), STILL | MUST); }       /* n of 256 */
+static void on_the_styx(void)                       /* He stands in the boat, his back to us */
+{
+    corner_t c = styx_at(0, 31, 520); s32 x, y, coat = max_(0, min_(2, 2 - (g.health - 1) / 4)), i = (s32)g.t / 7 & 7; u32 top;
+    styx_spot(&c, &x, &y); river_draw(0);
+    if (river.sinks) draw_sized((u32)(HERO_DIES + min_(13, river.sinks / 5)), x, y, STILL | MUST, HE_IS, HE_IS);
+    else if (g.safe <= 0 || g.safe / 4 % 2 == 0 || g.lit > 0) {
+        top = (u32)(g.recoil < 12 ? HERO_TOP[coat][g.arm][2] + g.aim * 6 + g.recoil / 2 : HERO_TOP[coat][g.arm][0] + g.aim * 8 + i);
+        draw_sized((u32)(HERO_LEGS[coat][0] + g.aim * 8 + i), x, y, STILL | MUST, HE_IS, HE_IS); draw_sized(top, x, y, STILL | MUST, HE_IS, HE_IS); if (g.lit > 0) draw_sized(top, x, y, STILL | LIGHT, HE_IS, HE_IS);
+    }
+    river_draw(1);
+    for (i = 0; i < FXS; i++) if (fx[i].on && fx[i].t >= 0) draw((u32)(fx[i].image + fx[i].t / fx[i].ticks), fx[i].x, fx[i].y, STILL | (fx[i].light ? LIGHT : 0));
+    for (i = 0; i < (s32)N(label); i++) if (label[i].t < 45) draw(label[i].image, label[i].x, label[i].y - min_(label[i].t, 24) * F(.6), STILL | MUST);
+    hud(); dark(river.dark);
+}
 static void make_list(sprite_t *s)
 {
     s32 i, n = 0, must = 0, cx, cy, x0, y0, step_;
@@ -1160,7 +1216,12 @@ static void make_list(sprite_t *s)
     else if (g.lyssa > 0) { s32 q = (s32)g.t % 44, beat = q < 9 ? 9 - q : 0; colors = (u32)(0x90 + 6 * beat) << 16 | 0x5050; }
     else if (g.lethe > 0) colors = (u32)(0x80 + (si((s32)g.t * 2) >> 11)) << 16 | (u32)(0x80 + (si((s32)g.t * 2 + 85) >> 11)) << 8 | (u32)(0x80 + (si((s32)g.t * 2 + 170) >> 11));
     view(); cx = view_x; cy = view_y;
-    if (g.mode >= BILL) { colors = 0x808080; screen(); } else if (g.ride) riding(); else scene();
+    if (g.mode == CROSSES) { colors = 0x808080; on_the_styx(); } else if (g.mode >= BILL) { colors = 0x808080; screen(); } else if (g.ride) riding(); else {
+        if (g.ker) { u32 f = (u32)max_(0, 128 - (s32)g.ker * 2); colors = f << 16 | f << 8 | f; }      /* It gets dark */
+        scene(); colors = 0x808080;
+        if (g.ker > 24) words(B_KER1, 160, 90);
+        if (g.ker > 74) words(B_KER2, 160, 112);
+    }
     if (g.lids) lids();
     cx += mul(g.shake, co((s32)g.t * 98)); cy += mul(g.shake, si((s32)g.t * 127));
     x0 = F(320) - 2 * mul(cx, g.z); y0 = F(240) - 2 * mul(cy, g.z);
@@ -1184,7 +1245,7 @@ static void make_list(sprite_t *s)
         if (c->how & SOLID) { s->ctrl = SPR_SOLID | (c->how & TOP ? SPR_PRI(2) : 0); s->tex_size = s->box; s->tex_adr = 0; s->tex_row = 0; s->u0 = s->v0 = 0; }
         else {
             image = &IMAGES[4 * c->image]; a = d = c->how & STILL ? F(1) : step_;
-            if (c->how & SIZED) { a = 0x40000000 / ((g.z >> 8) * c->w >> 2); d = 0x40000000 / ((g.z >> 8) * c->h >> 2); }
+            if (c->how & SIZED) { s32 z = (c->how & STILL ? F(1) : g.z) >> 8; a = 0x40000000 / (z * c->w >> 2); d = 0x40000000 / (z * c->h >> 2); }
             s->ctrl = SPR_IDX8 | SPR_AFFINE | (c->how & LIGHT ? SPR_ADD : 0) | (image[2] >> 30 & 1 ? SPR_BLOCK : 0); s->tex_adr = image[0]; s->tex_size = image[1]; s->tex_row = ROW(image[2] & 0xFFFF, c->dye);
             s->u0 = (u32)mul((b->x << 16) + 32768 - b->l, a); s->v0 = (u32)mul((b->y << 16) + 32768 - b->t, d); s->a = (u32)a; s->d = (u32)d; s->b = s->c = 0;
             if (c->how & TURN) {
@@ -1205,13 +1266,14 @@ static void press(void)
 {
     u32 now = PADS & 0xFFFF;
     g.held = g.pad;
-    if (now & 0xFFF) { if (g.demo || g.mode == TITLE) { g.demo = 0; begin(); wake(F(140), F(130)); title(B_TITLE); now = 0; } g.idle = 0; }
-    else if (++g.idle > 1800 && !g.demo && g.mode != TITLE) to_title();
+    if (g.mode == TITLE && now & PAD_SELECT) { begin(); wake(F(140), F(130)); g.demo = 0; to_styx(); now = 0; g.idle = 0; }      /* Straight to the Styx, to try it */
+    else if (now & 0xFFF) { if (g.demo || g.mode == TITLE) { g.demo = 0; begin(); wake(F(140), F(130)); title(B_TITLE); now = 0; } g.idle = 0; }
+    else if (g.mode != CROSSES && ++g.idle > 1800 && !g.demo && g.mode != TITLE) to_title();       /* A crossing ends by itself */
     if (g.mode == TITLE && g.t - g.since >= TITLE_LASTS) to_demo();
     else if (g.demo && !g.ride && !(OPTION(1) >> 18 & 1) && (g.t >= DEMO_LASTS || g.mode == CLEAR) && g.mode != BILL) to_title();
-    g.pad = g.demo ? (g.mode == PLAYS && !g.ride ? demo_pad() : 0) : now;
+    g.pad = g.demo ? (g.mode == PLAYS && !g.ride ? demo_pad() : g.mode == CROSSES ? (g.t / 90 % 4 == 0 ? PAD_LEFT : g.t / 90 % 4 == 2 ? PAD_RIGHT : 0) : 0) : now;
     if (g.out > 0) g.pad = (g.pad & 0xFF0) | PAD_DOWN;
-    if (!g.demo && g.mode == PLAYS && g.pad & ~g.held & PAD_START) g.paused ^= 1;
+    if (!g.demo && (g.mode == PLAYS || g.mode == CROSSES) && g.pad & ~g.held & PAD_START) g.paused ^= 1;
 }
 static void setup(void)
 {
@@ -1222,7 +1284,10 @@ static void setup(void)
     if (OPTION(1) & 255) g.demo = 1;                /* A room to begin in: he plays there by himself */
     if (OPTION(1) & 255) { const room_t *r = &ROOM[(OPTION(1) & 255) - 1]; s32 arm = (s32)(OPTION(1) >> 8 & 255); wake((r->x0 + r->x1) << 15, (r->y1 - 30) << 16); g.arm = arm ? arm : REPEATER; g.ammo = GUN[g.arm].shots; }
     title(B_TITLE); if (OPTION(1) >> 16 & 1) { g.ride = 1; g.lids = 256; title(B_RIDE); } g.later = 1;
-    if (OPTION(1) >> 19) { title(0); g.news_t = 150; }                                      /* An announcement */
+    if (OPTION(1) >> 21 & 1) { g.demo = 0; wake(KER_X, KER_Y + F(24)); g.beaten = 3; g.score = 12000; }                       /* At the Ker */
+    if (OPTION(1) >> 22 & 1) { g.demo = 0; to_styx(); g.score = 12000; fare(); }                 /* At the fare */
+    if (OPTION(1) >> 20 & 1) { g.demo = 0; to_styx(); }                                          /* On the Styx */
+    if (OPTION(1) >> 19 & 1) { title(0); g.news_t = 150; }                                      /* An announcement */
     if (OPTION(1) >> 17 & 1) { g.hits[0] = 7; g.hits[1] = 12; g.hits[2] = 3; g.heads = 9; g.lethes = g.effects = 1; g.score = 24680; charge(); }      /* A bill with all its lines */
     for (n = OPTION(0); n; n--) { press(); step(); view(); }
     g.later = 0;
@@ -1243,7 +1308,13 @@ static void game_picture(sprite_t *s)
 #endif
         backdrop(RIDE_BACK); ride_triangles(RIDE_OF((g.y >> 16) / FLOOR), g.ride);
     } else {
-        eye.ride = 0;
+        if (g.mode != CROSSES) eye.ride = 0;
+        if (g.mode == CROSSES) {
+#ifndef HOST
+            while (!(TE_STATE & TE_FREE)) ;
+#endif
+            backdrop(STYX_BACK); styx_triangles();
+        }
         if (g.mode == TITLE) {
 #ifndef HOST
             while (!(TE_STATE & TE_FREE)) ;
@@ -1253,7 +1324,7 @@ static void game_picture(sprite_t *s)
     }
     make_list(s);
 }
-#define THREE           (g.ride || g.mode == TITLE)         /* The triangle engine draws */
+#define THREE           (g.ride || g.mode == TITLE || g.mode == CROSSES)         /* The triangle engine draws */
 static void game_show(const sprite_t *s) { TE_PUT(TE_CTRL, THREE ? TE_CTRL_ON | TE_CTRL_DOUBLE : 0); show_list(s); }       /* Both from the next picture on */
 static void game_sound(void)
 {

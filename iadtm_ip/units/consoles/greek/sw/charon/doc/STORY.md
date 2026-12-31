@@ -11,7 +11,7 @@ Author: Kyle D. Gilsdorf. A draft. It gives away the end. The game tells it bit 
 4. **From the hospital he comes out on the road:** the fight in the street that this project began with, with its vehicles, sewers and crates.
 5. **There has to be a river Styx,** and it lies between every two levels. What the makers pour away ends up in it. The ferry takes a fare, from the
    score, as the hospital does. The last crossing goes up instead of across, into space. On the title he crosses it already; in the game it isn't built yet.
-   Pictures of how it looks: `art/charon_styx.py`, which the author likes.
+   The first crossing can be played: [CHARON.md](CHARON.md#playing-it).
 6. **To get to the river he has to take a Ker,** "one pill a lifetime", as others had a coin under the tongue. So nobody knows whether the river is
    real or a side effect.
 7. **He is an anti-hero: a salesman.** He used to sell for all five makers, Lethe to people who then needed Lyssa, and was employee of the month. He doesn't

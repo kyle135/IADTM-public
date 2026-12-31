@@ -43,6 +43,10 @@ def outlined(rgb, on):
     q[e] = (18, 14, 18, 255); q[1:-1, 1:-1][on] = np.concatenate([rgb[on], np.full((on.sum(), 1), 255, np.uint8)], 1); return Image.fromarray(q, "RGBA")
 def icon(kind):
     """A thing to pick up. A drug is its maker's pack: white, with the mark, and the colour on its side."""
+    if kind == "ker":                               # The one pill: black and yellow
+        y, x = np.mgrid[:17, :9]; on = np.hypot(x - 4, np.maximum(np.maximum(4 - y, y - 12), 0)) < 4.4; rgb = np.zeros((17, 9, 3), np.uint8); shade = np.array([1, 2, 3, 3, 2, 2, 1, 1, 0])
+        for rows, n in ((y < 8, "black"), (y >= 8, "yellow")): rgb[rows] = np.array(gp.RAMPS[n])[shade[x[rows]]]
+        return outlined(rgb, on)
     if kind in ART:
         rows = ART[kind]; rgb = np.zeros((len(rows), len(rows[0]), 3), np.uint8); on = np.zeros(rgb.shape[:2], bool)
         for y, r in enumerate(rows):

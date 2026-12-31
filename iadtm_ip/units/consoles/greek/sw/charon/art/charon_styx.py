@@ -89,4 +89,39 @@ def styx(t, n):
     who = [w[1:] for w in sorted(who, key=lambda w: -w[0])]; X, Y = l.at((bx, by + .06, bz + .55)); p = gp.frame("survivor", 0, "fire" if t % 24 < 8 else "idle", t % 24 // 2 if t % 24 < 8 else t // 5 % 8); s = 1.5
     p = p.resize((round(p.width * s), round(p.height * s)), Image.NEAREST); who.append((p, round(2 * X - p.width / 2), round(2 * Y - s * 2 * gp.FOOT["survivor"])))
     return l, who
+# ---- For the game: 16 m of the river, once and then as far as one sees ----------------------------------
+def river(tex, Shapes, TEXTURE, ADD, BOTH):
+    """The tunnel as shapes for sw/charon/charon_ride.h, from z = -8 to 48 m. What a maker pours away is white here, and his poster the first of five:
+    the game gives both their maker. Returns the shapes, and for each of them the number of its pipe, or 0."""
+    class All(Shapes):
+        def poly(self, points, colors, uv=None, image=None, flags=0):
+            p = np.array(points, float); c = np.clip(np.rint(np.broadcast_to(np.array(colors, float), (len(p), 3))), 0, 255).astype(int)
+            (self.light if flags & ADD else self.solid).append((flags | (TEXTURE if image is not None else 0) | 1 << 8 | len(p), image or 0, p, c, np.zeros((len(p), 2)) if uv is None else np.array(uv, float))); (self.tag_light if flags & ADD else self.tag_solid).append(self.pipe)
+    s = All(); s.tag_solid, s.tag_light, s.pipe = [], [], 0; t = ts.Texture(); textures(t)
+    im = {}; h = {"water": (64, 64), "brick": (64, 64)}; at = 0; pal = np.array(t.pal, np.uint8)
+    for n in ("water", "brick", "lethe", "lyssa2", "ate2", "ker2", "ara"): a, b = h.get(n, (64, 128)); im[n] = tex.add(pal[np.frombuffer(bytes(t.data[at:at + a * b]), np.uint8).reshape(a, b)]); at += a * b
+    W, B = im["water"], im["brick"]; g = lambda v: (v, v, v + 6); F = BOTH; e_, uv = WIDE + 1.6, [(0, 0), (64, 0), (64, 128), (0, 128)]
+    for k in range(-2, 12):
+        a, b = 4 * k, 4 * k + 4
+        for u, v in ((-WIDE, 0), (0, WIDE)): s.poly([(u, 0, b), (v, 0, b), (v, 0, a), (u, 0, a)], g(150), [(0, 0), (128, 0), (128, 64), (0, 64)], W, F)
+    for k in range(-1, 6):
+        a, b = 8 * k, 8 * k + 8
+        for side in (-1, 1):
+            x, e = side * WIDE, side * e_
+            for m in (a, a + 4): s.poly([(x, .35, m + 4), (e, .35, m + 4), (e, .35, m), (x, .35, m)], g(130), [(0, 0), (32, 0), (32, 64), (0, 64)], B, F); s.poly([(e, HIGH, m), (e, HIGH, m + 4), (e, .35, m + 4), (e, .35, m)], [g(50), g(50), g(118), g(118)], uv, B, F)
+            s.poly([(x, .35, a), (x, .35, b), (x, -.05, b), (x, -.05, a)], [g(70), g(70), g(36), g(36)], flags=F)
+            q = side * (WIDE + .35); s.poly([(q - .45, HIGH, a), (q + .45, HIGH, a), (q + .45, .35, a), (q - .45, .35, a)], [g(64), g(64), g(128), g(128)], [(0, 0), (32, 0), (32, 128), (0, 128)], B, F); i = q - side * .45; s.poly([(i, HIGH, a), (i, HIGH, a + .9), (i, .35, a + .9), (i, .35, a)], [g(38), g(38), g(72), g(72)], [(0, 0), (32, 0), (32, 128), (0, 128)], B, F)
+        arc = [(math.cos(v) * (WIDE + .8), 3.4 + 1.8 * math.sin(v)) for v in np.linspace(0, math.pi, 7)]
+        for (xa, ya), (xb, yb) in zip(arc, arc[1:]): s.poly([(xa, ya + .55, a), (xb, yb + .55, a), (xb, yb, a), (xa, ya, a)], [g(62), g(62), g(98), g(98)], [(0, 0), (64, 0), (64, 16), (0, 16)], B, F)
+        side = -1 if k % 2 else 1; e = side * (WIDE + 1.55); c = a + 4.4; px = side * (WIDE + .7); s.pipe = k + 2           # Its poster, the pipe, what comes out of it, and the light of that on the water
+        o = [(e, 4.4, c - 2), (e, 4.4, c + 2), (e, 2.8, c + 2), (e, 2.8, c - 2)]; o = o if side < 0 else [o[1], o[0], o[3], o[2]]; s.poly(o, g(150), [(0, 0), (128, 0), (128, 64), (0, 64)], im["lethe"], F)
+        s.pipe = 0; ring = [(math.cos(v) * .42, 1.9 + .42 * math.sin(v)) for v in np.linspace(0, 2 * math.pi, 7)]
+        for (ua, ya), (ub, yb) in zip(ring, ring[1:]): s.poly([(px, ya, c + ua), (px, yb, c + ub), (e, yb, c + ub), (e, ya, c + ua)], [(40 + 40 * max(0, ya - 1.5),) * 3, (40 + 40 * max(0, yb - 1.5),) * 3, (40,) * 3, (40,) * 3], flags=F)
+        s.pipe = k + 2; pour = [(px, 1.85), (px - side * .25, 1.7), (px - side * .55, 1.1), (px - side * .75, 0)]
+        for (xa, ya), (xb, yb) in zip(pour, pour[1:]): s.poly([(xa, ya, c - .3), (xa, ya, c + .3), (xb, yb, c + .36), (xb, yb, c - .36)], [(200,) * 3, (130,) * 3, (180,) * 3, (255,) * 3], flags=F)
+        x = px - side * .8; r = 1.6
+        for i in range(3): v, w, u = (math.pi * (2 * i + d) / 6 * side + math.pi / 2 * side for d in (0, 1, 2)); s.poly([(x, .03, c)] + [(x + r * math.cos(q) * -1 * 1.0, .03, c + 1.6 * r * math.sin(q)) for q in (v, w, u)], [(190,) * 3, (0,) * 3, (0,) * 3, (0,) * 3], flags=F | ADD)
+        s.pipe = 0
+    return s, s.tag_solid + s.tag_light, im["lethe"]
+
 if __name__ == "__main__": ts.SCENES = {"styx": (styx, 120)}; ts.main()

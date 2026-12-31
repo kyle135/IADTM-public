@@ -138,6 +138,28 @@ for a minute, as a demonstration, and then the title comes again. Any button sta
 the bill still comes, and his insurance is declined at its end. He wakes beside the nearest bed on that floor, in a room he has been in; if there is none, where he fell. A boss outlives the bill: before, one that
 stood close by was gone, and the doors to the street would never have opened.
 
+**The Ker:** with both bosses beaten, one lies in the doorway to the street. He has to take it: ONE PILL A LIFETIME, it gets dark, and he is on the river. *Select on the title goes straight there, to try it.*
+
+**The river Styx:** a ferry goes down a tunnel into the screen, in 3D, past what the five makers pour into the water. A crossing takes 90 seconds. He keeps his health, his gun and its shots.
+
+| Button | On the river |
+| --- | --- |
+| Left, right | Steer |
+| X (up) | Shoot ahead; with Y or A at a slant. It helps to aim, up to 15 m |
+| Y, A | Shoot to the left and right: at who holds on to the boat |
+| Start | Hold the game |
+
+| In the water | What it does | Hits | Points |
+| --- | --- | --- | --- |
+| Nurse, patient | Wades to the boat, holds on, and strikes once for 2 | 3 | 150, 100 |
+| Doctor | The same, and throws a needle for 1 at where the boat is going to be: steer | 4 | 200 |
+| Crate | Takes 1 from who runs into it. Shot, two of three leave Lethe (health 4), a scatter gun or a repeater, to be steered over | 3 | 50 |
+
+They come faster the further he is, and after 40 seconds sometimes three in a row. The Second Opinion works here too. If he dies, the hospital bill comes; paid, he is back in the boat where he fell.
+Played by a program that aims and steers, 12 crossings cost 1 to 11 of his 12 health; one that does nothing falls three times and can't pay.
+
+**The fare:** 2,000 from his score, on a receipt: ONE CROSSING, LANTERN, SHARED, and LIFE JACKET, SOLD OUT. Without the money he crosses all the same, and it is on his next bill. As there is only one crossing yet, it doesn't get dearer yet.
+
 **The loudspeakers** say how the end of the world is coming along: [STORY.md](STORY.md#the-loudspeakers).
 
 

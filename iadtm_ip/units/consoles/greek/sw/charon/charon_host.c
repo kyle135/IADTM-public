@@ -3,7 +3,8 @@
 
      greek_game_host <art.bin> list <file> <unseen> <room> <first> <pictures> [<pad> <sound file>]
                                 each list as words, 1 word with their number first; and each write to the sample engine
-     greek_game_host <art.bin> rgb <file> <unseen> <room> <pictures>              what the screen shows, drawn by both engines' models: 640 x 480 dots of 3 bytes a picture
+     greek_game_host <art.bin> rgb <file> <unseen> <room> <pictures> [<pad>]              what the screen shows, drawn by both engines' models: 640 x 480 dots of 3 bytes a picture
+     greek_game_host <art.bin> styx <crossings> [asleep]                          each played, by somebody who aims and steers, or not
      greek_game_host <art.bin> rules                                              buttons, health, the bill, the end: each tried
      greek_game_host <art.bin> soak <pictures> [<seed of a wild pad>]            what happened, and whether anything was wrong */
 #define _DEFAULT_SOURCE
@@ -61,6 +62,63 @@ static int drawn(const u32 *art, long size, const char *name, int n)
 static void frames(u32 pad, int n) { while (n--) { host_pads = 0x8000 | pad; game_picture(list[0]); game_sound(); } }
 static int wrong;
 #define T(what, ok) do { int o_ = (ok); wrong += !o_; printf("%s  %s\n", o_ ? "ok  " : "FAIL", what); } while (0)
+static void calm_river(void) { s32 i; for (i = 0; i < AFLOATS; i++) afloat[i].on = 0; for (i = 0; i < DARTS; i++) dart[i].on = 0; river.next = 9999; }
+static void styx_rules(void)
+{
+    s32 z, x, h = g.health; u32 s; afloat_t *a;
+    calm_river(); s = g.score; frames(0, 60); T("the ferry goes by itself, straight on", styx.z > 40 * STYX_SPEED && styx.x == 0 && g.health == h && g.score == s);
+    frames(PAD_LEFT, 40); T("left steers it left", styx.x < -100 * 256); frames(PAD_LEFT, 400); T("as far as the left bank", styx.x >= -STYX_BANK * 256 && styx.x < -STYX_BANK * 200);
+    frames(PAD_RIGHT, 500); T("and to the right one", styx.x <= STYX_BANK * 256 && styx.x > STYX_BANK * 200);
+    frames(0, 200); x = styx.v; T("let go, it lies still again", abs_(x) < 256 && abs_(styx.lean) < 8);
+    frames(PAD_START, 1); frames(0, 1); z = styx.z; frames(PAD_LEFT, 60); T("Start holds it", styx.z == z && g.paused); frames(PAD_START, 1); frames(0, 9); T("and lets it go", styx.z > z && !g.paused);
+    g.arm = RIFLE; g.ammo = 0; x = styx.x >> 8; g.health = HEALTH; a = put_in(WADES, NURSE, L_NURSE, x, styx.z + 7000); s = g.score;
+    for (z = 0; z < 90 && a->does == WADES; z++) frames(PAD_X, 1);
+    T("up shoots ahead: a nurse sinks, and counts", a->does == SINKS && g.score > s && g.health == HEALTH);
+    calm_river(); a = put_in(WADES, NURSE, L_NURSE, x + 500, styx.z + BOW - 200); frames(0, 60); T("who gets to the boat strikes once", a->does == HOLDS && g.health == HEALTH - 2); frames(0, 120); T("and goes under", !a->on && g.health == HEALTH - 2);
+    for (h = -1; h < 2; h += 2) { calm_river(); g.safe = 0; a = put_in(WADES, INMATE, L_INMATE, x + 500 * h, styx.z + BOW - 200); for (z = 0; z < 60 && a->does != SINKS; z++) frames(h > 0 ? PAD_A : PAD_Y, 1); T(h > 0 ? "A shoots to the right: he is gone before he strikes" : "and Y to the left", a->does == SINKS && g.health == HEALTH - 2); }
+    calm_river(); g.safe = 0; a = put_in(DRIFTS, 0, 0, x, styx.z + BOW + 1200); frames(0, 60); T("a crate that he runs into hurts", g.health == HEALTH - 3 && !a->on); frames(0, 60);
+    calm_river(); g.safe = 0; x = styx.x >> 8; a = put_in(WADES, DOCTOR, L_DOCTOR, x > 0 ? x - 1500 : x + 1500, styx.z + 9000); a->t = 96; g.hits[1] = 0; frames(0, 100); T("a doctor's needle hits who stays where he is", g.hits[1] == 1 && g.health == HEALTH - 4);
+    calm_river(); g.safe = 0; x = styx.x >> 8; a = put_in(FLOATS, LETHE, 0, x, styx.z + BOW + 1500); frames(0, 60); T("Lethe afloat gives health", !a->on && g.health == HEALTH && g.lethe > 0); g.lethe = 0;
+    calm_river(); g.arm = PUMP; g.ammo = 9; x = styx.x >> 8; a = put_in(WADES, NURSE, L_NURSE, x, styx.z + 6500); h = (s32)g.heads; for (z = 0; z < 90 && !a->pop; z++) frames(PAD_X, 1);
+    put_in(WADES, DOCTOR, L_DOCTOR, x + 700, a->z + 3500); frames(0, 2 * SWELLS + 30); T("the Second Opinion works on the water too, on both", (s32)g.heads == h + 2);
+    calm_river(); g.safe = 0; g.health = 1; g.score = 9000; g.cost = 5000; g.lethes = g.effects = 0; z = (s32)(g.t - g.since); hurt_afloat(1, 2); frames(0, 3); T("the last one ends him", river.sinks && g.health == 0); for (x = 0; x < 200 && g.mode == CROSSES; x++) frames(0, 1); T("the bill comes on the river too", g.mode == BILL);
+    frames(0, 4); frames(PAD_START, 1); frames(0, 30); frames(PAD_START, 1); frames(0, 2); T("paid: he is in the boat again, where he was", g.mode == CROSSES && g.health == HEALTH && !river.sinks && g.score < 4000 && fits_in((s32)(g.t - g.since), z, 9));
+    g.score = g.shown = 2500; g.since = g.t - STYX_LASTS + 90; for (x = 0; x < 200 && g.mode == CROSSES; x++) { calm_river(); frames(0, 1); }
+    T("the far bank: the fare", g.mode == FARE && g.total == 2000); frames(0, 4); frames(PAD_START, 1); frames(0, 30); frames(PAD_START, 1); frames(0, 2); T("it comes from the score, and the level is clear", g.mode == CLEAR && g.score == 500 && !g.debt);
+    frames(0, 70); frames(PAD_START, 1); frames(0, 1); T("Start begins again", g.mode == PLAYS && g.score == 0);
+    to_styx(); g.since = g.t - STYX_LASTS + 90; for (x = 0; x < 200 && g.mode == CROSSES; x++) { calm_river(); frames(0, 1); } frames(0, 4); frames(PAD_START, 1); frames(0, 30); frames(PAD_START, 1); frames(0, 2);
+    T("no money: he crosses, and it is on the next bill", g.mode == CLEAR && g.score == 0 && g.debt == 2000); s = g.debt; charge(); T("there it is", g.total == g.cost + 1500 + s);
+    to_title(); frames(0, 9); frames(PAD_SELECT, 1); frames(0, 2); T("Select on the title: the Styx", g.mode == CROSSES && !g.demo); begin(); wake(F(140), F(130)); title(0); frames(0, 2);
+}
+/* A crossing, played by somebody who sees what comes near: how it goes, for each of n seeds */
+static int crossings(int n, int asleep)
+{
+    int i, k, bad = 0, most = 0;
+    setup(); sound_begin(SOUND, 0); snd.moods = &mood;
+    for (i = 1; i <= n; i++) {
+        s32 lost = 0, died = 0, shown = 0; begin(); wake(F(140), F(130)); g.demo = 0; g.score = 20000; seed = (u32)(i * 7919); g.dropped = 0; to_styx();
+        while (g.mode == CROSSES || g.mode == BILL || g.mode == OVER) {
+            u32 pad = 0; s32 x = styx.x >> 8, best = 99999, h = g.health, j, dodge = 0;
+            if (g.mode != CROSSES) { frames(g.t & 1 ? PAD_START : 0, 1); if (g.mode == OVER) break; continue; }
+            if (!asleep) {
+                for (j = 0; j < AFLOATS; j++) if (afloat[j].on && afloat[j].does != SINKS && !afloat[j].pop) {
+                    s32 dx = afloat[j].x - x, dz = before(afloat[j].z) - HE_STANDS;
+                    if (afloat[j].does == FLOATS) { if (dz < 5000 && !dodge) dodge = dx > 100 ? 1 : dx < -100 ? -1 : 0; continue; }
+                    if (afloat[j].does == DRIFTS && dz < 3500 && abs_(dx) < 600) dodge = dx > 0 ? -1 : 1;
+                    if (dz + abs_(dx) < best) { best = dz + abs_(dx); pad = dz < 900 ? dx > 0 ? PAD_A : PAD_Y : dx * 256 / (dz + 1) > 52 ? PAD_X | PAD_A : dx * 256 / (dz + 1) < -52 ? PAD_X | PAD_Y : PAD_X; }
+                }
+                for (j = 0; j < DARTS; j++) if (dart[j].on && dart[j].side && before(dart[j].z) < 5200 && abs_(dart[j].x - x) < 500) dodge = dart[j].x > x ? -1 : 1;
+                if (g.t % 60 > 44) pad = 0;             /* Nobody is that quick */
+                pad |= dodge > 0 ? PAD_RIGHT : dodge < 0 ? PAD_LEFT : 0;
+            }
+            frames(pad, 1); if (g.health < h) lost += h - g.health; if (river.sinks == 1) died++;
+            for (j = 0, k = 0; k < (int)N(cmd) && k < cmds; k++) j += box[k].w != 0; if (j > shown) shown = j;
+            for (j = 0; j < BANDS; j++) if (band[j] > most) most = band[j];
+        }
+        bad += g.mode != FARE || g.dropped > 999; printf("seed %d: lost %d of %d health, fell %d times, score %u, at most %d sprites, %u left out, ends in %s\n", i, lost, HEALTH, died, g.score - 20000, shown, g.dropped, g.mode == FARE ? "the fare" : "a declined bill");
+    }
+    printf("busiest line %d clocks of %d\n", most, LINE_MOST); return bad;
+}
 static int rules(void)                              /* What a person can do, tried */
 {
     u32 s, t;
@@ -81,8 +139,8 @@ static int rules(void)                              /* What a person can do, tri
         for (i = 0; i < FOES; i++) n += foe[i].on && foe[i].kind == BRUTE;
         T("a boss is still there after the bill", g.mode == PLAYS && n == 1); begin(); wake(F(140), F(130));
     }
-    g.x = F(878); g.y = F(84); g.safe = 1 << 20; frames(PAD_UP, 200); T("the street is shut", g.mode == PLAYS && g.y > F(68)); g.beaten = 3; g.x = F(878); g.y = F(84); frames(PAD_UP, 200); T("both bosses beaten: it opens, and the level is clear", g.mode == CLEAR);
-    frames(0, 70); frames(PAD_START, 1); frames(0, 2); T("Start begins again after that", g.mode == PLAYS && g.score == 0);
+    g.x = F(878); g.y = F(84); g.safe = 1 << 20; frames(PAD_UP, 200); T("the street is shut", g.mode == PLAYS && g.y > F(68)); g.beaten = 3; g.x = F(878); g.y = F(110); frames(0, 40); T("both bosses beaten: the Ker lies in the doorway", g.ker_there && !g.ker && g.mode == PLAYS); frames(PAD_UP, 60); T("he takes it", g.ker > 0); frames(0, KER_TAKES); T("and it gets dark, and he is on the Styx", g.mode == CROSSES && g.health > 0);
+    styx_rules();
     {                                               /* The Second Opinion, on a row of three and a hound, in the ward */
         s32 i, y = F(130), k = 0, x = F(150); foe_t *a = foe;
         begin(); wake(F(110), y); frames(0, 90); for (i = 0; i < FOES; i++) foe[i].on = 0;
@@ -160,7 +218,9 @@ int main(int c, char **a)
     fclose(f); (void)list;
     (void)sound_jump;
     if (!strcmp(a[2], "rules")) return rules();
-    if (!strcmp(a[2], "rgb") && c == 7) {
+    if (!strcmp(a[2], "styx")) return crossings(atoi(a[3]), c > 4);
+    if (!strcmp(a[2], "rgb") && c >= 7) {
+        if (c > 7) host_pads = (u32)strtoul(a[7], 0, 16);
         host_option[0] = (u32)atoi(a[4]); host_option[1] = (u32)atoi(a[5]); setup(); sound_begin(SOUND, 0); snd.moods = &mood; return drawn(art, size, a[3], atoi(a[6]));
     }
     if (!strcmp(a[2], "list")) {
@@ -170,7 +230,7 @@ int main(int c, char **a)
         fclose(f); printf("him %d,%d health %d score %u mode %u, %u left out\n", g.x >> 16, g.y >> 16, g.health, g.score, g.mode, g.dropped); return 0;
     }
     {
-        u32 wild = c > 4 ? (u32)atoi(a[4]) : 0, most = 0, over = 0, stuck = 0, stay = 0, modes[6] = { 0 }, last = 9, longest = 0, runs = 0; s32 lx = 0, ly = 0, line = 0, late = 0; long line_at = 0;
+        u32 wild = c > 4 ? (u32)atoi(a[4]) : 0, most = 0, over = 0, stuck = 0, stay = 0, modes[7] = { 0 }, last = 9, longest = 0, runs = 0; s32 lx = 0, ly = 0, line = 0, late = 0; long line_at = 0;
         host_option[1] = wild ? 0 : 1 << 18; setup(); sound_begin(SOUND, 0); snd.moods = &mood; n = atoi(a[3]);       /* 1 << 18: no title, the demonstration goes on for ever */
         for (i = 0; i < n; i++) {
             u32 k = 0, d = g.dropped; s32 j;
@@ -185,7 +245,7 @@ int main(int c, char **a)
                 for (j = 1; j < 480; j++) clocks[j] += clocks[j - 1];
                 for (j = 0; j < 480; j++) { if (clocks[j] > line) { line = clocks[j]; line_at = i; } late += clocks[j] > 3200; }
             }
-            if (g.mode != last) { if (n < 100000 && !wild) printf("%6ld mode %u at %d,%d score %u health %d lit %08x%08x beaten %u\n", i, g.mode, g.x >> 16, g.y >> 16, g.score, g.health, g.lit_rooms[1], g.lit_rooms[0], g.beaten); if (g.mode < 6) modes[g.mode]++; last = g.mode; }
+            if (g.mode != last) { if (n < 100000 && !wild) printf("%6ld mode %u at %d,%d score %u health %d lit %08x%08x beaten %u\n", i, g.mode, g.x >> 16, g.y >> 16, g.score, g.health, g.lit_rooms[1], g.lit_rooms[0], g.beaten); if (g.mode < 7) modes[g.mode]++; last = g.mode; }
             if (g.mode == PLAYS && wall(SIGHT, g.x, g.y)) { stuck++; if (stuck == 1) printf("in a wall at %d,%d, picture %ld\n", g.x >> 16, g.y >> 16, i); }
             if (far(g.x - lx, g.y - ly) > F(20)) { lx = g.x; ly = g.y; stay = 0; } else if (++stay > longest) { longest = stay; }
             runs += alive() > 0;

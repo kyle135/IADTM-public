@@ -18,7 +18,7 @@
 typedef struct { s32 x, y, z; u32 uv, rgb; } corner_t;
 typedef struct { s16 x, y, z, none; } ride_point_t;
 typedef struct { u32 a, b; u16 p[4], first, n; } ride_shape_t;      /* TRI_A and TRI_B of its first triangle, and its corners in the engine */
-static struct { s32 sin, cos, x, y, z, up; u32 corner, triangles, lost, ride; } eye;      /* sin and cos of 8192; x and z of the camera, turned; y its height; ride: 1 and more once its tables are there */
+static struct { s32 sin, cos, x, y, z, up; u32 corner, triangles, lost, ride; s32 mid, level; } eye;      /* sin and cos of 8192; x and z of the camera, turned; y its height; ride: 1 and more once its tables are there */
 static ride_point_t ride_point[RIDE_POINTS];
 static ride_shape_t ride_shapes[RIDE_SHAPES];
 static u32          ride_xy[RIDE_POINTS], ride_w[RIDE_POINTS];      /* As the engine wants them; w has ride_project's answer in bits 5:0 */
@@ -41,7 +41,7 @@ static inline u32 ride_project(s32 x, s32 y, s32 z, u32 *xy, u32 *w)
     s32 q; u32 out = (u32)(z < RIDE_NEAR) | (u32)(z + x < 0) << 1 | (u32)(z - x < 0) << 2 | (u32)(z + y < 0) << 3 | (u32)(z - y < 0) << 4;
     if (out && (z < RIDE_NEAR || 4 * z < abs_(x) || 4 * z < abs_(y))) { *w = out |= 32; return out; }
     q = (s32)((16u * RIDE_WIDE << 19) / ((u32)z >> 13));                        /* Dots, 16 a dot, for one of 2^-22 m, 32 bits after the point */
-    *xy = XY(16 * RIDE_LEVEL - high(y, q), 16 * RIDE_MID + high(x, q)); q = high(q, 33038210); *w = (u32)(q > 65535 ? 65535 : q) << 16 | out;       /* q / 130 is 65536 at .5 m */
+    *xy = XY(eye.level - high(y, q), eye.mid + high(x, q)); q = high(q, 33038210); *w = (u32)(q > 65535 ? 65535 : q) << 16 | out;       /* q / 130 is 65536 at .5 m */
     return out;
 }
 static inline void ride_turn(corner_t *c, s32 x, s32 y, s32 z)     /* Of 1/512 m; y as it comes out */
@@ -154,7 +154,7 @@ static void ride_triangles(s32 ride, s32 at)        /* ride: 0 up from the basem
 {
     u32 i, fires; s32 y = 0;
     if (eye.ride != (u32)ride + 1) ride_begin(ride);
-    ride_look(ride, at); eye.triangles = 0; y = -eye.y;
+    ride_look(ride, at); eye.triangles = 0; eye.mid = 16 * RIDE_MID; eye.level = 16 * RIDE_LEVEL; y = -eye.y;
     for (i = 0; i < RIDE[ride].points; i++) {
         const ride_point_t *p = &ride_point[i]; s32 x = p->x, z = p->z, sin = eye.sin, cos = eye.cos;
         if (i == RIDE[ride].still) y += eye.up;
