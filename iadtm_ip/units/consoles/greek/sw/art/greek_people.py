@@ -113,8 +113,6 @@ class Pose:
             self.hit = keys(t, (0, 0), (.1, 1), (.4, .4), (1, 0)); self.flail = keys(t, (0, 0), (.16, 1), (.7, .8), (1, .55))
             self.crouch = keys(t, (0, 0), (.22, 1), (.5, 7), (.7, 2), (1, 1)); self.tilt = keys(t, (0, 0), (.15, .22), (.35, .4), (.66, 1.5), (.76, 1.38), (.86, 1.52), (1, 1.52))
             self.slide = keys(t, (0, 0), (.3, 4), (.7, 9), (1, 10)); self.b = -self.crouch
-        elif act == "wake":                     # Flat on the back, up on the elbows, a rest, sits, stands
-            self.tilt = keys(t, (0, 1.52), (.3, 1.2), (.42, 1.25), (.7, .35), (1, 0)); self.slide = keys(t, (0, 6), (.7, 3), (1, 0)); self.crouch = keys(t, (0, 1), (.7, 6), (1, 0)); self.b = -self.crouch
         else: self.a = t; self.b = -1.0
 
 def legs(f, p, cloth, boot, reach=8.5, wide=3.1, thick=2.7, hip=17, kick=8.5):
@@ -190,12 +188,12 @@ def patient(turn, act, t, parts="both", gun="rifle"):
     for x in (-3.4, 0, 3.4):                                                                     # The gown's hem, late
         q = 1.6 * math.sin(w * 2 - 1.1 + x * .3) if p.run else .4 * math.sin(w); f.rod((x, -.6, 19 + b), (x * 1.25, -1.4 - q, 11.5 + b), 3.0, "gown", 2.7, lift=-.05); f.rod((x, 1, 19 + b), (x * 1.2, 1.6 - q * .5, 12 + b), 2.8, "gown", 2.5)
     f.rod((0, 0, 18 + b), (0, .5, 28 + up), 4.4, "gown", 5.1); f.rod((-5.3, .4, 29.2 + up), (5.3, .4, 29.2 + up), 3.0, "gown")
-    if pole and act not in ("die", "wake"):
+    if pole and act != "die":
         c = (5.5 * math.sin(s), 5 + 5.5 * math.cos(s), 25 + up); R = (c[0] + 1.5 * math.cos(s), c[1] - 1.5 * math.sin(s), c[2]); L = (R[0] - 3.5 * math.sin(s) * -1, R[1] + 3.5 * math.cos(s), R[2] + .6)
     else: k = math.sin(w) if p.run else 0; R, L = (7.4, 3 + 5 * k, 20.5 + up), (-7.4, 3 - 5 * k, 20.5 + up)
     R, L = mix(R, (12, -4, 34 + b), fl), mix(L, (-12, 1, 35 + b), fl)
     R = tuple(f.limb((6.3, .4, 28.6 + up), R, 6.6, 6.6, (1, -.7, -.6), 2.5, "gown", 2.0, 1.7, "skin")); L = tuple(f.limb((-6.3, .4, 28.6 + up), L, 7.4, 7.4, (-1, .2, -.7), 2.5, "gown", 2.0, 1.7, "skin")); f.ball(R, 1.8, "skin"); f.ball(L, 1.8, "skin")
-    if pole and fl < .3 and act != "wake":
+    if pole and fl < .3:
         d = np.array((math.sin(s), math.cos(s), .12)); a = np.array(R) - d * 8; e = np.array(R) + d * 24; f.rod(tuple(a), tuple(e), 1.1, "steel", lift=.1); n = np.array((d[1], -d[0], 0)); f.rod(tuple(e - n * 4), tuple(e + n * 4), 1.1, "steel", lift=.1)
         for x in (-1, 1): f.ball(tuple(a + n * 3.4 * x), 1.4, "black"); f.rod(tuple(a), tuple(a + n * 3.4 * x), 1, "steel")
     n = up - .3 * (2 * abs(math.sin(w - .1)) if p.run else 0); y = 1.4 + 2 * p.hit
@@ -203,6 +201,64 @@ def patient(turn, act, t, parts="both", gun="rifle"):
     for i in range(9): a = i * math.pi / 8 - math.pi / 2; f.ball((4.6 * math.sin(a), y - .4 + 4.4 * math.cos(a), 39.6 + n), 1.3, "white", lift=.05)
     f.ball((2.8, y + 3.2, 40 + n), 1.0, "red")
     for x in (-1.8, 1.8): f.ball((x, y + 4.1, 37.4 + n), .8, "black")
+    return f.done()
+
+# ---- He wakes up -------------------------------------------------------------------------------------
+# x to the right, y up the screen from the bed's foot, z up from the floor; the mattress is 20 high.
+# a and b are the hands and feet on the left and right of the screen as he lies there
+WAKE = [  # Time, hip, chest, head, hands a b, feet a b, body turned (0: down the screen, 90: right), face up, head turned, eyes, blanket thrown
+    (0,   (0, 17, 24.5), (0, 28, 25), (0, 36.5, 26), (-8.6, 16.5, 23), (8.6, 16.5, 23), (-3, -.4, 23.4), (3, -.4, 23.4), 0, 84, 0, 0, 0),
+    (52,  (0, 17, 24.5), (0, 28, 25), (0, 36.5, 26), (-8.6, 16.5, 23), (8.6, 16.5, 23), (-3, -.4, 23.4), (3, -.4, 23.4), 0, 80, 0, 1, 0),
+    (74,  (0, 17, 24.5), (0, 28, 25), (-.8, 36.5, 26), (-8.6, 16.5, 23), (8.6, 16.5, 23), (-3, -.4, 23.4), (3, -.4, 23.4), 0, 76, -52, 1, 0),
+    (92,  (0, 17, 24.5), (0, 28, 25), (-.8, 36.5, 26), (-8.6, 16.5, 23), (8.6, 16.5, 23), (-3, -.4, 23.4), (3, -.4, 23.4), 0, 76, -52, 1, 0),
+    (118, (0, 17, 24.5), (0, 28, 25), (.8, 36.5, 26), (-9, 18, 23), (9, 18, 23), (-3, -.4, 23.4), (3, -.4, 23.4), 0, 76, 52, 1, 0),
+    (134, (0, 17, 24.5), (0, 28, 25), (.8, 36.5, 26), (-9.6, 21, 22), (9.6, 21, 22), (-3, -.4, 23.4), (3, -.4, 23.4), 0, 74, 48, 1, 0),
+    (164, (0, 16, 24.5), (0, 24.5, 31), (0, 29, 39), (-9.5, 24, 21.5), (9.5, 24, 21.5), (-3, .8, 23), (3, 2.5, 23), 0, 25, 0, 1, .15),
+    (178, (0, 16, 24.5), (0, 24.5, 30.6), (0, 29, 38.4), (-9.5, 24, 21.5), (9.5, 24, 21.5), (-3, .8, 23), (3, 2.5, 23), 0, 20, 10, 1, .2),
+    (206, (0, 15, 24.5), (0, 16.5, 35.4), (0, 15, 44.4), (-8.5, 11, 24), (8.5, 14, 22), (-3.4, 2, 22.6), (3.4, 3, 22.6), 0, -8, 0, 1, 1),
+    (220, (0, 15, 24.5), (0, 16, 35.2), (0, 14.4, 44), (-8, 10, 24), (9, 15, 22), (-3.4, 2, 22.6), (3.4, 3, 22.6), 8, -12, 25, 1, 1),
+    (240, (4, 14.5, 24.8), (3, 17, 35.2), (3.4, 16.4, 44.2), (-4, 14, 23), (8.5, 21, 22), (10, 1.5, 25), (13, 3.5, 24), 42, -10, 12, 1, 1),
+    (262, (9, 14, 24.3), (8.8, 14.5, 35), (10, 14, 44), (6.5, 6.4, 22), (4.8, 21.5, 22), (17.4, 8.4, 11), (16.6, 13.6, 10), 66, -10, 0, 1, 1),
+    (280, (9, 14, 24.3), (10.4, 13.8, 34.6), (13.4, 12.8, 42.6), (15.4, 8.2, 38.6), (4.8, 21.5, 22), (17, 8.4, 9.6), (17.6, 13.6, 10.6), 66, -42, 0, .3, 1),
+    (318, (9, 14, 24.3), (10.4, 13.8, 34.2), (13.4, 12.8, 42.0), (15.4, 8.2, 38), (4.8, 21.5, 22), (17.6, 8.4, 10.4), (17, 13.6, 9.6), 66, -46, 0, 0, 1),
+    (336, (10, 13.6, 24.2), (12, 13.2, 34.6), (14.6, 12.4, 43.2), (7, 6.4, 22), (6.4, 20.8, 22), (18.4, 8.4, 8.6), (18, 13.4, 8.6), 62, -12, 0, 1, 1),
+    (354, (17, 11, 14.4), (18.8, 10.2, 24.6), (21.4, 9, 33), (11.5, 4.6, 22), (15, 17.5, 21.5), (18.6, 7.6, 2.2), (18, 13, 2.2), 55, -26, 0, 1, 1),
+    (376, (19, 10, 16.8), (19.4, 9.8, 27.6), (20.2, 9.2, 36.9), (14, 3.6, 21), (22, 17, 22.4), (19, 7.2, 2.2), (18, 12.6, 2.2), 45, -6, 0, 1, 1),
+    (388, (21.4, 9.2, 17), (22.6, 8.4, 27.7), (23.8, 7.8, 36.7), (16, 3, 22), (29, 13, 25), (25, 5, 4.6), (18.4, 12.2, 2.2), 38, -8, 0, 1, 1),
+    (402, (24, 8, 16.6), (23.4, 8.2, 27.4), (23, 8, 36.8), (16.6, 5, 22), (30.4, 10, 24), (22, 6, 2.2), (23, 11, 4), 25, 0, 0, 1, 1),
+    (420, (24, 8, 16.8), (24, 8, 27.8), (24, 7, 37), (17, 5, 20.4), (31, 5, 20.4), (21, 6.4, 2.2), (27, 9.6, 2.2), 12, 0, 0, 1, 1)]
+WAKES = WAKE[-1][0] // 4 + 1                    # An image for every fourth picture
+
+def waking(i):
+    t = 4 * i; k = next((k for k in range(1, len(WAKE)) if t <= WAKE[k][0]), len(WAKE) - 1); (t0, *A), (t1, *B) = WAKE[k - 1:k + 1]; q = ease((t - t0) / (t1 - t0))
+    hip, chest, head, ha, hb, fa, fb = (np.array(mix(a, b, q)) for a, b in zip(A[:7], B[:7])); th, up, look, eyes, gone = (a + (b - a) * q for a, b in zip(A[7:], B[7:]))
+    if 22 < t < 30: eyes = 1                    # A first blink
+    elif t < 38: eyes = 0
+    th, up, look = (math.radians(v) for v in (th, up, look)); Z = np.array((0, 0, 1.)); F = np.array((math.sin(th), -math.cos(th), 0)); S = np.array((math.cos(th), math.sin(th), 0))
+    f = Figure(88, 96, 62, 0); flat = min(max((33 - chest[2]) / 8, 0), 1) * (hip[2] > 20)
+    def bone(a, c, l, pole):
+        """The joint between, and the end that can be reached."""
+        d = c - a; n = min(np.linalg.norm(d), 1.99 * l); u = d / np.linalg.norm(d); p = pole - u * pole.dot(u); p /= np.linalg.norm(p); return a + u * n / 2 + p * math.sqrt(l * l - n * n / 4), a + u * n
+    r = lambda a, b, *v, **w: f.rod(tuple(a), tuple(b), *v, **w)
+    r(hip - 2 * S, hip + 2 * S, 3.4, "gown")
+    knees = []
+    for s, foot in ((-1, fa), (1, fb)):
+        a = hip + 2.6 * s * S; m, e = bone(a, foot, 8.8, .6 * F + Z + .12 * s * S); knees.append(m); u = (e - m) / 8.8; p = .6 * F + Z; toe = p - u * p.dot(u); toe /= np.linalg.norm(toe)
+        r(a, m, 2.6, "skin", 2.2); r(m, e, 2.2, "skin", 1.8); r(e, e + 2.7 * toe, 1.9, "skin"); r(a, a + (m - a) * .8, 3.3, "gown", 3.1)      # The gown to the knees
+    r(hip + (chest - hip) * .1, chest - (chest - hip) * .1, 4.5, "gown", 5); r(chest - 5.2 * S, chest + 5.2 * S, 3.0, "gown")
+    for s, hand in ((-1, ha), (1, hb)):
+        a = chest + 6.2 * s * S; m, e = bone(a, hand, 6.5, s * S * (.45 + .55 * flat) - (F + .5 * Z) * (1 - flat)); r(a, m, 2.5, "gown", 2.1); r(m, e, 2.0, "skin", 1.7); f.ball(tuple(e), 1.8, "skin")
+    face = math.cos(up) * F + math.sin(up) * Z; crown = -math.sin(up) * F + math.cos(up) * Z; face, side = face * math.cos(look) + S * math.sin(look), S * math.cos(look) - face * math.sin(look)
+    at = lambda x, y, z: tuple(head + x * side + y * face + z * crown)
+    r(chest, head - 3 * crown, 2.4, "skin"); f.ball(at(0, 0, 0), 4.5, "skin"); f.ball(at(0, -1.5, 1.5), 4.8, "hair"); f.ball(at(0, -3.6, -.5), 4, "hair")
+    for j in range(9): a = j * math.pi / 8 - math.pi / 2; f.ball(at(4.6 * math.sin(a), -.4 + 4.4 * math.cos(a), 2.3), 1.3, "white", lift=.05)
+    f.ball(at(2.8, 3.2, 2.7), 1, "red")
+    for x in (-1.8, 1.8): f.ball(at(x, 4.1, .1), .8, "black") if eyes > .5 else f.rod(at(x - .9, 4.0, -.3), at(x + .9, 4.0, -.3), .45, "dark")
+    if gone < 1:                                # The blanket, up to his chest, slides off to the left
+        arc = [(-12, 20.6), (-9, 23.5), (-5, 26.6), (0, 28), (5, 26.6), (9, 23.5), (12, 20.6)]
+        for j in range(15):
+            y = -2 + 1.75 * j * (1 - .5 * gone); q = [(x * (1 - .35 * gone) - 7 * gone, y, 21 + (z - 21) * (1 - .55 * gone)) for x, z in arc]; q = [(x, y, max([z] + [m[2] + 4.5 - .16 * (y - m[1]) ** 2 - .12 * max(0, abs(x - m[0]) - 2) ** 2 for m in knees])) for x, y, z in q]
+            for a, b in zip(q, q[1:]): r(a, b, 2, "white" if j > 12 else "gown", lift=0 if j > 12 else -.22)
     return f.done()
 
 # ---- The others --------------------------------------------------------------------------------------
@@ -481,13 +537,14 @@ FOOT = {**{k: 62 for k in ("nurse", "nurse2", "nurse3", "nurse4", "doctor", "doc
 WIDE = {"surgeon": 112, "hound": 80, "brute": 112, "rat": 44, "hydra": 128, "hydra2": 128, "hydra1": 128}                             # And 88 for all others
 ACTS = {"idle": (8, 110), "run": (12, 45), "attack": (12, 55), "die": (14, 65)}      # Frames, and milliseconds each
 def big(n): return n in ("brute", "surgeon") or n.startswith("hydra")
-def acts(n): return {**ACTS, "fire": (6, 40)} if n.startswith("survivor") else {**ACTS, "fire": (8, 45), "wake": (16, 90)} if n.startswith("patient") else {**ACTS, "rise": (12, 55)} if n == "hydra" else ACTS
+def acts(n): return {**ACTS, "fire": (6, 40)} if n.startswith("survivor") else {**ACTS, "fire": (8, 45)} if n.startswith("patient") else {**ACTS, "rise": (12, 55)} if n == "hydra" else ACTS
 
 _kept = {}
 def frame(n, turn, act, i, parts="both"):
     turn %= 8; d = turn if turn < 5 else 8 - turn; key = (n, d, act, i, parts)
+    if act == "waking": key not in _kept and _kept.__setitem__(key, waking(i))
     if key not in _kept:
-        c = acts(n)[act][0]; t = i / (c - 1) if act in ("die", "rise", "wake") else i / c; who, _, gun = n.partition(":")     # survivor:scatter has another gun
+        c = acts(n)[act][0]; t = i / (c - 1) if act in ("die", "rise") else i / c; who, _, gun = n.partition(":")     # survivor:scatter has another gun
         _kept[key] = WHO[who](d, act, t, parts, gun or "rifle") if who in ("survivor", "patient") else WHO[n](d, act, t)
     p = _kept[key]; return p if turn < 5 else p.transpose(Image.FLIP_LEFT_RIGHT)
 

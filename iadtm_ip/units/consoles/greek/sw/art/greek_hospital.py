@@ -14,20 +14,25 @@ from PIL import Image
 import greek_people as gp, greek_scene as gs, greek_cars as gc, greek_drops as gd
 
 assert gp.K == 2, "HI=2 is needed"
-LW, LH, WALL, SI = 1040, 448, 26, gp.SI
+LW, LH, FLOOR, WALL, SI = 1040, 896, 448, 26, gp.SI                  # Two floors, the basement FLOOR below in y
 C = {k: [np.array(c) for c in v] for k, v in gc.R.items()}
 HEX = lambda t: [np.array([int(c[i:i + 2], 16) for i in (0, 2, 4)]) for c in t.split()]
 
 # ---- The map -----------------------------------------------------------------------------------------
 # Rooms: x0, y0, x1, y1, floor, lit from the start
 ROOMS = {"ward": (20, 42, 236, 182, "ward"), "lift": (248, 146, 296, 182, "lift"), "lockers": (308, 42, 440, 182, "lockers"), "stairs": (452, 42, 520, 182, "stairs"), "pharmacy": (532, 42, 696, 182, "pharmacy"),
-         "corridor": (20, 194, 696, 286, "corridor"), "lounge": (20, 298, 236, 430, "lounge"), "morgue": (248, 298, 440, 430, "morgue"), "theatre": (452, 298, 696, 430, "theatre"), "reception": (708, 70, 1020, 430, "reception")}
+         "corridor": (20, 194, 696, 286, "corridor"), "lounge": (20, 298, 236, 430, "lounge"), "morgue": (248, 298, 440, 430, "morgue"), "theatre": (452, 298, 696, 430, "theatre"), "reception": (708, 70, 1020, 430, "reception"),
+         "kennel": (20, 490, 236, 630, "theatre"), "lift2": (248, 594, 296, 630, "lift"), "trials": (308, 490, 520, 630, "ward"), "lab": (532, 490, 790, 630, "pharmacy"), "board": (802, 490, 1020, 630, "lounge"),
+         "hall": (20, 642, 1020, 734, "corridor"), "burner": (20, 746, 236, 878, "lift"), "showers": (248, 746, 440, 878, "morgue"), "store": (452, 746, 696, 878, "lockers"), "vault": (708, 746, 1020, 878, "reception")}
 # Walls from left to right (x0, x1, y0), 12 deep, and from top to bottom (x0, y0, y1, whether its lower end shows)
-ACROSS = [(8, 708, 30), (8, 186, 182), (222, 256, 182), (288, 356, 182), (392, 460, 182), (512, 588, 182), (624, 696, 182), (8, 110, 286), (146, 330, 286), (366, 550, 286), (606, 696, 286), (8, 1032, 430), (248, 296, 134), (696, 850, 58), (906, 1032, 58)]
-DOWN = [(8, 42, 430, 0), (236, 42, 182, 0), (296, 42, 182, 0), (440, 42, 182, 0), (520, 42, 182, 0), (696, 42, 210, 1), (696, 270, 430, 0), (236, 298, 430, 0), (440, 298, 430, 0), (1020, 70, 430, 0)]
-SIGNS = [(130, 194, "WARD", "teal"), (322, 194, "STAFF", "teal"), (556, 194, "PHARMACY", "red"), (486, 42, "STAIRS", "teal"), (878, 70, "", "red"), (780, 70, "ASCLEPIUS HOSPITAL", "teal"), (970, 70, "LETHE CARES", "red"), (78, 42, "WARD B", "teal"), (614, 42, "LETHE   LYSSA", "red")]
+ACROSS = [(8, 708, 30), (8, 186, 182), (222, 256, 182), (288, 356, 182), (392, 460, 182), (512, 588, 182), (624, 696, 182), (8, 110, 286), (146, 330, 286), (366, 550, 286), (606, 696, 286), (8, 1032, 430), (248, 296, 134), (696, 850, 58), (906, 1032, 58),
+          (8, 1032, 478), (248, 296, 582), (8, 110, 630), (146, 256, 630), (288, 396, 630), (432, 642, 630), (698, 890, 630), (926, 1032, 630), (8, 110, 734), (146, 326, 734), (362, 556, 734), (592, 836, 734), (892, 1032, 734), (8, 1032, 878)]
+DOWN = [(8, 42, 430, 0), (236, 42, 182, 0), (296, 42, 182, 0), (440, 42, 182, 0), (520, 42, 182, 0), (696, 42, 210, 1), (696, 270, 430, 0), (236, 298, 430, 0), (440, 298, 430, 0), (1020, 70, 430, 0),
+        (8, 490, 878, 0), (236, 490, 630, 0), (296, 490, 630, 0), (520, 490, 630, 0), (790, 490, 630, 0), (1020, 490, 878, 0), (236, 746, 878, 0), (440, 746, 878, 0), (696, 746, 878, 0)]
+SIGNS = [(130, 194, "WARD", "teal"), (322, 194, "STAFF", "teal"), (556, 194, "PHARMACY", "red"), (486, 42, "STAIRS", "teal"), (878, 70, "", "red"), (780, 70, "ASCLEPIUS HOSPITAL", "teal"), (78, 42, "WARD B", "teal"), (272, 594, "UP", "teal")]
 # Doors: x0, x1, y0, look
-DOORS = {"ward": (186, 222, 182, "door"), "lift": (256, 288, 182, "lift"), "lockers": (356, 392, 182, "door"), "pharmacy": (588, 624, 182, "door"), "lounge": (110, 146, 286, "door"), "morgue": (330, 366, 286, "lift"), "theatre": (550, 606, 286, "door"), "exit": (850, 906, 58, "glass")}
+DOORS = {"ward": (186, 222, 182, "door"), "lift": (256, 288, 182, "lift"), "lockers": (356, 392, 182, "door"), "pharmacy": (588, 624, 182, "door"), "lounge": (110, 146, 286, "door"), "morgue": (330, 366, 286, "lift"), "theatre": (550, 606, 286, "door"), "exit": (850, 906, 58, "glass"),
+         "kennel": (110, 146, 630, "door"), "lift2": (256, 288, 630, "lift"), "trials": (396, 432, 630, "door"), "lab": (642, 698, 630, "glass"), "board": (890, 926, 630, "door"), "burner": (110, 146, 734, "lift"), "showers": (326, 362, 734, "door"), "store": (556, 592, 734, "door"), "vault": (836, 892, 734, "lift")}
 
 LEAF, SPECK = gc.MATS.index("olive") + 1, np.random.default_rng(9).choice([0, 1, 1, 2, 2, 3], (99, 99, 260))
 # ---- Drawing -----------------------------------------------------------------------------------------
@@ -127,13 +132,19 @@ def put(name, a, x, y, up=0):
     p = thing(name, *a); gs.draw(gs.A.get(("thing", name, *a), lambda: p, p.width / 4, p.height / 2 - .5, None, True), x, y - up)
 
 # What stands where: name, its look, the middle of its front edge. A bed is 26 x 37 units on the ground
-FURNITURE = [("bed", ("thrown",), 52, 92), ("bed", ("blood",), 108, 92), ("bed", ("body",), 164, 92), ("bed", ("made",), 212, 92), ("monitor", (0,), 82, 58), ("monitor", (4,), 188, 58), ("curtain", (), 134, 94), ("cart", (), 110, 150),
+FURNITURE = [("bed", ("empty",), 52, 92), ("bed", ("blood",), 108, 92), ("bed", ("body",), 164, 92), ("bed", ("made",), 212, 92), ("monitor", (0,), 82, 58), ("monitor", (4,), 188, 58), ("curtain", (), 134, 94), ("cart", (), 110, 150),
              ("locker", (0,), 326, 56), ("locker", (0,), 346, 56), ("locker", (1,), 372, 56), ("locker", (0,), 398, 56), ("locker", (0,), 418, 56), ("bench", (), 340, 112),
              ("shelf", (0,), 560, 56), ("shelf", (1,), 612, 56), ("shelf", (2,), 666, 56), ("shelf", (3,), 666, 126), ("shelf", (4,), 560, 126),
              ("bed", ("blood",), 420, 236), ("cart", (), 520, 212), ("chairs", (), 80, 208), ("plant", (), 30, 210), ("plant", (), 684, 210),
              ("sofa", (), 60, 326), ("coffee", (), 62, 358), ("machine", (), 208, 318), ("drawers", (), 282, 314), ("drawers", (), 406, 314), ("bed", ("body",), 290, 384), ("bed", ("body",), 400, 384),
              ("table", (), 640, 384), ("cart", (), 680, 350), ("monitor", (4,), 600, 340), ("cart", (), 480, 330),
-             ("desk", (), 930, 150), ("screen", (), 900, 140), ("chairs", (), 760, 300), ("chairs", (), 760, 350), ("chairs", (), 960, 300), ("chairs", (), 960, 350), ("machine", (), 726, 92), ("plant", (), 830, 92), ("plant", (), 926, 92), ("plant", (), 1006, 420), ("plant", (), 722, 420)]
+             ("desk", (), 930, 150), ("screen", (), 900, 140), ("chairs", (), 760, 300), ("chairs", (), 760, 350), ("chairs", (), 960, 300), ("chairs", (), 960, 350), ("machine", (), 726, 92), ("plant", (), 830, 92), ("plant", (), 926, 92), ("plant", (), 1006, 420), ("plant", (), 722, 420), ("kiosk", (0,), 640, 280), ("kiosk", (2,), 810, 170), ("stand", (), 250, 220), ("stand", (), 860, 210),
+             ("drawers", (), 60, 520), ("drawers", (), 176, 520), ("cart", (), 210, 600), ("bed", ("body",), 330, 540), ("bed", ("blood",), 372, 540), ("bed", ("body",), 460, 540), ("bed", ("made",), 500, 540), ("monitor", (0,), 352, 506), ("monitor", (4,), 480, 506),
+             ("tank", (0,), 556, 512), ("tank", (3,), 588, 512), ("tank", (1,), 620, 512), ("tank", (2,), 716, 512), ("tank", (0,), 748, 512), ("tank", (3,), 776, 512), ("table", (), 570, 604), ("shelf", (5,), 740, 580),
+             ("desk", (), 912, 560), ("screen", (), 880, 550), ("plant", (), 816, 512), ("plant", (), 1006, 512), ("kiosk", (3,), 170, 720), ("kiosk", (1,), 480, 664), ("kiosk", (4,), 780, 722), ("stand", (), 310, 700), ("stand", (), 620, 676), ("stand", (), 930, 690),
+             ("machine", (), 40, 768), ("machine", (), 216, 768), ("pallet", (0,), 60, 860), ("table", (), 270, 850), ("curtain", (), 390, 800), ("drip", (), 420, 800),
+             ("pallet", (0,), 484, 790), ("pallet", (1,), 530, 790), ("pallet", (1,), 640, 790), ("pallet", (0,), 676, 860), ("pallet", (1,), 484, 860), ("shelf", (6,), 610, 858),
+             ("tank", (1,), 730, 776), ("tank", (2,), 762, 776), ("tank", (0,), 960, 776), ("tank", (3,), 992, 776), ("pallet", (0,), 740, 866), ("pallet", (1,), 990, 866)]
 
 FLOORS = {"ward": ("tiles", "46545a 586a70 66797e"), "lockers": ("tiles", "3c444a 4a555b 576369"), "lift": ("plate", "5a646a 76838a 98a4a8"), "stairs": ("steps", "3a4046 5a636a 7f8a90"), "pharmacy": ("tiles", "4c5a58 5f716d 6f837d"), "corridor": ("lino", "404a4e 4d5a5e 596a6c"),
           "lounge": ("wood", "3a2a20 4a3628 5a4432"), "morgue": ("tiles", "36454c 435660 50666f"), "theatre": ("tiles", "3c5450 4b6964 5a7c75"), "reception": ("big", "4a4c50 5a5d61 696d70")}
@@ -177,6 +188,85 @@ def floor():
         s = np.s_[2 * (ay + 12):2 * (ay + 12) + 14, 2 * ax0:2 * ax1]; im[s] *= np.linspace(.5, .95, 14)[:im[s].shape[0], None, None]
     p = Image.fromarray(im.clip(0, 255).astype(np.uint8), "RGB"); return p.quantize(48, dither=Image.Dither.NONE).convert("RGB")
 
+# ---- Advertising, and warnings of the outbreak -------------------------------------------------------
+def ink(n, k=2): return gc.R[n][k]
+def letters(a, x, y, t, c, k):
+    """k dots for each of a letter's; the left edge at x."""
+    for i, ch in enumerate(t):
+        for r, row in enumerate(gp.FONT[ch]):
+            for j, q in enumerate(row):
+                if q == "#": a[y + k * r:y + k * r + k, x + k * (4 * i + j):x + k * (4 * i + j) + k] = c
+def mark(a, x, y, rows, c, c2, k):
+    for r, row in enumerate(rows):
+        for j, q in enumerate(row):
+            if q in "#+": a[y + k * r:y + k * r + k, x + k * j:x + k * j + k] = c if q == "#" else c2
+HAZARD = "....###.... ..##...##.. .#.......#. .##.....##. #.##...##.# #...###...# #..#####..# .#..###..#. .#.##.##.#. ..##...##.. ....###....".split()
+#         Maker, its name or a claim in large letters, small print
+ADS = {"lethe":  ("crate", "LETHE", "FORGET WHY YOU CAME"), "lethe2": ("crate", "FORGET IT", "LETHE  ASK YOUR DOCTOR WHO YOU ARE"), "lethe3": ("crate", "LETHE KIDS", "NOW WITH LESS CHILDHOOD"),
+       "lyssa":  ("crate2", "LYSSA", "BITE THE DAY"), "lyssa2": ("crate2", "GOOD BOY", "LYSSA  NOW FOR PEOPLE"), "lyssa3": ("crate2", "SO ANGRY", "SO PRODUCTIVE  LYSSA AT WORK"),
+       "ker":    ("toxic", "KER", "ONE PILL A LIFETIME"), "ker2": ("toxic", "NO REFUNDS", "KER  NOBODY HAS EVER COMPLAINED"),
+       "ate":    ("fuel", "ATE", "FEEL THE BURN  IT IS REAL"), "ate2": ("fuel", "HOT FLUSH", "ATE  STAND BACK FROM OTHERS"),
+       "ara":    ("rust", "ARA", "WE SEE YOU GET BETTER"), "ara2": ("rust", "WE KNOW", "ARA  YOU LEFT THE STOVE ON")}
+WARN = {"outbreak": ("NEW OUTBREAK", "PLEASE ACT SURPRISED"), "bitten": ("BITTEN", "TELL A NURSE  THEN RUN"), "wash": ("WASH HANDS", "ALL OF THEM"), "calm": ("KEEP CALM", "THE SCREAMING IS ROUTINE"), "stop": ("QUARANTINE", "YOU ARE ON THE WRONG SIDE"),
+        "lock": ("LOCKDOWN", "THANK YOU FOR STAYING FOREVER"), "days": ("OUTBREAK", "NO DAYS SINCE THE LAST ONE")}
+PAPER = {"crate": ("bone", "red", "white"), "crate2": ("teal", "bone", "bone"), "toxic": ("yellow", "black", "black"), "fuel": ("red", "bone", "yellow"), "rust": ("sand", "black", "bone")}
+def poster(n):
+    """On a wall, 44 dots high, as wide as its words. Large letters are twice the small ones."""
+    if n in WARN:
+        big_, tiny = WARN[n]; w = max(8 * len(big_), 4 * len(tiny)) + 40; a = np.zeros((44, w, 3), np.uint8); a[:] = ink("yellow"); Y, X = np.mgrid[:44, :w]; e = (Y < 5) | (Y > 38); a[e] = np.where(((X + Y) // 5 % 2)[e][:, None], ink("yellow"), ink("black", 0)); c = ink("black", 0)
+        mark(a, 6, 11, HAZARD, c, c, 2); letters(a, 34, 13, big_, c, 2); letters(a, 34, 28, tiny, c, 1)
+    else:
+        maker, big_, tiny = ADS[n]; ground, text, second = PAPER[maker]; rows = gp.MAKERS[maker][3].split(); m = 2 * len(rows[0]); w = max(8 * len(big_), 4 * len(tiny)) + m + 16; a = np.zeros((44, w, 3), np.uint8); a[:] = ink(ground); a[:2] = a[-2:] = ink(ground, 3); a[:, :2] = a[:, -2:] = ink(ground, 1)
+        c = ink("red") if maker == "crate" else ink(text, 3 if text == "bone" else 0); c2 = ink("white") if maker == "crate" else ink("yellow" if maker == "fuel" else second, 2)
+        if maker == "crate": a[8:36, 4:m + 10] = ink("teal", 1)
+        mark(a, 7, 22 - len(rows), rows, c, c2, 2); letters(a, m + 13, 11, big_, ink("red", 1) if maker == "crate" else c, 2); letters(a, m + 13, 28, tiny, ink("black", 0) if maker in ("crate", "rust", "toxic") else c, 1)
+    a[0] = a[-1] = a[:, 0] = a[:, -1] = (18, 14, 18); return Image.fromarray(np.dstack([a, np.full(a.shape[:2], 255, np.uint8)]), "RGBA")
+class Made:
+    def __init__(self, im): self.im = im
+    def draw(self): return self.im
+def kiosk(k=0):
+    """A screen on a foot that goes through the makers' advertising."""
+    n = ("lethe", "lyssa", "ate", "ker", "ara")[k]; p = poster(n); im = Image.new("RGBA", (p.width + 10, 84)); a = np.zeros((84, p.width + 10, 4), np.uint8); w = a.shape[1]
+    a[:56] = (*ink("night", 1), 255); a[0] = a[55] = (18, 14, 18, 255); a[1:3] = (*ink("steel"), 255); a[56:80, w // 2 - 6:w // 2 + 6] = (*ink("steel", 1), 255); a[78:84, w // 2 - 22:w // 2 + 22] = (*ink("steel"), 255); a[83, w // 2 - 22:w // 2 + 22] = (18, 14, 18, 255)
+    im = Image.fromarray(a, "RGBA"); im.paste(p, (5, 6)); return Made(im)
+def stand():
+    """The yellow sign that stands on a wet floor. This one is about something else."""
+    a = np.zeros((44, 30, 4), np.uint8)
+    for y in range(44): e = 9 - y * 9 // 44; a[y, e:30 - e] = (*ink("yellow", 2 if y < 40 else 1), 255); a[y, e] = a[y, 29 - e] = (18, 14, 18, 255)
+    a[0, 9:21] = a[43, :] = (18, 14, 18, 255); a[40:43, 7:23] = 0; b = a[..., :3]; mark(b, 10, 8, HAZARD, ink("black", 0), ink("black", 0), 1); letters(b, 7, 24, "BITE", ink("red", 1), 1); letters(b, 7, 31, "RISK", ink("red", 1), 1); return Made(Image.fromarray(a, "RGBA"))
+def tank(k=0):
+    """Glass, green, and somebody in it."""
+    a = np.zeros((104, 50, 4), np.uint8); Y, X = np.mgrid[:104, :50]; a[8:96, 3:47] = (*ink("glow", 0), 255); a[8:96, 3:9] = (*ink("glow", 1), 255); a[8:96, 42:47] = (*ink("ghoul", 0), 255)
+    d = np.zeros((104, 50), bool)
+    for cx, cy, rx, ry in ((25, 34, 7, 8), (25, 54, 9, 15), (20, 76, 4, 14), (30, 76, 4, 14), (13, 54, 3, 13), (37, 54, 3, 13)): d |= ((X - cx) / rx) ** 2 + ((Y - cy + k) / ry) ** 2 < 1
+    a[d] = (*ink("ghoul", 1), 255); d &= X < 24; a[d] = (*ink("ghoul", 2), 255)
+    for i in range(7): y, x = 12 + (i * 23 + 80 - 12 * k) % 80, 10 + i * 17 % 30; a[y:y + 2, x:x + 2] = (*ink("glow", 2), 255)
+    for s in (np.s_[:10], np.s_[92:]): a[s] = (*ink("steel"), 255); a[s][:2] = (*ink("steel", 3), 255); a[s][-2:] = (*ink("steel", 0), 255)
+    a[:, 0] = a[:, -1] = a[0] = a[-1] = (18, 14, 18, 255); return Made(Image.fromarray(a, "RGBA"))
+def pallet(k=0):
+    """The makers' crates, stacked."""
+    p = gp.solid(("crate", "crate2")[k]); im = Image.new("RGBA", (p.width * 2 - 8, p.height * 2 - 14)); [im.alpha_composite(p, q) for q in ((p.width // 2 - 4, 0), (0, p.height - 14), (p.width - 8, p.height - 14))]; return Made(im)
+MAKE.update({f.__name__: f for f in (kiosk, stand, tank, pallet)})
+# On the walls: what, its middle, the wall's foot
+def hang():
+    """Where there is wall: beside doors and signs, as many as fit. Each goes on with the lists where the last one stopped."""
+    out = []; turn = {"ad": 0, "warn": 0}; ads, warn = ["lethe", "lyssa2", "ate", "ker2", "ara", "lethe3", "lyssa", "ate2", "ker", "ara2", "lethe2", "lyssa3"], ["outbreak", "bitten", "calm", "wash", "days", "stop"]
+    for a, b, y in ACROSS:
+        for x0, y0, x1, y1, _ in ROOMS.values():
+            if y0 != y + 12 or x1 - x0 < 100: continue
+            signs = sorted((sx - 2 * len(t) - 4, sx + 2 * len(t) + 4) for sx, sy, t, m in SIGNS if sy == y0 and t) + [(x - thing(n, *q).width / 4, x + thing(n, *q).width / 4) for n, q, x, y in FURNITURE if y0 < y < y0 + 90 and y - thing(n, *q).height / 2 < y0 - 8 and x0 < x < x1]; signs.sort(); at = max(a, x0) + 5; end = min(b, x1) - 5; n = 0
+            while True:
+                kind = "warn" if (len(out) % 3 == 0) else "ad"; names = warn if kind == "warn" else ads; fit = None
+                for k in range(len(names)):
+                    name = names[(turn[kind] + k) % len(names)]; w = poster(name).width / 2; hit = [q for q in signs if at < q[1] + 3 and at + w > q[0] - 3]
+                    if at + w <= end and not hit: fit = name, w; turn[kind] += k + 1; break
+                if fit: out.append((fit[0], at + fit[1] / 2, y0)); at += fit[1] + 26; continue
+                later = sorted(q[1] + 6 for q in signs if q[1] + 6 > at)
+                if not later: break
+                at = later[0]
+    return out + [("lock", 962, 70)]
+POSTERS = hang()
+
 TOP = HEX("20262e 2c343d 46515b")
 def wall_top(w, d): a = np.zeros((d, w, 3), np.uint8); a[:] = TOP[1]; a[:2] = TOP[0]; a[-2:] = TOP[2]; return a
 def wall_face(w, seed=0, signs=()):
@@ -203,7 +293,7 @@ def panel(look, w):
     return rgba(a)
 
 class Door:
-    def __init__(self, w, name): self.w, self.name = w, name; self.x0, self.x1, self.y0, self.look = DOORS[name]; self.f = 0.0; self.lock = name in ("exit", "theatre", "lift", "lounge", "morgue", "pharmacy"); self.hold = 0
+    def __init__(self, w, name): self.w, self.name = w, name; self.x0, self.x1, self.y0, self.look = DOORS[name]; self.f = 0.0; self.lock = name in ("exit", "theatre", "lift", "lounge", "morgue", "pharmacy", "lift2", "kennel", "trials", "lab", "board", "burner", "showers", "store", "vault"); self.hold = 0
     def step(self):
         w = self.w; near = lambda a: self.x0 - 14 < a.x < self.x1 + 14 and abs(a.y - self.y0 - 6) < 34; self.hold -= 1
         want = self.hold > 0 or not self.lock and (near(w.hero) or any(near(a) for a in w.who if a.act != "die")); old = self.f; self.f = min(1, max(0, self.f + (.06 if want else -.04)))
@@ -215,28 +305,29 @@ class Door:
 
 class Patient(gs.Hero):
     """The survivor. Until he has found his things he is a patient."""
-    who, mode, c, pose = "patient", "lie", 0.0, 0
+    who, mode, c = "patient", "lie", 0.0
     def step(self):
         self.want_ = None
         if self.mode == "act": super().step()
         else: self.vx = self.vy = 0; self.safe = 2; self.recoil = 99
     def show(self):
         if self.mode == "act": return super().show()
-        gs.draw(gs.body("patient", 4, "wake", min(15, int(self.c))), self.x, self.y - self.pose)
+        self.c > 336 and gs.draw(gs.soft(("shade", 22), 22, 11, (0, 0, 0), ((1, 70), (.8, 120))), self.x + 12 + 12 * min(1, (self.c - 336) / 66) + 2, 87)
+        gs.draw(gs.body("patient", 0, "waking", int(self.c) // 4), self.x, self.y - 2 + (.5 if self.c < 30 and self.w.t % 150 < 75 else 0))       # He breathes
 
 class Hospital(gs.World):
     lw, lh, fence = LW, LH, False
     def __init__(self):
         super().__init__(); self.waves = []; self.solid = [{"k": k, "x": x, "y": y, "r": 12, "hp": 3} for k, x, y in (("crate", 590, 100), ("crate2", 636, 104))]; self.holes = []; self.cars = [gs.Vehicle(self, "ambulance", 790, 31, 2, 0, 0)]
-        self.hero = h = Patient(self, 52, 94); h.arm = "pole"; h.pose = 17; self.things = [list(f) for f in FURNITURE]; self.target = (52, 120); self.z, self.cx, self.cy = 2.0, 70, 84
+        self.hero = h = Patient(self, 52, 94); h.arm = "pole"; self.things = [list(f) for f in FURNITURE]; self.target = (52, 120); self.z, self.cx, self.cy = 2.0, 70, 84
         self.map = np.zeros((LH // 2 + 1, LW // 2 + 1), bool); self.map[:] = True
         for x0, y0, x1, y1, _ in ROOMS.values(): self.map[y0 // 2:y1 // 2, x0 // 2:x1 // 2] = False
         self.map[0:29, 354:] = False; self.map[91:97, 230:256] = False                             # Outside; the stairs' opening
         self.map[105:135, 348:354] = False; self.fields = {}; self.props = []
         for x0, x1, y0 in ACROSS: self.carve(x0, x1, y0, y0 + 12, True)
         for n, a, x, y in self.things:
-            p = thing(n, *a); w, d = (p.width - 2) / 4, {"bed": 37, "table": 48, "curtain": 39, "desk": 18, "sofa": 20, "coffee": 17, "machine": 17}.get(n, 12); n in ("drip", "lamp", "screen") or self.props.append((x - w, y - d, x + w, y))
-        self.block(); self.doors = {n: Door(self, n) for n in DOORS}; self.dark = {n: 1.0 for n in ROOMS if n not in ("ward", "reception")}; self.dark["reception"] = 1.0; self.alarm = self.hud_on = False; self.shine = set(); self.streams = []; self.title = None; self.later = []; self.gone_out = False
+            p = thing(n, *a); w, d = (p.width - 2) / 4, {"bed": 37, "table": 48, "curtain": 39, "desk": 18, "sofa": 20, "coffee": 17, "machine": 17, "kiosk": 5}.get(n, 12); n in ("drip", "lamp", "screen", "stand") or self.props.append((x - w, y - d, x + w, y))
+        self.block(); self.doors = {n: Door(self, n) for n in DOORS}; self.dark = {n: 1.0 for n in ROOMS if n not in ("ward", "reception")}; self.dark["reception"] = 1.0; self.alarm = self.hud_on = False; self.shine = set(); self.fade = 16; self.ride = None; self.streams = []; self.title = None; self.later = []; self.gone_out = False
         self.tale = self.tell(); self.drops = []
     # The walls
     def carve(self, x0, x1, y0, y1, shut): self.map[y0 // 2:y1 // 2, x0 // 2:x1 // 2] = shut; self.fields = {}; hasattr(self, "grid") and self.block()
@@ -269,9 +360,9 @@ class Hospital(gs.World):
         def far(u, v): d = math.hypot(u - a.x, v - a.y) + .1; k = max(1, 16 / d); return a.x + (u - a.x) * k, a.y + (v - a.y) * k          # Not so near that he thinks he is there
         f = self.fields[c]; j, i = min(max(int(a.y) // 6, 0), H_ - 1), min(max(int(a.x) // 6, 0), W_ - 1)
         if f[j, i] == 9999:                                                                      # Pushed against something: the nearest free cell
-            q = [(math.hypot(v, u), j + v, i + u) for v in range(-3, 4) for u in range(-3, 4) if 0 <= j + v < H_ and 0 <= i + u < W_ and f[j + v, i + u] < 9999]
+            q = [(round(math.hypot(v, u)), f[j + v, i + u], j + v, i + u) for v in range(-3, 4) for u in range(-3, 4) if 0 <= j + v < H_ and 0 <= i + u < W_ and f[j + v, i + u] < 9999]
             if not q: return x, y
-            _, j, i = min(q); return far(i * 6 + 3, j * 6 + 3)
+            _, _, j, i = min(q); return far(i * 6 + 3, j * 6 + 3)
         best = (i * 6 + 3, j * 6 + 3)
         for step in range(14):
             n = min(((f[v, u], v, u) for v in (j - 1, j, j + 1) for u in (i - 1, i, i + 1) if 0 <= v < H_ and 0 <= u < W_ and not (self.grid[j, u] or self.grid[v, i])), default=None)
@@ -312,7 +403,7 @@ class Hospital(gs.World):
         def hit():
             a = h.aim * math.pi / 4; [q.hurt(gd.GUNS["pole"][2], h.x, h.y) or self.spark(q.x, q.y - 16, q.k) for q in self.who if q.act not in ("die", "climb") and math.hypot(q.x - h.x, (q.y - h.y) / SI) < 40 and (q.x - h.x) * math.sin(a) - (q.y - h.y) / SI * math.cos(a) > 4]; self.shake = max(self.shake, 1.5)
         self.later.append((self.t + 9, hit))
-    def view(self): w, h = gs.W / 2 / self.z, gs.H / 2 / self.z; return self.z, min(max(self.cx, w), LW - w), min(max(self.cy, h), LH - h)
+    def view(self): w, h, b = gs.W / 2 / self.z, gs.H / 2 / self.z, FLOOR * (self.hero.y > FLOOR); return self.z, min(max(self.cx, w), LW - w), min(max(self.cy, b + h), b + FLOOR - h)
     def camera(self):
         """It follows him; it goes closer when all foes that he can see are close, and back when they are gone."""
         h = self.hero
@@ -341,15 +432,24 @@ class Hospital(gs.World):
             for _ in range(most):
                 yield
                 if math.hypot(h.x - x, h.y - y) < near and not (clear and (self.alive() or self.streams)): return
+        def ride(ad, x, y, name):
+            self.target = (h.x, h.y); self.fade = 16
+            for _ in range(32): self.fade = max(0, self.fade - .5); yield
+            self.ride, self.fade = ad, 16; yield from wait(170); self.ride, self.fade = None, 0; h.x, h.y = x, y; self.target = (x, y); self.cx, self.cy = x, y; self.title = [name, "", 0]; self.drops = []
+            for _ in range(32): self.fade += .5; yield
+            self.fade = 16; yield from wait(40); self.title = None
         def clear(most=2400):
             for _ in range(most):
                 yield
                 if not self.alive() and not self.streams: return
-        yield from wait(70); self.title = ["ASCLEPIUS HOSPITAL", "", 0]; yield from wait(150); self.title = None
-        for i in range(150): h.c = i / 10; yield                                                 # He wakes up
-        self.say("?", h.x, h.y - 60, gs.GOLD)
-        for i in range(24): h.pose = 17 * (1 - i / 23); h.x += 16 / 24; h.y += 16 / 24; h.c = 15; yield
-        h.mode = "act"; h.go = None; h.aim = 4; h.arm = "bare"; yield from wait(20); yield from go(82, 78, 12); h.arm = "pole"; self.things = [t for t in self.things if t[0] != "drip"]; self.say("IV STAND", h.x, h.y - 46, gs.GOLD); self.hud_on = True; yield from wait(30)
+        yield from wait(50); self.title = ["ASCLEPIUS HOSPITAL", "", 0, 206]; yield from wait(140); self.title = None
+        for i in range(gp.WAKE[-1][0] + 1):                                                      # He wakes up, sits up, gets off the bed
+            h.c = i
+            if i == 206: self.things = [["bed", ("thrown",), 52, 92] if t[2:] == [52, 92] else t for t in self.things]
+            if i == 290: self.say("?", h.x + 14, h.y - 58, gs.GOLD)
+            yield
+        h.x, h.y = 76, 86
+        h.mode = "act"; h.go = None; h.aim = 4; h.arm = "bare"; yield from wait(12); yield from go(82, 78, 12); h.arm = "pole"; self.things = [t for t in self.things if t[0] != "drip"]; self.say("IV STAND", h.x, h.y - 46, gs.GOLD); self.hud_on = True; yield from wait(30)
         self.spawn("i", 164, 100); self.who[-1].climb(0); self.things = [t if t[2] != 164 else ["bed", ("blood",), 164, 92] for t in self.things]; yield from go(126, 124); self.spawn("n", 206, 160); yield from clear()
         yield from go(204, 164); yield from go(204, 216); self.stream(("n", "i"), 60, 240, 40); self.stream(("n",), 420, 262, 30); yield from clear()
         yield from go(374, 210); yield from go(374, 150); yield from go(372, 74, 12); yield from wait(20)              # His things
@@ -359,8 +459,28 @@ class Hospital(gs.World):
         yield from go(470, 250, 14); self.stream(("i", "n", "i", "n", "i", "n", "i", "n"), 486, 70, 26); yield from clear()   # Down the stairs
         self.target = (300, 236); self.stream(("n", "d", "n", "n", "d", "n"), 128, 330, 26, "lounge"); self.stream(("i",) * 5, 348, 340, 44, "morgue"); yield from clear()
         self.doors["pharmacy"].lock = False; self.block(); yield from go(606, 214); yield from go(606, 150, 10, False); self.stream(("rat",) * 9, 660, 160, 9); yield from clear(); yield from go(606, 128, 12); yield from wait(60)
-        yield from go(606, 160); yield from go(520, 240, 14); self.title = ["THE SURGEON", "", 0]; self.shake = 5; self.stream(("S",), 578, 340, 1, "theatre"); self.stream(("n", "d"), 540, 340, 60, "theatre"); yield from wait(150); self.title = None; yield from clear()
-        self.alarm = False; yield from go(660, 240); yield from go(760, 246, 12, False); self.stream(("lethe", "lyssa", "lethe"), 980, 220, 40); self.stream(("hound", "hound"), 990, 400, 30); self.stream(("n", "n", "i", "d"), 740, 410, 40); yield from clear()
+        yield from go(606, 160); yield from go(520, 240, 14); self.title = ["THE HEAD SURGEON", "", 0]; self.shake = 5; self.stream(("S",), 578, 340, 1, "theatre"); self.stream(("n", "d"), 540, 340, 60, "theatre"); yield from wait(150); self.title = None; yield from clear()
+        # To the exit, which is shut
+        self.alarm = False; yield from go(660, 240); yield from go(760, 246, 12, False); self.stream(("n", "n", "i", "d", "n"), 740, 410, 40); self.stream(("lethe", "lyssa"), 980, 220, 60); yield from clear()
+        yield from go(878, 110, 12); self.alarm = True; self.shake = 3; self.title = ["LOCKDOWN", "", 0]; yield from wait(100); self.title = ["FIND A KEY CARD", "", 0]; yield from wait(130); self.title = None; self.alarm = False
+        yield from go(660, 240, 14, False); self.stream(("rat",) * 7, 486, 80, 9); yield from clear(); yield from go(272, 230, 12); yield from go(272, 166, 8); yield from ride("lethe2", 272, 616, "THE BASEMENT")
+        # The basement, where the makers try their medicines
+        self.doors["lift2"].lock = False; self.block(); yield from go(272, 676, 12, False); self.stream(("lethe", "lyssa", "lethe"), 480, 700, 40); yield from clear()
+        self.stream(("hound",) * 6, 128, 600, 26, "kennel"); yield from clear()
+        yield from go(414, 676, 12); self.stream(("i", "n", "i", "i", "d", "i", "n", "i"), 414, 600, 24, "trials"); self.stream(("i",) * 4, 344, 800, 40, "showers"); yield from clear()
+        self.stream(("burner", "burner"), 128, 790, 90, "burner"); self.stream(("rat",) * 8, 60, 700, 9); yield from clear()
+        self.doors["lab"].lock = False; self.block(); yield from go(670, 670, 12); yield from go(670, 560, 12, False); self.stream(("d", "d", "lyssa", "d", "lethe", "n"), 760, 610, 34); yield from clear()
+        yield from go(670, 676, 12); self.stream(("lyssa", "lethe", "lyssa", "lethe"), 574, 800, 44, "store"); self.stream(("scrapper",) * 3, 990, 700, 60); yield from clear()
+        # The board of directors
+        yield from go(860, 690, 12); self.title = ["THE BOARD WILL SEE YOU", "", 0]; self.stream(("d", "lethe", "d", "lyssa", "d", "d"), 908, 600, 30, "board"); yield from wait(120); self.title = None; yield from clear()
+        # What they keep in the vault
+        self.title = ["PATIENT ZERO", "", 0]; self.shake = 6; self.stream(("S", "n", "n", "S"), 864, 810, 130, "vault"); yield from wait(150); self.title = None; yield from clear()
+        yield from go(864, 700, 12); yield from go(864, 800, 12); self.say("KEY CARD", h.x, h.y - 48, gs.GOLD); gs.Fx([gs.soft(("ring", o), 46, 30, (255, 226, 120), ((1, o), (.7, o // 2))) for o in (90, 60, 30)], 5, h.x, h.y, add=1, front=False); yield from wait(50)
+        self.alarm = True; yield from go(864, 700, 12, False); self.stream(("i", "n", "i", "n", "d", "i"), 990, 690, 22); yield from clear(); yield from go(500, 700, 14, False); self.stream(("hound",) * 4, 60, 690, 24); yield from clear()
+        yield from go(272, 690, 12); yield from go(272, 614, 8); self.alarm = False; yield from ride("ker2", 272, 168, "GOING UP")
+        # Out
+        yield from go(272, 236, 12, False); self.stream(("n", "i", "d", "n"), 640, 240, 30); yield from clear(); yield from go(660, 240); yield from go(760, 246, 12, False)
+        self.stream(("lethe", "lyssa", "lethe"), 980, 220, 40); self.stream(("hound", "hound"), 990, 400, 30); self.stream(("n", "n", "i", "d"), 740, 410, 40); yield from clear()
         d = self.doors["exit"]; d.lock = False; self.block(); yield from go(878, 110, 12); self.title = ["LEVEL 1 CLEAR", "", 0]; yield from wait(40); yield from go(878, 40, 8); yield from wait(70); self.gone_out = True
         while True: yield
     def story(self):
@@ -377,22 +497,26 @@ class Hospital(gs.World):
         self.flicker = 16 if self.t % 230 > 9 or self.alarm else (11, 15, 9)[self.t // 3 % 3]
         for i, t in enumerate(self.things):
             if t[0] == "monitor" and t[1] != (4,): t[1] = (self.t // 9 % 4,)
+            if t[0] == "kiosk": t[1] = ((self.t // 150 + i) % 5,)
+        self.flicker = min(self.flicker, int(self.fade))
     def front(self):
-        q = [(y, lambda n=n, a=a, x=x, y=y: put(n, a, x, y)) for n, a, x, y in self.things if n != "screen"] + [(150.5, lambda: put("screen", (), 900, 141, 19))] + [(d.y0 + 11.9, d.show) for d in self.doors.values()] + ([(77, lambda: put("drip", (), 82, 77))] if self.hero.arm == "pole" and not self.hud_on or self.hero.mode != "act" or self.hero.arm == "bare" else [])
+        q = [(y, lambda n=n, a=a, x=x, y=y: put(n, a, x, y)) for n, a, x, y in self.things if n != "screen"] + [(150.5, lambda: put("screen", (), 900, 141, 19))] + [(d.y0 + 11.9, d.show) for d in self.doors.values()] + [(y + .1, lambda n=n, x=x, y=y: gs.draw(gs.A.get(("poster", n), lambda: poster(n), poster(n).width / 4, 24, None, True), x, y - 1)) for n, x, y in POSTERS] + ([(77, lambda: put("drip", (), 82, 77))] if self.hero.arm == "pole" and not self.hud_on or self.hero.mode != "act" or self.hero.arm == "bare" else [])
         for i, (x0, x1, y0) in enumerate(ACROSS):
             for a in range(x0, x1, 400): b = min(x1, a + 400); q.append((y0 + 12, lambda i=i, a=a, b=b, y0=y0: gs.draw(gs.A.get(("across", i, a), lambda: rgba(np.vstack([wall_top(2 * (b - a), 24), wall_face(2 * (b - a), i, [(2 * (sx - a), t, m) for sx, sy, t, m in SIGNS if sy == y0 + 12 and a <= sx < b and t])])), 0, WALL + 12, None, True), a, y0 + 12)))
         for i, (x0, y0, y1, end) in enumerate(DOWN): q.append((y1 + (.1 if end else -12), lambda i=i, x0=x0, y0=y0, y1=y1, end=end: gs.draw(gs.A.get(("down", i), lambda: down(y0, y1, end), 0, 0, None, True), x0, y0 - WALL)))
         return q
     def show(self):
+        if self.ride:                                                                            # In the lift: a word from those who pay for it
+            n = self.ride; gs.draw(gs.A.get(("ride", n), lambda: poster(n).resize((poster(n).width * 2, 88), Image.NEAREST), poster(n).width / 2, 22, None, True), 160, 112, 0, 1); gs.words("THIS RIDE IS BROUGHT TO YOU BY", 160, 72, gs.PALE, 1); return
         for i, (x, y) in enumerate(TILES): gs.draw(gs.A.get(("floor", i), lambda: GROUND.crop((2 * x, 2 * y, min(LW, x + 208) * 2, min(LH, y + 224) * 2)).convert("RGBA"), 0, 0, None, True), x, y)
         if self.hero.mode != "act": gs.draw(gs.soft("screenlight", 70, 40, (90, 230, 120), ((1, 12), (.7, 22), (.4, 34))), 84, 74, 1) if self.t // 9 % 4 < 2 else None
         super().show()
     def above(self):
         for n, f in self.dark.items():
-            if f > .05: x0, y0, x1, y1, _ = ROOMS[n]; o = 238 if f > .8 else 170 if f > .4 else 80; gs.draw(gs.A.get(("dark", n, o), lambda: Image.new("RGBA", (2 * (x1 - x0), 2 * (y1 - y0)), (6, 6, 10, o)), 0, 0, None, True), x0, y0 - WALL)
+            if f > .05: x0, y0, x1, y1, _ = ROOMS[n]; o = 238 if f > .8 else 170 if f > .4 else 80; [gs.draw(gs.A.get(("dark", min(400, x1 - x), y1 - y0, o), lambda: Image.new("RGBA", (2 * min(400, x1 - x), 2 * (y1 - y0)), (6, 6, 10, o)), 0, 0, None, True), x, y0 - WALL) for x in range(x0, x1, 400)]
         if self.alarm:
             for i, x in enumerate((90, 316, 530, 660)): o = (10, 26, 44, 26)[(self.t // 8 + i) % 4]; gs.draw(gs.soft(("alarm", o), 130, 74, (255, 40, 30), ((1, o // 3), (.7, o * 2 // 3), (.4, o))), x, 226, 1)
-        if self.title: t = self.title[1]; t and big(t, 160, 60)
+        if self.title: t = self.title[1]; t and big(t, 160, (self.title + [60])[3])
     def hud(self): self.hud_on and super().hud()
 def down(y0, y1, end):
     a = np.zeros((2 * (y1 - y0) + (2 * WALL if end else 0), 24, 3), np.uint8); a[:] = TOP[1]; a[:, :2] = TOP[2]; a[:, -2:] = TOP[0]

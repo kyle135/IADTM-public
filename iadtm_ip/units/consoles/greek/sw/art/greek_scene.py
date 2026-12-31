@@ -618,7 +618,7 @@ def run():
     global picture
     w = LEVEL(); out = []; end = None
     while end is None or w.t < end:
-        w.step(); a = w.t * 2.4; w.sx, w.sy = round(w.shake * math.cos(a)), round(w.shake * .7 * math.sin(a * 1.3)); picture = []; w.show(); assert w.t < 9000, "the fight does not end"
+        w.step(); a = w.t * 2.4; w.sx, w.sy = round(w.shake * math.cos(a)), round(w.shake * .7 * math.sin(a * 1.3)); picture = []; w.show(); assert w.t < 20000, "the fight does not end"
         if end is None and w.over(): end = w.t + 40
         light = min(w.flicker, w.t // 2, 16 if end is None else (end - w.t) // 2); out.append((w.sx, w.sy, light, [p for p in picture if on(p, w.view())], w.view()))
         if w.t % 120 == 0: print(f"{w.t:5} hero {w.hero.x:4.0f},{w.hero.y:4.0f}  alive", " ".join(f"{a.k}:{a.act}:{a.hp}" for a in w.who if a.act != "die"))

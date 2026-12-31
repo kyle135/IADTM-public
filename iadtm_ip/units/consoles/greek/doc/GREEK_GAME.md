@@ -30,7 +30,7 @@ trademark search.
 | Brute | 2,000 | 52 | Smashes the ground |
 | Nurse | 150 | 5 | Turned like the ghouls, and faster; claws. Three women and a man |
 | Doctor | 200 | 7 | The same, in a white coat; a woman and a man |
-| The Surgeon | 2,000 | 52 | The brute of level 1, with a round saw for a hand |
+| The Head Surgeon | 2,000 | 52 | The brute of level 1, with a round saw for a hand |
 | Rat | 25 | 1 | Comes in packs, out of a manhole |
 | Hydra | 3,000 | 66 | Stays in its manhole; three heads that strike and spit, one less after each third |
 | Government car, truck | 1,000, 1,500 | 34, 48 | |
@@ -67,18 +67,37 @@ The upgrades are the makers' own drugs, and what each does is what its name says
 
 ## Level 1: Asclepius Hospital
 
-The survivor wakes up in a hospital that has turned. It is one floor of ten rooms, larger than the screen, with walls that hide what
-is behind them and doors that open. `sw/art/greek_hospital.py` has the map and the story. So far it is a **recording** of 79
-seconds, like the street: nobody can play it yet.
+The survivor wakes up in a hospital that has turned. It has two floors with 19 rooms, larger than the screen, with walls that hide
+what is behind them and doors that open. `sw/art/greek_hospital.py` has the map and the story. So far it is a **recording** of 3
+minutes 39 seconds, like the street: nobody can play it yet.
 
-1. **The ward.** He wakes in his gown and takes the IV stand as a weapon. A patient and a nurse come at him.
+1. **The ward.** He sleeps, looks about, sits up, swings his legs over the edge and holds his head. Then he takes the IV stand as a weapon. A patient and a nurse come at him.
 2. **The staff's lockers.** His coat and his rifle are there. Then the alarm goes off.
 3. **The corridor.** Nurses and doctors stream out of the lift, more of them down the stairs, then out of the lounge and the morgue.
 4. **The pharmacy.** A Lethe and a Lyssa crate, and rats.
-5. **The operating theatre.** The Surgeon comes out, with staff behind him; he drops the rocket launcher.
-6. **Reception.** Employees, hounds and the last of the staff stand between him and the exit. An ambulance waits outside.
+5. **The operating theatre.** The Head Surgeon comes out, with staff behind him; he drops the rocket launcher.
+6. **Reception.** The exit is locked down because of the outbreak. He needs a key card.
+7. **The lift down.** The ride is brought to him by Lethe.
+8. **The basement,** where the makers try their medicines: hounds out of the kennel, patients out of the trial ward and the showers,
+   burners, the laboratory with people in tanks, employees out of the store, the board of directors.
+9. **The vault.** Patient Zero is two Head Surgeons. Behind them is the key card. The way back to the lift isn't free either.
+10. **Up again,** by courtesy of Ker, and out through reception. An ambulance waits outside.
 
 A room is dark until he comes in or something comes out of it.
+
+## Advertising and warnings
+
+The tone is absurd. The makers advertise on the walls, on screens that change every 2.5 seconds, and in the lift; the warnings of
+the outbreak are yellow and no help. All words are in `ADS` and `WARN` in `greek_hospital.py`; `hang()` puts them where there is free wall.
+
+| Who | Says |
+| --- | --- |
+| Lethe | Forget why you came. Forget it: ask your doctor who you are. Lethe Kids, now with less childhood |
+| Lyssa | Bite the day. Good boy: now for people. So angry, so productive |
+| Ker | One pill a lifetime. No refunds: nobody has ever complained |
+| Ate | Feel the burn, it is real. Hot flush: stand back from others |
+| Ara | We see you get better. We know: you left the stove on |
+| Warnings | New outbreak: please act surprised. Bitten: tell a nurse, then run. Wash hands, all of them. Keep calm, the screaming is routine. Quarantine: you are on the wrong side. Lockdown: thank you for staying forever. No days since the last outbreak |
 
 ## Waves, sewers and the view
 

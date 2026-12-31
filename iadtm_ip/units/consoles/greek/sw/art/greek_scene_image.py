@@ -57,12 +57,15 @@ def main():
     def put(b): a = len(data); data.extend(b); data.extend(bytes(-len(data) % 32)); return BASE + a
     def words(w): return struct.pack(f"<{len(w)}I", *[v & 0xFFFFFFFF for v in w])
     table = []
+    kept = {}                                                                                 # Each only once
     for ix in index:
         h, w = ix.shape; row = (w + 7) // 8 * 8; t = np.zeros((h, row), np.uint8); t[:, :w] = ix
-        table += [put(t.tobytes()), (h - 1) << 16 | w - 1, 0, row]
+        assert w <= 1024 and h <= 1024, "larger than the engine's textures"
+        if (t == t[0]).all(): t, row = t[:1], 0                                               # All lines the same, as in a shadow over a room: one is enough
+        t = t.tobytes(); at_ = kept[t] if t in kept else kept.setdefault(t, put(t)); table += [at_, (h - 1) << 16 | w - 1, 0, row]
     at = [put(words([light << 16 | len(s), *steps[0]] + [v for i, x, y, w, h, u0, v0, add, fixed in s for v in (fixed << 17 | add << 16 | i, y << 16 | x, (h - 1) << 16 | w - 1, u0, v0)])) for light, s, steps in shown]
     head = [0x47524B31, len(pics), 0, put(words(table)), put(words(at)), put(words([int(a) << 24 | int(r) << 16 | int(g) << 8 | int(b) for r, g, b, a in pal])), len(pal)]
-    head += [H, *shown[0][2][1]]; data[:40] = words(head); open(f"{out}/scene.bin", "wb").write(data)
+    head += [H, *shown[0][2][1]]; data[:40] = words(head); assert len(data) <= 32 << 20, f"{len(data)} bytes are more than Greek's 32 MB of DDR"; open(f"{out}/scene.bin", "wb").write(data)
     print(f"scene.bin: {len(data)} bytes, {len(pics)} pictures, {len(ims)} images, {len(pal)} colours, at most {most} sprites, busiest line about {worst[0]} clocks of {LINE} (picture {worst[1]}, line {worst[2]}); {over} lines in {bad} pictures have too many; left out: {gone}")
 
     def want(light, s, steps):
