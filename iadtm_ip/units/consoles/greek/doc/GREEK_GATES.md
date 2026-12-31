@@ -37,7 +37,7 @@ demo's picture on a VGA monitor, with LD1 (a dot too late) and LD2 (a bus cycle 
 
 ## Gate 3
 
-**Built.** `greek_ddr`, the way to 32 MB of DDR for the SH-2 and the engine; 240 lines shown twice;
+**Built.** `greek_ddr`, the way to 32 MB of DDR (64 MB since 8.88) for the SH-2 and the engine; 240 lines shown twice;
 `sw/greek_scene.c`, which plays the fight of `sw/art/greek_scene.py` from DDR. It is a recording: the SH-2
 works out where each sprite is on the screen and builds each list, but the fight's rules ran on a PC.
 

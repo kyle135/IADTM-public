@@ -6,7 +6,7 @@
 
 writes scene.bin, which goes to H'4000000 as 32-bit little-endian words:
 
-    0  "GRK2"       1  pictures     2  the picture to begin with
+    0  "GRK3"       1  pictures     2  the picture to begin with
     3  address of the images: 4 words each, the sprite engine's TEX_ADR and TEX_SIZE, 1 if it is shown mirrored, and TEX_ROW
     4  address of the index: the address of each picture
     5  address of the palette       6  its colours, as PAL_DAT takes them
@@ -21,13 +21,13 @@ bits after the point. The SH-2 works out from them where a sprite is, and what t
 
 A sprite is {17 1 for what doesn't move, 16 1 for added light, 15:0 image} and {Y, X}, its corner in the world in texels. With
 bit 19 it has a size of its own, and all is there: XY, BOX, U0, V0, A, D and B as the engine takes them.
-Where some sprites in a row were there before, in an earlier picture, there is one word instead: {31 1, 30:23 how many
-less 1, 22:0 where, in words from the scene's beginning}. What is there are always sprites, never such a word.
+Where some sprites in a row were there before, in an earlier picture, there is one word instead: {31 1, 30:24 how many
+less 1, 23:0 where, in words from the scene's beginning}. What is there are always sprites, never such a word.
 
 For each <first>:<pictures> it also writes want_<first>.rgb, 640 dots x those lines of 3 bytes a picture: what
 the engine should show, worked out here from its specification (sections 6 and 7) for greek_scene_tb.
 """
-import os, struct, sys
+import math, os, struct, sys
 import numpy as np
 import greek_scene as gs, greek_sound
 if os.environ.get("LEVEL"): __import__(os.environ["LEVEL"])       # Another level: it tells greek_scene what to play
@@ -36,6 +36,7 @@ BASE, W, H = 0x04000000, 640, 240 * gs.K
 LINE = 6400 // gs.K                             # Clocks that the engine has for a line
 LIMIT = LINE - 200                              # What a line may take here, by the rough count below
 LESS = ["puff", "alarm", "blast", "beacon", "lamp", "find", "under", "shade", "splat", "scorch", "firelight", "cityfire"]      # What goes first if it is more
+SMALL = ["puff", "bit", "wood", "rag", "spark", *LESS[1:]]                      # The same where there are too many sprites
 
 def views(pic):
     """The view of a picture, and that of what doesn't move with it."""
@@ -51,16 +52,31 @@ def project(X, Y, w, h, view):
     x, x1 = max(0, l + min(s, e) + 32767 >> 16), min(W, r + max(s, e) + 32767 >> 16)
     return (x, y, x1 - x, y1 - y, ((x << 16) + 32768 - s - l) * a >> 16, ((y << 16) + 32768 - t) * d >> 16) if x < x1 else None
 
+def fewer(keys, most=255):
+    """Colours that become others until there are no more than most: again and again the one that is the least loss, by how
+    far it is from its nearest and how many dots have it. keys: {red, green, blue, opacity as one number: dots}."""
+    k = np.array(sorted(keys), np.int64); n = np.array([keys[int(v)] for v in k], float); c = np.stack([k >> 24, k >> 16 & 255, k >> 8 & 255, (k & 255) * 24], 1).astype(float); to = np.arange(len(k)); live = np.ones(len(k), bool)
+    d = ((c[:, None] - c[None]) ** 2 * (2, 4, 3, 3)).sum(2); np.fill_diagonal(d, np.inf); far = 0
+    for _ in range(len(k) - most):
+        near = np.where(live[None], d, np.inf); j = near.argmin(1); cost = np.where(live, near[np.arange(len(k)), j] * np.sqrt(n), np.inf); i = int(cost.argmin()); far = max(far, near[i, j[i]]); to[to == i] = j[i]; n[j[i]] += n[i]; live[i] = False
+    if len(k) > most: print(f"{len(k)} colours are {most}: the furthest moved by {math.sqrt(far / 9):.1f} of 255")
+    return {int(a): int(k[b]) for a, b in zip(k, to)}
+
 def main():
     out = sys.argv[1]; os.makedirs(out, exist_ok=True)
     pics = gs.run(); ims = gs.A.ims + ([gs.ground().convert("RGBA")] if gs.GROUND else []); bg = len(ims) - 1
-    colors = {(0, 0, 0, 0): 0}; index = []
-    for im in ims:
+    colors = {(0, 0, 0, 0): 0}; index = []; found = []; dots = {}; used = {q[0] for pic in pics for q in pic[3]}
+    for i, im in enumerate(ims):
         a = np.asarray(im).astype(int); alpha = (a[..., 3] * 16 + 127) // 255; key = np.where(alpha > 0, a[..., 0] << 24 | a[..., 1] << 16 | a[..., 2] << 8 | alpha, 0)
-        u, inv = np.unique(key, return_inverse=True)
-        for k in u.tolist():
-            if k: colors.setdefault((k >> 24, k >> 16 & 255, k >> 8 & 255, k & 255), len(colors))
-        index.append(np.array([colors[(k >> 24, k >> 16 & 255, k >> 8 & 255, k & 255)] if k else 0 for k in u.tolist()])[inv].reshape(key.shape))
+        if i not in used and i != bg: key[:] = 0                                             # Made and never shown
+        u, inv, n = np.unique(key, return_inverse=True, return_counts=True); found.append((u.tolist(), inv, key.shape))
+        for k, m in zip(u.tolist(), n.tolist()):
+            if k: dots[k] = dots.get(k, 0) + m
+    now = fewer(dots)
+    for u, inv, shape in found:
+        for k in u:
+            if k: k = now[k]; colors.setdefault((k >> 24, k >> 16 & 255, k >> 8 & 255, k & 255), len(colors))
+        index.append(np.array([colors[(now[k] >> 24, now[k] >> 16 & 255, now[k] >> 8 & 255, now[k] & 255)] if k else 0 for k in u])[inv].reshape(shape))
     assert len(colors) <= 256, "more colours than a palette of 8 bits has"
     pal = np.array(list(colors)); size = lambda i: ims[i].size; shown = []; worst = (0, 0, 0); over = bad = 0; gone = {}; kind = {i: k[0] if isinstance(k, tuple) else k for k, i in gs.A.ids.items()}
     for n, pic in enumerate(pics):
@@ -79,6 +95,8 @@ def main():
             at = int(clocks.argmax()); left = [(LESS.index(kind[q[0]]), -q[3], k) for k, q in enumerate(placed) if kind.get(q[0]) in LESS and q[2] <= at < q[2] + q[4]]
             if not left: break
             q = placed.pop(min(left)[2]); clocks[q[2]:q[2] + q[4]] -= cost(q); gone[kind[q[0]]] = gone.get(kind[q[0]], 0) + 1
+        while len(placed) > 200:                                                              # And no more than the player takes
+            q = placed.pop(min((SMALL.index(kind[q[0]]), k) for k, q in enumerate(placed) if kind.get(q[0]) in SMALL)[1]); clocks[q[2]:q[2] + q[4]] -= cost(q); gone[kind[q[0]]] = gone.get(kind[q[0]], 0) + 1
         worst = max(worst, (int(clocks.max()), n, int(clocks.argmax()))); over += int((clocks > LINE).sum()); bad += clocks.max() > LINE
     most = max(len(s) for _, s, _ in shown); assert most <= 200, "more sprites than sw/greek_scene.c takes"
 
@@ -103,15 +121,15 @@ def main():
         s = [sprite(*q, steps) for q in s]; out_ = [int(light[0]) << 24 | int(light[1]) << 16 | int(light[2]) << 8 | len(s), *steps[0]]; data.extend(bytes(-len(data) % 4)); base = len(data) // 4; i = 0; new = []
         while i < len(s):
             j = where.get((s[i], s[i + 1]), -1) if i + 1 < len(s) else -1; n = 0
-            while j >= 0 and i + n < len(s) and j + n < len(row) and row[j + n][0] == s[i + n] and (n == 0 or row[j + n][1] == row[j + n - 1][1] + len(s[i + n - 1])): n += 1
-            if n > 1: out_.append(1 << 31 | n - 1 << 23 | row[j][1]); i += n; continue
+            while j >= 0 and n < 128 and i + n < len(s) and j + n < len(row) and row[j + n][0] == s[i + n] and (n == 0 or row[j + n][1] == row[j + n - 1][1] + len(s[i + n - 1])): n += 1
+            if n > 1: out_.append(1 << 31 | n - 1 << 24 | row[j][1]); i += n; continue
             new.append((s[i], base + len(out_))); out_ += s[i]; i += 1
         for q in new:
             if row and q[1] == row[-1][1] + len(row[-1][0]): where[row[-1][0], q[0]] = len(row) - 1
             row.append(q)
         at.append(put(words(out_), 4))
-    head = [0x47524B32, len(pics), 0, put(words(table)), put(words(at)), put(words([int(a) << 24 | int(r) << 16 | int(g) << 8 | int(b) for r, g, b, a in pal])), len(pal)]
-    head += [H, *shown[0][2][1]]; head += [greek_sound.image(put, words, gs.MOODS, gs.SOUNDS)]; data[:4 * len(head)] = words(head); assert len(data) <= 32 << 20, f"{len(data)} bytes are more than Greek's 32 MB of DDR"; open(f"{out}/scene.bin", "wb").write(data)
+    head = [0x47524B33, len(pics), 0, put(words(table)), put(words(at)), put(words([int(a) << 24 | int(r) << 16 | int(g) << 8 | int(b) for r, g, b, a in pal])), len(pal)]
+    head += [H, *shown[0][2][1]]; head += [greek_sound.image(put, words, gs.MOODS, gs.SOUNDS)]; data[:4 * len(head)] = words(head); print(len(data), "bytes"); assert len(data) <= 64 << 20, f"{len(data)} bytes are more than Greek's 64 MB of DDR"; open(f"{out}/scene.bin", "wb").write(data)
     print(f"scene.bin: {len(data)} bytes, {len(pics)} pictures, {len(ims)} images, {len(pal)} colours, at most {most} sprites, busiest line about {worst[0]} clocks of {LINE} (picture {worst[1]}, line {worst[2]}); {over} lines in {bad} pictures have too many; left out: {gone}")
 
     def want(light, s, steps):

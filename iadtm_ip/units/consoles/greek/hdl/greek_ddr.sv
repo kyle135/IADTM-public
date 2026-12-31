@@ -6,11 +6,11 @@
 //  File:        greek_ddr.sv
 //  Module:      greek_ddr
 //  Description:
-//      The way to the DDR, for the SH-2, the sprite engine and the sample engine. All see its 32 MB at H'4000000;
+//      The way to the DDR, for the SH-2, the sprite engine and the sample engine. All see its 64 MB at H'4000000;
 //      on the AXI port they are at DDR_BASE.
 //
 //      The engine has one read port and no IDs, so its bursts have to come back in the order it
-//      asked. Those from H'4000000 to H'5FFFFFF go to the DDR, all others to greek_ram; one for the
+//      asked. Those from H'4000000 to H'7FFFFFF go to the DDR, all others to greek_ram; one for the
 //      other side waits until all on their way are back. The engine reads its list, then its
 //      textures, so that is rare.
 //
@@ -31,7 +31,7 @@ module greek_ddr
 #(  //------------------------------------------//---------------------------------------
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
-    parameter logic [31:0] DDR_BASE = 32'h1000_0000 // Where the 32 MB are on the AXI port
+    parameter logic [31:0] DDR_BASE = 32'h1000_0000 // Where the 64 MB are on the AXI port
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -42,7 +42,7 @@ module greek_ddr
     //------------------------------------------//---------------------------------------
     input  wire            i_ena,               // Pulse: a word; the rest stays until o_done
     input  wire            i_we,
-    input  wire  [24:2]    i_adr,
+    input  wire  [25:2]    i_adr,
     input  wire  [3:0]     i_be,                // Bit 3: bits 31:24
     input  wire  [31:0]    i_wdat,
     output logic           o_done,              // Pulse: it is done
@@ -115,7 +115,7 @@ module greek_ddr
     logic            r_last;
     logic [1:0]      r_resp;
     logic [63:0]     r_dat;
-    wire             w_ddr   = (i_se_araddr[31:25] == 7'h02);
+    wire             w_ddr   = (i_se_araddr[31:26] == 6'h01);
     wire             w_free  = !o_arvalid || i_arready;
     wire             w_turn  = !r_out[3] && ((r_out == 4'd0) || (r_ddr == w_ddr));
     wire             w_took  = i_se_arvalid && o_se_arready;
@@ -161,17 +161,17 @@ module greek_ddr
         end
         if (w_free) begin
             if (i_sm_arvalid) begin
-                o_araddr <= {DDR_BASE[31:25], i_sm_araddr[24:3], 3'd0};
+                o_araddr <= {DDR_BASE[31:26], i_sm_araddr[25:3], 3'd0};
                 o_arlen  <= 4'd0;
                 o_arid   <= 2'd2;
             end
             else if (w_took && w_ddr) begin
-                o_araddr <= {DDR_BASE[31:25], i_se_araddr[24:3], 3'd0};
+                o_araddr <= {DDR_BASE[31:26], i_se_araddr[25:3], 3'd0};
                 o_arlen  <= i_se_arlen;
                 o_arid   <= 2'd0;
             end
             else begin
-                o_araddr <= {DDR_BASE[31:25], i_adr[24:3], 3'd0};
+                o_araddr <= {DDR_BASE[31:26], i_adr[25:3], 3'd0};
                 o_arlen  <= 4'd0;
                 o_arid   <= 2'd1;
             end
@@ -196,7 +196,7 @@ module greek_ddr
             else if (i_wready)  o_wvalid  <= 1'b0;
         end
         if (i_ena) begin
-            o_awaddr <= {DDR_BASE[31:25], i_adr[24:3], 3'd0};
+            o_awaddr <= {DDR_BASE[31:26], i_adr[25:3], 3'd0};
             o_wdata  <= {2{i_wdat}};
             o_wstrb  <= i_adr[2] ? {i_be, 4'd0} : {4'd0, i_be};
         end
@@ -210,7 +210,7 @@ module greek_ddr
         else begin
             o_done <= (r_vld && (r_id == 2'd1)) || i_bvalid;
             if ((r_vld && (r_resp != 2'b00)) || (i_bvalid && (i_bresp != 2'b00)) ||
-                (i_sm_arvalid && (i_sm_araddr[31:25] != 7'h02))) o_error <= 1'b1;
+                (i_sm_arvalid && (i_sm_araddr[31:26] != 6'h01))) o_error <= 1'b1;
         end
         o_rdat <= i_adr[2] ? r_dat[63:32] : r_dat[31:0];
     end : ANSWER

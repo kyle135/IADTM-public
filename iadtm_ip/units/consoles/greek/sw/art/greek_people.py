@@ -139,22 +139,29 @@ def lost(f, p, a, b, r, mat):
     f.rod((9 + 9 * min(t, .6), y - 6 * math.cos(q), z), (9 + 9 * min(t, .6), y + 6 * math.cos(q), z + 4 * math.sin(q) * (z > 2)), r, mat, loose=True)
 
 # ---- The survivor ------------------------------------------------------------------------------------
-def survivor(turn, act, t, parts="both", gun="rifle", gown=False):
-    if gown: return patient(turn, act, t, parts, gun)
+def survivor(turn, act, t, parts="both", gun="rifle", wear=0):
+    """wear is what the hits have left of his coat: 0 all of it, 1 torn, 2 none: he fights in the hospital gown."""
     p = Pose(act, t); f = figure(turn, p, .1); b = p.b; fl = p.flail; w = p.w
     rec = keys(t, (0, 0), (.12, 4.2), (.4, 1.6), (1, 0)) if act == "fire" else 0; f.lean -= rec * .018; g = -rec + (.6 * math.sin(w * 2) if p.run else 0) + .4 * p.breath
     if parts != "top":
-        legs(f, p, "jeans", "black"); f.rod((-2, 0, 17 + b), (2, 0, 17 + b), 3.6, "jeans")
+        legs(f, p, "jeans", "black") if wear < 2 else legs(f, p, "skin", "black", thick=2.3); f.rod((-2, 0, 17 + b), (2, 0, 17 + b), 3.6 if wear < 2 else 3.4, "jeans" if wear < 2 else "gown")
         if parts == "legs": return f.done()
     up = b + .5 * p.breath; sway = (1.8 * math.sin(w * 2 - 1.1) if p.run else .5 * math.sin(w)) + rec * .5; drag = 3.4 if p.run else 0
-    f.rod((0, 0, 18 + b), (0, .6, 28 + up), 4.6, "sand", 5.4)
-    for x in (-4, 0, 4):                                                                        # Coat tails, late by a quarter step
+    coat = "sand" if wear < 2 else "gown"; f.rod((0, 0, 18 + b), (0, .6, 28 + up), 4.6 if wear < 2 else 4.4, coat, 5.4 if wear < 2 else 5.1)
+    if wear == 2:
+        for x in (-3.4, 0, 3.4): q = 1.6 * math.sin(w * 2 - 1.1 + x * .3) if p.run else .4 * math.sin(w); f.rod((x, -.6, 19 + b), (x * 1.25, -1.4 - q, 11.5 + b), 3.0, "gown", 2.7, lift=-.05); f.rod((x, 1, 19 + b), (x * 1.2, 1.6 - q * .5, 12 + b), 2.8, "gown", 2.5)
+    for x in ((-4, 0, 4), (0,), ())[wear]:                                                                        # Coat tails, late by a quarter step
         y = -4 - drag - sway * (1 - .15 * abs(x)); f.rod((x, -2.5, 19 + b), (x * 1.2, y * .75, 14 + b), 2.5, "sand", 2.2, lift=-.1); f.rod((x * 1.2, y * .75, 14 + b), (x * 1.4, y - 1.2, 10 + b + max(sway, 0) + drag * .5), 2.2, "sand", 1.5, lift=-.14)
-    f.rod((-4.3, 1.2, 19 + b), (4.3, 1.2, 19 + b), 3.4, "hair"); f.rod((-5.6, .4, 29.5 + up), (5.6, .4, 29.5 + up), 3.2 + .25 * p.breath, "sand")
+    f.rod((-4.3, 1.2, 19 + b), (4.3, 1.2, 19 + b), 3.4, "hair" if wear < 2 else "gown"); f.rod((-5.6, .4, 29.5 + up), (5.6, .4, 29.5 + up), 3.2 + .25 * p.breath, coat)
+    if wear == 1:                                                                              # Rags where the tails were, and holes: the gown is still under it
+        for x in (-4, 4): f.rod((x, -2.5, 19 + b), (x * 1.3, -3.6 - drag * .6 - sway * .6, 15.5 + b), 1.9, "sand", .7, lift=-.1)
+        f.rod((-5.6, 1.6, 30 + up), (-1.5, 4.6, 23 + up), 2.6, "gown", 1.8, lift=.12); f.rod((5, 2.6, 22 + b), (2, 4.4, 18 + b), 2.4, "gown", lift=.12)      # Half the front is off
+        for q, r in (((-4.8, -1, 21 + b), 2.4), ((4.6, -3.6, 21.5 + b), 2.6), ((6.2, -.6, 30.5 + up), 2.3)): f.ball(q, r, "gown", lift=.14)
+        f.ball((-3, 4.6, 26.5 + up), 1.3, "red", lift=.3)
     j = -.7 * math.sin(w * 2 - .9) if p.run else 0                                             # The pack jolts behind the body
     f.rod((0, -5.4, 22 + up + j), (0, -5.6, 28 + up + j), 4, "olive"); f.rod((-5, -6, 31.5 + up + j), (5, -6, 31.5 + up + j), 2.1, "rust")
     R, L = (4.4, 4.6 + g, 24.6 + up), (3, 11.8 + g, 25 + up)
-    f.limb((6.6, .4, 29 + up), mix(R, (13, -4, 37 + b), fl), 6.6, 6.4, (1, -.7, -.6), 2.6, "sand", 2.2, 1.9); f.limb((-6.6, .4, 29 + up), mix(L, (-13, 2, 39 + b), fl), 7.6, 7.6, (-1, .2, -.7), 2.6, "sand", 2.2, 1.8)
+    f.limb((6.6, .4, 29 + up), mix(R, (13, -4, 37 + b), fl), 6.6, 6.4, (1, -.7, -.6), 2.6, coat, 2.2, 1.9, *((), ("skin",), ("skin",))[wear]); f.limb((-6.6, .4, 29 + up), mix(L, (-13, 2, 39 + b), fl), 7.6, 7.6, (-1, .2, -.7), 2.6, "gown" if wear else coat, 2.2, 1.8, *((), ("skin",), ("skin",))[wear])
     f.ball(mix(R, (13, -4, 38 + b), fl), 1.9, "skin"); f.ball(mix(L, (-13, 2, 40 + b), fl), 1.9, "skin")
     if fl < .3:
         rise = rec * .35; q = lambda y, z, k=0: (3.8, y + g, z + up + rise * k)
@@ -163,6 +170,8 @@ def survivor(turn, act, t, parts="both", gun="rifle", gown=False):
             f.rod(q(-1, 24.8), q(8, 25.4, .4), 3.0, "gun"); f.rod((6, 3 + g, 22 + up), (7.5, 3.5 + g, 18 + up), 2.3, "yellow")
             for k in range(3): a = 2 * math.pi * (k / 3 + 2 * t); f.rod((3.8 + 1.5 * math.cos(a), 8 + g, 25.6 + up + 1.5 * math.sin(a)), (3.8 + 1.5 * math.cos(a), 18.5 + g, 26 + up + rise + 1.5 * math.sin(a)), 1.1, "steel")
         elif gun == "flamer": f.rod(q(-2, 24.5), q(16, 25.4, .8), 1.8, "gun"); f.rod(q(-1, 28), q(7, 28.4, .3), 2.5, "red"); f.ball(q(18, 25.8, 1), 2.2, "gun"); f.ball(q(20, 26.8, 1), 1.4 + .4 * math.sin(w * 3), "fire", lift=.2)
+        elif gun == "pump":                                                                    # A bottle of oxygen under his arm, with a nozzle
+            f.rod(q(-5, 24), q(6, 25, .4), 3.7, "teal"); f.rod(q(-1, 24.4, .2), q(1, 24.6, .3), 3.9, "white"); f.rod(q(7, 25.2, .4), q(9, 25.4, .5), 2.2, "steel"); f.rod(q(9, 25.4, .5), q(17, 26, 1), 1.2, "steel", 2.2); f.ball(q(8, 28.4, .5), 1.6, "red")
         elif gun == "rocket": f.rod((6.4, -10 + g, 33 + up), (5.6, 14 + g, 33 + up + rise), 2.9, "olive"); f.rod((5.6, 14 + g, 33 + up + rise), (5.5, 18 + g, 33 + up + rise), 2.7, "red", 1.0); f.rod((6.4, -11 + g, 33 + up), (6.4, -10 + g, 33 + up), 3.4, "gun")
         else: f.rod((3.8, -1 + g, 24.5 + up), (3.8, 9 + g, 25.5 + up + rise * .5), 2.0, "gun"); f.rod((3.8, 9 + g, 25.5 + up + rise * .5), (3.8, 18 + g, 26 + up + rise), 1.4, "gun", lift=.12); f.rod((3.8, 5 + g, 24 + up), (3.8, 6.5 + g, 19.5 + up), 1.5, "gun")
         if act == "fire" and .1 < t < .75: q = (t - .1) / .65; f.rod((6 + 9 * q, 3 - 2 * q, 27 + 9 * q - 22 * q * q), (7.2 + 9 * q, 3 - 2 * q, 27 + 9 * q - 22 * q * q), .9, "yellow", loose=False)
@@ -175,6 +184,10 @@ def survivor(turn, act, t, parts="both", gun="rifle", gown=False):
     y = 1.6 + (2 * p.hit); f.ball((0, y, 37.5 + n), 4.5, "skin"); f.ball((0, y - 1.5, 39 + n), 4.9, "hair"); f.ball((0, y - 3.8, 37 + n), 4.1, "hair"); f.rod((-3.4, y + 2.4, 39.6 + n), (3.4, y + 2.4, 39.6 + n), 1.2, "black")
     for x in (-1.9, 1.9): f.ball((x, y + 3.5, 38.2 + n), 1.5, "glow", lift=.1)
     return f.done()
+
+def torn(turn, act, t, parts="both", gun="rifle"): return survivor(turn, act, t, parts, gun, 1)
+def gowned(turn, act, t, parts="both", gun="rifle"): return survivor(turn, act, t, parts, gun, 2)
+SURVIVOR = ("survivor", "torn", "gowned")
 
 def patient(turn, act, t, parts="both", gun="rifle"):
     """The survivor as he wakes up: a hospital gown, bare feet, a bandage round his head. With gun "pole" he
@@ -261,6 +274,29 @@ def waking(i):
             for a, b in zip(q, q[1:]): r(a, b, 2, "white" if j > 12 else "gown", lift=0 if j > 12 else -.22)
     return f.done()
 
+# ---- What an explosion throws at the screen ------------------------------------------------------------
+FLUNG, TUMBLE = ("boot", "duck", "syringe", "capsule", "bedpan", "head"), 8
+def flung(kind, i):
+    """One of eight pictures of a thing that turns head over heels, its middle at (22, 22)."""
+    a = 2 * math.pi * i / TUMBLE; f = Figure(44, 44, 22, 0); c, s, q, r = math.cos(a), math.sin(a), math.cos(.6), math.sin(.6)
+    def at(x, y, z): y, z = y * c - z * s, y * s + z * c; return x * q - z * r, y, x * r + z * q
+    rod = lambda a, b, *v, **w: f.rod(at(*a), at(*b), *v, **w); ball = lambda a, *v, **w: f.ball(at(*a), *v, **w)
+    if kind == "boot": rod((0, -3, -3), (0, -3, 8), 3.7, "black", 4.2); rod((0, -3, -4), (0, 6, -5), 3.4, "black", 3.0); rod((0, -4.5, -7.4), (0, 6.5, -7.6), 2.6, "rust"); rod((-2.6, -3, 9), (2.6, -3, 9), 2.4, "red"); [rod((-1.8, .8, z), (1.8, .8, z), .8, "bone", lift=.2) for z in (0, 3, 6)]
+    elif kind == "duck":
+        ball((0, -1, -2), 7, "yellow"); ball((0, -6, 1), 3.4, "yellow"); ball((0, 4.5, 6.5), 4.9, "yellow"); rod((-1.2, 8.8, 6), (1.2, 8.8, 6), 1.7, "fire")
+        for x in (-6, 6): rod((x, 0, -1), (x, -4, 0), 2.4, "yellow", 1.4)
+        for x in (-2.4, 2.4): ball((x, 7.8, 8.6), 1.1, "black", lift=.3)
+    elif kind == "syringe": rod((0, -7, 0), (0, 5, 0), 2.7, "white"); rod((0, -2, 0), (0, 5, 0), 2.8, "glow"); rod((0, 6, 0), (0, 15, 0), .8, "steel"); rod((0, -13, 0), (0, -7, 0), 1.1, "steel"); rod((-3, -13, 0), (3, -13, 0), 1.3, "steel"); rod((-3.6, -7, 0), (3.6, -7, 0), 1.2, "steel")
+    elif kind == "capsule": rod((0, -6, 0), (0, 0, 0), 4.6, "red"); rod((0, .6, 0), (0, 6, 0), 4.6, "bone")
+    elif kind == "bedpan":
+        for j in range(14): t, u = (2 * math.pi * (j + k) / 14 for k in (0, 1)); rod((8 * math.cos(t), 9 * math.sin(t), 2), (8 * math.cos(u), 9 * math.sin(u), 2), 1.6, "steel")
+        for e in (2, 5, 7): [rod((e * math.cos(t), e * math.sin(t), -1.5), (e * math.cos(t + .5), e * math.sin(t + .5), -1.5), 1.9, "steel", lift=-.2) for t in np.arange(0, 6.3, .5)]
+        rod((0, 10, 2), (0, 15, 2), 2.2, "steel")
+    else:
+        ball((0, 0, 0), 6.4, "ghoul"); ball((0, -2, 1.6), 6.6, "hair"); rod((-3.4, 1.5, 7), (3.4, 1.5, 7), 2.4, "white"); rod((0, 3.2, 7.6), (0, 3.2, 9), 1, "red"); rod((-1.8, 5.6, -3), (1.8, 5.6, -3), 1.3, "black"); ball((0, -.5, -6.4), 2.4, "red")
+        for x in (-2.5, 2.5): ball((x, 5.4, 1), 1.5, "glow", lift=.2)
+    return f.done()
+
 # ---- The others --------------------------------------------------------------------------------------
 def scrapper(turn, act, t):
     """A raider with a pipe: teal crest, tyre on one shoulder, bare arms. Attack: a swing from over the head."""
@@ -314,6 +350,8 @@ def employee(turn, act, t, color="red"):
     f.ball(f.limb((6.8, .4, 29 + b), mix(R, (14, -3, 37 + b), fl), 6.7, 6.5, (1, -.7, -.6), 2.8, "white", 2.4, 2.1), 2.2, color); f.ball(f.limb((-6.8, .4, 29 + b), mix(L, (-14, 1, 38 + b), fl), 7.7, 7.5, (-1, .2, -.7), 2.8, "white", 2.4, 2.1), 2.2, color)
     if fl < .3: f.rod((4, -1 + g, 25 + b), (4, 11 + g, 25.6 + b), 1.9, "gun"); f.rod((4, 11 + g, 25.6 + b), (4, 17.5 + g, 26 + b), 1.1, "steel"); f.rod((4, 3 + g, 28 + b), (4, 7 + g, 28 + b), 1.7, "glow")
     else: lost(f, p, 0, 0, 1.7, "gun")
+    if PART == "head": f = figure(turn, p, .06)
+    if PART == "body": f.rod((0, .4, 30 + b), (0, .6, 32 + b), 2.4, "red"); return f.done()
     n = b - .3 * (2 * abs(math.sin(w)) if p.run else 0); y = .8 + 2 * p.hit
     f.ball((0, y, 37.4 + n), 5.5, "white"); f.rod((0, y - 4.6, 33 + n), (0, y - 4.2, 37 + n), 2.6, "white")
     f.rod((-2.7, y + 3.5, 37.6 + n), (2.7, y + 3.5, 37.6 + n), 2.5, "visor"); f.rod((-1.4, y + 5.2, 33.6 + n), (1.4, y + 5.2, 33.6 + n), 1.5, "black")
@@ -334,10 +372,84 @@ def agent(turn, act, t):
     for x, q, away in ((1, R, (14, -3, 37 + b)), (-1, L, (-14, 1, 38 + b))): f.ball(f.limb((x * 6.8, .4, 28.8 + b), mix(q, away, fl), 7.3, 7.1, (x, -.4, -.7), 2.5, "black", 2.1, 1.8), 2.1, "skin", lift=.1)
     if fl < .3: f.rod((.6, 12 + g, 27.2 + b + up), (.6, 16.5 + g, 27.4 + b + up), 1.3, "gun", lift=.1)
     else: lost(f, p, 0, 0, 1.3, "gun")
-    n = b - .2 * (2 * abs(math.sin(w)) if p.run else 0); y = 1 + 2 * p.hit; f.rod((0, .6, 30 + b), (0, .8, 33 + b), 2.0, "skin")
+    n = b - .2 * (2 * abs(math.sin(w)) if p.run else 0); y = 1 + 2 * p.hit
+    if PART == "head": f = figure(turn, p, .02)
+    f.rod((0, .6, 30 + b), (0, .8, 33 + b), 2.0, "red" if PART == "body" else "skin")
+    if PART == "body": return f.done()
     f.ball((0, y, 37.4 + n), 4.6, "skin", lift=.08); f.ball((0, y - 2.6, 39 + n), 4.3, "hair"); f.ball((0, y - 3.6, 36.8 + n), 4.0, "hair")
     f.rod((-2.7, y + 2.7, 39 + n), (2.7, y + 2.7, 39 + n), 1.35, "black", lift=-.1); f.ball((-1.7, y + 3.7, 39.8 + n), .7, "white", lift=.2)
     return f.done()
+def cook(turn, act, t, lady=False):
+    """From the canteen, dead as the rest: a tall hat, an apron that has seen things, and a cleaver, or a ladle. Attack: from
+    over the head and down."""
+    p = Pose(act, t); f = figure(turn, p, .16); b, w, fl = p.b, p.w, p.flail; s = math.sin(w) if p.run else .2 * math.sin(w); fat = 0 if lady else 1.5
+    if p.run: b += .9 * abs(math.sin(w)); p.b = b
+    swing = .9 + .25 * s
+    if act == "attack": swing = keys(t, (0, .9), (.4, 2.7), (.48, 2.75), (.62, -.5), (.74, -.4), (1, .9)); f.lean += keys(t, (0, 0), (.42, -.2), (.62, .4), (1, 0)); f.twist = keys(t, (0, 0), (.42, .4), (.62, -.4), (1, 0))
+    legs(f, p, "gun", "black", 6.8, 3 + fat * .3, 2.6, 16.5, 5); f.rod((-2.6, .3, 17.5 + b), (2.6, .3, 17.5 + b), 3.6 + fat * .6, "gun")
+    f.rod((0, 0, 18.5 + b), (0, .4, 27 + b), 4.2 + fat, "white", 4.7 + fat * .7); f.rod((-5.2 - fat * .4, .4, 28.4 + b), (5.2 + fat * .4, .4, 28.4 + b), 2.9, "white")
+    k = 1.3 * math.sin(w * 2 - 1) if p.run else 0                                                # The apron, to the knees
+    for x in (-3, 0, 3): f.rod((x, 2.6 + fat, 22 + b), (x * 1.25, 3.6 + fat + k, 11 + b), 2.5, "bone", 2.2, lift=.05)
+    for q, r in (((-2, 5.6 + fat, 19 + b), 2.1), ((2.2, 5.4 + fat, 15.5 + b), 1.6), ((.6, 5 + fat, 24 + b), 1.7), ((-2.6, 5 + fat + k, 13 + b), 1.1)): f.ball(q, r, "red", lift=.3)
+    f.rod((-2.4, 2.4, 30.4 + b), (2.4, 2.4, 30.4 + b), 1.8, "teal" if lady else "red", lift=.05)
+    f.ball(f.limb((-5.8 - fat * .4, .4, 27.6 + b), mix((-6.8 - fat, 6 - 4 * s, 21 + b), (-13, 0, 36 + b), fl), 6.8, 6.8, (-1, -.5, -.5), 2.5, "white", 2.1, 1.7), 1.8, "ghoul")
+    H = mix((7.4 + fat * .5, .4 + 9.5 * math.cos(swing), 28 + b + 9.5 * math.sin(swing)), (13, -3, 37 + b), fl); H = tuple(f.limb((5.8 + fat * .4, .4, 28 + b), H, 6, 6, (1, -.5, -.6), 2.5, "white", 2.1, 1.7)); f.ball(H, 1.8, "ghoul")
+    if fl < .3:
+        a = swing - .1; u = lambda d, e=0: (H[0], H[1] + d * math.cos(a) - e * math.sin(a), H[2] + d * math.sin(a) + e * math.cos(a)); f.rod(u(-1), u(4), 1.2, "hair")
+        if lady: f.rod(u(4), u(11), .9, "steel"); f.ball(u(13), 2.7, "steel"); f.ball(u(13, .8), 1.8, "glow", lift=.3)
+        else: [f.rod(u(5, e), u(11.5, e), 1.1, "steel", lift=.05) for e in (-3, -1.5, 0)]; f.rod(u(6, -3.6), u(11, -3.6), .9, "red", lift=.1)
+    else: lost(f, p, 0, 0, 1.4, "steel")
+    if PART == "head": f = figure(turn, p, .16)
+    f.rod((0, .6, 29 + b), (0, 1, 32 + b), 2.0, "red" if PART == "body" else "ghoul")
+    if PART == "body": return f.done()
+    n = b + (.5 * math.sin(w - .8) if p.run else 0); y = 1.8 + (0 if PART == "head" else 1.6 * p.hit); j = .9 * math.sin(w * 2 - 1.4) if p.run else 0
+    f.ball((0, y, 36 + n), 4.3 + fat * .25, "ghoul", lift=.06); f.ball((0, y - 2, 36.8 + n), 4.1, "rust" if lady else "hair")
+    for x in (-1.8, 1.8): f.ball((x, y + 3.6, 36.8 + n), 1.05, "glow", lift=.25)
+    if lady: f.rod((-1.1, y + 3.6, 33.8 + n), (1.1, y + 3.6, 33.8 + n), .9, "red")
+    else: f.rod((0, y + 4.6, 34.8 + n), (-2.8, y + 3.8, 34 + n), 1.0, "black", .6); f.rod((0, y + 4.6, 34.8 + n), (2.8, y + 3.8, 34 + n), 1.0, "black", .6)      # The moustache
+    f.rod((-2.6, y - .4, 40 + n), (2.6, y - .4, 40 + n), 2.6, "white"); f.rod((0, y - .6, 41 + n), (j * .5, y - 1, 46 + n), 3.2, "white", 3.6)
+    for q in range(5): a = 2 * math.pi * q / 5; f.ball((j + 2.6 * math.cos(a), y - 1.2 + 2.4 * math.sin(a), 48 + n), 2.7, "white")
+    return f.done()
+def suit(turn, act, t, lady=False):
+    """From marketing, and quite alive: a suit, a tie, a smile, and a briefcase. Attack: the briefcase, all the way round."""
+    p = Pose(act, t); f = figure(turn, p, .1); b, w, fl = p.b, p.w, p.flail; s = math.sin(w) if p.run else 0; cloth = "gun" if lady else "jeans"
+    q = keys(t, (0, 0), (.36, -1), (.6, 1.15), (.75, 1), (1, 0)) if act == "attack" else 0; f.twist = -.75 * q; f.lean += .12 * abs(q)
+    if lady: legs(f, p, "skin", "black", 6.6, 2.6, 2.0, 16.5, 6); [f.rod((x, 0, 18.5 + b), (x * 1.2, .5 + .8 * s * x / 3, 11.5 + b), 3.0, cloth, 2.7) for x in (-2.8, 0, 2.8)]
+    else: legs(f, p, cloth, "black", 7.5, 3, 2.6, 17, 7)
+    f.rod((-2.4, .2, 17.8 + b), (2.4, .2, 17.8 + b), 3.4, cloth); f.rod((0, 0, 18.5 + b), (0, .4, 28 + b), 4.1, cloth, 5.0 - .4 * lady); f.rod((-5.5, .4, 29 + b), (5.5, .4, 29 + b), 3.0 - .3 * lady, cloth)
+    f.rod((0, 3.5, 30.2 + b), (0, 4.6, 24 + b), 2.1, "white", 1.0, lift=.05); f.rod((0, 5.2, 29.6 + b), (.5 * s, 5.9, 21.5 + b), .9, "red" if not lady else "yellow", 1.2, lift=.15)
+    f.ball(f.limb((-6.4, .4, 28.4 + b), mix((-7, 5 - 5 * s, 20.5 + b + 2 * abs(s)), (-14, 1, 38 + b), fl), 6.8, 6.8, (-1, -.5, -.6), 2.4, cloth, 2.1, 1.7), 1.9, "skin", lift=.1)
+    H = mix((7.6 + 2 * abs(q), 3 + 5 * s + 8 * max(q, 0) - 3 * max(-q, 0), 19 + b + 9 * abs(q)), (14, -3, 37 + b), fl); H = tuple(f.limb((6.4, .4, 28.4 + b), H, 7, 7, (1, -.5, -.6), 2.4, cloth, 2.1, 1.7)); f.ball(H, 1.9, "skin", lift=.1)
+    if fl < .3:
+        d = 5 * abs(q); [f.rod((H[0] + d * .5, H[1] - 4.5 + d, H[2] - e), (H[0] + d * .5, H[1] + 4.5 + d, H[2] - e), 1.7, "dark") for e in (2.6, 3.4, 4.2, 5, 5.8, 6.6, 7.4, 8.2)]; f.ball((H[0] + d * .5 + 1.5, H[1] + d, H[2] - 4), .9, "yellow", lift=.2)
+    else: lost(f, p, 0, 0, 2.2, "dark")
+    if PART == "head": f = figure(turn, p, .1)
+    f.rod((0, .6, 30 + b), (0, .8, 33 + b), 2.0, "red" if PART == "body" else "skin")
+    if PART == "body": return f.done()
+    n = b - .3 * (2 * abs(math.sin(w)) if p.run else 0); y = 1.2 + 2 * p.hit; f.ball((0, y, 37.2 + n), 4.6, "skin", lift=.06); hair = "yellow" if lady else "hair"
+    f.ball((0, y - 2, 39 + n), 4.5, hair); f.ball((0, y - 3.4, 37 + n), 4.0, hair)
+    if lady: [f.rod((x, y - 1.5, 38 + n), (x * 1.15, y - 1.8 - .6 * s, 32.5 + n), 2.0, hair, 1.6) for x in (-3.6, 3.6)]
+    else: f.rod((-3, y + 1.6, 41 + n), (3, y + .4, 41.6 + n), 1.5, hair)
+    for x in (-1.7, 1.7): f.ball((x, y + 4.0, 37.8 + n), .85, "black", lift=.1)
+    f.rod((-1.6, y + 4.1, 34.9 + n), (1.6, y + 4.1, 34.9 + n), 1.0, "white", lift=.2)                                         # The smile never goes
+    return f.done()
+def suit2(turn, act, t): return suit(turn, act, t, True)
+def director(turn, act, t):
+    """The Director: a very large suit, a cigar, and a rubber stamp as big as a bin. Attack: he turns something down."""
+    p = Pose(act, t); f = figure(turn, p, .16, 112, 112, 80); w, fl = p.w, p.flail; s = math.sin(w) if p.run else 0; p.b *= 1.3; b = p.b
+    q = keys(t, (0, 0), (.4, 1), (.48, 1.05), (.6, -1), (.78, -.92), (1, 0)) if act == "attack" else 0
+    if act == "attack": f.lean += -.16 * q if q > 0 else -.3 * q; b -= 3 * max(0, -q); p.b = b; f.twist = .35 * q
+    legs(f, p, "jeans", "black", 8.5, 5.4, 4.6, 20, 6); f.rod((-5, 1, 21 + b), (5, 1, 21 + b), 6.6, "jeans"); f.rod((0, 1.5, 22 + b), (0, .8, 34 + b), 10, "jeans", 10.5 + .5 * p.breath); f.rod((-9.5, .5, 38 + b), (9.5, .5, 38 + b), 6, "jeans")
+    f.rod((0, 8.6, 38 + b), (0, 11.6, 24 + b), 4.0, "white", 1.6, lift=.05); f.rod((0, 11.6, 37 + b), (.8 * s, 13.4, 20 + b), 1.7, "red", 2.4, lift=.2); f.rod((-6.4, 7.6, 40 + b), (-2, 11, 26 + b), 1.7, "jeans", lift=.12); f.rod((6.4, 7.6, 40 + b), (2, 11, 26 + b), 1.7, "jeans", lift=.12); f.rod((-8, 7.4, 33 + b), (-5.6, 8.6, 33.4 + b), 1.5, "yellow", lift=.2)
+    H = (-15, 12 + 6 * s, 24 + b + 2 * abs(s)); H = mix(H, (-11, 1, 62 + b), q) if q > 0 else mix(H, (-9, 22, 17), -q); H = mix(H, (-26, -4, 46 + b), fl); H = tuple(f.limb((-12, .5, 38 + b), H, 13, 12.5, (-1, -.5, -.4), 5.4, "jeans", 4.8, 4.4)); f.ball(H, 4.6, "skin", lift=.05)
+    if fl < .3: f.rod((H[0], H[1], H[2] + 7), (H[0], H[1], H[2] - 7), 2.2, "hair"); f.ball((H[0], H[1], H[2] + 9), 3.6, "hair"); f.rod((H[0] - 4.5, H[1], H[2] - 9), (H[0] + 4.5, H[1], H[2] - 9), 4.6, "hair"); f.rod((H[0] - 4.8, H[1], H[2] - 13), (H[0] + 4.8, H[1], H[2] - 13), 4.6, "red")
+    G = tuple(f.limb((11, .5, 37 + b), mix((13, 8 - 6 * s, 22 + b), (20, 0, 44 + b), fl), 10, 9.6, (1, -.6, -.4), 4.7, "jeans", 4.1, 3.8)); f.ball(G, 3.9, "skin", lift=.05)
+    n = b - .3 * abs(s); f.ball((0, 5, 45.5 + n), 6.6, "skin"); f.rod((-3, 8.6, 41.8 + n), (3, 8.6, 41.8 + n), 3.6, "skin")                               # Two chins
+    f.ball((0, 2.4, 48.4 + n), 6.2, "white"); f.ball((0, 1, 45.4 + n), 5.8, "white"); f.ball((0, 5.6, 50 + n), 4.2, "skin", lift=.04)
+    for x in (-2.5, 2.5): f.rod((x - 1, 11, 47.6 + n + .3 * abs(x)), (x + 1, 11, 47.6 + n), 1.0, "white", lift=.2); f.ball((x, 11.2, 46 + n), 1.0, "black", lift=.2)
+    f.rod((1.4, 11.4, 42.6 + n), (5, 16.4, 43.4 + n), 1.5, "dark"); f.ball((5.4, 17, 43.5 + n), 1.5, "fire", lift=.2)
+    return f.done()
+def cook2(turn, act, t): return cook(turn, act, t, True)
 def inmate(turn, act, t): return staff(turn, act, t, False, hair="white", cloth="gown", style=3)
 def ghoul(turn, act, t, cloth="cloth"):
     """Bent and thin; it limps, and its arms hang and reach. Attack: a lunge with both claws."""
@@ -554,9 +666,9 @@ def solid(kind):
     return a.done()
 
 
-WHO = {"agent": agent, "survivor": survivor, "patient": patient, "inmate": inmate, "surgeon": surgeon, "nurse": nurse, "nurse2": nurse2, "nurse3": nurse3, "nurse4": nurse4, "doctor": doctor, "doctor2": doctor2, "scrapper": scrapper, "burner": burner, "lethe": lethe, "lyssa": lyssa, "ghoul": ghoul, "hound": hound, "brute": brute, "rat": rat, "hydra": hydra, "hydra2": hydra2, "hydra1": hydra1}
-FOOT = {**{k: 62 for k in ("nurse", "nurse2", "nurse3", "nurse4", "doctor", "doctor2")}, "agent": 62, "survivor": 62, "patient": 62, "inmate": 62, "surgeon": 80, "scrapper": 62, "burner": 62, "lethe": 62, "lyssa": 62, "ghoul": 62, "hound": 46, "brute": 80, "rat": 24, "hydra": 92, "hydra2": 92, "hydra1": 92}
-WIDE = {"surgeon": 112, "hound": 80, "brute": 112, "rat": 44, "hydra": 128, "hydra2": 128, "hydra1": 128}                             # And 88 for all others
+WHO = {"suit": suit, "suit2": suit2, "director": director, "cook": cook, "cook2": cook2, "agent": agent, "survivor": survivor, "torn": torn, "gowned": gowned, "patient": patient, "inmate": inmate, "surgeon": surgeon, "nurse": nurse, "nurse2": nurse2, "nurse3": nurse3, "nurse4": nurse4, "doctor": doctor, "doctor2": doctor2, "scrapper": scrapper, "burner": burner, "lethe": lethe, "lyssa": lyssa, "ghoul": ghoul, "hound": hound, "brute": brute, "rat": rat, "hydra": hydra, "hydra2": hydra2, "hydra1": hydra1}
+FOOT = {**{k: 62 for k in ("nurse", "nurse2", "nurse3", "nurse4", "doctor", "doctor2")}, "suit": 62, "suit2": 62, "director": 80, "cook": 62, "cook2": 62, "agent": 62, "survivor": 62, "torn": 62, "gowned": 62, "patient": 62, "inmate": 62, "surgeon": 80, "scrapper": 62, "burner": 62, "lethe": 62, "lyssa": 62, "ghoul": 62, "hound": 46, "brute": 80, "rat": 24, "hydra": 92, "hydra2": 92, "hydra1": 92}
+WIDE = {"director": 112, "surgeon": 112, "hound": 80, "brute": 112, "rat": 44, "hydra": 128, "hydra2": 128, "hydra1": 128}                             # And 88 for all others
 ACTS = {"idle": (8, 110), "run": (12, 45), "attack": (12, 55), "die": (14, 65)}      # Frames, and milliseconds each
 def part(n, which):
     def f(turn, act, t):
@@ -565,10 +677,10 @@ def part(n, which):
         try: return WHO[n](turn, act, t)
         finally: PART = None
     return f
-STAFF = ("nurse", "nurse2", "nurse3", "nurse4", "doctor", "doctor2")
+STAFF = ("nurse", "nurse2", "nurse3", "nurse4", "doctor", "doctor2", "inmate", "agent", "lethe", "lyssa", "cook", "cook2", "suit", "suit2")
 PARTS = {n + q: part(n, w) for n in STAFF for q, w in (("-", "body"), ("+", "head"))}; FOOT.update({n: 62 for n in PARTS})
-def big(n): return n in ("brute", "surgeon") or n.startswith("hydra")
-def acts(n): return {**ACTS, "fire": (6, 40)} if n.startswith("survivor") else {**ACTS, "fire": (8, 45)} if n.startswith("patient") else {**ACTS, "rise": (12, 55)} if n == "hydra" else ACTS
+def big(n): return n in ("brute", "surgeon", "director") or n.startswith("hydra")
+def acts(n): return {**ACTS, "fire": (6, 40)} if n.startswith(SURVIVOR) else {**ACTS, "fire": (8, 45)} if n.startswith("patient") else {**ACTS, "rise": (12, 55)} if n == "hydra" else ACTS
 
 _kept = {}
 def frame(n, turn, act, i, parts="both"):
@@ -576,7 +688,7 @@ def frame(n, turn, act, i, parts="both"):
     if act == "waking": key not in _kept and _kept.__setitem__(key, waking(i))
     if key not in _kept:
         c = acts(n)[act][0]; t = i / (c - 1) if act in ("die", "rise") else i / c; who, _, gun = n.partition(":")     # survivor:scatter has another gun
-        _kept[key] = WHO[who](d, act, t, parts, gun or "rifle") if who in ("survivor", "patient") else (WHO.get(n) or PARTS[n])(d, act, t)
+        _kept[key] = WHO[who](d, act, t, parts, gun or "rifle") if who in (*SURVIVOR, "patient") else (WHO.get(n) or PARTS[n])(d, act, t)
     p = _kept[key]; return p if turn < 5 else p.transpose(Image.FLIP_LEFT_RIGHT)
 
 def gif(path, ims, ms, zoom):
@@ -592,10 +704,10 @@ def show(n):
     for tick in range(72):
         im = Image.new("RGBA", (5 * w, len(a) * h), (58, 56, 62, 255)); ms = tick * T
         for r, (act, (c, d)) in enumerate(a.items()):
-            if act == "attack" and n == "survivor": act = "run"
+            if act == "attack" and n in SURVIVOR: act = "run"
             i = ms // d % c if act != "die" else min(ms % (72 * T // 2) // d, c - 1)
             for t in range(5):
-                if n == "survivor" and list(a)[r] == "attack":                                # Runs one way, shoots another
+                if n in SURVIVOR and list(a)[r] == "attack":                                # Runs one way, shoots another
                     ps = (frame(n, t, "run", ms // 45 % 12, "legs"), frame(n, t + 2, "fire", ms // 40 % 6, "top"))
                 else: ps = (frame(n, t, act, i),)
                 for p in ps: im.alpha_composite(p, (t * w + (w - p.width) // 2, max(0, r * h + h - 14 - FOOT[n]))) if h * r + h - 14 - FOOT[n] >= 0 else im.alpha_composite(p.crop((0, FOOT[n] + 14 - h, p.width, p.height)), (t * w + (w - p.width) // 2, 0))
@@ -610,7 +722,7 @@ if __name__ == "__main__":
         a = acts(n); b = 0; cut = 0; c = 0
         im = Image.new("RGB", (14 * (96 if big(n) else 60), len(a) * (96 if big(n) else 76)), (58, 56, 62))
         for r, (act, (k, _)) in enumerate(a.items()):
-            if n == "survivor" and act == "attack": continue
+            if n in SURVIVOR and act == "attack": continue
             for i in range(k):
                 for d in range(5):
                     p = frame(n, d, act, i); x0, y0, x1, y1 = p.getchannel("A").getbbox(); b += (x1 - x0 + 15) // 16 * 8 * (y1 - y0); c += 1; cut += x0 == 0 or y0 == 0 or x1 == p.width or y1 == p.height

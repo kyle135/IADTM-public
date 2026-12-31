@@ -77,7 +77,7 @@ which the engine does with its steps `A` and `D`. `greek_scene_image.py` packs i
 the rest doubled and smoothed. A line then has 3,200 clocks instead of 6,400, so some smoke and glow is left out where it is busiest. They need Python 3 with NumPy and Pillow.
 
 `make level1` makes the first level, a hospital where the survivor wakes up: `greek_hospital.py` has its map and story, and the rules are
-those of the street. It is a recording too: 25,544 pictures at 640 x 480, at most 158 sprites at once, in 32.1 million of the 33.5 million
+those of the street. It is a recording too: 30,563 pictures at 640 x 480, at most 182 sprites at once, in 37.5 million of the 67.1 million
 bytes of Greek's DDR. The recording says where each sprite is in the world, and the SH-2 works out the zoom, the slant and what the screen's
 edge leaves of it, as a game would. The packer stores each image once, an image and its mirror image once, and a run of sprites that was
 there before only as a pointer to it.
@@ -92,8 +92,8 @@ checks the length of lines and frames, that no dot comes too late and that no bu
 nothing is: 1,376,811 checks, 0 failures in Questa 2021.1 and in Verilator 5.052 (2026-12-30).
 
 `greek_scene_tb` does the same for eight pictures of the fight at both sizes and twenty-six of level 1, some while it zooms, against
-`sw/art/greek_scene_image.py`'s own calculation: 19,386,998 checks. `greek_ddr_tb` has random traffic for
-`greek_ddr`, all three readers: 298,000 checks. Each write of the program to the sample engine has to be the one that the
+`sw/art/greek_scene_image.py`'s own calculation: 22,156,618 checks. `greek_ddr_tb` has random traffic for
+`greek_ddr`, all three readers, in both halves of the DDR: 324,162 checks in Questa, 322,644 in Verilator. Each write of the program to the sample engine has to be the one that the
 same program makes on a PC. Both have 0 failures in both simulators (2026-12-30).
 
 `greek_tb` covers five descriptors a list with no turning, filter, windows or collisions; the sprite

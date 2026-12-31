@@ -23,7 +23,7 @@ module greek_ddr_tb;
     always #5 clk = !clk;
 
     logic         ena = 0, we = 0;
-    logic [24:2]  adr = 0;
+    logic [25:2]  adr = 0;
     logic [3:0]   be = 0;
     logic [31:0]  wdat = 0;
     wire          done, error;
@@ -90,9 +90,11 @@ module greek_ddr_tb;
         end
     endfunction
 
-    // The bench's copies. The SH-2 has the DDR's first 64 KB, the engine reads the next 64 KB
-    logic [31:0] ddr [0:32767];
+    // The bench's copies. The SH-2 has the DDR's first 64 KB, the engine reads the next 64 KB,
+    // and both the same again 32 MB further up: bit 15 of the index is A25
+    logic [31:0] ddr [0:65535];
     logic [31:0] ram [0:32767];
+    function automatic int place(input logic [31:0] a); return int'(a[16:2]) + (a[25] ? 32768 : 0); endfunction
     typedef struct { logic [31:0] adr; int len; } burst_t;
     burst_t      wants [$];
     int          beat, bursts;
@@ -103,11 +105,11 @@ module greek_ddr_tb;
             if (wants.size() == 0) check(1, 0, "a beat that nobody asked for");
             else begin
                 automatic logic [31:0] a = wants[0].adr + 8 * beat;
-                if (a[31:25] == 7'h02)
-                    check(se_rdata, {ddr[a[16:2] | 15'd1], ddr[a[16:2]]}, "beat from the DDR");
-                else if (a[31:17] == 15'h0300)
+                if (a[31:26] == 6'h01)
+                    check(se_rdata, {ddr[place(a) | 1], ddr[place(a)]}, "beat from the DDR");
+                else if (a[31:17] == 15'h0180)
                     check(se_rdata, {ram[a[16:2] | 15'd1], ram[a[16:2]]}, "beat from the RAM");
-                check(64'(se_rresp), (a[31:25] == 7'h02 || a[31:17] == 15'h0300) ? 0 : 3, "its answer");
+                check(64'(se_rresp), (a[31:26] == 6'h01 || a[31:17] == 15'h0180) ? 0 : 3, "its answer");
                 check(64'(se_rlast), 64'(beat == wants[0].len), "its last beat");
                 beat++;
                 if (beat > wants[0].len) begin beat = 0; void'(wants.pop_front()); bursts++; end
@@ -122,15 +124,18 @@ module greek_ddr_tb;
         if (sounds.size() == 0) check(1, 0, "a sound's beat that nobody asked for");
         else begin
             automatic logic [31:0] a = sounds.pop_front();
-            check(sm_rdata, {ddr[a[16:2] | 15'd1], ddr[a[16:2]]}, "a sound's beat");
+            check(sm_rdata, {ddr[place(a) | 1], ddr[place(a)]}, "a sound's beat");
             check(64'(sm_rresp), 0, "its answer");
             heard++;
         end
     end : SOUNDS
+    logic [31:0] up, up_sm;                                     // 0 or 32 MB
+    int          up_word;
     task automatic hear(input int n);
         bit taken;
         repeat (n) begin
-            sm_araddr = 32'h0401_0000 + 32'($urandom_range(32'h1FFF)) * 8; sm_arvalid = 1'b1;
+            up_sm = ($urandom_range(1) == 1) ? 32'h0200_0000 : 32'd0;
+            sm_araddr = 32'h0401_0000 + 32'($urandom_range(32'h1FFF)) * 8 + up_sm; sm_arvalid = 1'b1;
             do begin #1 taken = sm_arready; if (taken) sounds.push_back(sm_araddr); @(negedge clk); end while (!taken);
         end
         sm_arvalid = 1'b0;
@@ -146,7 +151,7 @@ module greek_ddr_tb;
         se_arvalid = 1'b0;
     endtask
     task automatic word(input bit w, input int n, input logic [3:0] b, input logic [31:0] d);
-        ena = 1'b1; we = w; adr = 23'(n); be = b; wdat = d;
+        ena = 1'b1; we = w; adr = 24'((n % 32768) + (n / 32768) * (1 << 23)); be = b; wdat = d;
         @(negedge clk);
         ena = 1'b0;
         while (!done) @(negedge clk);
@@ -156,9 +161,9 @@ module greek_ddr_tb;
     endtask
 
     initial begin : TEST
-        for (int i = 0; i < 32768; i++) begin
-            ddr[i] = $urandom; ram[i] = $urandom;
-            for (int b = 0; b < 4; b++) u_model.mem[4 * i + b] = ddr[i][8*b +: 8];
+        for (int i = 0; i < 65536; i++) begin
+            ddr[i] = $urandom; ram[i % 32768] = $urandom;
+            for (int b = 0; b < 4; b++) u_model.mem[4 * (i % 32768) + (i / 32768) * (1 << 25) + b] = ddr[i][8*b +: 8];
         end
         repeat (5) @(posedge clk);
         rst_n <= 1'b1;
@@ -168,22 +173,24 @@ module greek_ddr_tb;
         fork
             for (int i = 0; i < BURSTS; i++) begin
                 stall = (i / 1000) % 2 == 1;
+                up = ($urandom_range(1) == 1) ? 32'h0200_0000 : 32'd0;
                 case ($urandom_range(15))
-                    0:       ask(32'h0600_0000 + 32'($urandom_range(32'h7F0)) * 64, 7);
-                    1:       ask(32'h0600_0000 + 32'($urandom_range(32'hFFF)) * 32, 3);
+                    0:       ask(32'h0300_0000 + 32'($urandom_range(32'h7F0)) * 64, 7);
+                    1:       ask(32'h0300_0000 + 32'($urandom_range(32'hFFF)) * 32, 3);
                     2:       if (i % 8 == 0) ask(32'h0800_0000, 3);
-                    3:       ask(32'h0401_0000 + 32'($urandom_range(32'h3F0)) * 64, 7);
-                    default: ask(32'h0401_0000 + 32'($urandom_range(32'h7FF)) * 32, 3);
+                    3:       ask(32'h0401_0000 + 32'($urandom_range(32'h3F0)) * 64 + up, 7);
+                    default: ask(32'h0401_0000 + 32'($urandom_range(32'h7FF)) * 32 + up, 3);
                 endcase
                 if ($urandom_range(7) == 0) repeat ($urandom_range(60)) @(negedge clk);
             end
             for (int i = 0; i < WORDS; i++) begin
-                word($urandom_range(1) == 1, $urandom_range(16383), 4'($urandom_range(15)), $urandom);
+                up_word = ($urandom_range(1) == 1) ? 32768 : 0;
+                word($urandom_range(1) == 1, $urandom_range(16383) + up_word, 4'($urandom_range(15)), $urandom);
                 if ($urandom_range(3) == 0) repeat ($urandom_range(20)) @(negedge clk);
             end
             for (int i = 0; i < 400; i++) begin hear($urandom_range(32)); repeat ($urandom_range(2000)) @(negedge clk); end
         join
-        for (int i = 0; i < 2048; i++) ask(32'h0400_0000 + 32 * i, 3);          // What the SH-2 wrote
+        for (int i = 0; i < 4096; i++) ask(32'h0400_0000 + 32 * (i % 2048) + (i / 2048) * (1 << 25), 3);          // What the SH-2 wrote
         repeat (2000) @(posedge clk);
         check(64'(wants.size()), 0, "bursts that never came back");
         check(64'(m_errors), 0, "what the AXI port doesn't allow");
@@ -192,7 +199,7 @@ module greek_ddr_tb;
         check(64'(sounds.size()), 0, "sounds that never came back");
         check(64'(heard > 5000), 1, "sounds");
         @(negedge clk);
-        sm_araddr = 32'h0600_0000; sm_arvalid = 1'b1; sounds.push_back(32'h0600_0000);
+        sm_araddr = 32'h0800_0000; sm_arvalid = 1'b1; sounds.push_back(32'h0800_0000);
         do begin #1 stall = sm_arready; @(negedge clk); end while (!stall);
         sm_arvalid = 1'b0; repeat (200) @(posedge clk);
         check(64'(error), 1, "a sound outside the DDR is an error");

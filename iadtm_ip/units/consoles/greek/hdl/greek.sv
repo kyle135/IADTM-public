@@ -21,7 +21,7 @@ module greek
     //------------------------------------------//---------------------------------------
     parameter              HEX_FILE = "greek_demo.hex", // The program (greek_bus)
     parameter int          CPU_DIV  = 3,        // Clocks for one of the SH-2's, 2 to 8
-    parameter logic [31:0] DDR_BASE = 32'h1000_0000 // Where Greek's 32 MB are on the DDR port
+    parameter logic [31:0] DDR_BASE = 32'h1000_0000 // Where Greek's 64 MB are on the DDR port
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -179,7 +179,7 @@ module greek
 
     greek_ddr #( .DDR_BASE ( DDR_BASE ) ) u_ddr (
         .i_clk         ( i_clk         ), .i_rst_n       ( i_rst_n       ),
-        .i_ena         ( w_ddr_ena     ), .i_we          ( w_cyc_we      ), .i_adr         ( w_cyc_adr[24:2] ),
+        .i_ena         ( w_ddr_ena     ), .i_we          ( w_cyc_we      ), .i_adr         ( w_cyc_adr[25:2] ),
         .i_be          ( w_cyc_be      ), .i_wdat        ( w_cyc_wdat    ),
         .o_done        ( w_ddr_done    ), .o_rdat        ( w_ddr_rdat    ), .o_error       ( w_ddr_error   ),
         .i_se_araddr   ( w_araddr      ), .i_se_arlen    ( w_arlen       ), .i_se_arvalid  ( w_arvalid     ),

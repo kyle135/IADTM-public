@@ -30,8 +30,8 @@ from, to and inside it have three clocks; `syn/greek_fit.tcl` tells Vivado so.
 | H'0000000 | 16 KB | Boot ROM: vectors, code, constants | 3 |
 | H'2000000 | 4 KB | The sprite engine's [registers](../../../graphics/sprite_engine/doc/SPRITE_ENGINE_SPEC.md#8-registers) | 3 |
 | H'2001000 | 4 KB | The sample engine's [registers](../../../audio/sample_engine/README.md#registers) | 3 |
-| H'4000000 | 32 MB | DDR: textures, sounds, a scene | 10 to 20 |
-| H'6000000 | 128 KB | Work RAM: variables, stack, sprite lists, textures | 3 |
+| H'3000000 | 128 KB | Work RAM: variables, stack, sprite lists, textures | 3 |
+| H'4000000 | 64 MB | DDR, to H'7FFFFFF: textures, sounds, a scene | 10 to 20 |
 
 The clocks are the bus's own, without the cache. With H'20000000 added an access goes past the
 SH-2's cache; registers need that. Anywhere else reads 0, ignores writes and sets `o_fault`, and so
@@ -48,7 +48,7 @@ files for Greek has to write words. This was the simplest choice for Gate 1 and 
 ## DDR
 
 `greek_ddr` takes the SH-2's words and the engine's bursts to one AXI3 port of 64 bits. The engine sees
-the DDR at the same H'4000000 as the SH-2; `DDR_BASE` says where the 32 MB are on the port. The SH-2's
+the DDR at the same H'4000000 as the SH-2; `DDR_BASE` says where the 64 MB are on the port. The SH-2's
 reads and the engine's have different IDs, so neither waits for the other's answer. A write of the SH-2
 is over when the DDR has answered, so the engine reads what was written.
 

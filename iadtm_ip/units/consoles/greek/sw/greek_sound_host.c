@@ -36,7 +36,7 @@ int main(int c, char **a)
     FILE *f; u32 first = 0, many, n, i, limited = 0, pairs = 0; long size; double due = 0, sum = 0; int peak = 0;
     if (c < 4 || !(f = fopen(a[1], "rb"))) return 1;
     fseek(f, 0, SEEK_END); size = ftell(f); rewind(f); scene = malloc((size_t)size + 4); words = (u32)size / 4;
-    if (fread(scene, 1, (size_t)size, f) != (size_t)size || scene[0] != 0x47524B32u || !scene[16]) { fprintf(stderr, "no scene with sound\n"); return 1; }
+    if (fread(scene, 1, (size_t)size, f) != (size_t)size || scene[0] != 0x47524B33u || !scene[16]) { fprintf(stderr, "no scene with sound\n"); return 1; }
     many = scene[1]; if (c > 5) { first = (u32)atoi(a[4]); many = (u32)atoi(a[5]); }
     log_writes = !strcmp(a[2], "writes"); out = fopen(a[3], "wb");
     if (!log_writes) for (i = 0; i < 11; i++) fwrite((u32[]){0x46464952, 0, 0x45564157, 0x20746D66, 16, 0x20001, 48828, 195312, 0x100004, 0x61746164, 0} + i, 4, 1, out);

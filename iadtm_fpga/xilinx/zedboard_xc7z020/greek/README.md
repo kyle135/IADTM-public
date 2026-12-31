@@ -12,8 +12,8 @@ comes out of the headphone (black) and line-out (green) jacks. No controllers ye
 | Top level | [`hdl/greek_zedboard_top.sv`](hdl/greek_zedboard_top.sv) |
 | Constraints | [`syn/greek_zedboard.xdc`](syn/greek_zedboard.xdc) |
 | Clocks | The board's 100 MHz as it is; the SH-2 moves in every third clock (33.3 MHz). A quarter of it, 25 MHz, for the audio codec |
-| Timing | Met by 0.590 ns, hold 0.031 ns, with `XILINX_IMPL_EXPLORE=1` (the image that was loaded, 2026-12-30) |
-| Resources | 18,449 LUTs (35%), 10,032 registers (9%), 52 block RAM tiles (37%), 40 DSPs (18%) |
+| Timing | Met by 0.564 ns, hold 0.057 ns, with `XILINX_IMPL_EXPLORE=1` (the image that was loaded, 2026-12-30) |
+| Resources | 18,503 LUTs (35%), 10,001 registers (9%), 52 block RAM tiles (37%), 40 DSPs (18%) |
 
 ## Build and run
 
@@ -32,7 +32,7 @@ programmer has to be handed over by Windows first: `usbipd bind --busid <id>` on
 
 ## What it shows
 
-A fight of 72 seconds on a road at night, which fades out and starts again; or level 1, 7 minutes 9 seconds in a hospital. With `PROGRAM=demo`: a dark blue screen with a colour-gradient square and a red box that go left and right, a small striped sprite that goes
+A fight of 72 seconds on a road at night, which fades out and starts again; or level 1, 8 minutes 29 seconds in a hospital. With `PROGRAM=demo`: a dark blue screen with a colour-gradient square and a red box that go left and right, a small striped sprite that goes
 up and down, and a see-through green bar that stands still in front of the red box.
 
 | Control or light | Meaning |

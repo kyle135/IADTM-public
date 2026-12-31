@@ -11,8 +11,8 @@
 //        H'0000000-0003FFF  boot ROM, 16 KB: the program, from HEX_FILE
 //        H'2000000-2000FFF  the sprite engine's registers (APB), 32 bits at a time or less
 //        H'2001000-2001FFF  the sample engine's registers, 32 bits at a time
-//        H'4000000-5FFFFFF  DDR, 32 MB (greek_ddr)
-//        H'6000000-601FFFF  work RAM (greek_ram)
+//        H'3000000-301FFFF  work RAM (greek_ram)
+//        H'4000000-7FFFFFF  DDR, 64 MB (greek_ddr)
 //        elsewhere          nothing: reads 0, ignores writes, and sets o_fault
 //
 //      Registers stand on both sides of the SH-2, and they change only with i_ce: its cycle is
@@ -101,8 +101,8 @@ module greek_bus
     always_comb begin : DECODE
         if      (o_adr[26:14] == 13'h0000) c_region = R_ROM;
         else if (o_adr[26:13] == 14'h1000) c_region = R_REGS;
-        else if (o_adr[26:17] == 10'h300)  c_region = R_RAM;
-        else if (o_adr[26:25] == 2'b10)    c_region = R_DDR;
+        else if (o_adr[26:17] == 10'h180)  c_region = R_RAM;
+        else if (o_adr[26])                c_region = R_DDR;
         else                               c_region = R_NONE;
     end : DECODE
 

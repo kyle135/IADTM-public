@@ -12,7 +12,7 @@ typedef int s32;
 typedef long long s64;
 
 #define SCENE           ((const u32 *)0x04000000u)
-#define SCENE_MAGIC     0x47524B32u         /* "GRK2" */
+#define SCENE_MAGIC     0x47524B33u         /* "GRK3" */
 #define MOST            200                 /* Sprites in a list */
 enum { MAGIC, PICTURES, FIRST, IMAGES, INDEX, PALETTE, COLORS, LINES, STILL, SOUND = 16 };
 
@@ -76,9 +76,9 @@ static void make_list(sprite_t *s, u32 n)
         u32 what = p[0];
         const u32 *image;
         if (!run && what & 0x80000000u) {
-            run  = (what >> 23 & 0xFF) + 1;
+            run  = (what >> 24 & 0x7F) + 1;
             back = p + 1;
-            p    = (const u32 *)SCENE + (what & 0x7FFFFF);
+            p    = (const u32 *)SCENE + (what & 0xFFFFFF);
             what = p[0];
         }
         image = images + 4 * (what & 0xFFFF);

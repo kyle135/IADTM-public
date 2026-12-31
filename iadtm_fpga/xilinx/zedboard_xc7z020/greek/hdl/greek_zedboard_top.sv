@@ -8,7 +8,7 @@
 //  Description:
 //      Greek (iadtm_ip/units/consoles/greek) on the ZedBoard: the program from the boot ROM, its
 //      picture on the 12-bit VGA port (the top 4 bits of each colour). The processing system is
-//      there for its DDR only: Greek's 32 MB are at 0x1000_0000. Greek stays in reset until
+//      there for its DDR only: Greek's 64 MB are at 0x1000_0000. Greek stays in reset until
 //      ps7_post_config has opened the way there (make program). The board's 100 MHz is Greek's
 //      clock as it is.
 //

@@ -12,10 +12,11 @@ from PIL import Image
 import greek_people as gp
 
 # Pictures between two shots, shots that a find has (0: no end), harm of one shot, how far it goes in dots
-GUNS = {"rifle": (8, 0, 1, 190), "scatter": (22, 20, 1, 130), "repeater": (4, 110, 1, 190), "flamer": (4, 90, .8, 84), "rocket": (42, 8, 10, 190), "pole": (30, 0, 2.5, 26)}
+GUNS = {"rifle": (8, 0, 1, 190), "scatter": (22, 20, 1, 130), "repeater": (4, 110, 1, 190), "flamer": (4, 90, .8, 84), "rocket": (42, 8, 10, 190), "pole": (30, 0, 2.5, 26), "pump": (24, 14, 2, 150)}
+NAMES = {"pump": "SECOND OPINION"}                              # The others are called what they are
 UPGRADES = {"lyssa": 480, "lethe": 360, "armour": 0}         # Pictures that it lasts; 0: until it is used up
 # Who leaves what, and how often
-DROPS = {"scrapper": ("scatter", .75), "agent": ("scatter", .5), "lethe": ("repeater", .34), "lyssa": ("repeater", .34), "burner": ("flamer", 1), "brute": ("rocket", 1),
+DROPS = {"scrapper": ("scatter", .75), "agent": ("scatter", .5), "lethe": ("repeater", .34), "lyssa": ("repeater", .34), "burner": ("flamer", 1), "brute": ("rocket", 1), "doctor": ("pump", .3),
          "crate": ("lethe", 1), "crate2": ("lyssa", 1), "ambulance": ("armour", 1), "government": ("repeater", 1), "army": ("rocket", 1)}
 LAB = ("lyssa", "armour", "rocket")                          # And the laboratory leaves all of these
 
@@ -27,6 +28,7 @@ ART = {
     "repeater": ["...llll..........", "..GGGGGGSlllllllk", "BBggggggSGGGGGGGk", "BB.gggggSlllllllk", "...yyy..tgggggggk", "...yfy...........", "....yy..........."],
     "flamer":   ["..RRRRRR.........", ".rRRRRRRr......f.", ".rrrrrrrrllllllff", ".GGGGGGGGGGGGGGfy", "..gk..gg.......f.", "..gk............."],
     "rocket":   ["d...........dRR..", "dOOOOOOOOOOOORRR.", "doooooooooooorrrr", "dddddddddddddrrr.", "....gk..bB..drr..", "....gk..bB......."],
+    "pump":     ["........R........", ".uuuWuuusSs......", "uuuuWuuuusSSSSSSS", "tttttttttts....SS", ".ttttttt.........", "...gk............"],
     "pole":     ["...........s....", "t..........s.tt.", "tSSSSSSSSSSSSSSt", "t..........s.WW.", "...........s.WW."],
     "armour":   [".tt....tt.", "tSSt..tSSt", "tSSSttSSSt", ".tSSSSSSt.", ".tsSuuSst.", ".tsuuuust.", ".tssuusst.", ".tssssssst"[:9] + ".", "..tttttt.."],
     "missile":  ["t....o...", "tOOOOORR.", "foooooRrr", "tOOOOORR.", "t....o..."]}
@@ -51,6 +53,6 @@ def icon(kind):
     return outlined(rgb, np.ones((h, w), bool))
 
 if __name__ == "__main__":
-    im = Image.new("RGBA", (8 * 24, 24), (58, 56, 62, 255))
+    im = Image.new("RGBA", (10 * 24, 24), (58, 56, 62, 255))
     for i, k in enumerate((*GUNS, *UPGRADES)): p = icon(k); im.alpha_composite(p, (i * 24 + 12 - p.width // 2, 12 - p.height // 2))
     im.resize((im.width * 6, im.height * 6), 0).convert("RGB").save(sys.argv[1] + "/drops.png")

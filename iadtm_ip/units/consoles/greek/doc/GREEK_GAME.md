@@ -32,6 +32,9 @@ trademark search.
 | Patient | 100 | 5 | Turned as well, but slower: a gown, bare legs, a bandaged head, bare hands |
 | Doctor | 200 | 7 | The same, in a white coat; a woman and a man |
 | The Head Surgeon | 2,000 | 52 | The brute of level 1, with a round saw for a hand |
+| Cook | 200 | 7 | A doctor's way of fighting, with a ladle; a woman and a man, round the soup |
+| Suit | 250 | 6 | Marketing and the board of directors: business people |
+| The Director | 2,000 | 52 | Level 1. A businessman the size of a wall; his rubber stamp leaves DENIED on the floor |
 | Man in black | 500 | 9 | Black suit, tie, sunglasses; in no hurry. A pistol, two shots at a time |
 | **The Head Nurse** | 5,000 | 120 | Grows to 3.4 times her size and stamps |
 | Rat | 25 | 1 | Comes in packs, out of a manhole |
@@ -44,7 +47,18 @@ trademark search.
 
 - **Multiplier.** Kills that follow one another within 2.5 seconds are a chain. Every third kill of a chain raises
   the multiplier by one, up to x5; the bar below the score is the time that is left. It counts for the kill that raises it.
-- **A hit ends the chain.** The survivor then blinks for a second and can't be hit.
+- **A hit ends the chain.** The survivor then blinks for a moment and can't be hit.
+- **Whoever is killed by another foe** brings nothing.
+
+## Three hits
+
+The first tears his coat, the second leaves him in a hospital gown, the third kills him. A new coat from a locker makes him whole.
+With each hit he falls apart into large pixels, which become small again within half a second.
+
+## They fight each other
+
+The men in black are here to clean up, the makers' people (in hazmat suits and business suits) to sell. Where they meet they shoot at each other,
+and their shots hit whoever is in the way, red barrels too. Level 1 has four such meetings, where he lets them: "AFTER YOU".
 
 ## Dying: the hospital bill
 
@@ -61,11 +75,10 @@ types out a bill for what he really did:
 | Lethe (you asked for it) | 400 each time he took it |
 
 **The score is his money.** If he can pay, it goes down by the total and he wakes up in a bed near by, in a hospital gown, and
-has to fetch his things. "Thank you for dying with us." In the recording this happens once, on floor three.
+has to fetch his things. "Thank you for dying with us." In the recording this happens twice, both on floor three: once in a fight, and once when his gun jams.
 
 Agreed, and not built yet: if he can't pay, his insurance has been declined and the game is over; and an insurance card,
-which is rare, covers one death, less a deductible. How many hits he can take is still open: in the recording his rifle jams
-and the third bullet kills him.
+which is rare, covers one death, less a deductible.
 
 ## Weapons and upgrades
 
@@ -79,6 +92,7 @@ one in hand; when it is empty, the rifle is back.
 | Scatter | 20 | 22 | 5 x 1 | 130 | Scrapper, 3 in 4; man in black, 1 in 2 |
 | Repeater | 110 | 4 | 1 | 190 | Employee, 1 in 3; government car |
 | Flamer | 90 | 4 | 0.8, to all it goes through | 84 | Burner |
+| **Second Opinion** | 24 | 14 | The head swells and bursts, and so do those near by | 150 | Doctor, 3 in 10; the pharmacy |
 | Rocket | 8 | 42 | 10, and an explosion | 190 | Brute, government truck, laboratory |
 
 The upgrades are the makers' own drugs, and what each does is what its name says:
@@ -92,8 +106,8 @@ The upgrades are the makers' own drugs, and what each does is what its name says
 ## Level 1: Asclepius Hospital
 
 The survivor wakes up in a hospital that has turned. It has four floors with 41 rooms, corridors, lifts and stairs, each floor larger than the screen, with walls that
-hide what is behind them and doors that open. `sw/art/greek_hospital.py` has the map and the story. So far it is a **recording** of 7
-minutes 9 seconds, like the street: nobody can play it yet.
+hide what is behind them and doors that open. `sw/art/greek_hospital.py` has the map and the story. So far it is a **recording** of 8
+minutes 29 seconds, like the street: nobody can play it yet.
 
 Who is where: scrappers belong to the levels outside, and the ghouls are kept for later, so neither is in the hospital.
 
@@ -102,26 +116,27 @@ Who is where: scrappers belong to the levels outside, and the ghouls are kept fo
 1. **The ward.** He sleeps, looks about, sits up, swings his legs over the edge and holds his head. The city burns outside the window. Then he takes the IV stand as a weapon. A patient and a nurse come at him.
 2. **The staff's lockers.** His coat and his rifle are there. Then the alarm goes off.
 3. **The corridor.** Nurses and doctors stream out of the lift, more of them down the stairs, then out of the lounge and the morgue.
-4. **The pharmacy.** A Lethe and a Lyssa crate, and rats.
+4. **The pharmacy.** A Lethe and a Lyssa crate, and rats. Get a Second Opinion.
 5. **The operating theatre.** The Head Surgeon comes out, with staff behind him; he drops the rocket launcher.
 6. **Reception.** The exit is locked down because of the outbreak. He needs a key card.
 
 **The basement,** by lift; Lethe brings him the ride
 
 7. The makers try their medicines here: hounds out of the kennel, patients out of the trial ward and the showers,
-   burners, the laboratory with people in tanks, employees out of the store, the board of directors.
+   burners, the laboratory with people in tanks, employees out of the store, who meet the men in black ("Whose basement is this"), the board of directors.
 8. **The vault.** Patient Zero is two Head Surgeons. Behind them is the key card. It is valid on floor three only.
 9. The lift is out of order now. He takes the stairs.
 
 **Floor two**
 
-10. **Billing.** Your bill is ready. **The waiting room.** Now serving everybody.
-11. **The canteen.** Soup of the day is you. Then rats. This lift works, to his surprise; Lyssa brings him the ride.
+10. An audit: the men in black again. **Billing.** Your bill is ready. **The waiting room.** Now serving everybody.
+11. **The nursery.** Please do not wake them. Eight cribs, made up and empty, and a mobile of pills that turns above each. Nobody. Nothing jumps out.
+    **The canteen.** Soup of the day is you: the cooks, round a pot with a hand in it. Then rats. This lift works, to his surprise; Lyssa brings him the ride.
 
 **Floor three**
 
-12. **Quiet rooms,** which aren't. **Marketing. The donors' lounge,** with donors in tanks.
-13. **The Director,** another Head Surgeon, has the best view of the burning city. Something large goes up there. The key card is
+12. **Quiet rooms,** which aren't. **Marketing,** where the men in black attempt a hostile takeover. **The donors' lounge,** with donors in tanks.
+13. **The Director** has the best view of the burning city. Something large goes up there. The key card is
     good for the exit now: parking validated.
 14. This lift is out of order as well. Five men in black step out of it all the same: this never happened. His rifle jams,
     and they kill him. Nothing to see here.
@@ -130,7 +145,7 @@ Who is where: scrappers belong to the levels outside, and the ghouls are kept fo
 
 **Floor one again**
 
-16. Reception, where the Head Nurse is on duty.
+16. Reception. Visiting hours are over; then the Head Nurse is on duty.
 17. **Out.** An ambulance waits outside.
 
 A room is dark until he comes in or something comes out of it.
@@ -152,12 +167,17 @@ lies on the floor below each window. `WINDOWS` in `greek_hospital.py` says where
 
 ## Heads and the Head Nurse
 
-- **Heads.** Every third nurse or doctor who is shot doesn't fall at once: the head swells for about a second, wobbles and goes POP.
-  Then the rest falls. It scores like any other.
+- **Heads.** Only the Second Opinion does this, a pump on an oxygen bottle: the head swells for about a second, wobbles and goes POP, and the heads
+  of those beside it swell as well. Then the rest falls. It scores like any other.
 - **The Head Nurse** comes as an ordinary nurse, "TIME FOR YOUR SHOT", and grows in seven jerks that shake the view. She says HOLD STILL,
   SMALL PINCH, NEXT PATIENT and ALL BETTER. When she is done for, the air goes out of her: PFFT, round the room, until she is tiny. OW.
 
 The sprite engine does this too: each sprite can have steps `A` and `D` of its own, so one small image is shown at any size.
+
+## Things that fly at the screen
+
+Explosions throw things towards the glass: a boot, a duck, a syringe, a capsule, a bedpan, a head. They tumble and grow until they hit it, leave a crack,
+and slide down.
 
 ## Advertising and warnings
 

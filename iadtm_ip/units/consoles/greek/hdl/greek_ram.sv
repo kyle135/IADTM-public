@@ -26,7 +26,7 @@ module greek_ram
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
     parameter int          KB   = 128,          // Size in KB, a power of two
-    parameter logic [31:0] BASE = 32'h0600_0000, // Its address
+    parameter logic [31:0] BASE = 32'h0300_0000, // Its address
     parameter int          AW   = $clog2(KB) + 10 // Bits of a byte address (derived)
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
