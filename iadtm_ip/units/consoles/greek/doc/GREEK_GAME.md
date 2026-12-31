@@ -28,10 +28,12 @@ trademark search.
 | Employee | 250 | 6 | White hazmat suit; shoots syringes, two at a time |
 | Burner | 300 | 12 | Flame thrower; explodes |
 | Brute | 2,000 | 52 | Smashes the ground |
-| Nurse | 150 | 5 | Turned like the ghouls, and faster; claws. Three women and a man |
+| Nurse | 150 | 5 | Turned like the ghouls, and faster; stabs with a syringe. Three women and a man |
+| Patient | 100 | 5 | Turned as well, but slower: a gown, bare legs, a bandaged head, bare hands |
 | Doctor | 200 | 7 | The same, in a white coat; a woman and a man |
 | The Head Surgeon | 2,000 | 52 | The brute of level 1, with a round saw for a hand |
-| **The Head Nurse** | 5,000 | 120 | Grows to 3.4 times her size, stamps, and throws syringes as long as he is tall |
+| Man in black | 500 | 9 | Black suit, tie, sunglasses; in no hurry. A pistol, two shots at a time |
+| **The Head Nurse** | 5,000 | 120 | Grows to 3.4 times her size and stamps |
 | Rat | 25 | 1 | Comes in packs, out of a manhole |
 | Hydra | 3,000 | 66 | Stays in its manhole; three heads that strike and spit, one less after each third |
 | Government car, truck | 1,000, 1,500 | 34, 48 | |
@@ -53,7 +55,7 @@ one in hand; when it is empty, the rifle is back.
 | --- | ---: | ---: | ---: | ---: | --- |
 | Rifle | No end | 8 pictures | 1 | 190 dots | At the start |
 | IV stand | No end | 30 | 2.5, to all in front | 26 | Level 1, beside his bed |
-| Scatter | 20 | 22 | 5 x 1 | 130 | Scrapper, 3 in 4 |
+| Scatter | 20 | 22 | 5 x 1 | 130 | Scrapper, 3 in 4; man in black, 1 in 2 |
 | Repeater | 110 | 4 | 1 | 190 | Employee, 1 in 3; government car |
 | Flamer | 90 | 4 | 0.8, to all it goes through | 84 | Burner |
 | Rocket | 8 | 42 | 10, and an explosion | 190 | Brute, government truck, laboratory |
@@ -70,7 +72,9 @@ The upgrades are the makers' own drugs, and what each does is what its name says
 
 The survivor wakes up in a hospital that has turned. It has four floors with 41 rooms, corridors, lifts and stairs, each floor larger than the screen, with walls that
 hide what is behind them and doors that open. `sw/art/greek_hospital.py` has the map and the story. So far it is a **recording** of 6
-minutes 31 seconds, like the street: nobody can play it yet.
+minutes 37 seconds, like the street: nobody can play it yet.
+
+Who is where: scrappers belong to the levels outside, and the ghouls are kept for later, so neither is in the hospital.
 
 **Floor one**
 
@@ -98,7 +102,7 @@ minutes 31 seconds, like the street: nobody can play it yet.
 12. **Quiet rooms,** which aren't. **Marketing. The donors' lounge,** with donors in tanks.
 13. **The Director,** another Head Surgeon, has the best view of the burning city. Something large goes up there. The key card is
     good for the exit now: parking validated.
-14. This lift is out of order as well. He takes the stairs, all the way down.
+14. This lift is out of order as well. Five men in black step out of it all the same: this never happened. He takes the stairs, all the way down.
 
 **Floor one again**
 

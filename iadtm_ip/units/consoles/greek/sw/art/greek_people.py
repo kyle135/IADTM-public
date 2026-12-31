@@ -321,7 +321,24 @@ def employee(turn, act, t, color="red"):
 def lethe(turn, act, t): return employee(turn, act, t, "red")
 def lyssa(turn, act, t): return employee(turn, act, t, "teal")
 
-def inmate(turn, act, t): return ghoul(turn, act, t, "gown")
+def agent(turn, act, t):
+    """A man in black: suit, white shirt, tie, sunglasses, and a pistol that he holds with both hands. He walks upright and
+    in no hurry. Attack: he takes aim, shoots twice, and the gun kicks."""
+    p = Pose(act, t); f = figure(turn, p, .02); b, w, fl = p.b, p.w, p.flail; g = 0
+    if act == "attack": k = max(keys(t, (0, 0), (.4, 0), (.44, 1), (.6, 0), (1, 0)), keys(t, (0, 0), (.64, 0), (.68, 1), (.86, 0), (1, 0))); g = -2.4 * k
+    legs(f, p, "black", "black", 7.5, 3.0, 2.6, 17.5, 6); up = 4.5 if act == "attack" else 0; s = math.sin(w * 2 - .8) if p.run else 0
+    for x in (-3.4, 0, 3.4): f.rod((x, -.6, 19 + b), (x * 1.2, -1.6 - .8 * s, 14 + b), 2.6, "black", 2.3)                      # The jacket's tails
+    f.rod((0, 0, 18.5 + b), (0, .4, 28 + b), 4.3, "black", 5.2); f.rod((-5.8, .4, 29.2 + b), (5.8, .4, 29.2 + b), 3.0, "black")
+    f.rod((0, 3.4, 30.4 + b), (0, 4.6, 24 + b), 1.9, "white", 1.0, lift=.05); f.rod((0, 5.2, 30 + b), (0, 5.8, 22.6 + b), .8, "black", 1.0, lift=.1)
+    R, L = (1.5, 11 + g, 26 + b + up), (-.4, 10.6 + g, 25.6 + b + up)
+    for x, q, away in ((1, R, (14, -3, 37 + b)), (-1, L, (-14, 1, 38 + b))): f.ball(f.limb((x * 6.8, .4, 28.8 + b), mix(q, away, fl), 7.3, 7.1, (x, -.4, -.7), 2.5, "black", 2.1, 1.8), 2.1, "skin", lift=.1)
+    if fl < .3: f.rod((.6, 12 + g, 27.2 + b + up), (.6, 16.5 + g, 27.4 + b + up), 1.3, "gun", lift=.1)
+    else: lost(f, p, 0, 0, 1.3, "gun")
+    n = b - .2 * (2 * abs(math.sin(w)) if p.run else 0); y = 1 + 2 * p.hit; f.rod((0, .6, 30 + b), (0, .8, 33 + b), 2.0, "skin")
+    f.ball((0, y, 37.4 + n), 4.6, "skin", lift=.08); f.ball((0, y - 2.6, 39 + n), 4.3, "hair"); f.ball((0, y - 3.6, 36.8 + n), 4.0, "hair")
+    f.rod((-2.7, y + 2.7, 39 + n), (2.7, y + 2.7, 39 + n), 1.35, "black", lift=-.1); f.ball((-1.7, y + 3.7, 39.8 + n), .7, "white", lift=.2)
+    return f.done()
+def inmate(turn, act, t): return staff(turn, act, t, False, hair="white", cloth="gown", style=3)
 def ghoul(turn, act, t, cloth="cloth"):
     """Bent and thin; it limps, and its arms hang and reach. Attack: a lunge with both claws."""
     p = Pose(act, t); f = figure(turn, p, .46); b, w, fl = p.b, p.w, p.flail; s = math.sin(w) if p.run else .25 * math.sin(w)
@@ -348,8 +365,8 @@ def staff(turn, act, t, woman=True, doctor=False, hair="hair", cloth="white", st
     p = Pose(act, t); f = figure(turn, p, .2); b, w, fl = p.b, p.w, p.flail; s = math.sin(w) if p.run else .2 * math.sin(w)
     if p.run: b += .8 * math.sin(w); f.twist = .3 * math.sin(w)
     q = keys(t, (0, 0), (.38, -1), (.55, 1.2), (.7, 1), (1, 0)) if act == "attack" else 0; f.lean += .24 * q; p.b = b
-    trousers = doctor or not woman or style == 1; wide = 2.6 if woman else 3.1; big = 0 if woman else .5
-    legs(f, p, ("jeans" if doctor else cloth) if trousers else "ghoul", "black" if doctor else "white", 6.8, wide, 2.2 + big * .6, 16.5, 5)
+    ill = style == 3; trousers = doctor or not woman and not ill or style == 1; wide = 2.6 if woman else 3.1; big = 0 if woman else .5
+    legs(f, p, ("jeans" if doctor else cloth) if trousers else "ghoul", "black" if doctor else "ghoul" if ill else "white", 6.8, wide, 2.2 + big * .6, 16.5, 5)
     f.rod((-2.6, .3, 17.5 + b), (2.6, .3, 17.5 + b), 3.3, "jeans" if doctor else cloth)
     if doctor or not trousers:                                                                     # A coat's tails, or a dress to the knee
         n = 9 if doctor else 11
@@ -360,7 +377,7 @@ def staff(turn, act, t, woman=True, doctor=False, hair="hair", cloth="white", st
     for x in (-1, 1):
         d = x * s; arm = q if x > 0 else 0
         H = mix((x * 6.6, 8.5 + 3 * d + 7 * max(arm, 0), 22 + b + 2 * d + 13 * max(0, -arm)), (x * 13, 0, 36 + b), fl); H = tuple(f.limb((x * (5.8 + big), .4, 27.6 + b), H, 7, 7.2, (x, -.4, -.5), 2.1 + big * .5, "white" if doctor else cloth, 1.8, 1.6, "white" if doctor else "ghoul")); f.ball(H, 1.8, "ghoul")
-        if x > 0 and fl < .3: a = np.array(H); up = max(0, -q); f.rod(tuple(a + (0, 1, .5)), tuple(a + (0, 5, .5 + 2 * up)), 1.3, "glow"); f.rod(tuple(a + (0, 5, .5 + 2 * up)), tuple(a + (0, 9, .5 + 4 * up)), .7, "steel", lift=.2)
+        if x > 0 and fl < .3 and not ill: a = np.array(H); up = max(0, -q); f.rod(tuple(a + (0, 1, .5)), tuple(a + (0, 5, .5 + 2 * up)), 1.3, "glow"); f.rod(tuple(a + (0, 5, .5 + 2 * up)), tuple(a + (0, 9, .5 + 4 * up)), .7, "steel", lift=.2)
     if PART == "head": f = figure(turn, p, .2)
     f.rod((0, .6, 29 + b), (0, .9, 31 + b), 1.9, "red" if PART == "body" else "ghoul")
     if PART == "body": return f.done()
@@ -370,7 +387,8 @@ def staff(turn, act, t, woman=True, doctor=False, hair="hair", cloth="white", st
         for x in (-3.4, -1.2, 1.2, 3.4): k = math.sin(w * 2 - 1 + x) if p.run else .3 * math.sin(w + x); f.rod((tip + x, y - 2.8, 36 + n), (tip + x * 1.15 + .5 * k, y - 4.6 - .7 * k, 27.5 + n + abs(x) * .4), 1.8, hair, 1.0)
         for x in (-3.8, 3.8): f.rod((tip + x, y + .6, 37 + n), (tip + x * 1.05, y + 1.6, 30.5 + n), 1.3, hair, .8)
     elif woman: f.ball((tip, y - 5.2, 39.6 + n), 2.4, hair); f.rod((tip, y - 5.6, 39 + n), (tip, y - 8 - (math.sin(w * 2) if p.run else 0), 33 + n), 1.7, hair, .8)            # A tail
-    if not doctor and style != 1: f.rod((tip - 2.6, y - .6, 42 + n), (tip + 2.6, y - .6, 42 + n), 1.9, "white"); f.rod((tip - .1, y + .9, 42.6 + n), (tip + .1, y + .9, 42.6 + n), 1.0, "red")                # The cap
+    if ill: f.rod((tip - 3.4, y + 1.6, 39.2 + n), (tip + 3.4, y + 1.6, 39.2 + n), 1.5, "white"); f.ball((tip + 2.4, y + 1.8, 40.6 + n), 1.5, "red", lift=.1)      # Bandages
+    elif not doctor and style != 1: f.rod((tip - 2.6, y - .6, 42 + n), (tip + 2.6, y - .6, 42 + n), 1.9, "white"); f.rod((tip - .1, y + .9, 42.6 + n), (tip + .1, y + .9, 42.6 + n), 1.0, "red")                # The cap
     jaw = .9 + 1.4 * max(q, 0); f.rod((tip - 1.1, y + 3.4 + back * .15, 34 + n + u * .8), (tip + 1.1, y + 3.4 + back * .15, 34 + n + u * .8), jaw, "red")
     for x in (-1.7, 1.7): f.ball((tip + x, y + 3.5 - back * .25, 37 + n + u), 1.05, "glow", lift=.25)
     return f.done()
@@ -536,8 +554,8 @@ def solid(kind):
     return a.done()
 
 
-WHO = {"survivor": survivor, "patient": patient, "inmate": inmate, "surgeon": surgeon, "nurse": nurse, "nurse2": nurse2, "nurse3": nurse3, "nurse4": nurse4, "doctor": doctor, "doctor2": doctor2, "scrapper": scrapper, "burner": burner, "lethe": lethe, "lyssa": lyssa, "ghoul": ghoul, "hound": hound, "brute": brute, "rat": rat, "hydra": hydra, "hydra2": hydra2, "hydra1": hydra1}
-FOOT = {**{k: 62 for k in ("nurse", "nurse2", "nurse3", "nurse4", "doctor", "doctor2")}, "survivor": 62, "patient": 62, "inmate": 62, "surgeon": 80, "scrapper": 62, "burner": 62, "lethe": 62, "lyssa": 62, "ghoul": 62, "hound": 46, "brute": 80, "rat": 24, "hydra": 92, "hydra2": 92, "hydra1": 92}
+WHO = {"agent": agent, "survivor": survivor, "patient": patient, "inmate": inmate, "surgeon": surgeon, "nurse": nurse, "nurse2": nurse2, "nurse3": nurse3, "nurse4": nurse4, "doctor": doctor, "doctor2": doctor2, "scrapper": scrapper, "burner": burner, "lethe": lethe, "lyssa": lyssa, "ghoul": ghoul, "hound": hound, "brute": brute, "rat": rat, "hydra": hydra, "hydra2": hydra2, "hydra1": hydra1}
+FOOT = {**{k: 62 for k in ("nurse", "nurse2", "nurse3", "nurse4", "doctor", "doctor2")}, "agent": 62, "survivor": 62, "patient": 62, "inmate": 62, "surgeon": 80, "scrapper": 62, "burner": 62, "lethe": 62, "lyssa": 62, "ghoul": 62, "hound": 46, "brute": 80, "rat": 24, "hydra": 92, "hydra2": 92, "hydra1": 92}
 WIDE = {"surgeon": 112, "hound": 80, "brute": 112, "rat": 44, "hydra": 128, "hydra2": 128, "hydra1": 128}                             # And 88 for all others
 ACTS = {"idle": (8, 110), "run": (12, 45), "attack": (12, 55), "die": (14, 65)}      # Frames, and milliseconds each
 def part(n, which):

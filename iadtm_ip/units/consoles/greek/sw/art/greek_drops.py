@@ -15,7 +15,7 @@ import greek_people as gp
 GUNS = {"rifle": (8, 0, 1, 190), "scatter": (22, 20, 1, 130), "repeater": (4, 110, 1, 190), "flamer": (4, 90, .8, 84), "rocket": (42, 8, 10, 190), "pole": (30, 0, 2.5, 26)}
 UPGRADES = {"lyssa": 480, "lethe": 360, "armour": 0}         # Pictures that it lasts; 0: until it is used up
 # Who leaves what, and how often
-DROPS = {"scrapper": ("scatter", .75), "lethe": ("repeater", .34), "lyssa": ("repeater", .34), "burner": ("flamer", 1), "brute": ("rocket", 1),
+DROPS = {"scrapper": ("scatter", .75), "agent": ("scatter", .5), "lethe": ("repeater", .34), "lyssa": ("repeater", .34), "burner": ("flamer", 1), "brute": ("rocket", 1),
          "crate": ("lethe", 1), "crate2": ("lyssa", 1), "ambulance": ("armour", 1), "government": ("repeater", 1), "army": ("rocket", 1)}
 LAB = ("lyssa", "armour", "rocket")                          # And the laboratory leaves all of these
 

@@ -73,7 +73,7 @@ which the engine does with its steps `A` and `D`. `greek_scene_image.py` packs i
 the rest doubled and smoothed. A line then has 3,200 clocks instead of 6,400, so some smoke and glow is left out where it is busiest. They need Python 3 with NumPy and Pillow.
 
 `make level1` makes the first level, a hospital where the survivor wakes up: `greek_hospital.py` has its map and story, and the rules are
-those of the street. It is a recording too: 23,263 pictures at 640 x 480, at most 158 sprites at once, in 28.3 million of the 33.5 million
+those of the street. It is a recording too: 23,601 pictures at 640 x 480, at most 158 sprites at once, in 28.2 million of the 33.5 million
 bytes of Greek's DDR. The recording says where each sprite is in the world, and the SH-2 works out the zoom, the slant and what the screen's
 edge leaves of it, as a game would. The packer stores each image once, an image and its mirror image once, and a run of sprites that was
 there before only as a pointer to it.

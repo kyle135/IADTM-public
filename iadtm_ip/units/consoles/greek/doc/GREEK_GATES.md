@@ -66,7 +66,7 @@ The same for thirteen places of level 1, the hospital, at 640 x 480: tinted, sla
 | --- | --- |
 | Next board | The sprite engine's specification names the QMTECH XC7K325T, which our Vivado 2024.2 has no device files for |
 | Number of SH-2s | One so far. `hit_sh2` can also be a slave, as in the 32X and Saturn |
-| Sound | Nothing chosen |
+| Sound | Kyle chose a new sample engine, the sound twin of the sprite engine (2026-12-30); not built yet. The hospital gets waiting-room music that goes wrong |
 | Byte order of textures | Words, as Gate 1 has it, or bytes: [Byte order](GREEK_HARDWARE.md#byte-order) |
 | Where games come from | SD card is likely, as in the other consoles |
 | Theme and games | A top-down shooter after the end of the world; its art and its [rules](GREEK_GAME.md) are a draft |

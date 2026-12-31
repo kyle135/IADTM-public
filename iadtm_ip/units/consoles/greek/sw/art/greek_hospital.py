@@ -414,9 +414,9 @@ class Staff(gs.Foe):
         gs.draw(gs.A.get(("head", n), lambda: gp.frame(n + "+", 4, "attack", 0), 44, 62 - 20, None, True), x, self.y - 20, 0, 0, (s * (1 + q), s * (1 - q)))
 
 class Giant(gs.Foe):
-    """The Head Nurse. She comes in as any other, swells by jerks, stamps and throws; and when she is beaten the air goes out of her."""
+    """The Head Nurse. She comes in as any other, swells by jerks, stamps and talks; and when she is beaten the air goes out of her."""
     FULL, JERKS, EVERY = 3.4, 7, 24
-    def __init__(self, w, x, y): super().__init__(w, "brute", x, y, "nurse"); self.hp = 120; self.size = 1.0; self.age = 0; self.out = 0; self.v = .75; self.stride = 90; self.reach = 74; self.turn = 4; self.throw = 12
+    def __init__(self, w, x, y): super().__init__(w, "brute", x, y, "nurse"); self.hp = 120; self.size = 1.0; self.age = 0; self.out = 0; self.v = .75; self.stride = 90; self.reach = 74; self.turn = 4; self.words = 12
     def hurt(self, n, x, y):
         if self.age < self.JERKS * self.EVERY + 30 or self.act == "die": self.lit = 2; return
         self.hp -= min(n, 6); self.lit = 2
@@ -433,14 +433,14 @@ class Giant(gs.Foe):
         if n < self.JERKS + 1:
             if self.age % self.EVERY == 0 and n: w.shake = max(w.shake, 1 + n * .7); gs.dust(self.x, self.y, 6 + n, 14 + n, .8 + .15 * n)
             t = (self.age % self.EVERY) / self.EVERY; k = (self.FULL - 1) / self.JERKS; self.size = 1 + k * max(0, n - 1 + min(1, 3 * t)) if n else 1.0; self.wob = .16 * math.sin(t * 15) * (1 - t) if n else 0; return
-        self.size = self.FULL; self.wob = 0; old = self.c, self.act; self.throw -= 1; d = math.hypot(h.x - self.x, (h.y - self.y) / SI)
+        self.size = self.FULL; self.wob = 0; old = self.c, self.act; self.words -= 1; d = math.hypot(h.x - self.x, (h.y - self.y) / SI)
         super().step()
         if self.act == "attack" and old[1] == "attack" and old[0] < 7.4 <= self.c:
             gs.dust(self.x, self.y, 12, 30, 3.6)
             w.shake = 8
             if d < 66: w.struck()
-        if self.throw <= 0 and d > 58 and self.act == "run":
-            X, Y = self.x + 20, self.y - 74; t = math.atan2(h.y - 12 - Y, h.x - X); w.needles.append([X, Y, 2.5 * math.cos(t), 2.5 * math.sin(t), 0]); self.throw = 130; w.say(gs.rnd.choice(("HOLD STILL", "SMALL PINCH", "NEXT PATIENT", "ALL BETTER")), self.x, self.y - 150, gs.PALE)
+        if self.words <= 0:
+            self.words = 130; w.say(gs.rnd.choice(("HOLD STILL", "SMALL PINCH", "NEXT PATIENT", "ALL BETTER")), self.x, self.y - 150, gs.PALE)
     def show(self):
         s = self.size; q = getattr(self, "wob", 0); g = (s * (1 + q), s * (1 - q)); gs.draw(gs.soft(("shade", 46), 46, 23, (0, 0, 0), ((1, 70), (.8, 120))), self.x, self.y, 0, 0, (max(.3, .55 * s), max(.3, .55 * s)))
         if self.out: i = gs.body("nurse", self.out // 4 % 8 if self.out < 170 else 4, "die", 3 if self.out < 170 else 13)
@@ -460,7 +460,7 @@ class Hospital(gs.World):
         for x0, x1, y0 in ACROSS: self.carve(x0, x1, y0, y0 + 12, True)
         for n, a, x, y in self.things:
             p = thing(n, *a); w, d = (p.width - 2) / 4, {"bed": 37, "table": 48, "curtain": 39, "desk": 18, "sofa": 20, "coffee": 17, "machine": 17, "tv": 12}.get(n, 12); n in ("drip", "lamp", "screen") or self.props.append((x - w, y - d, x + w, y))
-        self.block(); self.doors = {n: Door(self, n) for n in DOORS}; self.dark = {n: 1.0 for n in ROOMS if n not in ("ward", "reception")}; self.dark["reception"] = 1.0; self.alarm = self.hud_on = False; self.staff = 0; self.needles = []; self.shine = set(); self.fade = 16; self.ride = None; self.streams = []; self.title = None; self.later = []; self.gone_out = False; self.stuck_lifts = set(); self.stare = None
+        self.block(); self.doors = {n: Door(self, n) for n in DOORS}; self.dark = {n: 1.0 for n in ROOMS if n not in ("ward", "reception")}; self.dark["reception"] = 1.0; self.alarm = self.hud_on = False; self.staff = 0; self.shine = set(); self.fade = 16; self.ride = None; self.streams = []; self.title = None; self.later = []; self.gone_out = False; self.stuck_lifts = set(); self.stare = None
         self.tale = self.tell(); self.drops = []
     # The walls
     def carve(self, x0, x1, y0, y1, shut): self.map[y0 // 2:y1 // 2, x0 // 2:x1 // 2] = shut; self.fields = {}; hasattr(self, "grid") and self.block()
@@ -615,7 +615,7 @@ class Hospital(gs.World):
         yield from go(414, 676, 12); self.stream(("i", "n", "i", "i", "d", "i", "n", "i"), 414, 600, 24, "trials"); self.stream(("i",) * 4, 344, 800, 40, "showers"); yield from clear()
         self.stream(("burner", "burner"), 128, 790, 90, "burner"); self.stream(("rat",) * 8, 60, 700, 9); yield from clear()
         self.doors["lab"].lock = False; self.block(); yield from go(670, 670, 12); yield from go(670, 560, 12, False); self.stream(("d", "d", "lyssa", "d", "lethe", "n"), 760, 610, 34); yield from clear()
-        yield from go(670, 676, 12); self.stream(("lyssa", "lethe", "lyssa", "lethe"), 574, 800, 44, "store"); self.stream(("scrapper",) * 3, 990, 700, 60); yield from clear()
+        yield from go(670, 676, 12); self.stream(("lyssa", "lethe", "lyssa", "lethe"), 574, 800, 44, "store"); self.stream(("n", "lethe", "d"), 990, 700, 60); yield from clear()
         # The board of directors
         yield from go(860, 690, 12); self.title = ["THE BOARD WILL SEE YOU", "", 0]; self.stream(("d", "lethe", "d", "lyssa", "d", "d"), 908, 600, 30, "board"); yield from wait(120); self.title = None; yield from clear()
         # What they keep in the vault
@@ -637,7 +637,7 @@ class Hospital(gs.World):
         self.doors["director"].lock = False; self.block(); yield from go(864, THREE + 226, 10); yield from go(864, THREE + 160, 10, False); self.title = ["THE DIRECTOR", "", 0]; self.shake = 5; self.stream(("S",), 960, THREE + 96, 1); self.stream(("d", "lethe", "d"), 760, THREE + 110, 70); yield from wait(150); self.title = None; yield from clear()
         yield from go(790, THREE + 130, 12); yield from go(772, THREE + 72, 10); h.aim = 0; self.stare = (800, THREE + 60, 2.0); self.blast = self.t + 130; yield from wait(150); self.say("NICE VIEW", h.x + 42, h.y - 16, gs.PALE); yield from wait(120); self.stare = None
         self.title = ["PARKING VALIDATED", "", 0]; yield from wait(120); self.title = None; yield from go(864, THREE + 160, 12); yield from go(864, THREE + 226, 10)
-        self.stream(("n", "i", "n", "i"), 486, THREE + 110, 24); yield from clear(); yield from dead("lift4", THREE, "OF COURSE"); yield from stairs(THREE, 0, "ALL THE WAY DOWN")
+        self.stream(("n", "i", "n", "i"), 486, THREE + 110, 24); yield from clear(); yield from dead("lift4", THREE, "OF COURSE"); yield from go(400, THREE + 236, 12); self.title = ["THIS NEVER HAPPENED", "", 0]; self.stream(("agent",) * 5, 272, THREE + 166, 26, "lift4"); yield from wait(130); self.title = None; yield from clear(); yield from stairs(THREE, 0, "ALL THE WAY DOWN")
         # Out
         self.stream(("n", "i", "d", "n"), 640, 240, 30); yield from clear(); yield from go(660, 240); yield from go(760, 246, 12, False)
         self.stream(("lethe", "lyssa", "lethe"), 980, 220, 40); self.stream(("hound", "hound"), 990, 400, 30); self.stream(("n", "n", "i", "d"), 740, 410, 40); yield from clear()
@@ -667,12 +667,8 @@ class Hospital(gs.World):
         for n in sorted(self.stuck_lifts):
             x0, x1, y0, _ = DOORS[n]
             if gs.rnd.random() < .014 and abs(h.x - x0) < 170 and 0 < h.y - y0 < 110: self.spark(x0 + gs.rnd.uniform(2, 28), y0 - 8, "steel")
-        for q in self.needles[:]:                                                                # Giant syringes
-            q[0] += q[2]; q[1] += q[3]; q[4] += 1
-            if math.hypot(q[0] - h.x, q[1] - h.y + 14) < 15: self.struck(); self.needles.remove(q)
-            elif q[4] > 150 or self.solid_at(q[0], q[1] + 16): self.needles.remove(q); gs.dust(q[0], q[1] + 10, 6, 16, 1)
     def front(self):
-        q = [(n[1] + 40, lambda n=n: gs.draw(gs.jab(round(math.degrees(math.atan2(n[3], n[2])) / 22.5) * 22.5 % 360), n[0], n[1], 0, 0, (2, 2))) for n in self.needles] + [(y, lambda n=n, a=a, x=x, y=y: put(n, a, x, y)) for n, a, x, y in self.things if n != "screen"] + [(150.5, lambda: put("screen", (), 900, 141, 19))] + [(d.y0 + 11.9, d.show) for d in self.doors.values()] + [(DOORS[n][2] + 12.05, lambda n=n: gs.draw(gs.A.get("order", order, 15, 17, None, True), 272, DOORS[n][2] + 1)) for n in sorted(self.stuck_lifts)] + [(y + .1, lambda n=n, x=x, y=y: gs.draw(gs.A.get(("poster", n), lambda: poster(n), poster(n).width / 4, 24, None, True), x, y - 1)) for n, x, y in POSTERS] + ([(77, lambda: put("drip", (), 82, 77))] if self.hero.arm == "pole" and not self.hud_on or self.hero.mode != "act" or self.hero.arm == "bare" else [])
+        q = [(y, lambda n=n, a=a, x=x, y=y: put(n, a, x, y)) for n, a, x, y in self.things if n != "screen"] + [(150.5, lambda: put("screen", (), 900, 141, 19))] + [(d.y0 + 11.9, d.show) for d in self.doors.values()] + [(DOORS[n][2] + 12.05, lambda n=n: gs.draw(gs.A.get("order", order, 15, 17, None, True), 272, DOORS[n][2] + 1)) for n in sorted(self.stuck_lifts)] + [(y + .1, lambda n=n, x=x, y=y: gs.draw(gs.A.get(("poster", n), lambda: poster(n), poster(n).width / 4, 24, None, True), x, y - 1)) for n, x, y in POSTERS] + ([(77, lambda: put("drip", (), 82, 77))] if self.hero.arm == "pole" and not self.hud_on or self.hero.mode != "act" or self.hero.arm == "bare" else [])
         for i, (x0, x1, y0) in enumerate(ACROSS):
             if any(w[2] == y0 + 12 for w in WINDOWS) and self.hero.y // FLOOR == y0 // FLOOR: q.append((y0 + 11.8, lambda y0=y0: self.outside(y0)))
             for a in range(x0, x1, 400): b = min(x1, a + 400); q.append((y0 + 12, lambda i=i, a=a, b=b, y0=y0: gs.draw(gs.A.get(("across", i, a), lambda: across(x0, x1, y0, a, b, i), 0, WALL + 12, None, True), a, y0 + 12)))

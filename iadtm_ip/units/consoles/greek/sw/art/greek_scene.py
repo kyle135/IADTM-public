@@ -82,7 +82,7 @@ GOO, OIL = (62, 96, 30), (74, 20, 18)
 
 
 # What each is worth. doc/GREEK_GAME.md has the rules
-POINTS = {"ghoul": 100, "hound": 150, "scrapper": 200, "lethe": 250, "lyssa": 250, "burner": 300, "brute": 2000, "rat": 25, "hydra": 3000, "nurse": 150, "doctor": 200}
+POINTS = {"ghoul": 100, "hound": 150, "scrapper": 200, "lethe": 250, "lyssa": 250, "burner": 300, "brute": 2000, "rat": 25, "hydra": 3000, "nurse": 150, "doctor": 200, "agent": 500}
 VEHICLES = {"ambulance": (500, 30), "government": (1000, 34), "army": (1500, 48), "lab": (10000, 110)}     # Points, and what it stands
 GOODS = {"fuel": 50, "crate": 25, "crate2": 25}                            # A maker's goods, shot to pieces
 CHAIN, STEP, MOST = 150, 3, 5                   # Pictures that a chain lasts, kills a step, highest multiplier
@@ -139,15 +139,11 @@ def syringe(turn):
                 if v in c: p.putpixel((x, y + 4), c[v])
         return p.rotate(-turn, Image.NEAREST)
     return A.get(("syringe", turn), make, 6, 6)
-def jab(turn):
-    """The Head Nurse's syringe, shown twice this size: plunger, glass, liquid with a light on it, needle."""
+def bullet(turn):
     def make():
-        p = Image.new("RGBA", (27, 27)); c = {"s": (178, 186, 186, 255), "g": (150, 232, 80, 255), "w": (244, 246, 240, 255), "k": (18, 14, 18, 255)}
-        for y, r in enumerate(("kkk....kk..........", "ksk...kskkkkkkkk...", "ksk...kswwwwwwwkk..", "kskkkkkswgggggwssk.", "ksssssswwgggggwsssssssssss", "kskkkkkswgggggwssk.", "ksk...ksgggggggkk..", "ksk...kskkkkkkkk...", "kkk....kk..........")):
-            for x, v in enumerate(r):
-                if v in c: p.putpixel((x, y + 9), c[v])
+        p = Image.new("RGBA", (13, 13)); [p.putpixel((x, y), c) for x in range(2, 11) for y, c in ((5, (252, 183, 58, 255)), (6, (255, 240, 160, 255)), (7, (252, 183, 58, 255))) if y == 6 or 4 < x < 10]
         return p.rotate(-turn, Image.NEAREST)
-    return A.get(("jab", turn), make, 13, 13)
+    return A.get(("bullet", turn), make, 6, 6)
 
 class Fx:
     """Something short: ids for so many ticks each, moving."""
@@ -343,7 +339,7 @@ class World:
             if s[6] == "flamer": k = min(7, s[8] // 4); draw(art(f"boom{(1, 1, 2, 2, 3, 3, 4, 5)[k]}", FLAME[k]), s[0], s[1]); continue
             if s[6] == "rocket": draw(missile(round(math.degrees(math.atan2(s[3], s[2])) / 22.5) * 22.5 % 360), s[0], s[1]); continue
             a = round(math.degrees(math.atan2(s[3], s[2])) / 11.25) * 11.25 + 90; draw(art("bullet", 6, a % 360), s[0], s[1], 1)
-        for x, y, vx, vy, *k in self.darts: draw(glob(self.t // 5 % 2), x, y) if k else draw(syringe(round(math.degrees(math.atan2(vy, vx)) / 22.5) * 22.5 % 360), x, y)
+        for x, y, vx, vy, *k in self.darts: draw(glob(self.t // 5 % 2), x, y) if k == [1] else draw((bullet if k else syringe)(round(math.degrees(math.atan2(vy, vx)) / 22.5) * 22.5 % 360), x, y)
         for f in Fx.all:
             if f.front: f.show()
         self.above(); self.hud()
@@ -500,7 +496,7 @@ class Hero:
         elif up: draw(body(me, self.aim, "run", i, "top"), self.x, self.y)
         else: draw(body(me, self.aim, "idle", self.idle // 7 % 8, "top"), self.x, self.y)
 
-KIND = {"ghoul": (.8, 5, 31, 34), "scrapper": (1.1, 7, 33, 36), "burner": (.62, 12, 78, 34), "lethe": (.7, 6, 128, 36), "lyssa": (.7, 6, 128, 36), "hound": (1.65, 4, 48, 46), "brute": (.62, 52, 50, 44), "rat": (1.5, 1, 20, 15), "nurse": (.95, 5, 30, 30), "doctor": (.8, 7, 30, 30), "hydra": (0, 66, 150, 1)}  # Speed, hits, reach, stride
+KIND = {"ghoul": (.8, 5, 31, 34), "scrapper": (1.1, 7, 33, 36), "burner": (.62, 12, 78, 34), "lethe": (.7, 6, 128, 36), "lyssa": (.7, 6, 128, 36), "hound": (1.65, 4, 48, 46), "brute": (.62, 52, 50, 44), "rat": (1.5, 1, 20, 15), "nurse": (.95, 5, 30, 30), "doctor": (.8, 7, 30, 30), "agent": (.75, 9, 140, 34), "hydra": (0, 66, 150, 1)}  # Speed, hits, reach, stride
 class Foe:
     def __init__(self, w, k, x, y, look=None): self.look = look or k; self.w, self.k, self.x, self.y = w, k, x, y; self.v, self.hp, self.reach, self.stride = KIND[k]; self.act, self.c, self.turn, self.lit, self.vx, self.vy, self.down, self.rest, self.px, self.py = "run", rnd.random() * 12, 2, 0, 0, 0, False, 0, 0, 0; self.turned = 0
     def hurt(self, n, x, y):
@@ -532,9 +528,9 @@ class Foe:
                 a = self.turn * math.pi / 4; s, c = math.sin(a), math.cos(a); X, Y = self.x + 4 * c + 20 * s, self.y - (20 * c - 4 * s) * SI - 24 * CO; t = self.ang + .3 * math.sin(2 * math.pi * self.c / 12); v = 2.1
                 Fx([art(f"boom{i}", z) for i, z in ((1, 7), (1, 10), (2, 14), (2, 18), (3, 22), (3, 25), (4, 27), (5, 28))], 5, X, Y, v * math.cos(t), v * math.sin(t), drag=.975)
                 if rnd.random() < .35: Fx([soft(("lamp", o), 84, 52, (255, 170, 80), ((1, o // 3), (.65, o * 2 // 3), (.35, o))) for o in (48, 24)], 4, X + 26 * math.cos(t), Y + 20 + 26 * math.sin(t), add=1, front=False)
-            if self.k in ("lethe", "lyssa") and (old < 5 <= self.c or old < 8 <= self.c):
+            if self.k in ("lethe", "lyssa", "agent") and (old < 5 <= self.c or old < 8 <= self.c):
                 a = self.turn * math.pi / 4; s, c = math.sin(a), math.cos(a); X, Y = self.x + 4 * c + 17 * s, self.y - (17 * c - 4 * s) * SI - 26 * CO
-                t = math.atan2(h.y - 16 - Y, h.x - X) + rnd.uniform(-.12, .12); w.darts.append([X, Y, 2.3 * math.cos(t), 2.3 * math.sin(t)]); dust(X, Y, 1, 10, .3)
+                t = math.atan2(h.y - 16 - Y, h.x - X) + rnd.uniform(-.12, .12); v = 3.4 if self.k == "agent" else 2.3; w.darts.append([X, Y, v * math.cos(t), v * math.sin(t), *([2] if self.k == "agent" else [])]); dust(X, Y, 1, 10, .3)
             if self.k in ("ghoul", "scrapper", "hound", "rat", "nurse", "doctor") and old < 7.5 <= self.c and d < self.reach * .8 or self.k == "burner" and int(old) != int(self.c) and self.c > 6 and d < 62: w.struck()
             if self.k == "brute" and old < 7.4 <= self.c:
                 a = self.turn * math.pi / 4; X, Y = self.x + 26 * math.sin(a), self.y - 26 * SI * math.cos(a); dust(X, Y, 14, 26, 2.2); w.shake = 6; [w.struck()] if math.hypot(h.x - X, (h.y - Y) / SI) < 30 else None; w.floor.append((A.get("crater", crater, 24, 15), X, Y))

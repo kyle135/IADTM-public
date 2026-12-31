@@ -11,8 +11,8 @@
 //      Every pixel of two pictures each is held against sw/art/greek_scene_image.py's own calculation.
 //      The street: while the view zooms, the Hydra, the busiest line at 640 x 480, and the end, where it
 //      starts again. The hospital: he wakes up at a window, a head swells, three drug trips (tinted, slanted,
-//      stretched), the ride in the lift, a lift out of order, the busiest line, the most sprites, the burning
-//      city from the third floor, the Head Nurse large with her syringe, then tiny, and the end.
+//      stretched), the ride in the lift, a lift out of order, the most sprites, the burning city from the
+//      third floor, the men in black, the busiest line, the Head Nurse large with her syringe, then tiny, and the end.
 //      Also: no dot too late, no bus cycle to nowhere, nothing that the AXI port doesn't allow.
 //
 //      +FIRST=<picture> does one place only, of +SCENE=<scene, scene640 or level1>; +PICTURE=<name> writes <name><n>.ppm.
@@ -23,7 +23,7 @@
 `default_nettype none
 module greek_scene_tb;
     localparam int PLACES = 4, PICTURES = 2;
-    int           places [PLACES] = '{1916, 2677, 3303, 4325}, level1 [13] = '{300, 1190, 3650, 5842, 8526, 11900, 14000, 17458, 17810, 18838, 22201, 22750, 23262};
+    int           places [PLACES] = '{1916, 2677, 3303, 4325}, level1 [13] = '{300, 1190, 3700, 5842, 8541, 11800, 13950, 17450, 18838, 20680, 22600, 23240, 23600};
 
     logic         clk = 1'b0, rst_n = 1'b0;
     wire          pix_ce, hs_n, vs_n, de, underflow, fault, retire;
