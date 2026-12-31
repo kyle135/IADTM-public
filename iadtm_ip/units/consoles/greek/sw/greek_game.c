@@ -47,6 +47,9 @@ static volatile u32 loaded;
 void __attribute__((interrupt_handler)) game_irq(void) { SE_IRQ_STATUS = SE_IRQ_LIST; (void)SE_IRQ_STATUS; loaded++; }
 #endif
 
+#define BEAM_EVERY      110                         /* The X-ray comes on in jerks */
+#define BEAM_ON         66
+
 /* ---- Numbers ---- */
 static u32 seed;
 static u32 rnd(void) { seed = seed * 1664525u + 1013904223u; return seed >> 8; }
@@ -93,6 +96,7 @@ typedef struct { s32 x, y; u16 image; } mark_t;
 typedef struct { s32 x, y, x0, y0, x1, y1; s16 t; u8 on, what, stays; } drop_t;
 typedef struct { s32 x, y; u16 image; s16 t; } label_t;
 typedef struct { s16 x, y, hp; u8 kind; } crate_t;
+typedef struct { s32 x0, y0, x1, y1; s16 t; u8 on, kind, size, at, back; } flung_t;       /* On the screen, in units; size 3 flies past the glass */
 enum { RIFLE, SCATTER, REPEATER, ROCKET, PUMP, ARMOUR, LETHE, LYSSA };
 static const struct { u8 every, shots; s16 far; u8 harm; s32 v; } GUN[] = { { 8, 0, 190, 1, F(5.2) }, { 22, 20, 130, 1, F(5.2) }, { 4, 110, 190, 1, F(5.2) }, { 42, 8, 190, 10, F(2.6) }, { 14, 24, 150, 2, F(3.4) } };
 #define AIR_LASTS       44                          /* Pictures that a puff of the Second Opinion flies */
@@ -105,7 +109,7 @@ enum { PLAYS, FALLS, BILL, OVER, CLEAR };
 #define FXS             96
 #define MARKS           40
 static struct {
-    u32 t, mode, since, score, shown, cost, pad, held, idle, demo, paused, busy_by, popped;
+    u32 t, mode, since, score, shown, cost, pad, held, idle, demo, paused, busy_by, popped, thrown, chat, beam, beamed;     /* beam: pictures since the X-ray came on, 0 while he is elsewhere; beamed: how often it did */
     s32 z, cx, cy, shake, near, chain, kills;
     s32 x, y, vx, vy, phase;                        /* Him */
     s32 go, back, aim, turned, gun, recoil, stand, health, safe, lit, arm, ammo, armour, lethe, lyssa, stairs;
@@ -119,24 +123,34 @@ static mark_t  mark[MARKS];
 static drop_t  drop[12];
 static label_t label[10];
 static crate_t crate[GOODS_N];
+static flung_t flung[6];
 static s16     door[DOOR_N];                        /* 0 shut to 256 open */
 static s16     fade[ROOM_N];                        /* 0 light to 256 dark */
-static u32     marks, fxs, sounds;                 /* How many there were */
+static u32     marks, fxs;                 /* How many there were */
 static s32     sort_at[5];              /* Where each floor's things begin in THING */
+
+static s32     view_x, view_y;                      /* The middle of the screen, where it stays inside the building */
 
 #define LIT(r)          (g.lit_rooms[(r) >> 5] >> ((r) & 31) & 1)
 
 /* ---- Sounds and short things ---- */
-static u32 fx_on, mood;
+static u32 fx_on, mood, now_, busy_to[2];
+static u8  busy_with[2];                            /* Of voices 14 and 15: until which picture they play, and how much that matters */
 static void heard(u32 what, s32 x, s32 y)
 {
-    s32 dx = (x - g.cx) >> 16, dy = (y - g.cy) >> 16, far_ = max_(abs_(dx), abs_(dy)), v = LOUD[what - S_FIRST], left, right;
-    u32 voice = what <= S_REPEATER || what == S_ROCKET || what == S_PFFT ? 13 : 14 + (sounds++ & 1);
+    s32 dx = (x - g.cx) >> 16, dy = (y - g.cy) >> 16, far_ = max_(abs_(dx), abs_(dy)), v = LOUD[what - S_FIRST], left, right, step_;
+    u32 voice = 13, much = MATTERS[what - S_FIRST], k;
     if (far_ > 260 || g.later) return;
+    if (what > S_REPEATER && what != S_ROCKET && what != S_PFFT) {
+        k = busy_to[0] <= now_ ? 0 : busy_to[1] <= now_ ? 1 : busy_with[0] != busy_with[1] ? busy_with[1] < busy_with[0] : busy_to[1] < busy_to[0];
+        if (busy_to[k] > now_ && (!much || busy_with[k] > much)) return;
+        busy_to[k] = now_ + snd.instruments[4 * what + 1] / SOUND_PICTURE * 3 / 4; busy_with[k] = (u8)much; voice = 14 + k;
+    }
     if (far_ > 160) v = v * (260 - far_) / 100;
     dx = max_(-128, min_(128, dx));
     left = dx > 0 ? v * (160 - dx) / 160 : v; right = dx < 0 ? v * (160 + dx) / 160 : v;
-    fx_on |= play(voice, what, SOUND_STEP - 1500 + (rnd() & 2047), (u32)left << 16 | (u32)right);
+    step_ = what >= S_MOAN ? SOUND_STEP - 3600 + (s32)(rnd() & 8191) : SOUND_STEP - 1500 + (s32)(rnd() & 2047);     /* No two have the same voice */
+    fx_on |= play(voice, what, (u32)step_, (u32)left << 16 | (u32)right);
 }
 static fx_t *puff(u32 image, u32 frames, u32 ticks, s32 x, s32 y, s32 vx, s32 vy, u32 light, u32 back)
 {
@@ -199,6 +213,11 @@ static s32 room_at(s32 x, s32 y)
     x >>= 16; y >>= 16;
     for (i = 0; i < ROOM_N; i++) if (x >= ROOM[i].x0 && x < ROOM[i].x1 && y >= ROOM[i].y0 && y < ROOM[i].y1) return i;
     return -1;
+}
+static s32 beamed(s32 x, s32 y)                     /* Whether the X-ray shows the bones of who is there */
+{
+    const room_t *r = &ROOM[R_XRAY];
+    return g.beam && g.beam <= BEAM_ON && x > r->x0 << 16 && x < r->x1 << 16 && y > r->y0 << 16 && y < r->y1 << 16;
 }
 /* Out of the walls, and round crates; between a crate and a wall he stops */
 static void keep(s32 *x, s32 *y, s32 r)
@@ -312,6 +331,9 @@ static void hurt(foe_t *a, s32 n, s32 x, s32 y)
     s32 d = angle(a->x - x, a->y - y), v = a->kind == BRUTE ? F(.25) : F(1.5);
     if (a->act == DIE) return;
     a->hp -= (s16)n; a->lit = 2; a->px = mul(v, co(d)); a->py = mul(v, si(d));
+    if (a->pop) ;                                   /* His head swells: that is heard */
+    else if (a->hp <= 0) heard((u32)(a->kind == NURSE ? S_CRY : a->kind == HOUND ? S_YELP : a->kind == BRUTE ? S_ROAR : S_CRY2), a->x, a->y);
+    else if (below(a->kind == BRUTE ? 9 : 3) == 0) heard((u32)(a->kind == HOUND ? S_YELP : a->kind == BRUTE ? S_ROAR : S_HURT), a->x, a->y);
     if (a->hp > 0) return;
     earn(k->points, a->x, a->y - (a->kind == BRUTE ? F(56) : F(40)), 1);
     a->act = DIE; a->c = 0; a->vx = a->vy = 0; a->turn = (u8)way(x - a->x, y - a->y);
@@ -324,7 +346,7 @@ static void hurt(foe_t *a, s32 n, s32 x, s32 y)
 static void inflate(foe_t *a, s32 x, s32 y)
 {
     if (a->act == DIE) return;
-    hurt(a, a->hp, x, y); a->pop = 1; a->turn = 4; a->px = a->py = 0; heard(S_SWELL, a->x, a->y);
+    a->pop = 1; hurt(a, a->hp, x, y); a->turn = 4; a->px = a->py = 0; heard(S_SWELL, a->x, a->y);
 }
 static void pop(foe_t *a)
 {
@@ -332,7 +354,7 @@ static void pop(foe_t *a)
     g.popped = g.t; g.shake = max_(g.shake, F(3)); says(W_POP, a->x, a->y - F(52)); heard(S_POP, a->x, a->y);
     dust(a->x, y, many ? 9 : 3, E_DUST16, F(1.5));
     for (i = 0; i < (many ? 7 : 2); i++) spark(a->x + 15 * co(i * (many ? 37 : 128)), y + 13 * si(i * (many ? 37 : 128)), KIND[a->kind].side ? E_BLOOD : E_GOO);
-    for (i = 0; i < (many ? 4 : 2); i++) stain((u32)((KIND[a->kind].side ? E_OIL : E_SPLAT) + i), a->x + between(F(-26), F(26)), a->y + between(F(-12), F(14)));
+    for (i = 0; i < (many ? 4 : 2); i++) { s32 u = between(F(-26), F(26)), v = between(F(-12), F(14)); stain((u32)((KIND[a->kind].side ? E_OIL : E_SPLAT) + i), a->x + u, a->y + v); }      /* One by one: in a call their order is the compiler's */
     a->pop = 0; a->headless = 1;
     for (i = 0; i < FOES; i++) { foe_t *b = &foe[i]; if (b->on && b->act != DIE && b->kind <= HAZMAT && far(b->x - a->x, (b->y - a->y) * 5 / 4) < F(46) && sees(a->x, a->y, b->x, b->y)) inflate(b, a->x, a->y); }
 }
@@ -346,9 +368,30 @@ static void smash(crate_t *c, s32 n)
     for (i = 0; i < 9; i++) { s32 a = below(256), v = between(F(.6), F(1.9)); puff(E_WOOD, 1, 26, x, y - F(12), mul(v, co(a)), mul(v, si(a)), 0, 0); }
     dust(x, y, 7, E_DUST16, F(1.2)); leave(c->kind ? LYSSA : LETHE, x, y);
 }
+/* An explosion throws things at whoever watches: they come nearer and turn, and hit the glass, stick and slide down, or fly past */
+static void fling(s32 x, s32 y, s32 n)
+{
+    s32 i, k = 0;
+    x = mul(x - view_x, g.z); y = mul(y - view_y, g.z);
+    if (abs_(x) > F(170) || abs_(y) > F(130)) return;
+    g.thrown = (s32)g.t;
+    for (i = 0; i < (s32)N(flung) && k < n; i++) {
+        flung_t *f = &flung[i];
+        if (f->on) continue;
+        f->on = 1; f->t = (s16)(-7 * k++); f->x0 = x + F(160); f->y0 = y + F(106); f->kind = (u8)below(FLUNG_KINDS); f->at = (u8)below(8); f->back = rnd() & 1; f->size = (u8)(below(5) < 3 ? below(3) : 3);
+        if (f->size < 3) { f->x1 = between(F(50), F(270)); f->y1 = between(F(45), F(150)); }
+        else { s32 far_ = between(F(230), F(300)); f->x1 = F(160) + (rnd() & 1 ? far_ : -far_); f->y1 = between(F(-60), F(260)); }
+    }
+}
+static void flies(flung_t *f)
+{
+    if (++f->t == FLUNG_COMES && f->size < 3) { g.shake = max_(g.shake, F(5)); heard(S_CLANK, g.cx + f->x1 - F(160), g.cy); }
+    if (f->t >= (f->size < 3 ? FLUNG_COMES + 110 : FLUNG_COMES)) f->on = 0;
+}
 static void burst(s32 x, s32 y, s32 big)
 {
     s32 i;
+    if ((s32)g.t - g.thrown > (big ? 24 : 60)) fling(x, y, big ? 4 : 2);
     heard(S_BLAST, x, y);
     for (i = 0; i < (big ? 5 : 1); i++) { fx_t *f = puff(i ? E_BOOM2 : E_BOOM, 6, 5, x + (i ? co(i * 98) * 20 : 0), y - F(12) + (i ? si(i * 98) * 14 : 0), 0, F(-.15), 0, 0); f->t = (s16)(-4 * i); }
     puff(E_BLAST, 4, 6, x, y, 0, 0, 1, 1);
@@ -424,7 +467,8 @@ static void fire(void)
         if (d < best && abs_((s32)(signed char)(b - t)) < 20) { best = d; k = b; }
     }
     for (i = 0; i < (g.arm == SCATTER ? 5 : 1); i++) {
-        shot_t *s = 0; s32 j, a = k + fan[i] + (g.arm == REPEATER ? below(7) - 3 : below(3) - 1) + (g.lyssa > 0 ? below(19) - 9 : 0);
+        shot_t *s = 0; s32 j, a = k + fan[i] + (g.arm == REPEATER ? below(7) - 3 : below(3) - 1);
+        if (g.lyssa > 0) a += below(19) - 9;
         for (j = 0; j < (s32)N(shot); j++) if (!shot[j].on) { s = &shot[j]; break; }
         if (!s) break;
         s->on = 1; s->side = 0; s->gun = (u8)g.arm; s->harm = (u8)(GUN[g.arm].harm << (g.lyssa > 0)); s->x = x; s->y = y; s->vx = mul(GUN[g.arm].v, co(a)); s->vy = mul(GUN[g.arm].v, si(a)); s->left = (s16)(g.arm == ROCKET ? 90 : g.arm == PUMP ? AIR_LASTS : w * 5 / 26); s->turn = (u8)a;
@@ -589,6 +633,19 @@ static void fly(shot_t *s)
     if (hit || s->left < 0) s->on = 0;
 }
 
+static void chat(void)                              /* One of those near by makes the noise of his kind */
+{
+    static const u16 noise[] = { S_MOAN, S_MOAN3, S_MOAN3, S_MOAN3, S_RADIO, S_MUMBLE, S_MASK, S_GROWL, S_ROAR };
+    s32 i, k = below(FOES);
+    if (--g.chat > 0) return;
+    g.chat = 30 + below(60);
+    for (i = 0; i < FOES; i++, k = k == FOES - 1 ? 0 : k + 1) {
+        const foe_t *a = &foe[k];
+        if (!a->on || a->act == DIE || far(a->x - g.x, a->y - g.y) > F(200)) continue;
+        heard(a->kind == NURSE && rnd() & 1 ? S_MOAN2 : noise[a->kind], a->x, a->y); return;
+    }
+}
+
 /* ---- The demonstration: where he goes and what he presses when nobody does ---- */
 static u32 demo_pad(void)
 {
@@ -635,6 +692,7 @@ static void begin(void)
     for (i = 0; i < FOES; i++) foe[i].on = 0;
     for (i = 0; i < (s32)N(shot); i++) shot[i].on = 0;
     for (i = 0; i < FXS; i++) fx[i].on = 0;
+    for (i = 0; i < (s32)N(flung); i++) flung[i].on = 0;
     for (i = 0; i < MARKS; i++) mark[i].image = 0;
     for (i = 0; i < (s32)N(drop); i++) drop[i].on = 0;
     for (i = 0; i < (s32)N(label); i++) label[i].t = 99;
@@ -642,13 +700,20 @@ static void begin(void)
     for (i = 0; i < DOOR_N; i++) { door[i] = 0; carve(&DOOR[i], 1); }
     for (i = 0; i < ROOM_N; i++) fade[i] = 256;
     g.score = g.shown = score_kept; g.cost = 5000; g.lit_rooms[0] = g.lit_rooms[1] = g.beaten = 0;
-    g.arm = RIFLE; g.ammo = g.armour = 0; seed = 7; g.t = 0; marks = fxs = sounds = 0; g.popped = 0; g.goal_t = g.lost = g.demo_x = g.demo_y = 0;
+    g.arm = RIFLE; g.ammo = g.armour = 0; seed = 7; g.t = 0; marks = fxs = 0; g.chat = 60; g.thrown = -99; g.popped = g.beam = g.beamed = 0; g.goal_t = g.lost = g.demo_x = g.demo_y = 0;
 }
 static void wake(s32 x, s32 y)
 {
+    s32 i;
     g.x = x; g.y = y; g.health = HEALTH; g.safe = 120; g.mode = PLAYS; g.since = g.t; g.aim = 4; g.go = -1; g.recoil = 99; g.gun = g.lit = g.turned = g.stand = 0; g.phase = 0;
     g.lethe = g.lyssa = g.kills = g.chain = 0; g.cx = x; g.cy = y; g.z = F(1.5); g.stairs = 60; g.shake = g.near = 0;
+    for (i = 0; i < (s32)N(flung); i++) flung[i].on = 0;
     field_begin(); while (g.head != g.tail) { s32 old = g.field_new; field_more(1); if (g.field_new != old) break; }
+}
+static void view(void)
+{
+    s32 floor_ = (g.y >> 16) / FLOOR, half_w = 10485760 / (g.z >> 8) << 8, half_h = 7864320 / (g.z >> 8) << 8;        /* Half of what is seen, in units */
+    view_x = max_(half_w, min_(F(1040) - half_w, g.cx)); view_y = max_(U(floor_ * FLOOR) + half_h, min_(U((floor_ + 1) * FLOOR) - half_h, g.cy));
 }
 static void camera(void)
 {
@@ -666,12 +731,12 @@ static void camera(void)
     } else g.near = 0;
     if (g.mode == FALLS) goal = F(1.5);
     dz = (goal - g.z) / 14; g.z += max_(-F(.012), min_(F(.016), dz)); if (abs_(goal - g.z) < F(.003)) g.z = goal;
-    g.cx += (gx - g.cx) / 20; g.cy += (gy - g.cy) / 20;
+    g.cx += (gx - g.cx) / 20; g.cy += (gy - g.cy) / 20; view();
 }
 static void step(void)
 {
     s32 i, f, floor_ = (g.y >> 16) / FLOOR;
-    g.t++; g.shake = g.shake * 14 / 16; g.title_t++;
+    now_++; g.t++; g.shake = g.shake * 14 / 16; g.title_t++;
     if (g.shown < g.score) g.shown += min_((s32)(g.score - g.shown), 10 * (((s32)(g.score - g.shown) + 119) / 120));
     if (g.shown > g.score) g.shown = g.score;
     if (g.mode == BILL || g.mode == OVER || g.mode == CLEAR) {
@@ -694,9 +759,15 @@ static void step(void)
     for (i = 0; i < ROOM_N; i++) if (LIT(i) && fade[i] > 0) fade[i] = (s16)max_(0, fade[i] - 12);
     if (g.mode == PLAYS) { walk_him(); stairs(); }
     else { g.lit--; g.phase = min_(F(13), g.phase + F(.2)); if (g.t - g.since > 110) { g.mode = g.score >= g.cost ? BILL : OVER; g.since = g.t; } }
+    if (room_at(g.x, g.y) != R_XRAY) g.beam = 0;
+    else {
+        if (++g.beam > BEAM_EVERY) g.beam = 1;
+        if (g.beam == 1) { heard(S_BUZZ, F(344), U(3 * FLOOR + 364)); g.shake = max_(g.shake, F(2)); if (!g.beamed++) title(B_BREATH); }
+        if (g.beam == 50 && g.beamed == 2) says(W_WENT, g.x, g.y - F(50));
+    }
     field_more(220);
     for (i = 0; i < FOES; i++) if (foe[i].on && ((foe[i].y >> 16) / FLOOR == floor_)) act(&foe[i], i);
-    more();
+    more(); chat();
     for (i = 0; i < (s32)N(shot); i++) if (shot[i].on) fly(&shot[i]);
     if (--g.chain <= 0) g.kills = 0;
     for (i = 0; i < (s32)N(label); i++) if (label[i].t < 99) label[i].t++;        /* No short count goes on for ever: it would come round */
@@ -705,6 +776,7 @@ static void step(void)
         fx[i].x += fx[i].vx; fx[i].y += fx[i].vy; fx[i].vx -= fx[i].vx >> 4; fx[i].vy -= fx[i].vy >> 4;
         if (fx[i].t >= fx[i].ticks * fx[i].frames) fx[i].on = 0;
     }
+    for (i = 0; i < (s32)N(flung); i++) if (flung[i].on) flies(&flung[i]);
     f = g.x > F(850) && g.x < F(906) && g.y < F(50);
     if (f && g.beaten == 3) { g.mode = CLEAR; g.since = g.t; g.score += 5000; }
     camera();
@@ -716,7 +788,6 @@ typedef struct { s16 x, y; u16 image, w, h; u8 how, alpha; u32 tint; s16 ax, ay;
 static cmd_t cmd[330];
 static s32   cmds;
 static u32   colors;
-static s32   view_x, view_y;                        /* The middle of the screen, where it stays inside the building */
 static void draw_at(u32 image, s32 x, s32 y, u32 how)
 {
     cmd_t *c = &cmd[cmds];
@@ -735,12 +806,24 @@ static void draw_sized(u32 image, s32 x, s32 y, u32 how, s32 w, s32 h)      /* I
     if (n < cmds) { cmd[n].w = (u16)w; cmd[n].h = (u16)h; cmd[n].ax = (s16)((x + 16384) >> 15); cmd[n].ay = (s16)((y + 16384) >> 15); }
 }
 static void resize(cmd_t *c) { u32 o = IMAGES[4 * c->image + 3]; c->x = (s16)(c->ax + ((s16)o * c->w >> 8)); c->y = (s16)(c->ay + (((s32)o >> 16) * c->h >> 8)); }
+static void at_the_glass(const flung_t *f)
+{
+    s32 n = f->t - FLUNG_COMES, down = max_(0, n - FLUNG_STICKS), x, y, size; const s16 *w;
+    if (f->t < 0) return;
+    w = FLIGHT[f->size][min_(f->t, FLUNG_COMES)]; size = w[0]; x = f->x0 + ((f->x1 - f->x0) >> 8) * w[1]; y = f->y0 + ((f->y1 - f->y0) >> 8) * w[1] - w[2] * 256;
+    if (n >= 0) draw_sized((u32)(E_CRACK + (n > 85)), x, y, STILL, 512, 512);
+    if (n >= 0 && n < 3) size = size * 9 / 8;
+    y += down * F(.5) + down * down * F(.05);
+    if (y < F(330)) draw_sized((u32)(E_FLUNG + 8 * f->kind + ((f->at + (f->back ? -1 : 1) * (min_(f->t, FLUNG_COMES) >> 2)) & 7)), x, y, STILL | MUST, size, size);
+}
 static u32 foe_image(const foe_t *a)
 {
     if (a->pop) { static const u8 k[4] = { 0, 1, 2, 1 }; return (u32)(FOE_POP[a->look][1] + k[a->pop / 5 & 3]); }
+    if (!a->headless && a->kind < HAZMAT + 1 && a->kind != AGENT && beamed(a->x, a->y)) return (u32)(BONES[a->act] + a->turn * (a->act == DIE ? 14 : 12) + (a->c >> 16));
     if (a->headless) return (u32)(FOE_POP[a->look][2] + (a->c >> 16));
     return (u32)(FOE_ART[a->look][a->act] + a->turn * (a->act == DIE ? 14 : 12) + (a->c >> 16));
 }
+static s32 small(const foe_t *a) { return a->kind == AGENT && !a->headless && beamed(a->x, a->y); }        /* In a man in black is a smaller one */
 static void block_(s32 x, s32 y, s32 w, s32 h, u32 tint, u32 alpha, u32 how)
 {
     s32 n = cmds;
@@ -757,6 +840,7 @@ static void him(void)
     if (coat > 2) coat = 2;
     if (g.mode == FALLS) { draw((u32)(HERO_DIES + g.aim * 14 + i), g.x, g.y, how); return; }
     if (g.safe > 0 && g.safe / 4 % 2 && g.lit <= 0) return;
+    if (beamed(g.x, g.y)) { draw((u32)(g.go < 0 ? MY_BONES[0] + g.aim * 8 + (g.stand / 7 & 7) : MY_BONES[1] + g.aim * 12 + i), g.x, g.y, how); return; }
     if (g.go < 0) legs = (u32)(HERO_LEGS[coat][0] + g.aim * 8 + (g.stand / 7 & 7));
     else legs = (u32)(HERO_LEGS[coat][1] + ((g.go + 4 * g.back) & 7) * 12 + i);
     if (g.recoil < 12) top = (u32)(HERO_TOP[coat][g.arm][2] + g.aim * 6 + g.recoil / 2);
@@ -797,7 +881,7 @@ static void scene(void)
         if (t->y + (s32)(size >> 16) >= top && t->x + (s32)(size & 0xFFFF) >= left) draw_at(t->image, t->x, t->y, MUST);
     }
     for (i = 0; i < MARKS; i++) if (mark[i].image) draw(mark[i].image, mark[i].x, mark[i].y, 0);
-    for (i = 0; i < FOES; i++) if (foe[i].on && foe[i].down && (foe[i].gone < 150 || foe[i].gone / 4 % 2)) draw(foe_image(&foe[i]), foe[i].x, foe[i].y, 0);
+    for (i = 0; i < FOES; i++) if (foe[i].on && foe[i].down && (foe[i].gone < 150 || foe[i].gone / 4 % 2)) { if (small(&foe[i])) draw_sized(foe_image(&foe[i]), foe[i].x, foe[i].y, 0, 115, 115); else draw(foe_image(&foe[i]), foe[i].x, foe[i].y, 0); }
     for (i = 0; i < (s32)N(drop); i++) if (drop[i].on && (drop[i].stays || drop[i].t < 750 || drop[i].t / 6 % 2)) { if (drop[i].t > 26) draw((u32)(E_FIND + (drop[i].what >= ARMOUR)), drop[i].x, drop[i].y, LIGHT); PUT(drop[i].y, 3, i); }
     draw(E_SHADE22, g.x + F(2), g.y + F(1), 0); PUT(g.y, 0, 0);
     for (i = 0; i < FOES; i++) if (foe[i].on && !foe[i].down) { draw(foe[i].kind == BRUTE ? E_SHADE46 : foe[i].kind == HOUND ? E_SHADE30 : E_SHADE22, foe[i].x + F(2), foe[i].y + F(1), 0); PUT(foe[i].y, 1, i); }
@@ -822,6 +906,7 @@ static void scene(void)
                 foe_t *a = &foe[j]; s32 r = room_at(a->x, a->y); u32 image = foe_image(a);
                 if (r >= 0 && fade[r] == 256) break;
                 if (a->pop) { s32 x = a->x + (a->pop & 2 ? a->pop * F(1) / SWELLS : 0); draw(image, x, a->y, MUST); draw_sized(FOE_POP[a->look][0], x, a->y - F(20), MUST, SWELL[a->pop][0], SWELL[a->pop][1]); break; }
+                if (small(a)) { draw_sized(image, a->x, a->y, MUST, 115, 115); break; }
                 draw(image, a->x, a->y, MUST); if (a->lit > 0) draw(image, a->x, a->y, LIGHT);
                 if (g.lethe > 0 && a->act != DIE) draw(W_HUH, a->x, a->y - F(48), 0);
                 break; }
@@ -847,6 +932,7 @@ static void scene(void)
     for (i = 0; i < (s32)N(label); i++) if (label[i].t < 45) draw(label[i].image, label[i].x, label[i].y - min_(label[i].t, 24) * F(.6), MUST);
     if (g.stairs < 0 && floor_ < 3) draw(W_UP, F(470), (floor_ * FLOOR + 84) << 16, 0);
     if (g.stairs < 0 && floor_ != 1) draw(W_DOWN, F(503), (floor_ * FLOOR + 84) << 16, 0);
+    for (i = 0; i < (s32)N(flung); i++) if (flung[i].on) at_the_glass(&flung[i]);
     hud();
 }
 static void screen(void)                            /* Black, with words */
@@ -876,13 +962,12 @@ static void place(s32 i, s32 x0, s32 y0)            /* Where it is on the screen
 }
 static void make_list(sprite_t *s)
 {
-    s32 i, n = 0, must = 0, cx, cy, half_w, half_h, x0, y0, step_, floor_ = (g.y >> 16) / FLOOR;
+    s32 i, n = 0, must = 0, cx, cy, x0, y0, step_;
     colors = 0x808080; cmds = 0;
-    if (g.lyssa > 0) { s32 q = (s32)g.t % 44, beat = q < 9 ? 9 - q : 0; colors = (u32)(0x90 + 6 * beat) << 16 | 0x5050; }
+    if (beamed(g.x, g.y)) colors = 0x3666AD;        /* As on a film */
+    else if (g.lyssa > 0) { s32 q = (s32)g.t % 44, beat = q < 9 ? 9 - q : 0; colors = (u32)(0x90 + 6 * beat) << 16 | 0x5050; }
     else if (g.lethe > 0) colors = (u32)(0x80 + (si((s32)g.t * 2) >> 11)) << 16 | (u32)(0x80 + (si((s32)g.t * 2 + 85) >> 11)) << 8 | (u32)(0x80 + (si((s32)g.t * 2 + 170) >> 11));
-    half_w = 10485760 / (g.z >> 8) << 8; half_h = 7864320 / (g.z >> 8) << 8;            /* Half of what is seen, in units */
-    cx = max_(half_w, min_(F(1040) - half_w, g.cx)); cy = max_(U(floor_ * FLOOR) + half_h, min_(U((floor_ + 1) * FLOOR) - half_h, g.cy));
-    view_x = cx; view_y = cy;
+    view(); cx = view_x; cy = view_y;
     if (g.mode >= BILL) { colors = 0x808080; screen(); } else scene();
     cx += mul(g.shake, co((s32)g.t * 98)); cy += mul(g.shake, si((s32)g.t * 127));
     x0 = F(320) - 2 * mul(cx, g.z); y0 = F(240) - 2 * mul(cy, g.z);
@@ -892,9 +977,9 @@ static void make_list(sprite_t *s)
         place(i, x0, y0);
         if (box[i].w && cmd[i].how & MUST) { must++; if (!(cmd[i].how & SIZED)) takes(box[i].y, box[i].h, box[i].w + 12); }
     }
-    for (i = cmds - 1; i >= 0; i--) if (cmd[i].how & SIZED && box[i].w) {       /* The heads get what the lines have left: in a big crowd they swell less */
+    for (i = cmds - 1; i >= 0; i--) if ((cmd[i].how & (SIZED | MUST)) == (SIZED | MUST) && box[i].w) {       /* The heads get what the lines have left: in a big crowd they swell less */
         cmd_t *c = &cmd[i]; s32 k;
-        for (k = 0; k < 4 && !fits(box[i].y, box[i].h, box[i].w + 12); k++) { c->w = (u16)((c->w + 256) >> 1); c->h = (u16)((c->h + 256) >> 1); resize(c); place(i, x0, y0); }
+        for (k = 0; k < 4 && c->w > 256 && !fits(box[i].y, box[i].h, box[i].w + 12); k++) { c->w = (u16)((c->w + 256) >> 1); c->h = (u16)((c->h + 256) >> 1); resize(c); place(i, x0, y0); }
         if (box[i].w) takes(box[i].y, box[i].h, box[i].w + 12); else must--;
     }
     for (i = cmds - 1; i >= 0 && n < MOST; i--) {
@@ -953,11 +1038,10 @@ int main(void)
     SE_CTRL = 0; SE_PAL_ADR = 0;
     for (i = 0; i < COLORS; i++) SE_PAL_DAT = PALETTE[i];
     SE_SCREEN = SIZE(640, 480); SE_BACKDROP = 0;
-    setup();
+    setup(); sound_begin(SOUND, 0); snd.moods = &mood;                                      /* Before the first picture: somebody may make a noise in it */
     game_picture(list[0]); show_list(list[0]);
     SE_IRQ_STATUS = 0xFF; SE_IRQ_ENABLE = SE_IRQ_LIST; seen = loaded; SE_BACKDROP = 0x06060A; SE_CTRL = SE_CTRL_ON;
     irq_on();
-    sound_begin(SOUND, 0); snd.moods = &mood;
     for (;;) {
         while (loaded == seen) ;                    /* The list that was shown last is on chip: the other one is free */
         if (g.paused) sound_stop(); else game_sound();

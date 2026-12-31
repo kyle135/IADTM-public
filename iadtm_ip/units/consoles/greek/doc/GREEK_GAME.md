@@ -135,8 +135,13 @@ room comes when its door opens, and the corridors don't stay quiet for long. Whe
 **The Second Opinion** is in it, with the bursting heads: one lies in the pharmacy on floor one until he takes it, and a doctor leaves one behind 3 times in 10. It works on
 everyone but the hounds and the two bosses, who only take 2 from it. In a big crowd the heads swell less, so that the sprite engine can still draw every line in time.
 
+**The X-ray room** on floor three works while he is in it, 66 pictures of 110: whoever is there is bones. **Explosions** throw things at the screen.
+
+**Voices.** Whoever is near is heard: patients and nurses moan, those in hazmat suits talk through a mask, suits mumble, men in black have a radio, hounds growl, the bosses roar.
+Most cry out when they are hit or killed. Two effects at a time at most, besides his guns; idle talk never cuts anything off.
+
 **Not in it yet,** only in the recording: waking up and fetching his things, the lifts, the pole, the flamer, side effects,
-the swaying of the drug trips (there is only their colour), large pixels when he is hit, things thrown at the screen, the X-ray, the Head Nurse, the full bill (it has the first line only, and he wakes where he fell),
+the swaying of the drug trips (there is only their colour), large pixels when he is hit, the Head Nurse, the full bill (it has the first line only, and he wakes where he fell),
 the insurance card, and the discharge form.
 
 ## Level 1: Asclepius Hospital
@@ -194,7 +199,7 @@ doesn't care what goes on. It is loudest in the lift. From the alarm on it falls
 are out of tune or missing. On Lethe it sags and wobbles, on Lyssa it is faster and higher and the drums take over.
 
 Effects: his weapons, explosions, syringes and pistols, groans, hounds, the Head Surgeon's and the Head Nurse's feet, a swelling head and its POP,
-PFFT, a find, a hit, the lift's ding, and the clank of one that is out of order. All are made from arithmetic, like the instruments; no recordings.
+PFFT, the voices of his enemies (in the game), a find, a hit, the lift's ding, and the clank of one that is out of order. All are made from arithmetic, like the instruments; no recordings.
 
 ## Windows
 

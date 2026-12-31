@@ -52,7 +52,7 @@ GAME_HOST := build/greek_game_host
 $(GAME_HOST): sw/greek_game_host.c sw/greek_game.c sw/greek.h sw/greek_sound.h build/game/art.bin
 	gcc -O2 -g -Wall -Wextra -Wno-unused-function -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast -fsanitize=undefined,bounds -fno-sanitize-recover=all -Ibuild/game -o $@ $<
 # As in greek_game_tb: pictures played unseen : room, and 256 times a gun : pad
-GAME_PLACES := 0:0:0 60:9:0 40:10:0 50:26:0 40:38:0 30:0:8028 70:1053:0
+GAME_PLACES := 0:0:0 60:9:0 40:10:0 50:26:0 40:38:0 30:0:8028 70:1053:0 50:40:0 114:1034:0
 game_places: build/game/places.timestamp
 build/game/places.timestamp: $(GAME_HOST) build/game/game.bin sw/art/greek_game_show.py
 	n=0; for p in $(GAME_PLACES); do IFS=: read u r k <<< $$p; $(GAME_HOST) build/game/art.bin list build/game/list_$$n $$u $$r 0 4 $$k build/game/writes_$$n.txt || exit 1; \

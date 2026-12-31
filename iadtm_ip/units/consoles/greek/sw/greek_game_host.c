@@ -57,6 +57,17 @@ static int rules(void)                              /* What a person can do, tri
         for (i = 0; i < (s32)N(shot); i++) shot[i].on = 0;
         g.arm = RIFLE; g.lyssa = 400; g.aim = 2; g.gun = 0; frames(PAD_A, 1); T("on Lyssa a shot counts twice", shot[0].on && shot[0].harm == 2);
     }
+    {                                               /* The X-ray room, and an explosion */
+        s32 i, on = 0, n = 0, most = 0, d; foe_t *a = foe;
+        begin(); wake(F(344), U(3 * FLOOR + 250)); frames(0, 5); T("no X-ray in the corridor", !g.beam && !beamed(g.x, g.y));
+        g.x = F(300); g.y = U(3 * FLOOR + 380); frames(0, 1); for (i = 0; i < FOES; i++) foe[i].on = 0;
+        come('n', F(400), g.y); come('a', F(420), g.y); for (i = 0; i < 220; i++) { g.safe = 9; frames(0, 1); on += beamed(g.x, g.y); }
+        T("in its room it is on for 66 pictures of 110", on == 2 * BEAM_ON); while (g.beam != 5) { g.safe = 9; frames(0, 1); }
+        T("a nurse is bones, and a man in black a small one", a[0].act != DIE && foe_image(&a[0]) >= BONES[0] && foe_image(&a[0]) < (u32)(BONES[2] + 112) && small(&a[1]));
+        begin(); wake(F(140), F(130)); frames(0, 30); burst(F(170), g.y, 1); for (i = 0; i < (s32)N(flung); i++) n += flung[i].on;
+        for (i = 0; i < 180; i++) { d = (s32)g.dropped; g.safe = 9; frames(0, 1); most = max_(most, (s32)g.dropped - d); } for (i = 0, d = 0; i < (s32)N(flung); i++) d += flung[i].on;
+        T("an explosion throws four things at the screen, and in the end they are gone", n == 4 && !d && most < 1000);
+    }
     frames(0, 1801); T("nobody there for half a minute: the demonstration", g.demo); return wrong;
 }
 int main(int c, char **a)

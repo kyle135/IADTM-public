@@ -1,6 +1,6 @@
 # Greek: plan for a 3D engine
 
-Author: Kyle D. Gilsdorf. **Status (2026-12-31): T1 and T2 are confirmed, and step 1 has been agreed. The other decisions stand as proposed. Nothing is built.**
+Author: Kyle D. Gilsdorf. **Status (2026-12-31): T1 and T2 are confirmed, and step 1 has been agreed. The other decisions stand as proposed. There is a first [model](../../../graphics/triangle_engine/README.md) in C++, and no hardware.**
 
 A second drawing engine for Greek, beside the [sprite engine](../../../graphics/sprite_engine/README.md): it draws
 triangles in space, and its picture goes behind the sprites, or in front of them where a triangle says so. The characters stay
@@ -25,7 +25,7 @@ It is not for a whole game in 3D with 3D characters. That would need more of eve
 | **T2** | Size of the 3D picture | **Confirmed: 320 x 240, each dot shown 2 x 2,** with sprites at 640 x 480 in front; 640 x 480 as a mode | A line then has 6,400 clocks for 320 dots, not 3,200 for 640: four times the layers. Large dots suit the look |
 | **T3** | Who does the geometry | **The SH-2,** at first | Measured below: it is fast enough. A unit for it can come later without a change to the rest |
 | **T4** | Which triangle is in front | **A depth buffer of one line,** 16 bits a dot | The program need not sort, and triangles may cut through each other |
-| **T5** | Textures | **Correct in perspective,** not bent as on the PS1 | Costs about 10 multipliers, of which 178 are free. Large walls and floors look wrong without it |
+| **T5** | Textures | **Correct in perspective,** not bent as on the PS1 | Costs about 10 multipliers, of which 178 are free. Large walls and floors look wrong without it: in the model's `affine` corridor the walls bend badly |
 | **T6** | What comes first | Flat colour, then shaded, then textured | Each step can be seen on the board |
 
 T1 and T2 shape everything else. The others can still change after the first step.
@@ -89,6 +89,16 @@ line that it touches.
 **The DDR** (*estimate*): textures of 8 bits at 320 x 240, three layers deep, take 14 MB/s if the cache does well. The sprite engine's
 busiest lines take about 80 to 200 MB/s of the 800 that the port can do at most.
 
+**The model's scenes** (*counted* by the C++ model, with the same 12 clocks; waiting for textures is not in it):
+
+| Scene | Triangles, at most | Busiest line, of 6,400 clocks |
+| --- | ---: | ---: |
+| A pill | 356 | 850 |
+| A lift ride with the city | 501 | 5,179 |
+| A corridor | 138 | 892 |
+
+The lift ride fits, but with only a fifth to spare: the far city is many small triangles on the same lines, the second risk below.
+
 ## Size
 
 The ZedBoard's XC7Z020 with Greek in it (*measured*, the build of 2026-12-31), and what the 3D engine might take (*estimate*):
@@ -108,7 +118,7 @@ Each ends with something to look at, and each waits for the author's word before
 | Step | What | Closes when |
 | --- | --- | --- |
 | 0 | This plan | T1 and T2 are decided (2026-12-31) |
-| 1 | Specification, and a model in C++ that draws pictures on the PC | The author has seen a pill and a lift ride as pictures, before any hardware |
+| 1 | Specification, and a model in C++ that draws pictures on the PC | The author has seen a pill and a lift ride as pictures, before any hardware. **Open:** the model draws them (2026-12-31); the specification is not written |
 | 2 | The engine with flat triangles and depth, alone | Every dot is the model's, with random triangles, in Questa and Verilator |
 | 3 | Into Greek, behind the sprites | A turning pill behind a sprite, on the ZedBoard: 100 MHz met, LD1 and LD2 off |
 | 4 | Shaded colours; light (added) and see-through triangles | As step 2, then on the board |

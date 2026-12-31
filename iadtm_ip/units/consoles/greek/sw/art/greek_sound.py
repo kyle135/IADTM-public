@@ -138,6 +138,40 @@ def buzz(): t = t_(.7); s = (120 * t) % 1; x = np.tanh(3 * low(2 * s - 1, 3200))
 EFFECTS = {"rifle": (rifle, .1, .34), "scatter": (scatter, .14, .55), "repeater": (repeater, .08, .27), "pistol": (pistol, .12, .4), "flamer": (flamer, .05, .34), "rocket": (rocket, .12, .5), "blast": (blast, .16, .8), "swing": (swing, 0, .4),
            "dart": (dart, .08, .3), "pop": (pop, .15, .75), "swell": (swell, .05, .22), "pfft": (pfft, .08, .5), "take": (take, .15, .4), "ouch": (ouch, .1, .5), "groan": (groan, .25, .3), "bark": (bark, .15, .36), "stomp": (stomp, .16, .85), "ding": (ding, .2, .45), "clank": (clank, .2, .4), "quack": (quack, .12, .5), "buzz": (buzz, .15, .3)}
 
+# ---- What they say: in the game only, not in the recordings ----------------------------------------------
+VOWEL = {"a": (730, 1090, 2440), "o": (570, 840, 2410), "u": (300, 870, 2240), "e": (530, 1840, 2480), "m": (250, 1100, 2200)}
+def curve(t, *points): return np.interp(t, *zip(*points))
+def voice(s, pitch, vowels, loud, air=.06, rough=0.0):
+    """A throat: a buzz through three hollows. pitch, vowels and loud are (seconds, what) points; rough is for a throat that isn't well."""
+    t = t_(s); f = curve(t, *pitch) * (1 + .02 * np.sin(2 * np.pi * 5.3 * t)) + low(noise(t), 14) * 40; p = 2 * np.pi * np.cumsum(f) / RATE; x = np.zeros(len(t))
+    hollow = [curve(t, *[(at, VOWEL[v][k]) for at, v in vowels]) for k in range(3)]
+    for h in range(1, int(3600 / f.min())): q = h * f; x += np.sin(h * p) / h ** .3 * sum(a * np.exp(-((q - c) / w) ** 2) for c, w, a in zip(hollow, (95, 130, 210), (1, .6, .25))) * (q < 5000)
+    return (x * (1 - rough * (.5 + .5 * np.sin(p / 2 + 3 * low(noise(t), 60)))) + air * low(noise(t), 1800)) * curve(t, *loud)
+def moan(): return voice(1.4, ((0, 200), (.4, 238), (1.4, 160)), ((0, "m"), (.35, "o"), (.8, "a"), (1.4, "o")), ((0, 0), (.25, .8), (.8, 1), (1.4, 0)))
+def moan2(): return voice(1.1, ((0, 255), (.5, 205), (1.1, 225)), ((0, "u"), (.5, "e"), (1.1, "m")), ((0, 0), (.15, 1), (.7, .8), (1.1, 0)), .1, .3)
+def moan3(): return voice(1.6, ((0, 88), (.6, 112), (1.6, 72)), ((0, "u"), (.6, "a"), (1.6, "o")), ((0, 0), (.3, .8), (.9, 1), (1.6, 0)), .08, .5)
+def hurt(): return voice(.34, ((0, 210), (.06, 300), (.34, 170)), ((0, "a"), (.34, "e")), ((0, 0), (.02, 1), (.34, 0)), .3, .5)
+def cry(): return voice(.9, ((0, 260), (.12, 350), (.9, 120)), ((0, "a"), (.5, "o"), (.9, "u")), ((0, 0), (.03, 1), (.4, .8), (.9, 0)), .2, .5)
+def cry2(): return voice(1.0, ((0, 130), (.12, 185), (1.0, 58)), ((0, "a"), (.6, "o"), (1.0, "u")), ((0, 0), (.03, 1), (.4, .8), (1.0, 0)), .2, .7)
+def mask():
+    """In, a click of the valve, and out, longer and lower."""
+    t = t_(1.7); x = noise(t); a = curve(t, (0, 0), (.3, 1), (.62, 0), (1.7, 0)); b = curve(t, (0, 0), (.75, 0), (.95, 1), (1.7, 0))
+    return (low(x, 2300) - low(x, 900)) * a + 1.5 * (low(x, 900) - low(x, 300)) * b + .25 * np.where(t > .68, np.sin(2 * np.pi * 900 * t) * np.exp(-120 * np.maximum(0, t - .68)), 0)
+def syllables(n, each, base, r): return [(i * each, base * r.uniform(.85, 1.25)) for i in range(n + 1)], [(k * each / 2, "ua"[k % 2] if k % 3 else "o") for k in range(2 * n + 1)], [(k * each / 2, (.12, 1)[k % 2]) for k in range(2 * n + 1)]
+def mumble():
+    """Business: every word of it is wah."""
+    return voice(1.5, *syllables(7, .214, 128, np.random.default_rng(11)), .04)
+def radio():
+    """A man in black, by radio: the same in a narrow band, and a beep that ends it."""
+    x = voice(1.3, *syllables(8, .1625, 105, np.random.default_rng(12)), .1); x = np.tanh(5 * norm(low(x, 2600) - low(x, 700))); t = t_(.22); y = (x + .1 * noise(x)) * .6
+    return np.concatenate((y, .5 * np.sin(2 * np.pi * 1650 * t) * np.minimum(1, t / .005)))
+def growl(): t = t_(1.1); f = 64 + 10 * np.sin(2 * np.pi * 2.1 * t); s = (np.cumsum(f) / RATE) % 1; return np.tanh(2.5 * (low(2 * s - 1, 700) + .7 * low(noise(t), 900))) * (.55 + .45 * np.sin(2 * np.pi * 27 * t)) * curve(t, (0, 0), (.2, 1), (.8, .8), (1.1, 0))
+def yelp(): t = t_(.3); f = curve(t, (0, 420), (.07, 980), (.3, 380)); p = 2 * np.pi * np.cumsum(f) / RATE; return (np.sin(p) + .5 * np.sin(2 * p) + .25 * np.sin(3 * p)) * curve(t, (0, 0), (.015, 1), (.3, 0))
+def roar(): return np.tanh(2.4 * norm(voice(1.9, ((0, 62), (.4, 92), (1.9, 44)), ((0, "o"), (.5, "a"), (1.9, "o")), ((0, 0), (.15, 1), (1.1, .9), (1.9, 0)), .7, .8)))
+VOICES = {"moan": (moan, .22, .26), "moan2": (moan2, .22, .24), "moan3": (moan3, .22, .3), "hurt": (hurt, .12, .32), "cry": (cry, .2, .36), "cry2": (cry2, .2, .4), "mask": (mask, .1, .26), "mumble": (mumble, .15, .27), "radio": (radio, .06, .2),
+          "growl": (growl, .12, .32), "yelp": (yelp, .15, .3), "roar": (roar, .25, .6)}
+CHATTER = ("moan", "moan2", "moan3", "mask", "mumble", "radio", "growl")          # Never cuts anything off
+
 # ---- What scene.bin gets -------------------------------------------------------------------------------
 PARTS = {"bass": 0, "guitar": 1, "pad": 2, "vibes": 3, "flute": 3, "shaker": 4, "kick": 5, "rim": 6, "brush": 7}
 LOUD = 27000                                            # Of 32768, as recorded: some room for much at once
@@ -148,12 +182,12 @@ def moods(raw):
     for t, (lethe, lyssa, rot, vol) in enumerate(raw):
         bend = 2 ** ((lethe * (-2.2 + 1.5 * math.sin(t / 23) + .5 * math.sin(t / 9.1)) + rot * (.5 * math.sin(t / 37) - .5) + lyssa) / 12); speed = (1 - .34 * lethe) * (1 + .3 * lyssa) * (1 - .1 * rot)
         yield round(bend * 32768) << 16 | round(speed * 128) << 8 | min(15, round(vol * 16)) << 4 | (lyssa > .3) << 3 | round(rot * 7)
-def image(put, words, raw, effects):
-    """Puts all of it into the scene with put(bytes) and returns where. effects: (picture, name, loudness, left to right)."""
+def image(put, words, raw, effects, more={}):
+    """more: sounds after EFFECTS, for the game. Puts all of it into the scene with put(bytes) and returns where. effects: (picture, name, loudness, left to right)."""
     table, where = [], {}
     def add(name, m, x, loop): where.setdefault(name, []).append((m, len(table) // 4)); table.extend((put(samples(x)), len(x), 3 << 30 if loop else 0, round(65536 * RATE / FS)))
     for n, q in instruments().items(): [add(n, *k) for k in q]
-    for n, (f, wet, _) in EFFECTS.items(): x = f(); add("fx " + n, 60, norm(fade(room(x, wet, .4) if wet else x)), 0)
+    for n, (f, wet, _) in {**EFFECTS, **more}.items(): x = f(); add("fx " + n, 60, norm(fade(room(x, wet, .4) if wet else x)), 0)
     assert where["boom"][0][1] == BOOM, "sw/greek_sound.h has the boom elsewhere"
     score, end = tune(); out = []
     for at, n, m, v, pan, long in score: base, i = min(where[n], key=lambda q: abs(q[0] - m)); out += [at << 16 | min(15, long) << 12 | PARTS[n] << 8 | i, round(65536 * RATE / FS * 2 ** ((m - base) / 12)), loud(v * .56, pan)]

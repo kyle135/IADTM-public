@@ -22,11 +22,11 @@ FOES = ("nurse", "nurse2", "nurse3", "nurse4", "doctor", "doctor2", "inmate", "c
 # Who waits in a room: n nurse, d doctor, i inmate, c cook, a man in black, b business, l and y the makers' people, h hound, S surgeon, D director
 WAITS = {"ward": "", "lockers": "nn", "stairs": "", "pharmacy": "dly", "corridor": "nn", "lounge": "nnd", "morgue": "iiii", "theatre": "ddnS", "reception": "nnnaa", "kennel": "hhhh", "trials": "iiid", "stairs0": "", "lab": "lylyd", "board": "bbbba",
          "hall": "iih", "burner": "iih", "showers": "iiii", "store": "aah", "vault": "aaaa", "icu": "nnndd", "nursery": "", "stairs2": "", "billing": "bbbb", "waiting": "nniii", "hall2": "nnd", "canteen": "ccnn", "kitchen": "ccccc", "gifts": "nnbb",
-         "cells": "iiiii", "naps": "nnn", "stairs3": "", "market": "bbbaa", "director": "Dbb", "hall3": "aan", "theatre2": "dddn", "xray": "ddnn", "donors": "aaanbl", "lift": "", "lift2": "", "lift3": "", "lift4": ""}
+         "cells": "iiiii", "naps": "nnn", "stairs3": "", "market": "bbbaa", "director": "Dbb", "hall3": "aan", "theatre2": "dddn", "xray": "ddna", "donors": "aaanbl", "lift": "", "lift2": "", "lift3": "", "lift4": ""}
 SHUT = ("lift", "lift2", "lift3", "lift4", "exit")
 SAY = {"title": "ASCLEPIUS HOSPITAL", "start": "PRESS START", "pad": "PLUG IN A CONTROLLER", "paused": "PLEASE HOLD", "bill": "RESURRECTION, BASIC", "owe": "YOUR SCORE", "double": "THE NEXT ONE COSTS DOUBLE", "declined": "YOUR INSURANCE HAS BEEN DECLINED",
-       "over": "GET WELL SOMEWHERE ELSE", "clear": "LEVEL 1 CLEAR", "out": "THE DOORS TO THE STREET ARE OPEN", "down": "THE BASEMENT", "one": "FLOOR ONE", "two": "FLOOR TWO", "three": "FLOOR THREE", "surgeon": "THE HEAD SURGEON", "director": "THE DIRECTOR", "slow": "MAY CAUSE SLOW LEGS", "shaky": "MAY CAUSE SHAKY HANDS", "demo": "DEMONSTRATION ONLY"}
-CALL = {"armour": "ARMOUR", "scatter": "SCATTER", "repeater": "REPEATER", "rocket": "ROCKET", "pump": gd.NAMES["pump"], "pop": "POP", "lethe": "LETHE", "lyssa": "LYSSA", "up": "UP", "down": "DOWN", "huh": "?", "still": "HOLD STILL", "pinch": "SMALL PINCH", "next": "NEXT PATIENT", "salt": "NEEDS SALT",
+       "over": "GET WELL SOMEWHERE ELSE", "clear": "LEVEL 1 CLEAR", "out": "THE DOORS TO THE STREET ARE OPEN", "down": "THE BASEMENT", "one": "FLOOR ONE", "two": "FLOOR TWO", "three": "FLOOR THREE", "surgeon": "THE HEAD SURGEON", "director": "THE DIRECTOR", "breath": "HOLD YOUR BREATH", "slow": "MAY CAUSE SLOW LEGS", "shaky": "MAY CAUSE SHAKY HANDS", "demo": "DEMONSTRATION ONLY"}
+CALL = {"armour": "ARMOUR", "scatter": "SCATTER", "repeater": "REPEATER", "rocket": "ROCKET", "pump": gd.NAMES["pump"], "pop": "POP", "lethe": "LETHE", "lyssa": "LYSSA", "up": "UP", "down": "DOWN", "huh": "?", "went": "SO THAT IS WHERE IT WENT", "still": "HOLD STILL", "pinch": "SMALL PINCH", "next": "NEXT PATIENT", "salt": "NEEDS SALT",
         "budget": "NO BUDGET", "never": "THIS NEVER HAPPENED", "synergy": "SYNERGY", "patient": "PATIENT"}
 
 images, header = [], []                         # What the game calls an image: one of A's, by its place here
@@ -41,7 +41,7 @@ def render(job):
 def acts(n, act, parts="both"): return add(*[gs.body(n, t, act, i, parts) for t in range(8) for i in range(gp.acts(n)[act][0])])
 
 def people():
-    jobs = [(h, a, "legs") for h in HERO for a in ("idle", "run")] + [(h + ("" if g == "rifle" else ":" + g), a, "top") for h in HERO for g in ARMS for a in ("idle", "run", "fire")] + [("gowned", "die", "both")] + [(f, a, "both") for f in FOES for a in ("run", "attack", "die")] + [(f + "-", a, "both", 4) for f in gp.STAFF for a in ("attack", "die")]
+    jobs = [(h, a, "legs") for h in HERO for a in ("idle", "run")] + [(h + ("" if g == "rifle" else ":" + g), a, "top") for h in HERO for g in ARMS for a in ("idle", "run", "fire")] + [("gowned", "die", "both")] + [(f, a, "both") for f in FOES for a in ("run", "attack", "die")] + [(f + "-", a, "both", 4) for f in gp.STAFF for a in ("attack", "die")] + [("bones", a, "both") for a in ("run", "attack", "die")] + [("mybones", a, "both") for a in ("idle", "run")]
     with multiprocessing.Pool(min(16, os.cpu_count())) as pool:
         for q in pool.imap_unordered(render, jobs): gp._kept.update(q)
     say("/* Of each coat of his: legs that stand and walk; then for each gun the rest of him, that stands, walks and fires */")
@@ -53,6 +53,8 @@ def people():
     say("/* What the Second Opinion does to them, always seen from the front: the head, the rest while it swells, the rest as it falls. And the head's width and height then, 256 is as it was */")
     head = lambda f: gs.A.get(("head", f), lambda: gp.frame(f + "+", 4, "attack", 0), 44, 62 - 20, None, True); assert FOES[:len(gp.STAFF)] == tuple(sorted(gp.STAFF, key=FOES.index))
     say("static const u16 FOE_POP[][3] = {" + ", ".join("{%d, %d, %d}" % (add(head(f)), add(*[gs.body(f + "-", 4, "attack", i) for i in range(3)]), add(*[gs.body(f + "-", 4, "die", i) for i in range(14)])) for f in FOES[:len(gp.STAFF)]) + "};")
+    say("/* What the X-ray leaves of them: that walks, strikes and falls; and of him: that stands and walks */")
+    say("static const u16 BONES[3] = {" + ", ".join(str(acts("bones", a)) for a in ("run", "attack", "die")) + "}, MY_BONES[2] = {" + ", ".join(str(acts("mybones", a)) for a in ("idle", "run")) + "};")
     S = gh.Staff.SWELL; size = lambda p: (1 + 2.5 * (p / S) ** 1.4, .13 * math.sin(p * .62) * min(1, 3 * p / S)); say(f"#define SWELLS {S}"); say("static const u16 SWELL[][2] = {" + ", ".join("{%d, %d}" % (round(256 * s * (1 + q)), round(256 * s * (1 - q))) for s, q in map(size, range(S + 1))) + "};")
 
 def effects():
@@ -67,8 +69,13 @@ def effects():
          "FIND": [soft(("find", c), 34, 21, c, ((1, 26), (.72, 52), (.42, 88))) for c in ((255, 170, 60), (80, 220, 190))], "WOOD": [soft(("wood", 0), 5, 2, (147, 114, 63), ((2, 255),))], "RAG": [soft(("rag", 0), 5, 3, (199, 162, 92), ((2, 255),))],
          "BULLET": [art("bullet", 6, (11.25 * i + 90) % 360) for i in range(32)], "THEIRS": [gs.bullet(22.5 * i) for i in range(16)], "NEEDLE": [gs.syringe(22.5 * i) for i in range(16)], "AIR": [gs.air(k) for k in range(4)], "MISSILE": [gs.missile(22.5 * i) for i in range(16)],
          "ICON": [gs.icon(k) for k in (*ARMS, "armour", "lethe", "lyssa")], "GOODS": [A.get(("solid", k), lambda k=k: gs.SOLID[k], 16, 33) for k in ("crate", "crate2", "fuel")], "CITY": [A.get("city", gh.city, 0, 0, None, True)],
+         "FLUNG": [A.get(("flung", f, k), lambda f=f, k=k: gp.flung(f, k), 22, 22, None, True) for f in gp.FLUNG for k in range(gp.TUMBLE)], "CRACK": [gs.crack(0), gs.crack(1)],
          "DIGIT": [gs.glyph(c, True, *gs.PALE) for c in "0123456789"], "TIMES": [gs.glyph(c, True, *gs.HOT) for c in "x12345"]}
     say("enum { " + ", ".join(f"E_{k} = {add(*v)}" for k, v in e.items()) + " };")
+    C = gs.Flung.COMES; say(f"#define FLUNG_KINDS {len(gp.FLUNG)}"); say(f"#define FLUNG_COMES {C}"); say(f"#define FLUNG_STICKS {gs.Flung.STICKS}")
+    def flight(big, t): f = t / C; near = 1 / (1 / .55 + (1 / big - 1 / .55) * f); q = (near - .55) / (big - .55); return "{%d, %d, %d}" % (round(256 * near), round(256 * q), round(256 * 44 * math.sin(math.pi * f) * (1 - q)))
+    say("/* What flies at the screen, by how large it gets, the last one past it: its size, how far it is, both of 256, and how high it is thrown, in 256ths of a unit */")
+    say(f"static const s16 FLIGHT[4][{C + 1}][3] = {{" + ", ".join("{" + ", ".join(flight(b, t) for t in range(C + 1)) + "}" for b in (2.7, 3.2, 3.7, 6.0)) + "};")
     points = sorted({n * k for n in (25, 50, 100, 150, 200, 250, 500, 2000) for k in range(1, 6)}); say(f"static const u16 POINTS[] = {{{', '.join(map(str, points))}}};"); say(f"#define POINTS_N {len(points)}")
     one = lambda f: caught(f)[0][0]
     say(f"#define W_POINTS {add(*[one(lambda: gs.words(str(n), 0, 0, gs.GOLD)) for n in points])}")
@@ -133,8 +140,11 @@ def main():
     data[:16 * len(images)] = b"".join(words(where[i]) for i in images)
     for k, b in extra.items(): say(f"#define {k} ((u32 *)0x{put(b):08X}u)")
     pal = [(int(k & 255) << 24) | int(k >> 8) for k in colors]; say(f"#define PALETTE ((const u32 *)0x{put(words(pal)):08X}u)"); say(f"#define COLORS {len(pal)}")
-    say(f"#define SOUND ((const u32 *)0x{greek_sound.image(put, words, [(0, 0, 0, .6)], []):08X}u)"); first = sum(len(q) for q in greek_sound.instruments().values())
-    say("enum { " + ", ".join(f"S_{k.upper()} = {first + i}" for i, k in enumerate(greek_sound.EFFECTS)) + " };"); say("static const u16 LOUD[] = {" + ", ".join(str(round(v[2] * greek_sound.LOUD)) for v in greek_sound.EFFECTS.values()) + "};"); say(f"#define SOUND_STEP {round(65536 * greek_sound.RATE / greek_sound.FS)}"); say(f"#define S_FIRST {first}")
+    all_ = {**greek_sound.EFFECTS, **greek_sound.VOICES}; first = sum(len(q) for q in greek_sound.instruments().values())
+    say(f"#define SOUND ((const u32 *)0x{greek_sound.image(put, words, [(0, 0, 0, .6)], [], greek_sound.VOICES):08X}u)"); say("enum { " + ", ".join(f"S_{k.upper()} = {first + i}" for i, k in enumerate(all_)) + " };")
+    say("/* How loud each is; and how much it matters: 0 cuts nothing off, and the more it matters the less cuts it off */")
+    say("static const u16 LOUD[] = {" + ", ".join(str(round(v[2] * greek_sound.LOUD)) for v in all_.values()) + "};"); say("static const u8 MATTERS[] = {" + ", ".join(str(0 if k in greek_sound.CHATTER else greek_sound.MATTERS.get(k, 1)) for k in all_) + "};")
+    say(f"#define SOUND_STEP {round(65536 * greek_sound.RATE / greek_sound.FS)}"); say(f"#define SOUND_PICTURE {round(greek_sound.RATE / greek_sound.PIC)}"); say(f"#define S_FIRST {first}")
     open(f"{out}/greek_game_art.h", "w").write("/* Made by sw/art/greek_game_image.py: don't change it */\n" + "\n".join(header) + "\n"); open(f"{out}/art.bin", "wb").write(data)
     print(f"art.bin: {len(data)} bytes, {len(images)} images of which {len(kept)} differ, {len(pal)} colours"); assert len(data) + BASE <= 0x08000000, "more than Greek's DDR"
 
