@@ -52,8 +52,8 @@ def draw(i, x, y, add=0, fixed=0, grow=None):
     """fixed: on the screen, not on the road. grow: so many times as wide and as high, from (x, y) out."""
     picture.append((i, round(x * K) / K, round(y * K) / K, add, fixed, *([grow] if grow else [])))
 def body(n, turn, act, i, parts="both"):
-    turn %= 8; d = turn if turn < 5 else 8 - turn
-    return A.get((n, turn, act, i, parts), lambda: gp.frame(n, turn, act, i, parts), gp.WHO and gp.WIDE.get(n, 88) // 2, gp.FOOT[n.split(":")[0]], (n, d, act, i, parts), True)
+    turn %= 8; d = turn if turn < 5 or n.startswith(gp.SELLER) else 8 - turn
+    return A.get((n, turn, act, i, parts), lambda: gp.frame(n, turn, act, i, parts), gp.WHO and gp.WIDE.get(n.split(":")[0], 88) // 2, gp.FOOT[n.split(":")[0]], (n, d, act, i, parts), True)
 def art(n, size=None, turn=0.0, anchor=None):
     def make():
         p = ga.SPRITES[n]

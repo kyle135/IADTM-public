@@ -116,6 +116,8 @@ enum { PLAYS, FALLS, BILL, OVER, CLEAR, TITLE, CROSSES, FARE };       /* CROSSES
 #define TITLE_LASTS     900                         /* Then the demonstration, and after that the title again */
 #define DEMO_LASTS      3600
 
+#define SELLS           12                          /* With every so many he says his line */
+#define ASKS_AFTER      300                         /* Pictures that he stands with nobody near, until he shoots finger guns at us */
 #define LIFT_WAITS      32                          /* Pictures from when he is in a lift until it is there */
 #define FOES            26
 #define FXS             96
@@ -125,6 +127,7 @@ static struct {
     s32 z, cx, cy, shake, near, chain, kills;
     s32 x, y, vx, vy, phase;                        /* Him */
     s32 go, back, aim, turned, gun, recoil, stand, health, safe, lit, arm, ammo, armour, lethe, lyssa, stairs, lift, came, ride, lids, out;     /* lift: for how long he has been in one; ride: which picture of the ride it is, 0 for none; lids: how far the lift's doors are shut over the screen, of 256; out: pictures for which he walks out by himself; came: he hasn't left yet what brought him to this floor */
+    s32 asks; u32 sold;                             /* asks: for how long he has had nothing to do, and then where his finger guns are; sold: whom he has killed */
     u32 afloat, debt, ker, ker_there;               /* afloat: he has left for the river; debt: fares he could not pay; ker: pictures since he took it */
     u32 lit_rooms[2], met[2], beaten, dropped, title, title_t, later, told;
     u32 hits[3], heads, lethes, effects, deaths, total, typed, pays, closes, done, news, news_t, news_at;      /* Since the last bill: what hit him, 0 bullets, 1 needles, 2 all else, heads popped, drugs taken. Of the bill: how far it is typed, and when he pays, its last line comes and it is done. news: how many announcements there were; news_t: how long this one has been on, 0 for none; news_at: until the next */
@@ -314,7 +317,7 @@ static void earn(s32 points, s32 x, s32 y, s32 kill)
 {
     s32 n, i;
     if (g.busy_by) return;                          /* Not his doing */
-    if (kill) { g.kills++; g.chain = 150; }
+    if (kill) { g.kills++; g.chain = 150; if (++g.sold % SELLS == 5) says(W_DOCTOR, g.x, g.y - F(46)); }
     n = points * times(); g.score += (u32)n;
     for (i = 0; i < POINTS_N; i++) if (POINTS[i] == n) says((u32)(W_POINTS + i), x, y);
 }
@@ -503,6 +506,13 @@ static s32 of_pad(u32 up, u32 down, u32 left, u32 right)       /* -1 or a direct
     s32 x = (g.pad & right ? 1 : 0) - (g.pad & left ? 1 : 0), y = (g.pad & down ? 1 : 0) - (g.pad & up ? 1 : 0);
     return d[3 * (y + 1) + x + 1];
 }
+static void ask(s32 idle)                           /* "Ask your doctor", to whoever is watching */
+{
+    s32 i;
+    for (i = 0; idle && i < FOES; i++) if (foe[i].on && foe[i].act != DIE && far(foe[i].x - g.x, foe[i].y - g.y) < F(200)) idle = 0;
+    if (!idle || ++g.asks >= ASKS_AFTER + ASK_LASTS) g.asks = 0;
+    if (g.asks == ASKS_AFTER + ASK_SAYS) says(W_DOCTOR, g.x, g.y - F(46));
+}
 static void walk_him(void)
 {
     s32 want, i, v = g.lethe > 0 ? F(.95) : F(1.4), stride = g.lethe > 0 ? F(.3) : F(.442), x0 = g.x, y0 = g.y;
@@ -522,6 +532,7 @@ static void walk_him(void)
         g.phase += g.back ? -stride : stride; if (g.phase < 0) g.phase += F(12); if (g.phase >= F(12)) g.phase -= F(12);
         g.stand = 0; if ((old >= F(6)) != (g.phase >= F(6))) dust(g.x, g.y, 1, E_DUST12, F(.2));
     } else g.stand++;
+    ask(g.go < 0 && of_pad(PAD_X, PAD_B, PAD_Y, PAD_A) < 0 && g.recoil > 20 && !g.ride && !g.lift);
     for (i = 0; i < (s32)N(drop); i++) {
         drop_t *d = &drop[i]; s32 f;
         if (!d->on) continue;
@@ -748,7 +759,7 @@ static void begin(void)
     for (i = 0; i < DOOR_N; i++) { door[i] = 0; carve(&DOOR[i], 1); }
     for (i = 0; i < ROOM_N; i++) fade[i] = 256;
     g.score = g.shown = score_kept; g.cost = 5000; g.lit_rooms[0] = g.lit_rooms[1] = g.beaten = 0;
-    g.arm = RIFLE; g.ammo = g.armour = 0; seed = 7; g.t = 0; marks = fxs = 0; g.chat = 60; g.thrown = -99; g.popped = g.beam = g.beamed = 0; g.afloat = g.debt = g.ker = g.ker_there = 0; g.told = g.deaths = g.news = g.news_t = 0; g.news_at = 600; paid_up(); g.goal_t = g.lost = g.demo_x = g.demo_y = 0;
+    g.arm = RIFLE; g.ammo = g.armour = 0; seed = 7; g.t = 0; marks = fxs = 0; g.chat = 60; g.thrown = -99; g.popped = g.beam = g.beamed = 0; g.afloat = g.debt = g.ker = g.ker_there = 0; g.sold = 0; g.asks = 0; g.told = g.deaths = g.news = g.news_t = 0; g.news_at = 600; paid_up(); g.goal_t = g.lost = g.demo_x = g.demo_y = 0;
 }
 static void wake(s32 x, s32 y)
 {
@@ -1002,6 +1013,12 @@ static void him(void)
     if (g.mode == FALLS) { draw((u32)(HERO_DIES + g.aim * 14 + i), g.x, g.y, how); return; }
     if (g.safe > 0 && g.safe / 4 % 2 && g.lit <= 0) return;
     if (beamed(g.x, g.y)) { draw((u32)(g.go < 0 ? MY_BONES[0] + g.aim * 8 + (g.stand / 7 & 7) : MY_BONES[1] + g.aim * 12 + i), g.x, g.y, how); return; }
+    if (g.asks >= ASKS_AFTER) {
+        s32 t = g.asks - ASKS_AFTER, k = 0;
+        while (t >= ASK_TICKS[k]) t -= ASK_TICKS[k++];
+        draw((u32)(HERO_ASKS[coat] + k), g.x, g.y, how); if (g.lit > 0) draw((u32)(HERO_ASKS[coat] + k), g.x, g.y, LIGHT);
+        return;
+    }
     if (g.go < 0) legs = (u32)(HERO_LEGS[coat][0] + g.aim * 8 + (g.stand / 7 & 7));
     else legs = (u32)(HERO_LEGS[coat][1] + ((g.go + 4 * g.back) & 7) * 12 + i);
     if (g.recoil < 12) top = (u32)(HERO_TOP[coat][g.arm][2] + g.aim * 6 + g.recoil / 2);
@@ -1285,6 +1302,7 @@ static void setup(void)
     if (OPTION(1) & 255) { const room_t *r = &ROOM[(OPTION(1) & 255) - 1]; s32 arm = (s32)(OPTION(1) >> 8 & 255); wake((r->x0 + r->x1) << 15, (r->y1 - 30) << 16); g.arm = arm ? arm : REPEATER; g.ammo = GUN[g.arm].shots; }
     title(B_TITLE); if (OPTION(1) >> 16 & 1) { g.ride = 1; g.lids = 256; title(B_RIDE); } g.later = 1;
     if (OPTION(1) >> 21 & 1) { g.demo = 0; wake(KER_X, KER_Y + F(24)); g.beaten = 3; g.score = 12000; }                       /* At the Ker */
+    if (OPTION(1) >> 23 & 1) { g.demo = 0; g.asks = ASKS_AFTER - 20; g.health = 8; title(0); }  /* Left standing, in a torn shirt */
     if (OPTION(1) >> 22 & 1) { g.demo = 0; to_styx(); g.score = 12000; fare(); }                 /* At the fare */
     if (OPTION(1) >> 20 & 1) { g.demo = 0; to_styx(); }                                          /* On the Styx */
     if (OPTION(1) >> 19 & 1) { title(0); g.news_t = 150; }                                      /* An announcement */

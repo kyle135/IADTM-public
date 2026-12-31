@@ -128,6 +128,11 @@ static int rules(void)                              /* What a person can do, tri
     frames(PAD_START, 1); frames(0, 2); T("a button starts the game", !g.demo && g.mode == PLAYS && !g.paused && g.score == 0 && g.health == HEALTH);
     s = (u32)g.x; frames(PAD_RIGHT, 20); T("right goes right", g.x > (s32)s + F(20)); frames(PAD_Y, 20); T("Y shoots left", g.aim == 6 && shot[0].vx < 0);
     frames(PAD_START, 1); frames(0, 1); t = g.t; frames(PAD_RIGHT, 30); T("Start holds it", g.paused && g.t == t); frames(PAD_START, 1); frames(0, 5); T("and lets it go on", !g.paused && g.t > t);
+    { s32 i, k;
+    for (i = 0; i < FOES; i++) foe[i].on = 0;
+    frames(PAD_LEFT, 1); frames(0, ASKS_AFTER - 9); T("he stands", g.asks > 0 && g.asks < ASKS_AFTER); frames(0, 40); T("left standing: finger guns", g.asks > ASKS_AFTER && g.mode == PLAYS); frames(PAD_LEFT, 1); T("until he walks", g.asks == 0);
+    frames(0, ASKS_AFTER + 40); T("and again", g.asks > ASKS_AFTER); frames(PAD_Y, 1); T("until he shoots", g.asks == 0);
+    foe[0] = (foe_t){ .on = 1, .kind = NURSE, .act = RUN, .hp = 9, .x = g.x + F(150), .y = g.y }; k = 0; for (i = 0; i < 9; i++) { ask(1); k |= g.asks; } T("not with somebody near", !k); foe[0].on = 0; g.recoil = 99; }
     g.score = 7000; g.safe = 0; hurt_him(4, 2); T("a hit takes health", g.health == 8); frames(0, 46); hurt_him(4, 2); frames(0, 46); hurt_him(4, 2); T("the last one ends him", g.mode == FALLS);
     frames(0, 115); T("the bill comes", g.mode == BILL); T("for three wounds, and what everybody pays", g.total == 5000 + 3 * 150 + 450 + 750 + 300 && bills == 8);
     frames(0, 900); T("it is typed out, and waits for Start", g.mode == BILL && g.typed > g.done); frames(PAD_START, 1); frames(0, 2);

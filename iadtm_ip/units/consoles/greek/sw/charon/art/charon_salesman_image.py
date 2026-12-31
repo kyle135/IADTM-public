@@ -10,7 +10,7 @@ from PIL import Image, ImageDraw, ImageFont
 import charon_salesman as cs
 BASE, LARGE, SMALL = 0x04040000, 5, 2
 even = lambda n: [i / n for i in range(n)]
-GUNS = ((0, 5), (.04, 5), (.08, 5), (.13, 14), (.24, 4), (.27, 5), (.31, 8), (.38, 4), (.41, 5), (.45, 18), (.56, 4), (.59, 5), (.63, 8), (.7, 24), (.78, 26), (.9, 5), (.94, 5), (.97, 5))      # When, and for how many pictures
+GUNS = cs.GUNS
 ACTS = {"stand": [(t, 9) for t in even(6)], "walk": [(t, 4) for t in even(12)], "run": [(t, 3) for t in even(12)], "guns": list(GUNS), "bill": [(t, 9) for t in even(6)], "aim": [(t, 14) for t in even(4)]}
 STAGE, FLOOR, PANEL, ROWS = 214, 430, 436, (222, 24)            # His middle and his feet on the large picture; the right part, and its list of buttons
 KEYS = (("B", "STANDS"), ("A", "WALKS"), ("X", "RUNS"), ("Y", "ASK YOUR DOCTOR"), ("L", "READS HIS BILL"), ("R", "ARMED"), ("SELECT", "HIS CLOTHES"), ("CROSS", "TURNS, CLOSER"), ("START", "THE SHOW"))

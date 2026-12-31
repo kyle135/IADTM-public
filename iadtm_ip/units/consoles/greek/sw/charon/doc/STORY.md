@@ -27,8 +27,8 @@ band, is on his left wrist.
 The shirt, the torn shirt and the hospital's gown show how badly he is hurt; the tie always survives. He slouches, one hand in his pocket, and reads his bill.
 When he is left standing he shoots finger guns at whoever is watching: **"ASK YOUR DOCTOR"**.
 
-`make salesman` has him on show on the ZedBoard, from all sides (`sw/charon/salesman.c`); `art/charon_salesman.py` draws a sheet of him. In the game he is still the
-man with the coat.
+He is in the game like this. The recordings of the fight in the street and of level 1 keep the man with the coat. `make salesman` has him on show on the
+ZedBoard, from all sides (`sw/charon/salesman.c`); `art/charon_salesman.py` draws him, and a sheet of him.
 
 ## The circle (agreed by the author, 2026-12-31)
 

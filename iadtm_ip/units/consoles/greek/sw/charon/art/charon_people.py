@@ -39,6 +39,7 @@ VIEW = np.array([-.42, -.55, .72]); VIEW /= np.linalg.norm(VIEW)
 
 
 class Figure:
+    most = 15                                   # Colours
     def __init__(self, w, h, foot, turn, lean=0.0, twist=0.0, tilt=0.0, slide=0.0):
         """Ground point at (w / 2, foot); turned by eighths; the body leans ahead by so much a dot of
         height. twist turns the shoulders one way and the hips the other; tilt lays it on its back."""
@@ -89,7 +90,7 @@ class Figure:
         e = np.zeros_like(on); e[:, 1:] |= on[:, :-1]; e[1:] |= on[:-1]; e[:, :-1] |= on[:, 1:]; e[:-1] |= on[1:]; e &= ~on
         out[e] = (18, 14, 18); on = on | e
         a = ga.Art(self.w, self.h); a.rgb, a.on = out, on
-        return a.done(False)
+        return a.done(False, self.most)
 
 
 # ---- Motion ----------------------------------------------------------------------------------------
@@ -138,6 +139,31 @@ def lost(f, p, a, b, r, mat):
     t = p.t; z = max(1.5, 26 + 46 * t - 130 * t * t); y = 8 + 16 * min(t, .6); q = 7 * min(t, .62)
     f.rod((9 + 9 * min(t, .6), y - 6 * math.cos(q), z), (9 + 9 * min(t, .6), y + 6 * math.cos(q), z + 4 * math.sin(q) * (z > 2)), r, mat, loose=True)
 
+def weapon(f, p, gun, g, up, rec, act, t):
+    """What he has in his hands; g is how far the shot has thrown it back."""
+    fl, w = p.flail, p.w
+    if fl < .3:
+        rise = rec * .35; q = lambda y, z, k=0: (3.8, y + g, z + up + rise * k)
+        if gun == "scatter": f.rod(q(-2, 24.3), q(7, 25.2, .4), 2.3, "dark"); f.rod(q(7, 25.4, .4), q(17, 26, 1), 2.1, "gun", lift=.1); f.rod(q(9.5, 24, .5), q(13, 24.2, .7), 2.0, "dark")
+        elif gun == "repeater":
+            f.rod(q(-1, 24.8), q(8, 25.4, .4), 3.0, "gun"); f.rod((6, 3 + g, 22 + up), (7.5, 3.5 + g, 18 + up), 2.3, "yellow")
+            for k in range(3): a = 2 * math.pi * (k / 3 + 2 * t); f.rod((3.8 + 1.5 * math.cos(a), 8 + g, 25.6 + up + 1.5 * math.sin(a)), (3.8 + 1.5 * math.cos(a), 18.5 + g, 26 + up + rise + 1.5 * math.sin(a)), 1.1, "steel")
+        elif gun == "flamer": f.rod(q(-2, 24.5), q(16, 25.4, .8), 1.8, "gun"); f.rod(q(-1, 28), q(7, 28.4, .3), 2.5, "red"); f.ball(q(18, 25.8, 1), 2.2, "gun"); f.ball(q(20, 26.8, 1), 1.4 + .4 * math.sin(w * 3), "fire", lift=.2)
+        elif gun == "pump":                                                                    # A bottle of oxygen under his arm, with a nozzle
+            f.rod(q(-5, 24), q(6, 25, .4), 3.7, "teal"); f.rod(q(-1, 24.4, .2), q(1, 24.6, .3), 3.9, "white"); f.rod(q(7, 25.2, .4), q(9, 25.4, .5), 2.2, "steel"); f.rod(q(9, 25.4, .5), q(17, 26, 1), 1.2, "steel", 2.2); f.ball(q(8, 28.4, .5), 1.6, "red")
+        elif gun == "duck":                                                                    # What he takes for a gun when Lethe has worn off
+            f.ball((1.5, 12 + g, 27 + up), 4.2, "yellow"); f.ball((1.5, 15.5 + g, 31.5 + up), 3.0, "yellow"); f.rod((.8, 18.2 + g, 31 + up), (2.2, 18.2 + g, 31 + up), 1.1, "fire"); f.rod((1.5, 9 + g, 28 + up), (1.5, 6.5 + g, 30 + up), 1.8, "yellow", 1.0)
+            for x in (.1, 2.9): f.ball((x, 17.4 + g, 32.8 + up), .7, "hair")
+        elif gun == "boot": f.rod((1.5, 9 + g, 32 + up), (1.5, 9 + g, 26 + up), 2.6, "hair"); f.rod((1.5, 9 + g, 25.6 + up), (1.5, 16 + g, 25.4 + up), 2.3, "hair", 2.0); f.rod((1.5, 8 + g, 23.4 + up), (1.5, 17 + g, 23.4 + up), 1.5, "rust")
+        elif gun == "bedpan":
+            for j in range(12): c, u = (2 * math.pi * (j + k) / 12 for k in (0, 1)); f.rod((1 + 6 * math.cos(c), 14 + g + 6 * math.sin(c), 28 + up), (1 + 6 * math.cos(u), 14 + g + 6 * math.sin(u), 28 + up), 1.3, "steel")
+            for e in (2, 4.6): [f.rod((1 + e * math.cos(c), 14 + g + e * math.sin(c), 26 + up), (1 + e * math.cos(c + .6), 14 + g + e * math.sin(c + .6), 26 + up), 1.5, "steel", lift=-.2) for c in np.arange(0, 6.3, .6)]
+            f.rod((2, 4 + g, 27 + up), (1.4, 8 + g, 28 + up), 1.5, "steel")
+        elif gun == "rocket": f.rod((6.4, -10 + g, 33 + up), (5.6, 14 + g, 33 + up + rise), 2.9, "olive"); f.rod((5.6, 14 + g, 33 + up + rise), (5.5, 18 + g, 33 + up + rise), 2.7, "red", 1.0); f.rod((6.4, -11 + g, 33 + up), (6.4, -10 + g, 33 + up), 3.4, "gun")
+        else: f.rod((3.8, -1 + g, 24.5 + up), (3.8, 9 + g, 25.5 + up + rise * .5), 2.0, "gun"); f.rod((3.8, 9 + g, 25.5 + up + rise * .5), (3.8, 18 + g, 26 + up + rise), 1.4, "gun", lift=.12); f.rod((3.8, 5 + g, 24 + up), (3.8, 6.5 + g, 19.5 + up), 1.5, "gun")
+        if act == "fire" and .1 < t < .75 and gun not in ("duck", "boot", "bedpan"): q = (t - .1) / .65; f.rod((6 + 9 * q, 3 - 2 * q, 27 + 9 * q - 22 * q * q), (7.2 + 9 * q, 3 - 2 * q, 27 + 9 * q - 22 * q * q), .9, "yellow", loose=False)
+    else: lost(f, p, 0, 0, 1.7, "gun")
+
 # ---- The survivor ------------------------------------------------------------------------------------
 def survivor(turn, act, t, parts="both", gun="rifle", wear=0):
     """wear is what the hits have left of his coat: 0 all of it, 1 torn, 2 none: he fights in the hospital gown."""
@@ -163,27 +189,7 @@ def survivor(turn, act, t, parts="both", gun="rifle", wear=0):
     R, L = (4.4, 4.6 + g, 24.6 + up), (3, 11.8 + g, 25 + up)
     f.limb((6.6, .4, 29 + up), mix(R, (13, -4, 37 + b), fl), 6.6, 6.4, (1, -.7, -.6), 2.6, coat, 2.2, 1.9, *((), ("skin",), ("skin",))[wear]); f.limb((-6.6, .4, 29 + up), mix(L, (-13, 2, 39 + b), fl), 7.6, 7.6, (-1, .2, -.7), 2.6, "gown" if wear else coat, 2.2, 1.8, *((), ("skin",), ("skin",))[wear])
     f.ball(mix(R, (13, -4, 38 + b), fl), 1.9, "skin"); f.ball(mix(L, (-13, 2, 40 + b), fl), 1.9, "skin")
-    if fl < .3:
-        rise = rec * .35; q = lambda y, z, k=0: (3.8, y + g, z + up + rise * k)
-        if gun == "scatter": f.rod(q(-2, 24.3), q(7, 25.2, .4), 2.3, "dark"); f.rod(q(7, 25.4, .4), q(17, 26, 1), 2.1, "gun", lift=.1); f.rod(q(9.5, 24, .5), q(13, 24.2, .7), 2.0, "dark")
-        elif gun == "repeater":
-            f.rod(q(-1, 24.8), q(8, 25.4, .4), 3.0, "gun"); f.rod((6, 3 + g, 22 + up), (7.5, 3.5 + g, 18 + up), 2.3, "yellow")
-            for k in range(3): a = 2 * math.pi * (k / 3 + 2 * t); f.rod((3.8 + 1.5 * math.cos(a), 8 + g, 25.6 + up + 1.5 * math.sin(a)), (3.8 + 1.5 * math.cos(a), 18.5 + g, 26 + up + rise + 1.5 * math.sin(a)), 1.1, "steel")
-        elif gun == "flamer": f.rod(q(-2, 24.5), q(16, 25.4, .8), 1.8, "gun"); f.rod(q(-1, 28), q(7, 28.4, .3), 2.5, "red"); f.ball(q(18, 25.8, 1), 2.2, "gun"); f.ball(q(20, 26.8, 1), 1.4 + .4 * math.sin(w * 3), "fire", lift=.2)
-        elif gun == "pump":                                                                    # A bottle of oxygen under his arm, with a nozzle
-            f.rod(q(-5, 24), q(6, 25, .4), 3.7, "teal"); f.rod(q(-1, 24.4, .2), q(1, 24.6, .3), 3.9, "white"); f.rod(q(7, 25.2, .4), q(9, 25.4, .5), 2.2, "steel"); f.rod(q(9, 25.4, .5), q(17, 26, 1), 1.2, "steel", 2.2); f.ball(q(8, 28.4, .5), 1.6, "red")
-        elif gun == "duck":                                                                    # What he takes for a gun when Lethe has worn off
-            f.ball((1.5, 12 + g, 27 + up), 4.2, "yellow"); f.ball((1.5, 15.5 + g, 31.5 + up), 3.0, "yellow"); f.rod((.8, 18.2 + g, 31 + up), (2.2, 18.2 + g, 31 + up), 1.1, "fire"); f.rod((1.5, 9 + g, 28 + up), (1.5, 6.5 + g, 30 + up), 1.8, "yellow", 1.0)
-            for x in (.1, 2.9): f.ball((x, 17.4 + g, 32.8 + up), .7, "hair")
-        elif gun == "boot": f.rod((1.5, 9 + g, 32 + up), (1.5, 9 + g, 26 + up), 2.6, "hair"); f.rod((1.5, 9 + g, 25.6 + up), (1.5, 16 + g, 25.4 + up), 2.3, "hair", 2.0); f.rod((1.5, 8 + g, 23.4 + up), (1.5, 17 + g, 23.4 + up), 1.5, "rust")
-        elif gun == "bedpan":
-            for j in range(12): c, u = (2 * math.pi * (j + k) / 12 for k in (0, 1)); f.rod((1 + 6 * math.cos(c), 14 + g + 6 * math.sin(c), 28 + up), (1 + 6 * math.cos(u), 14 + g + 6 * math.sin(u), 28 + up), 1.3, "steel")
-            for e in (2, 4.6): [f.rod((1 + e * math.cos(c), 14 + g + e * math.sin(c), 26 + up), (1 + e * math.cos(c + .6), 14 + g + e * math.sin(c + .6), 26 + up), 1.5, "steel", lift=-.2) for c in np.arange(0, 6.3, .6)]
-            f.rod((2, 4 + g, 27 + up), (1.4, 8 + g, 28 + up), 1.5, "steel")
-        elif gun == "rocket": f.rod((6.4, -10 + g, 33 + up), (5.6, 14 + g, 33 + up + rise), 2.9, "olive"); f.rod((5.6, 14 + g, 33 + up + rise), (5.5, 18 + g, 33 + up + rise), 2.7, "red", 1.0); f.rod((6.4, -11 + g, 33 + up), (6.4, -10 + g, 33 + up), 3.4, "gun")
-        else: f.rod((3.8, -1 + g, 24.5 + up), (3.8, 9 + g, 25.5 + up + rise * .5), 2.0, "gun"); f.rod((3.8, 9 + g, 25.5 + up + rise * .5), (3.8, 18 + g, 26 + up + rise), 1.4, "gun", lift=.12); f.rod((3.8, 5 + g, 24 + up), (3.8, 6.5 + g, 19.5 + up), 1.5, "gun")
-        if act == "fire" and .1 < t < .75 and gun not in ("duck", "boot", "bedpan"): q = (t - .1) / .65; f.rod((6 + 9 * q, 3 - 2 * q, 27 + 9 * q - 22 * q * q), (7.2 + 9 * q, 3 - 2 * q, 27 + 9 * q - 22 * q * q), .9, "yellow", loose=False)
-    else: lost(f, p, 0, 0, 1.7, "gun")
+    weapon(f, p, gun, g, up, rec, act, t)
     n = up - .35 * (2 * abs(math.sin(w - .1)) if p.run else 0) - .5 * rec * .2                       # The head stays calmer than the body
     f.rod((-2.6, 1.6, 32.5 + up), (2.6, 1.6, 32.5 + up), 3.5, "red")
     q = (-2.5, -3, 32 + up)
@@ -196,6 +202,13 @@ def survivor(turn, act, t, parts="both", gun="rifle", wear=0):
 def torn(turn, act, t, parts="both", gun="rifle"): return survivor(turn, act, t, parts, gun, 1)
 def gowned(turn, act, t, parts="both", gun="rifle"): return survivor(turn, act, t, parts, gun, 2)
 SURVIVOR = ("survivor", "torn", "gowned")
+SELLER = ("seller", "seller1", "seller2")          # The hero since he is a salesman (charon_salesman.py), in his shirt, the torn one and the gown. The recordings keep the survivor
+def seller(wear):
+    def f(turn, act, t, parts="both", gun="rifle"):
+        import charon_salesman
+        if act == "guns": t = charon_salesman.GUNS[round(t * len(charon_salesman.GUNS))][0]; gun = None
+        return charon_salesman.salesman(turn, act, t, wear, gun, parts)
+    return f
 
 def patient(turn, act, t, parts="both", gun="rifle"):
     """The survivor as he wakes up: a hospital gown, bare feet, a bandage round his head. With gun "pole" he
@@ -714,17 +727,18 @@ def part(n, which):
     return f
 STAFF = ("nurse", "nurse2", "nurse3", "nurse4", "doctor", "doctor2", "inmate", "agent", "lethe", "lyssa", "cook", "cook2", "suit", "suit2")
 PARTS = {n + q: part(n, w) for n in STAFF for q, w in (("-", "body"), ("+", "head"))}; FOOT.update({n: 62 for n in PARTS})
+WHO.update({n: seller(i) for i, n in enumerate(SELLER)}); FOOT.update({n: 66 for n in SELLER}); WIDE.update({n: 100 for n in SELLER})
 def big(n): return n in ("brute", "surgeon", "director") or n.startswith("hydra")
-def acts(n): return {**ACTS, "fire": (6, 40)} if n.startswith(SURVIVOR) else {**ACTS, "fire": (8, 45)} if n.startswith("patient") else {**ACTS, "rise": (12, 55)} if n == "hydra" else ACTS
+def acts(n): return {**ACTS, "fire": (6, 40), "guns": (18, 144)} if n.startswith(SURVIVOR + SELLER) else {**ACTS, "fire": (8, 45)} if n.startswith("patient") else {**ACTS, "rise": (12, 55)} if n == "hydra" else ACTS
 
 _kept = {}
 def frame(n, turn, act, i, parts="both"):
-    turn %= 8; d = turn if turn < 5 else 8 - turn; key = (n, d, act, i, parts)
+    turn %= 8; whole = n.startswith(SELLER); d = turn if turn < 5 or whole else 8 - turn; key = (n, d, act, i, parts)          # What the salesman has on one side is never on the other
     if act == "waking": key not in _kept and _kept.__setitem__(key, waking(i))
     if key not in _kept:
         c = acts(n)[act][0]; t = i / (c - 1) if act in ("die", "rise") else i / c; who, _, gun = n.partition(":")     # survivor:scatter has another gun
-        _kept[key] = WHO[who](d, act, t, parts, gun or "rifle") if who in (*SURVIVOR, "patient") else (WHO.get(n) or PARTS[n])(d, act, t)
-    p = _kept[key]; return p if turn < 5 else p.transpose(Image.FLIP_LEFT_RIGHT)
+        _kept[key] = WHO[who](d, act, t, parts, gun or "rifle") if who in (*SURVIVOR, *SELLER, "patient") else (WHO.get(n) or PARTS[n])(d, act, t)
+    p = _kept[key]; return p if turn < 5 or whole else p.transpose(Image.FLIP_LEFT_RIGHT)
 
 def gif(path, ims, ms, zoom):
     ims = [i.resize((i.width * zoom, i.height * zoom), Image.NEAREST) for i in ims]

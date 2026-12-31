@@ -17,18 +17,22 @@ gp.RAMPS.update(foot=[(120, 70, 44), (186, 124, 84), (226, 170, 122), (246, 204,
     slick=[(48, 18, 12), (92, 38, 22), (134, 60, 34), (176, 92, 54)], jaw=[(64, 40, 32), (104, 72, 54), (146, 106, 80), (170, 128, 98)], case=[(44, 24, 16), (84, 46, 28), (124, 72, 42), (164, 106, 64)])
 MARKS = ("red", "teal", "fire", "yellow", "rust")         # Lethe, Lyssa, Ate, Ker, Ara: on his case, each scratched out
 
+GUNS = ((0, 5), (.04, 5), (.08, 5), (.13, 14), (.24, 4), (.27, 5), (.31, 8), (.38, 4), (.41, 5), (.45, 18), (.56, 4), (.59, 5), (.63, 8), (.7, 24), (.78, 26), (.9, 5), (.94, 5), (.97, 5))      # When, and for how many pictures
 MET = {}
-def salesman(turn, act, t, wear=0, holds=None):
-    """act: stand, bill, walk, run, aim, guns (at whoever is watching). wear: 0 his Hawaiian shirt, 1 torn, 2 the hospital's gown; the tie survives all of it."""
-    p = gp.Pose("run" if act in ("walk", "run") else "idle", t); w = p.w; walk, run = act == "walk", act == "run"
+def salesman(turn, act, t, wear=0, gun=None, parts="both"):
+    """act: stand, bill, walk, run, aim, guns (at whoever is watching). wear: 0 his Hawaiian shirt, 1 torn, 2 the hospital's gown; the tie survives all of it.
+    In the game he also has "idle", "fire" and "die", with a gun; and his legs and the rest of him are apart, since he runs one way and shoots another."""
+    p = gp.Pose("run" if act in ("walk", "run") else act if act in ("fire", "die") else "idle", t); w = p.w; walk, run = act == "walk", act == "run"
     if walk: p.b = .7 * abs(math.sin(w + .35)) - .5; p.twist *= .55
-    f = gp.figure(turn, p, .13 if run else .07, w=100, h=100, foot=66); b = p.b; up = b + .5 * p.breath
+    f = gp.figure(turn, p, .13 if run else .07, w=100, h=100, foot=66); f.most = 256; b = p.b; up = b + .5 * p.breath
+    fl = p.flail; rec = keys(t, (0, 0), (.12, 4.2), (.4, 1.6), (1, 0)) if act == "fire" else 0; f.lean -= rec * .018; g = -rec + (.6 * math.sin(w * 2) if run else 0) + .4 * p.breath
     coat = "aloha" if wear < 2 else "gown"; pace = 1 if run else .45 if walk else 0
     # Legs: shorts to the knee, bare calves, sandals
-    for side in (-1, 1):
+    for side in (-1, 1) if parts != "top" else ():
         a = w + (0 if side < 0 else math.pi); reach, kick = (8.5, 8.5) if run else (5.4, 2.6)
         if pace: y = reach * math.sin(a) - 1; rise = kick * max(0, math.cos(a + .55)) ** 1.3 + max(0, (1.5 if run else .6) * math.cos(a)); toe = -min(rise * .34, 2.6) if math.sin(a) < .5 else 1.0
-        else: y, rise, toe = (1.6 if side > 0 else -1.2), 0, 0
+        else: y, rise, toe = (1.6 if side > 0 else -1.2) if p.a is None else -4.5 * side, 0, 0
+        if act == "die": y += 7 * p.tilt / 1.5 * (1 if side > 0 else .3); rise = max(0, 5 * math.sin(p.tilt * 2)) * (1 if side > 0 else .5)
         hip, foot = np.array((side * 2.6, 0, 17 + b)), np.array((side * 3.2, y, 2.4 + rise)); long = 8.7 if pace else 7.6
         c = f.limb(tuple(hip), tuple(foot), long, long, (side * .18, 1, .1), 2.0, "skin", 1.75, 1.5); c = np.array(c)
         u = c - hip; k = np.linalg.norm(u); u /= k; pole = np.array((side * .18, 1, .1)); q = pole - u * pole.dot(u); q /= np.linalg.norm(q); knee = hip + u * k / 2 + q * math.sqrt(max(long * long - k * k / 4, 0))
@@ -38,7 +42,8 @@ def salesman(turn, act, t, wear=0, holds=None):
         for i, x in enumerate((-1.3, -.65, 0, .65, 1.35)): f.ball(c + down + (x, 4.7 - .25 * abs(x + side * -.6), -.8), .55 if x * side > -1 else .75, "foot", lift=.2)
         for y0, z0 in ((2.7, .75), (.9, 1.35)): f.rod(c + down * .5 + (-1.5, y0, z0 - .9), c + down * .5 + (0, y0, z0), .42, "sandal", lift=-.1); f.rod(c + down * .5 + (0, y0, z0), c + down * .5 + (1.5, y0, z0 - .9), .42, "sandal", lift=-.1)
         f.rod(c + (0, 0, 2.2), c, 1.5, "foot")
-    f.rod((-2, 0, 17 + b), (2, 0, 17 + b), 3.4, "shorts")
+    if parts != "top": f.rod((-2, 0, 17 + b), (2, 0, 17 + b), 3.4, "shorts")
+    if parts == "legs": return f.done()
     # Body: the shirt, loose over a small belly and never tucked in; its hem is late
     sway = (1.9 if run else .9) * math.sin(w * 2 - 1.1) if pace else .35 * math.sin(w); drag = 5.4 * pace; belly = .25 * p.breath
     f.rod((-2.6, .5, 17.4 + b), (2.6, .5, 17.4 + b), 3.9, "shorts")
@@ -96,7 +101,8 @@ def salesman(turn, act, t, wear=0, holds=None):
     for x in (-4.9, 4.9): f.rod((x, 3.2, 24 + up), (x * .98, 2.2, 31.8 + up), 1.0, "case", lift=.05)
     # Arms. The hospital's bracelet is on the left
     k = math.sin(w)
-    if act == "bill": R, L = (3.2, 9.0, 26 + up), (-3.2, 9.0, 26.6 + up)
+    if gun: R, L = mix((4.4, 4.6 + g, 24.6 + up), (13, -4, 37 + b), fl), mix((3, 11.8 + g, 25 + up), (-13, 2, 39 + b), fl)
+    elif act == "bill": R, L = (3.2, 9.0, 26 + up), (-3.2, 9.0, 26.6 + up)
     elif act == "aim": R, L = (4.2, 5.4, 25 + up), (2.4, 11.6, 25.6 + up)
     elif act == "guns":                             # Up, right, left, both, and down again
         s0 = min(max(min(t / .14, (1 - t) / .12), 0), 1); s0 = s0 * s0 * (3 - 2 * s0); shot = lambda *at: sum(math.exp(-(t - x) / .045) for x in at if t >= x)
@@ -112,7 +118,8 @@ def salesman(turn, act, t, wear=0, holds=None):
             f.rod(*sleeve[0][:2], 2.9, coat, 2.75 if not wear or side > 0 else 1.6)
             if not wear or side > 0: flower(sleeve, tuple(np.array(s) + u * 1.6), (side * .92, .39, 0), 1.25, "hibis"); flower(sleeve, tuple(np.array(s) + u * 1.2), (side * .6, -.8, 0), 1.1, "petal")
         else: f.ball((side * 6.9, .3, 29.4 + up), 2.9, coat)
-        e = f.limb(s, hand, 6.7, 6.6, pole, 2.2, "skin", 1.95, 1.7); f.ball(e, 1.9, "skin")
+        if gun: pole = (1, -.7, -.6) if side > 0 else (-1, .2, -.7)
+        e = f.limb(s, hand, 6.7 if side > 0 or not gun else 7.8, 6.6 if side > 0 or not gun else 7.6, pole, 2.2, "skin", 1.95, 1.7); f.ball(e, 1.9, "skin")
         d = np.array(e) - np.array(s); el = np.array(s) + d / 2; u = np.array(pole, float); u -= d * u.dot(d) / d.dot(d); u /= np.linalg.norm(u); el = el + u * math.sqrt(max(6.65 ** 2 - d.dot(d) / 4, 0)); d = np.array(e) - el; d /= np.linalg.norm(d); e1 = np.cross(d, (0, 0, 1.0)); e1 = e1 / (np.linalg.norm(e1) + 1e-9); e2 = np.cross(e1, d)
         def band(at, r, thick, mat):                # Thin and flat round the wrist
             o = np.array(e) - d * at; ring = [tuple(o + (e1 * math.cos(math.pi * i / 6) + e2 * math.sin(math.pi * i / 6)) * r) for i in range(13)]
@@ -131,6 +138,7 @@ def salesman(turn, act, t, wear=0, holds=None):
         for i, z in enumerate(np.arange(10, 29, 2.1)): f.rod((-2.6, 10.1, z + up), (1.4 - (i % 3), 10.1, z + up), .4, "gun"); f.rod((-2.6, 11.4, z + up), (1.4 - (i % 3), 11.4, z + up), .4, "gun")
         f.rod((.6, 11.4, 9 + up), (2.6, 11.4, 9 + up), .7, "red")
     if act == "aim": g = lambda y, z: (3.6, y, z + up); f.rod(g(-1, 24.6), g(9, 25.6), 2.0, "gun"); f.rod(g(9, 25.6), g(18, 26), 1.4, "gun", lift=.12); f.rod(g(5, 24), g(6.5, 19.6), 1.5, "gun")
+    if gun: gp.weapon(f, p, gun, g, up, rec, act, t)
     # The tie: round his neck like a scarf, its wide end behind him
     f.rod((-2.5, 1.9, 32 + up), (2.5, 1.9, 32 + up), 3.1, "red"); f.ball((.6, 5.0, 31 + up), 1.5, "red", lift=.1)
     q = (-2.2, -2.6, 32.6 + up)
@@ -138,7 +146,7 @@ def salesman(turn, act, t, wear=0, holds=None):
         a = w * (2 if run else 1) - i * .95; far = 2.9 * i if run else 1.9 * i if walk else .75 * i; fall = (.3 if run else 1.5 if walk else 2.4) * i
         e = (-2.8 - .85 * i - .5 * math.sin(a), -3.6 - far - (1.9 if not pace else 0), 32.6 + up - fall + .4 * i * math.sin(a) * (1 if pace else .3)); r = 1.15 + .17 * i if i < 6 else .5; f.rod(q, e, 1.1 + .17 * (i - 1), "red", r, lift=.04 if i % 2 else -.06); q = e
     # The head, pushed forward: sunglasses, stubble, what is left of his hair, and the thermometer
-    n = up - (.35 * 2 * abs(math.sin(w - .1)) if run else 0) - .4; y = 2.7
+    n = up - (.35 * 2 * abs(math.sin(w - .1)) if run else 0) - .4; y = 2.7 + 2 * p.hit
     f.ball((0, y, 37.6 + n), 4.4, "skin"); f.ball((0, y + 1.1, 35.6 + n), 3.5, "jaw"); f.rod((-1.4, y + 3.2, 34.6 + n), (1.4, y + 3.2, 34.6 + n), 1.3, "jaw", lift=-.05)
     f.ball((0, y - .7, 38.9 + n), 4.45, "skin", lift=.04)                                    # His hair has gone from the front: a high forehead, and further back at the temples
     f.ball((-1.0, y + 1.6, 42.0 + n), .8, "skin", lift=.35)
@@ -158,8 +166,6 @@ def salesman(turn, act, t, wear=0, holds=None):
 
 # ---- The sheet -------------------------------------------------------------------------------------
 GAME, LOW = 52, 16
-def whole(self, flip=False): return Image.fromarray(np.dstack([self.rgb, np.where(self.on, 255, 0).astype(np.uint8)]), "RGBA")
-gp.ga.Art.done = whole                               # The game has 256 colours, so a picture needs no limit of its own
 def render(job):
     k, slant, turn, act, t, wear = job; gp.K = k; gp.SI, gp.CO = math.sin(math.radians(slant)), math.cos(math.radians(slant)); return job, salesman(turn, act, t, wear)
 def text(d, x, y, s, size, c=(232, 224, 196)): d.text((x, y), s, c, ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf", size), anchor="ma")

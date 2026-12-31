@@ -15,7 +15,7 @@ All commands are run in Greek's folder, `iadtm_ip/units/consoles/greek`.
 | `charon_ride.h` | The rides in the lift, in 3D |
 | `charon_styx.h` | The river Styx and the ferry, in 3D |
 | `charon_waders.h` | Who and what is in the river, and shooting from the boat |
-| `salesman.c` | The hero as he is going to be, on show from all sides; not in the game yet |
+| `salesman.c` | The hero on show, from all sides |
 | `../greek_pill.h` | The pills on the title, in 3D; `sw/pill` shows them too |
 | `charon_host.c` | The same on a PC: its rules checked, long runs, and what `greek_game_tb` compares with |
 | `charon_sound_host.c` | The recordings' sound on a PC |
@@ -24,7 +24,7 @@ All commands are run in Greek's folder, `iadtm_ip/units/consoles/greek`.
 | `art/charon_ride.py` | The rides: the hospital's front, the burning city, the lift, as textures and tables of flat shapes |
 | `art/charon_styx.py` | The river: its tunnel, water and pipes as a table, and pictures of it on a PC |
 | `art/charon_people.py`, `charon_cars.py`, `charon_drops.py`, `charon_art.py` | Characters, vehicles, weapons and upgrades, scenery |
-| `art/charon_salesman.py`, `charon_salesman_image.py` | The hero as he is going to be: a sheet and a film of him, and what `salesman.c` needs |
+| `art/charon_salesman.py`, `charon_salesman_image.py` | The hero: drawn for the game, a sheet and a film of him, and what `salesman.c` needs |
 | `art/charon_sound.py` | Instruments, the tune, effects and voices |
 | `art/charon_scene_image.py` | Packs a recording for the DDR |
 

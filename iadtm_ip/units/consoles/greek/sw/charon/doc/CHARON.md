@@ -57,6 +57,7 @@ sprite engine's palette, which has four sets of 256 colours: the game's own, and
 ## Three hits
 
 The first tears his coat, the second leaves him in a hospital gown, the third kills him. A new coat from a locker makes him whole.
+That is the recording. In the game he is [the salesman](STORY.md#how-he-looks-approved-by-the-author-2026-12-31), and what tears is his Hawaiian shirt.
 With each hit he falls apart into large pixels, which become small again within half a second.
 
 ## They fight each other
@@ -163,8 +164,11 @@ Played by a program that aims and steers, 12 crossings cost 1 to 11 of his 12 he
 **The loudspeakers** say how the end of the world is coming along: [STORY.md](STORY.md#the-loudspeakers).
 
 
-**Health:** the bar at the top left, 12 points; it replaces the recording's three hits. A blow takes 2, a bullet or needle 1, a boss 5, an explosion 4. His coat still shows it: torn from 8 down, the
+**Health:** the bar at the top left, 12 points; it replaces the recording's three hits. A blow takes 2, a bullet or needle 1, a boss 5, an explosion 4. His shirt shows it: torn from 8 down, the
 hospital gown from 4 down. The other rules are those on this page. All four floors are open.
+
+**The salesman** has something to say. When he has stood for five seconds with nobody near he turns to us and shoots finger guns, right, left and both: "ASK YOUR
+DOCTOR". He also says it with every twelfth whom he kills. He is drawn for all eight directions, since his case and his bracelet are on one side only.
 
 **Lifts only go up, stairs only go down,** one floor at a time:
 

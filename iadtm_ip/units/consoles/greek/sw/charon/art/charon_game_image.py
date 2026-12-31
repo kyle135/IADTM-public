@@ -17,10 +17,11 @@ import numpy as np
 from PIL import Image
 os.environ["CHARON_GAME"] = "1"                   # The hospital as it is in the game
 import charon_scene as gs, charon_hospital as gh, charon_people as gp, charon_drops as gd, charon_sound, charon_ride
+from charon_salesman import GUNS
 from charon_scene_image import fewer
 
 BASE, A = 0x04040000, gs.A
-HERO, ARMS = ("survivor", "torn", "gowned"), ("rifle", "scatter", "repeater", "rocket", "pump")
+HERO, ARMS = gp.SELLER, ("rifle", "scatter", "repeater", "rocket", "pump")
 FOES = ("nurse", "nurse2", "nurse3", "nurse4", "doctor", "doctor2", "inmate", "cook", "cook2", "agent", "suit", "suit2", "lethe", "lyssa", "hound", "surgeon", "director")
 # Who waits in a room: n nurse, d doctor, i inmate, c cook, a man in black, b business, l, y, e, k and r the people of Lethe, Lyssa, Ate, Ker and Ara, h hound, S surgeon, D director
 WAITS = {"ward": "", "lockers": "nn", "stairs": "", "pharmacy": "dly", "corridor": "nn", "lounge": "nnd", "morgue": "iiii", "theatre": "ddnS", "reception": "nnnaa", "kennel": "hhhh", "trials": "iiid", "stairs0": "", "lab": "lekrd", "board": "bbbba",
@@ -28,11 +29,11 @@ WAITS = {"ward": "", "lockers": "nn", "stairs": "", "pharmacy": "dly", "corridor
          "cells": "iiiii", "naps": "nnn", "stairs3": "", "market": "bbbaa", "director": "Dbb", "hall3": "aan", "theatre2": "dddn", "xray": "ddna", "donors": "aaanbk", "lift": "", "lift2": "", "lift3": "", "lift4": "", "one": "n", "two_": "id", "soup": "c", "throne": "b"}
 LIFTS = ("lift", "lift2", "lift3", "lift4")          # By floor. They only go up, and the stairs only down
 SHUT = ("lift4", "exit")                         # The lift at the top goes nowhere
-SAY = {"title": "ASCLEPIUS HOSPITAL", "start": "PRESS START", "styx": "THE RIVER STYX", "fare": "NOBODY CROSSES FOR FREE", "pad": "PLUG IN A CONTROLLER", "paused": "PLEASE HOLD", "bill": "RESURRECTION, BASIC", "owe": "YOUR SCORE", "you": "PATIENT: YOU", "again": "YOU AGAIN", "bullets": "BULLETS REMOVED", "needles": "NEEDLES REMOVED", "wounds": "WOUNDS, VARIOUS", "coat": "COAT, REPLACED", "bed": "BED, USED", "music": "WAITING ROOM MUSIC", "heads": "HEADS, POPPED", "effects": "SIDE EFFECTS, YOURS",
+SAY = {"title": "ASCLEPIUS HOSPITAL", "start": "PRESS START", "styx": "THE RIVER STYX", "fare": "NOBODY CROSSES FOR FREE", "pad": "PLUG IN A CONTROLLER", "paused": "PLEASE HOLD", "bill": "RESURRECTION, BASIC", "owe": "YOUR SCORE", "you": "PATIENT: YOU", "again": "YOU AGAIN", "bullets": "BULLETS REMOVED", "needles": "NEEDLES REMOVED", "wounds": "WOUNDS, VARIOUS", "coat": "SHIRT, REPLACED", "bed": "BED, USED", "music": "WAITING ROOM MUSIC", "heads": "HEADS, POPPED", "effects": "SIDE EFFECTS, YOURS",
        "lethe": "LETHE (YOU ASKED FOR IT)", "total": "TOTAL", "thanks": "THANK YOU FOR DYING WITH US", "loyal": "WE VALUE YOUR LOYALTY", "double": "THE NEXT ONE COSTS DOUBLE", "declined": "YOUR INSURANCE HAS BEEN DECLINED",
        "over": "GET WELL SOMEWHERE ELSE", "clear": "LEVEL 1 CLEAR", "out": "THE DOORS TO THE STREET ARE OPEN", "down": "THE BASEMENT", "one": "FLOOR ONE", "two": "FLOOR TWO", "three": "FLOOR THREE", "surgeon": "THE HEAD SURGEON", "director": "THE DIRECTOR", "breath": "HOLD YOUR BREATH", "slow": "MAY CAUSE SLOW LEGS", "shaky": "MAY CAUSE SHAKY HANDS", "demo": "DEMONSTRATION ONLY", "ker1": "ONE PILL A LIFETIME", "ker2": "MAY CAUSE A RIVER", "ferry": "THE FERRY", "crossing": "ONE CROSSING", "lantern": "LANTERN, SHARED", "jacket": "LIFE JACKET, SOLD OUT", "refund": "NO REFUNDS. NO RETURNS.", "later": "ADDED TO YOUR NEXT BILL", "next": "WATCH YOUR STEP", "unpaid": "FERRY, UNPAID", "ride": "THIS RIDE IS BROUGHT TO YOU BY"}
 CALL = {"ker": "KER", "armour": "ARMOUR", "scatter": "SCATTER", "repeater": "REPEATER", "rocket": "ROCKET", "pump": gd.NAMES["pump"], "pop": "POP", "lethe": "LETHE", "lyssa": "LYSSA", "up": "UP", "down": "DOWN", "huh": "?", "went": "SO THAT IS WHERE IT WENT", "still": "HOLD STILL", "pinch": "SMALL PINCH", "next": "NEXT PATIENT", "salt": "NEEDS SALT",
-        "budget": "NO BUDGET", "never": "THIS NEVER HAPPENED", "synergy": "SYNERGY", "patient": "PATIENT", "asif": "AS IF", "again": "AGAIN?", "nope": "OUT OF ORDER"}
+        "budget": "NO BUDGET", "never": "THIS NEVER HAPPENED", "synergy": "SYNERGY", "patient": "PATIENT", "asif": "AS IF", "again": "AGAIN?", "nope": "OUT OF ORDER", "doctor": "ASK YOUR DOCTOR"}
 
 # Lyssa's people become those of the other makers: what is teal has another material, and the white suit is seen through a colour,
 # since at a distance gloves and air tank alone don't tell them apart
@@ -47,17 +48,19 @@ def caught(f):
     gs.picture = []; f(); return [q[:5] for q in gs.picture]
 def table(kind, name, rows): say(f"static const {kind} {name}[] = {{"); [say("    {" + ", ".join(str(v) for v in r) + "},") for r in rows]; say("};"); say(f"#define {name}_N {len(rows)}")
 def render(job):
-    n, act, parts, *turns = job; return [((n, d, act, i, parts), gp.frame(n, d, act, i, parts)) for d in turns or range(5) for i in range(gp.acts(n)[act][0])]
+    n, act, parts, *turns = job; return [((n, d, act, i, parts), gp.frame(n, d, act, i, parts)) for d in turns or range(8 if n.startswith(gp.SELLER) else 5) for i in range(gp.acts(n)[act][0])]
 def acts(n, act, parts="both"): return add(*[gs.body(n, t, act, i, parts) for t in range(8) for i in range(gp.acts(n)[act][0])])
 
 def people():
-    jobs = [(h, a, "legs") for h in HERO for a in ("idle", "run")] + [(h + ("" if g == "rifle" else ":" + g), a, "top") for h in HERO for g in ARMS for a in ("idle", "run", "fire")] + [("gowned", "die", "both")] + [(f, a, "both") for f in FOES for a in ("run", "attack", "die")] + [(f + "-", a, "both", 4) for f in gp.STAFF for a in ("attack", "die")] + [("bones", a, "both") for a in ("run", "attack", "die")] + [("mybones", a, "both") for a in ("idle", "run")]
+    jobs = [(h, a, "legs") for h in HERO for a in ("idle", "run")] + [(h + ("" if g == "rifle" else ":" + g), a, "top") for h in HERO for g in ARMS for a in ("idle", "run", "fire")] + [("seller2", "die", "both")] + [(h, "guns", "both", 4) for h in HERO] + [(f, a, "both") for f in FOES for a in ("run", "attack", "die")] + [(f + "-", a, "both", 4) for f in gp.STAFF for a in ("attack", "die")] + [("bones", a, "both") for a in ("run", "attack", "die")] + [("mybones", a, "both") for a in ("idle", "run")]
     with multiprocessing.Pool(min(16, os.cpu_count())) as pool:
         for q in pool.imap_unordered(render, jobs): gp._kept.update(q)
-    say("/* Of each coat of his: legs that stand and walk; then for each gun the rest of him, that stands, walks and fires */")
+    say("/* Of his shirt, the torn one and the gown: legs that stand and walk; then for each gun the rest of him, that stands, walks and fires */")
     say("static const u16 HERO_LEGS[3][2] = {" + ", ".join("{%d, %d}" % (acts(h, "idle", "legs"), acts(h, "run", "legs")) for h in HERO) + "};")
     say("static const u16 HERO_TOP[3][%d][3]" % len(ARMS) + " = {" + ", ".join("{" + ", ".join("{%d, %d, %d}" % tuple(acts(h + ("" if g == "rifle" else ":" + g), a, "top") for a in ("idle", "run", "fire")) for g in ARMS) + "}" for h in HERO) + "};")
-    say(f"#define HERO_DIES {acts('gowned', 'die')}")
+    say(f"#define HERO_DIES {acts('seller2', 'die')}")
+    say("/* Finger guns, for whoever is watching: the pictures, how long each lasts, and when he says it */"); say("static const u16 HERO_ASKS[3] = {" + ", ".join(str(add(*[gs.body(h, 4, "guns", i) for i in range(len(GUNS))])) for h in HERO) + "};")
+    say("static const u8 ASK_TICKS[] = {" + ", ".join(str(n) for _, n in GUNS) + "};"); say(f"#define ASK_LASTS {sum(n for _, n in GUNS)}"); say(f"#define ASK_SAYS {sum(n for _, n in GUNS[:4])}")
     say("enum { " + ", ".join("L_" + f.upper() for f in FOES) + " };")
     say("static const u16 FOE_ART[][3] = {" + ", ".join("{%d, %d, %d}" % tuple(acts(f, a) for a in ("run", "attack", "die")) for f in FOES) + "};")
     say("/* What the Second Opinion does to them, always seen from the front: the head, the rest while it swells, the rest as it falls. And the head's width and height then, 256 is as it was */")
@@ -107,7 +110,7 @@ def effects():
          "FLASH": [art(f"flash{k}", 14, 22.5 * i) for i in range(16) for k in (0, 1)], "LAMP": [soft(("lamp", o), 84, 52, (255, 170, 80), ((1, o // 3), (.65, o * 2 // 3), (.35, o))) for o in (48, 24)],
          "SPLAT": [gs.splat(k, gs.GOO) for k in range(4)], "OIL": [gs.splat(k, gs.OIL) for k in range(4)], "SCORCH": [soft("scorch", 72, 44, (10, 8, 10), ((1, 60), (.75, 110), (.45, 150)))], "CRATER": [A.get("crater", gs.crater, 24, 15)], "DENIED": [A.get("denied", gs.denied, 30, 12)],
          "RING": [soft(("ring", o), 46, 30, (255, 226, 120), ((1, o), (.7, o // 2))) for o in (90, 60, 30)], **{f"SHADE{w}": [soft(("shade", w), w, w // 2, (0, 0, 0), ((1, 70), (.8, 120)))] for w in (22, 30, 46)},
-         "FIND": [soft(("find", c), 34, 21, c, ((1, 26), (.72, 52), (.42, 88))) for c in ((255, 170, 60), (80, 220, 190))], "WOOD": [soft(("wood", 0), 5, 2, (147, 114, 63), ((2, 255),))], "RAG": [soft(("rag", 0), 5, 3, (199, 162, 92), ((2, 255),))],
+         "FIND": [soft(("find", c), 34, 21, c, ((1, 26), (.72, 52), (.42, 88))) for c in ((255, 170, 60), (80, 220, 190))], "WOOD": [soft(("wood", 0), 5, 2, (147, 114, 63), ((2, 255),))], "RAG": [soft(("rag", 0), 5, 3, (242, 196, 48), ((2, 255),))],
          "BULLET": [art("bullet", 6, (11.25 * i + 90) % 360) for i in range(32)], "THEIRS": [gs.bullet(22.5 * i) for i in range(16)], "NEEDLE": [gs.syringe(22.5 * i) for i in range(16)], "AIR": [gs.air(k) for k in range(4)], "MISSILE": [gs.missile(22.5 * i) for i in range(16)],
          "ICON": [gs.icon(k) for k in (*ARMS, "armour", "lethe", "lyssa", "ker")], "GOODS": [A.get(("solid", k), lambda k=k: gs.SOLID[k], 16, 33) for k in ("crate", "crate2", "fuel")], "ORDER": [A.get("order", gh.order, 15, 17, None, True)], "CITY": [A.get("city", gh.city, 0, 0, None, True)],
          "FLUNG": [A.get(("flung", f, k), lambda f=f, k=k: gp.flung(f, k), 22, 22, None, True) for f in gp.FLUNG for k in range(gp.TUMBLE)], "CRACK": [gs.crack(0), gs.crack(1)], "NAME": [A.get("charon", title, 0, 0, None, True)], "FERRY": [A.get("ferry", ferry, 0, 0, None, True)],
