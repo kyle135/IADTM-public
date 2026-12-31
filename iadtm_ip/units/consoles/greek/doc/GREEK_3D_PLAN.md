@@ -94,7 +94,7 @@ busiest lines take about 80 to 200 MB/s of the 800 that the port can do at most.
 | Scene | Triangles, at most | Busiest line, of 6,400 clocks |
 | --- | ---: | ---: |
 | A pill | 356 | 850 |
-| A lift ride with the city | 498 | 4,677 |
+| A lift ride with the city | 520 | 4,603 |
 | A corridor | 138 | 892 |
 
 The lift ride fits, but with only about a quarter to spare: the far city is many small triangles on the same lines, the second risk below.
@@ -118,7 +118,7 @@ Each ends with something to look at, and each waits for the author's word before
 | Step | What | Closes when |
 | --- | --- | --- |
 | 0 | This plan | T1 and T2 are decided (2026-12-31) |
-| 1 | Specification, and a model in C++ that draws pictures on the PC | The author has seen a pill and a lift ride as pictures, before any hardware. **The pill is approved** (2026-12-31). The lift was far too big and is now a small cabin on rails: the author has not seen that one yet. The specification is not written |
+| 1 | Specification, and a model in C++ that draws pictures on the PC | The author has seen a pill and a lift ride as pictures, before any hardware. **The pill is approved** (2026-12-31). The lift was far too big and is now a small cabin on the hospital's corner that goes up one floor, as the author asked; the word on this version is open. The specification is not written |
 | 2 | The engine with flat triangles and depth, alone | Every dot is the model's, with random triangles, in Questa and Verilator |
 | 3 | Into Greek, behind the sprites | A turning pill behind a sprite, on the ZedBoard: 100 MHz met, LD1 and LD2 off |
 | 4 | Shaded colours; light (added) and see-through triangles | As step 2, then on the board |
