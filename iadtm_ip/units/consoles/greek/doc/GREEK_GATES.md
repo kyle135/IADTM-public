@@ -8,7 +8,7 @@ later gates are a **proposal**; their order and content are the author's to deci
 | 1 | SH-2, sprite engine, on-chip memory, 640 x 480 raster | A C program moves sprites and every pixel of several pictures is right, in Questa and Verilator | Criteria met 2026-12-30 |
 | 2 | First board, still without DDR: the ZedBoard | Timing is met and the demo is seen on a display | Criteria met 2026-12-30 |
 | 3 | DDR for lists, textures and programs | The demo runs from DDR with real textures and no dot is late under load | Textures and a recorded scene come from DDR in simulation and on the ZedBoard (seen 2026-12-30, LD1 and LD2 off). Open: lists are still in work RAM, programs in the boot ROM |
-| 4 | Controllers | A program follows the pads | Proposed |
+| 4 | Controllers | A program follows the pads | Two pads are at H'2002000 and the player of the recording follows them, in simulation (2026-12-31). Open: a controller on the ZedBoard, and a game that follows them |
 | 5 | Sound | A program plays music and effects | Criteria met 2026-12-30: right in simulation, and heard on the ZedBoard |
 | 6 | Programs from a card | A game starts from the card | Proposed |
 
@@ -43,7 +43,7 @@ works out where each sprite is on the screen and builds each list, but the fight
 
 **Checked** (2026-12-30, Questa 2021.1 and Verilator 5.052, 0 failures). `greek_scene_tb`: 19,383,945 checks,
 every pixel of eight pictures in four places of the scene, at 320 x 240 and at 640 x 480: while it zooms, the Hydra, the busiest line at 640 x 480, and the end where it starts again.
-The same for sixteen places of level 1, the hospital, at 640 x 480: tinted, slanted and stretched, with sprites that have a size of their own, and with windows.
+The same for twenty places of level 1, the hospital, at 640 x 480: tinted, slanted and stretched, with sprites that have a size of their own, and with windows.
 `greek_ddr_tb`: 285,000 checks with random traffic from both sides; it finds each of three faults planted in
 `greek_ddr`. The DDR model answers after 25 clocks and up to 48 more.
 

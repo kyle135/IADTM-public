@@ -29,7 +29,7 @@ def add(b, rooms): ROOMS.update({n: (x0, y0 + b, x1, y1 + b, look) for n, (x0, y
 add(TWO, {"icu": (20, 42, 236, 182, "ward"), "lift3": (248, 146, 296, 182, "lift"), "nursery": (308, 42, 440, 182, "ward"), "stairs2": (452, 42, 520, 182, "stairs"), "billing": (532, 42, 790, 182, "lounge"), "waiting": (802, 42, 1020, 182, "reception"),
           "hall2": (20, 194, 1020, 286, "corridor"), "canteen": (20, 298, 440, 430, "pharmacy"), "kitchen": (452, 298, 696, 430, "theatre"), "gifts": (708, 298, 1020, 430, "lounge")})
 add(THREE, {"cells": (20, 42, 236, 182, "lift"), "lift4": (248, 146, 296, 182, "lift"), "naps": (308, 42, 440, 182, "lounge"), "stairs3": (452, 42, 520, 182, "stairs"), "market": (532, 42, 696, 182, "lockers"), "director": (708, 42, 1020, 182, "lounge"),
-            "hall3": (20, 194, 1020, 286, "corridor"), "theatre2": (20, 298, 236, 430, "theatre"), "archive": (248, 298, 440, 430, "lockers"), "donors": (452, 298, 1020, 430, "reception")})
+            "hall3": (20, 194, 1020, 286, "corridor"), "theatre2": (20, 298, 236, 430, "theatre"), "xray": (248, 298, 440, 430, "morgue"), "donors": (452, 298, 1020, 430, "reception")})
 # Walls from left to right (x0, x1, y0), 12 deep, and from top to bottom (x0, y0, y1, whether its lower end shows)
 ACROSS = [(0, 708, 30), (8, 186, 182), (222, 256, 182), (288, 356, 182), (392, 460, 182), (512, 588, 182), (624, 696, 182), (8, 110, 286), (146, 330, 286), (366, 550, 286), (606, 696, 286), (8, 1032, 430), (248, 296, 134), (696, 850, 58), (906, 1032, 58),
           (8, 1032, 478), (248, 296, 582), (8, 110, 630), (146, 256, 630), (288, 396, 630), (432, 460, 630), (512, 642, 630), (698, 890, 630), (926, 1032, 630), (8, 110, 734), (146, 326, 734), (362, 556, 734), (592, 836, 734), (892, 1032, 734), (8, 1032, 878)]
@@ -45,12 +45,12 @@ WINDOWS = [(44, 36, 42), (108, 34, 42), (212, 34, 42), *[(x, w, TWO + 42) for x,
            *[(x, w, THREE + 42) for x, w in ((60, 22), (128, 22), (196, 22), (560, 40), (614, 40), (668, 40), (740, 52), (802, 52), (864, 52), (926, 52), (988, 52))]]
 SIGNS = [(130, 194, "WARD", "teal"), (322, 194, "STAFF", "teal"), (556, 194, "PHARMACY", "red"), (486, 42, "STAIRS", "teal"), (878, 70, "", "red"), (780, 70, "ASCLEPIUS HOSPITAL", "teal"), (78, 42, "WARD B", "teal"), (272, 594, "UP", "teal"), (486, 490, "STAIRS", "teal")]
 SIGNS += [(x, b + y, t, c) for b, q in ((TWO, ((426, 194, "FLOOR TWO", "teal"), (322, 194, "NURSERY", "teal"), (580, 194, "BILLING", "red"), (846, 194, "WAITING ROOM", "teal"), (640, 42, "PAY HERE", "red"), (230, 298, "CANTEEN", "teal"), (574, 298, "KITCHEN", "teal"), (864, 298, "GIFT SHOP", "red"))),
-          (THREE, ((426, 194, "FLOOR THREE", "teal"), (78, 194, "QUIET ROOMS", "teal"), (322, 194, "NAPS", "teal"), (564, 194, "MARKETING", "red"), (790, 194, "THE DIRECTOR", "red"), (728, 298, "OUR DONORS", "teal"))) ) for x, y, t, c in q]
+          (THREE, ((426, 194, "FLOOR THREE", "teal"), (78, 194, "QUIET ROOMS", "teal"), (322, 194, "NAPS", "teal"), (564, 194, "MARKETING", "red"), (790, 194, "THE DIRECTOR", "red"), (728, 298, "OUR DONORS", "teal"), (400, 298, "X RAYS", "red"))) ) for x, y, t, c in q]
 # Doors: x0, x1, y0, look
 DOORS = {"ward": (186, 222, 182, "door"), "lift": (256, 288, 182, "lift"), "lockers": (356, 392, 182, "door"), "pharmacy": (588, 624, 182, "door"), "lounge": (110, 146, 286, "door"), "morgue": (330, 366, 286, "lift"), "theatre": (550, 606, 286, "door"), "exit": (850, 906, 58, "glass"),
          "kennel": (110, 146, 630, "door"), "lift2": (256, 288, 630, "lift"), "trials": (396, 432, 630, "door"), "lab": (642, 698, 630, "glass"), "board": (890, 926, 630, "door"), "burner": (110, 146, 734, "lift"), "showers": (326, 362, 734, "door"), "store": (556, 592, 734, "door"), "vault": (836, 892, 734, "lift")}
 DOORS.update({n: (x0, x1, TWO + y, k) for n, x0, x1, y, k in (("icu", 110, 146, 182, "door"), ("lift3", 256, 288, 182, "lift"), ("nursery", 356, 392, 182, "door"), ("billing", 640, 696, 182, "glass"), ("waiting", 890, 926, 182, "door"), ("canteen", 200, 256, 286, "glass"), ("kitchen", 556, 592, 286, "door"), ("gifts", 836, 892, 286, "glass"))})
-DOORS.update({n: (x0, x1, THREE + y, k) for n, x0, x1, y, k in (("cells", 110, 146, 182, "lift"), ("lift4", 256, 288, 182, "lift"), ("naps", 356, 392, 182, "door"), ("market", 596, 632, 182, "door"), ("director", 836, 892, 182, "glass"), ("theatre2", 110, 146, 286, "door"), ("archive", 326, 362, 286, "door"), ("donors", 700, 756, 286, "glass"))})
+DOORS.update({n: (x0, x1, THREE + y, k) for n, x0, x1, y, k in (("cells", 110, 146, 182, "lift"), ("lift4", 256, 288, 182, "lift"), ("naps", 356, 392, 182, "door"), ("market", 596, 632, 182, "door"), ("director", 836, 892, 182, "glass"), ("theatre2", 110, 146, 286, "door"), ("xray", 326, 362, 286, "door"), ("donors", 700, 756, 286, "glass"))})
 
 LEAF, SPECK = gc.MATS.index("olive") + 1, np.random.default_rng(9).choice([0, 1, 1, 2, 2, 3], (99, 99, 260))
 # ---- Drawing -----------------------------------------------------------------------------------------
@@ -152,13 +152,17 @@ def crib(k=0):
         for r in range(14): u, v = round(18 + r * c), round(19 + r * d); b.box(u, u + 2, v, v + 2, 71, 73, "steel")
         b.box(x, x + 1, y, y + 1, z, 71, "white"); b.box(x - 2, x + 3, y - 2, y + 3, z - 4, z, m); b.box(x - 2, x + 3, y - 2, y + 3, z - 8, z - 4, "bone")
     return b
+def xray():
+    """The X-ray: a table, and what looks at whoever is near it."""
+    b = Block(76, 60, 84); b.box(4, 72, 22, 56, 20, 26, "steel"); b.box(8, 68, 25, 53, 26, 29, "white"); [b.box(x, x + 5, y, y + 5, 0, 20, "night") for x in (8, 63) for y in (26, 48)]
+    b.box(32, 44, 2, 12, 0, 80, "steel"); b.box(33, 43, 6, 40, 74, 80, "steel"); b.box(24, 52, 28, 48, 60, 76, "white"); b.box(30, 46, 32, 46, 55, 60, "night"); b.box(24, 52, 47, 49, 66, 70, "yellow"); b.box(56, 60, 2, 6, 26, 40, "red"); return b
 def pot():
     """The soup of the day."""
     b = Block(64, 50, 50); X, Y = np.mgrid[:64, :50]; d = np.hypot((X - 32) / 31, (Y - 25) / 24); b.v[:, :, 6:40][d < 1] = gc.MATS.index("steel") + 1; b.v[:, :, 34:40][d < .86] = 0; b.v[:, :, 33:36][d < .86] = gc.MATS.index("glow") + 1
     [b.box(x, x + 6, y, y + 6, 0, 8, "night") for x in (12, 46) for y in (8, 36)]; b.box(0, 4, 20, 30, 28, 34, "night"); b.box(60, 64, 20, 30, 28, 34, "night")
     b.box(18, 22, 18, 22, 34, 47, "skin" if "skin" in gc.MATS else "sand"); b.box(15, 25, 17, 23, 43, 48, "skin" if "skin" in gc.MATS else "sand"); b.box(38, 48, 26, 32, 35, 40, "night"); b.box(38, 42, 26, 32, 38, 49, "night"); b.box(30, 33, 12, 40, 36, 38, "hair"); return b      # A hand, a boot, a spoon
 def cart(): b = Block(40, 24, 42); [b.box(x, x + 2, y, y + 2, 0, 38, "steel") for x in (1, 37) for y in (2, 20)]; b.box(0, 40, 0, 24, 10, 12, "steel"); b.box(0, 40, 0, 24, 34, 37, "steel"); b.box(6, 14, 6, 14, 37, 41, "white"); b.box(20, 34, 8, 11, 37, 39, "teal"); b.box(8, 30, 6, 18, 12, 20, "gown"); return b
-MAKE = {f.__name__: f for f in (bed, drip, monitor, curtain, locker, bench, shelf, desk, screen, chairs, machine, plant, table, lamp, drawers, sofa, coffee, cart, pot, crib)}
+MAKE = {f.__name__: f for f in (bed, drip, monitor, curtain, locker, bench, shelf, desk, screen, chairs, machine, plant, table, lamp, drawers, sofa, coffee, cart, pot, crib, xray)}
 _kept = {}
 def thing(name, *a):
     if (name, a) not in _kept: _kept[name, a] = MAKE[name](*a).draw()
@@ -195,7 +199,7 @@ FURNITURE += [(n, a, x, y + THREE) for n, a, x, y in (
     ("pallet", (0,), 560, 92), ("pallet", (1,), 668, 92), ("coffee", (), 614, 80), ("tv", (5,), 548, 166), ("tv", (3,), 680, 166),
     ("desk", ("DIRECTOR",), 864, 112), ("screen", (), 830, 102), ("plant", (), 722, 74), ("plant", (), 1006, 74), ("sofa", (), 750, 164), ("sofa", (), 980, 164), ("tv", (6,), 1000, 128),
     ("cart", (), 210, 262), ("chairs", (), 520, 208), ("plant", (), 660, 210), ("plant", (), 920, 210), ("bed", ("body",), 976, 231),
-    ("table", (), 130, 384), ("monitor", (4,), 90, 340), ("cart", (), 180, 350), ("drawers", (), 282, 314), ("drawers", (), 400, 314), ("locker", (0,), 262, 420), ("locker", (2,), 282, 420),
+    ("table", (), 130, 384), ("monitor", (4,), 90, 340), ("cart", (), 180, 350), ("film", (0,), 270, 312), ("film", (1,), 304, 312), ("xray", (), 404, 372), ("desk", ("SMILE",), 292, 414),
     ("tank", (0,), 480, 324), ("tank", (1,), 520, 324), ("tank", (2,), 560, 324), ("tank", (3,), 900, 324), ("tank", (0,), 940, 324), ("tank", (1,), 980, 324), ("sofa", (), 600, 390), ("coffee", (), 600, 420), ("sofa", (), 860, 390), ("machine", (), 1000, 400))]
 
 FLOORS = {"ward": ("tiles", "46545a 586a70 66797e"), "lockers": ("tiles", "3c444a 4a555b 576369"), "lift": ("plate", "5a646a 76838a 98a4a8"), "stairs": ("steps", "3a4046 5a636a 7f8a90"), "pharmacy": ("tiles", "4c5a58 5f716d 6f837d"), "corridor": ("lino", "404a4e 4d5a5e 596a6c"),
@@ -304,7 +308,18 @@ def tank(k=0):
 def pallet(k=0):
     """The makers' crates, stacked."""
     p = gp.solid(("crate", "crate2")[k]); im = Image.new("RGBA", (p.width * 2 - 8, p.height * 2 - 14)); [im.alpha_composite(p, q) for q in ((p.width // 2 - 4, 0), (0, p.height - 14), (p.width - 8, p.height - 14))]; return Made(im)
-MAKE.update({f.__name__: f for f in (tv, tank, pallet)})
+def film(k=0):
+    """Two pictures on a lit screen: somebody's ribs, with a duck behind them; a hand with too many fingers."""
+    a = np.zeros((56, 60, 4), np.uint8); a[:44] = (*ink("steel", 1), 255); a[2:42, 2:58] = (*ink("blue", 0), 255); c, y = ink("bone", 3), ink("yellow", 3)
+    if k == 0:
+        a[5:40, 29:32, :3] = c
+        for i in range(6):
+            for x in range(24): v = 6 + 5 * i + (x * x) // 90; v < 40 and [a.__setitem__((v, q, slice(0, 3)), c) for q in (31 + x, 29 - x)]
+        mark(a[..., :3], 33, 20, "...##. ...### #..#.. ####.. .###..".split(), y, y, 2)
+    else:
+        a[28:40, 20:40, :3] = c; a[30:39, 22:38, :3] = ink("blue", 0); [a.__setitem__((slice(6 + abs(i - 3) * 2, 27), slice(14 + 5 * i, 16 + 5 * i), slice(0, 3)), c) for i in range(7)]; [a.__setitem__((v, slice(13, 48), slice(0, 3)), ink("blue", 0)) for v in (14, 21)]
+    a[0] = a[43] = a[:44, 0] = a[:44, -1] = (18, 14, 18, 255); return Made(Image.fromarray(a, "RGBA"))
+MAKE.update({f.__name__: f for f in (tv, tank, pallet, film)})
 # On the walls: what, its middle, the wall's foot
 def hang():
     """Where there is wall: beside doors and signs, as many as fit. Each goes on with the lists where the last one stopped."""
@@ -396,17 +411,41 @@ class Door:
         n = (self.x1 - self.x0) // 2; i = gs.A.get(("panel", self.look, n), lambda: panel(self.look, 2 * n), 0, WALL + 12, None, True); k = round(n * self.f * 2) / 2
         if self.f < 1: gs.draw(i, self.x0 - k, self.y0 + 12); gs.draw(i, self.x0 + n + k, self.y0 + 12)
 
+# What a drug leaves behind: its name in the small print, what he says to it. What he takes for a gun, and its sound, the worse the more Lethe he has had
+SIDE = {"lethe": ("FORGETTING WHAT A GUN IS", "WHAT WAS THIS FOR"), "lyssa": ("A TAIL", "IS THAT A TAIL")}
+HELD = (("duck", "QUACK"), ("boot", "BANG"), ("bedpan", "PEW PEW"))
 class Patient(gs.Hero):
     """The survivor. Until he has found his things he is a patient."""
     who, mode, c, bed, jam, wear = "patient", "lie", 0.0, (52, 92), False, 0; watch = False
+    def __init__(self, *a): super().__init__(*a); self.side, self.dose = {k: 0 for k in SIDE}, {k: 0 for k in SIDE}
+    # What a drug leaves when it has worn off
+    def take(self, k):
+        super().take(k)
+        if k in SIDE:
+            self.dose[k] += 1; self.side[k] = 0; self.w.print = ["SIDE EFFECTS MAY INCLUDE " + SIDE[k][0], 0]; self.holds = None if k == "lethe" else self.holds      # Another one, and it is gone, for now
+    def after(self, old):
+        """Lethe: he forgets what a gun is, and shoots with what he takes for one. Lyssa: a tail, and he runs up to
+        whoever he sees. Each time that he has taken it, it lasts longer; the tail grows, and what he holds gets worse."""
+        w = self.w
+        for k in SIDE:
+            if old[k] > 0 and self.drug[k] <= 0: self.side[k] = min(540, 300 + 80 * (self.dose[k] - 1)); w.count["side effects"] = w.count.get("side effects", 0) + 1; w.say(SIDE[k][1], self.x, self.y - 50, gs.GOLD); gs.sound(w, "quack" if k == "lethe" else "bark", self.x)
+            elif self.side[k] > 0 and not w.ride: self.side[k] -= 1
+        thing, word = HELD[min(self.dose["lethe"], 3) - 1]; self.holds = thing if self.side["lethe"] > 0 else None
+        if self.holds and self.want and w.t % 46 == 0: self.recoil = 0; w.say(word, self.x, self.y - 48, gs.PALE); gs.sound(w, {"duck": "quack", "boot": "swing", "bedpan": "clank"}[thing], self.x)
+    def show_tail(self, before):
+        if self.side["lyssa"] <= 0 or self.w.beamed(self): return
+        back = self.go is not None and (self.go - self.aim) % 8 in (3, 4, 5); d = (self.aim if self.go is None else self.go + 4 * back) % 8
+        if (d in (3, 4, 5)) == before: self.put(gs.body(f"tail{min(self.dose['lyssa'], 3)}", d, "idle", self.w.t // 3 % 8), self.x, self.y)
     def step(self):
         self.want_ = None
-        if self.jam or self.watch: self.gun = 9                                                                # It clicks
-        if self.mode == "act": super().step()
+        if self.jam or self.watch or self.holds: self.gun = 9                                                                # It clicks
+        if self.mode == "act": old = dict(self.drug); super().step(); self.after(old)
         elif self.mode == "die": self.vx = self.vy = 0; self.safe = 2; self.lit -= 1; self.pix -= 1; self.c = min(13, self.c + 1 / 5)
         else: self.vx = self.vy = 0; self.safe = 2; self.recoil = 99
     def show(self):
-        if self.mode == "act": return super().show()
+        if self.mode == "act":
+            if self.w.beamed(self): self.put(gs.body("mybones", self.aim, *(("run", int(self.phase)) if self.go is not None else ("idle", self.idle // 7 % 8))), self.x, self.y); return
+            self.show_tail(True); super().show(); self.show_tail(False); return
         if self.mode == "die": i = gs.body(self.who, self.aim, "die", int(self.c)); self.put(i, self.x, self.y); self.lit > 0 and self.put(i, self.x, self.y, 1); return
         self.c > 336 and gs.draw(gs.soft(("shade", 22), 22, 11, (0, 0, 0), ((1, 70), (.8, 120))), self.x + 12 + 12 * min(1, (self.c - 336) / 66) + 2, self.bed[1] - 5)
         gs.draw(gs.body("patient", 0, "waking", int(self.c) // 4), self.x, self.y - 2 + (.5 if self.c < 30 and self.w.t % 150 < 75 else 0))       # He breathes
@@ -427,7 +466,11 @@ class Staff(gs.Foe):
             for i in range(4): w.floor.append((gs.splat(i, gs.GOO), self.x + gs.rnd.uniform(-26, 26), self.y + gs.rnd.uniform(-12, 14)))
             gs.sound(w, "pop", self.x, self.y); self.pop, self.look = None, self.look + "-"; near = [a for a in w.who if isinstance(a, Staff) and a.act not in ("die", "climb") and math.hypot(a.x - self.x, (a.y - self.y) / SI) < 46 and w.sees(self.x, self.y, a.x, a.y)]; [a.inflate(self.x, self.y) for a in near]
     def show(self):
-        if self.pop is None: return super().show()
+        if self.pop is None:
+            if self.act == "climb" or not self.w.beamed(self): return super().show()
+            n = int(self.c) % 12 if self.act != "die" else int(self.c); i = gs.body("agent" if self.k == "agent" else "bones", self.turn, self.act, n); g = (.45, .45) if self.k == "agent" else (1, 1)      # Inside a man in black is a smaller one
+            for add in (0, 1)[:1 + (self.lit > 0)]: gs.draw(i, self.x, self.y, add, 0, *([g] if g != (1, 1) else []))
+            return
         f = self.pop / self.SWELL; s = 1 + 2.5 * f ** 1.4; q = .13 * math.sin(self.pop * .62) * min(1, 3 * f); x = self.x + (self.pop // 2 % 2) * f; n = self.look
         gs.draw(gs.body(n + "-", 4, "attack", (0, 1, 2, 1)[self.pop // 5 % 4]), x, self.y)
         gs.draw(gs.A.get(("head", n), lambda: gp.frame(n + "+", 4, "attack", 0), 44, 62 - 20, None, True), x, self.y - 20, 0, 0, (s * (1 + q), s * (1 - q)))
@@ -478,8 +521,8 @@ class Hospital(gs.World):
         self.map[105:135, 348:354] = False; self.fields = {}; self.props = []
         for x0, x1, y0 in ACROSS: self.carve(x0, x1, y0, y0 + 12, True)
         for n, a, x, y in self.things:
-            p = thing(n, *a); w, d = (p.width - 2) / 4, {"bed": 37, "table": 48, "curtain": 39, "desk": 18, "sofa": 20, "coffee": 17, "pot": 25, "crib": 25, "machine": 17, "tv": 12}.get(n, 12); n in ("drip", "lamp", "screen") or self.props.append((x - w, y - d, x + w, y))
-        self.block(); self.doors = {n: Door(self, n) for n in DOORS}; self.dark = {n: 1.0 for n in ROOMS if n not in ("ward", "reception")}; self.dark["reception"] = 1.0; self.alarm = self.hud_on = False; self.shine = set(); self.fade = 16; self.ride = None; self.streams = []; self.title = None; self.later = []; self.gone_out = False; self.stuck_lifts = set(); self.stare = None; self.bill = None; self.cost = 5000; self.deaths = 0; self.dying = None; self.given = []; self.wounds = {}; self.paid = {}; self.thrown = self.burst = -99; self.feud = True
+            p = thing(n, *a); w, d = (p.width - 2) / 4, {"bed": 37, "table": 48, "curtain": 39, "desk": 18, "sofa": 20, "coffee": 17, "pot": 25, "crib": 25, "xray": 30, "machine": 17, "tv": 12}.get(n, 12); n in ("drip", "lamp", "screen") or self.props.append((x - w, y - d, x + w, y))
+        self.block(); self.doors = {n: Door(self, n) for n in DOORS}; self.dark = {n: 1.0 for n in ROOMS if n not in ("ward", "reception")}; self.dark["reception"] = 1.0; self.alarm = self.hud_on = False; self.shine = set(); self.fade = 16; self.ride = None; self.streams = []; self.title = None; self.later = []; self.gone_out = False; self.stuck_lifts = set(); self.stare = None; self.bill = None; self.cost = 5000; self.deaths = 0; self.dying = None; self.given = []; self.wounds = {}; self.paid = {}; self.thrown = self.burst = -99; self.feud = True; self.print = None; self.beam = None
         self.tale = self.tell(); self.drops = []
     # The walls
     def carve(self, x0, x1, y0, y1, shut): self.map[y0 // 2:y1 // 2, x0 // 2:x1 // 2] = shut; self.fields = {}; hasattr(self, "grid") and self.block()
@@ -533,7 +576,14 @@ class Hospital(gs.World):
             for _ in range(4):
                 if not self.solid_at(a.x + u, a.y + v): break
                 a.x -= .6 * (u > 0) - .6 * (u < 0); a.y -= .6 * (v > 0) - .6 * (v < 0)
+    def beamed(self, a):
+        """Whether the X-ray is on, in jerks, and a is in its room: then only the bones are seen."""
+        if self.beam is None or (self.t - self.beam) % 110 >= 66: return False
+        x0, y0, x1, y1, _ = ROOMS["xray"]; return x0 < a.x < x1 and y0 < a.y < y1
     def goal(self, h):
+        if h.side["lyssa"] > 0 and h.arm != "pole" and h.mode == "act":                          # Good boy: he runs up to them
+            q = [a for a in self.who if a.act not in ("die", "climb") and self.sees(h.x, h.y, a.x, a.y)]; a = min(q, key=lambda a: math.hypot(a.x - h.x, a.y - h.y), default=None)
+            if a and 34 < math.hypot(a.x - h.x, a.y - h.y) < 200: return a.x, a.y
         if h.arm == "pole":
             q = [a for a in self.who if a.act not in ("die", "climb") and self.sees(h.x, h.y, a.x, a.y)]; a = min(q, key=lambda a: math.hypot(a.x - h.x, a.y - h.y), default=None)
             if a and 28 < math.hypot(a.x - h.x, a.y - h.y) < 120: return a.x, a.y
@@ -614,9 +664,25 @@ class Hospital(gs.World):
             if not r: continue
             x0, y0, x1, _, _ = r[0]; q += [(math.hypot(t[2] - h.x, t[3] - h.y), abs(x - t[2] - 40), t[2], t[3], x, y0 + 14) for x in range(x0 + 18, x1 - 16, 8) if abs(x - t[2]) > 32 and not self.grid[int(y0 + 34) // 6, x // 6] and not any(abs(x - w[0]) < w[1] / 2 + 10 and abs(w[2] - y0) < 9 for w in WINDOWS) and not any(abs(x - u[2]) < 26 and abs(u[3] - y0 - 14) < 20 for u in self.things)]
         return min(q)[2:]
+    def type(self, text, n):
+        """One more line of a form."""
+        self.bill.append([text, n, 0])
+        while self.bill[-1][2] < len(text): self.bill[-1][2] += 2; yield; yield
+        self.bill[-1][2] = 99; gs.sound(self, "ding" if text == "TOTAL" else "clank", self.hero.x, None, .35); yield from self.wait(12)
+    def discharge(self):
+        """What he may take along to the next level: his score, what dying costs by now, and one weapon. All else is the hospital's."""
+        h = self.hero; h.drug = {k: 0 for k in h.drug}; h.side = {k: 0 for k in h.side}; h.holds = self.print = None; h.armour = False; self.hud_on = False; self.drops = []; gun = gd.NAMES.get(h.arm, h.arm.upper())
+        for i in range(32): self.fade = max(0, 16 - i * .5); yield
+        self.fade = 16; self.bill = []; yield from self.wait(40)
+        for q in (("DISCHARGE", "PATIENT: YOU, MOSTLY"), ("YOU MAY KEEP", " "), ("  YOUR SCORE", self.score), ("  YOUR DEBT: NEXT DEATH", self.cost), ("  ONE WEAPON", gun + (f"  {h.ammo} LEFT" if h.ammo else "")), ("WE KEEP", " "), ("  COAT", "OURS NOW"), ("  DRUGS", "ALWAYS OURS"), ("  ONE KIDNEY", "YOU SIGNED")): yield from self.type(*q)
+        yield from self.wait(60); text = "GET WELL SOMEWHERE ELSE"; self.bill.append([text, "", 0])
+        while self.bill[-1][2] < len(text): self.bill[-1][2] += 2; yield; yield
+        gs.sound(self, "ding", h.x); yield from self.wait(200); self.bill, self.fade = None, 0; h.wear, h.who = 2, gp.SURVIVOR[2]
+        for i in range(32): self.fade = i * .5; yield
+        self.fade = 16
     def death(self):
         """What it costs is what he did in this life; then he wakes up in a bed near by and fetches his things."""
-        h, c = self.hero, self.count; self.deaths += 1; self.streams = []; self.title = None; back = self.target; h.drug = {k: 0 for k in h.drug}; print(self.t, "he dies at", round(h.x), round(h.y), "of", self.wounds)
+        h, c = self.hero, self.count; self.deaths += 1; self.streams = []; self.title = None; back = self.target; h.drug = {k: 0 for k in h.drug}; h.side = {k: 0 for k in h.side}; h.holds = self.print = None; print(self.t, "he dies at", round(h.x), round(h.y), "of", self.wounds)
         for i in range(150):                                                                     # They come and look
             for a in self.who: a.rest = 99
             near = self.alive()
@@ -624,14 +690,12 @@ class Hospital(gs.World):
             self.fade = min(16, max(0, (150 - i) * .5)); yield
         boss = [a for a in self.alive() if a.k == "brute"]; self.who, self.darts, self.shots, self.drops, self.labels, self.flung = [], [], [], [], [], []; self.hud_on = False; self.chain = self.kills = 0; self.alarm = False
         many = lambda text, n, each: (f"{text}   {n} @  {each}", n * each); new = lambda k: c.get(k, 0) - self.paid.get(k, 0); w = self.wounds.get
-        q = [("RESURRECTION, BASIC", self.cost), many("BULLETS REMOVED", w("bullet", 0), 200), many("NEEDLES REMOVED", w("needle", 0), 100), many("WOUNDS, VARIOUS", w("wound", 0), 150), ("COAT, REPLACED", 450), ("BED, USED", 750), ("WAITING ROOM MUSIC", 300), many("HEADS, POPPED", new("heads"), 50), ("LETHE (YOU ASKED FOR IT)", 400 * new("took lethe"))]; q = [v for v in q if v[1]]
-        total = sum(v for _, v in q); print("the bill:", q, total, "of", self.score); assert total <= self.score, "he can't pay"; self.cost *= 2; self.paid = {k: c.get(k, 0) for k in ("heads", "took lethe")}; self.wounds = {}
+        q = [("RESURRECTION, BASIC", self.cost), many("BULLETS REMOVED", w("bullet", 0), 200), many("NEEDLES REMOVED", w("needle", 0), 100), many("WOUNDS, VARIOUS", w("wound", 0), 150), ("COAT, REPLACED", 450), ("BED, USED", 750), ("WAITING ROOM MUSIC", 300), many("HEADS, POPPED", new("heads"), 50), many("SIDE EFFECTS, YOURS", new("side effects"), 300), ("LETHE (YOU ASKED FOR IT)", 400 * new("took lethe"))]; q = [v for v in q if v[1]]
+        total = sum(v for _, v in q); print("the bill:", q, total, "of", self.score); assert total <= self.score, "he can't pay"; self.cost *= 2; self.paid = {k: c.get(k, 0) for k in ("heads", "took lethe", "side effects")}; self.wounds = {}
         self.fade = 16; self.bill = []; yield from self.wait(40)
         for text, n in [("ASCLEPIUS HOSPITAL", "PATIENT: YOU" if self.deaths == 1 else "PATIENT: YOU AGAIN"), *q, ("TOTAL", total), ("YOUR SCORE", self.score)]:
             if text == "TOTAL": yield from self.wait(20)
-            self.bill.append([text, n, 0])
-            while self.bill[-1][2] < len(text): self.bill[-1][2] += 2; yield; yield
-            self.bill[-1][2] = 99; gs.sound(self, "ding" if text == "TOTAL" else "clank", h.x, None, .35); yield from self.wait(12)
+            yield from self.type(text, n)
         yield from self.wait(50); had = self.score
         for i in range(1, 61): self.bill[-1][1] = self.score = self.shown_score = had - total * i // 60; i % 6 or gs.sound(self, "clank", h.x, None, .2); yield
         gs.sound(self, "ding", h.x); yield from self.wait(30); text = "THANK YOU FOR DYING WITH US" if self.deaths == 1 else "WE VALUE YOUR LOYALTY"; self.bill.append([text, "", 0])
@@ -747,6 +811,14 @@ class Hospital(gs.World):
         self.doors["lift3"].lock = False; self.block(); yield from go(272, TWO + 214, 10); yield from go(272, TWO + 166, 8); self.say("IT WORKS", h.x, h.y - 48, gs.GOLD); yield from wait(30); yield from ride("lyssa2", 272, THREE + 168, "FLOOR THREE")
         # The third floor: those who sell it, and the view
         self.doors["lift4"].lock = False; self.block(); yield from go(272, THREE + 230, 12, False); self.stream(("i",) * 7, 128, THREE + 150, 22, "cells"); self.stream(("hound",) * 3, 980, THREE + 262, 40); yield from clear()
+        # The X-ray room: whoever is in it is bones, and what they have swallowed
+        yield from go(344, THREE + 240, 12); self.doors["xray"].lock = False; self.block(); yield from go(344, THREE + 316, 10, False); self.title = ["HOLD YOUR BREATH", "", 0]; yield from go(356, THREE + 386, 10, False); h.aim = 4; yield from wait(40)
+        self.beam = self.t; self.shake = 2; yield from wait(80); self.title = None; self.say("SO THAT IS WHERE IT WENT", h.x, h.y - 50, gs.PALE); yield from wait(90)
+        self.stream(("n", "d", "agent", "n", "i", "agent", "d", "n"), 344, THREE + 250, 26, "xray"); h.watch = True
+        for i in range(330):                                                                     # He lets them come in, to be looked at
+            yield
+            if sum(self.beamed(a) for a in self.alive()) > 4 or h.wear > 1: break
+        h.watch = False; yield from clear(); yield from wait(60); yield from go(344, THREE + 240, 12, False); self.beam = None
         self.title = ["MEET MARKETING", "", 0]; yield from go(560, THREE + 240, 12); yield from feud("HOSTILE TAKEOVER", 540, THREE + 244, (670, THREE + 236, 1.0), (("b", "b", "lethe", "b", "lyssa", "b", "b"), 614, THREE + 150, 24, "market"), (("agent",) * 5, 728, THREE + 350, 22, "donors"))
         yield from go(728, THREE + 236, 12); self.stream(("n", "d", "n", "i", "n", "d"), 728, THREE + 350, 26, "donors"); yield from clear()
         self.doors["director"].lock = False; self.block(); yield from go(864, THREE + 226, 10); yield from go(864, THREE + 160, 10, False); self.title = ["THE DIRECTOR", "", 0]; self.shake = 5; self.stream(("D",), 960, THREE + 96, 1); h.watch = True
@@ -765,7 +837,7 @@ class Hospital(gs.World):
         yield from feud("VISITING HOURS ARE OVER", 750, 246, (860, 290, 1.0), (("lethe", "lyssa", "lethe", "lyssa"), 980, 220, 30), (("agent",) * 4, 760, 400, 30), (("n", "i", "n"), 990, 400, 60))
         # The Head Nurse
         yield from go(790, 220, 14); g = Giant(self, 900, 290); self.who.append(g); self.say("TIME FOR YOUR SHOT", 900, 236, gs.PALE); yield from wait(60); self.title = ["THE HEAD NURSE", "", 0]; yield from wait(150); self.title = None; yield from clear(); yield from wait(190)
-        d = self.doors["exit"]; d.lock = False; self.block(); yield from go(878, 110, 12); self.title = ["LEVEL 1 CLEAR", "", 0]; yield from wait(40); yield from go(878, 40, 8); yield from wait(70); self.gone_out = True
+        d = self.doors["exit"]; d.lock = False; self.block(); yield from go(878, 110, 12); self.title = ["LEVEL 1 CLEAR", "", 0]; yield from wait(110); self.title = None; yield from self.discharge(); self.target = (878, 40); yield from go(878, 40, 8); h.aim = 4; self.say("BREEZY", h.x, h.y - 48, gs.PALE); yield from wait(110); self.gone_out = True
         while True: yield
     TALK = {"cook": ("NEEDS SALT", "FRESH MEAT", "TASTE THIS", "MORE LEG"), "suit": ("SYNERGY", "CIRCLE BACK", "TOUCH BASE", "BIG WIN", "GOING FORWARD", "NO BUDGET"), "director": ("DENIED", "YOU ARE FIRED", "SEE MY LAWYER", "TIME IS MONEY")}
     def story(self):
@@ -780,6 +852,8 @@ class Hospital(gs.World):
             if next(self.dying, 1): self.dying = None
         else: next(self.tale)
         [f() for t, f in self.later if t == self.t]; self.later = [q for q in self.later if q[0] > self.t]
+        if self.print: self.print[1] += 1; self.print = self.print if self.print[1] < 280 else None
+        if self.beam is not None and (self.t - self.beam) % 110 == 0 and h.y > THREE: gs.sound(self, "buzz", 344, THREE + 364)
         if self.title: self.title[2] += 1; self.title[1] = self.title[0][:self.title[2] // 4]
         for s in self.streams[:]:
             who, x, y, every, wait, door = s; s[4] -= 1
@@ -819,10 +893,10 @@ class Hospital(gs.World):
     def show(self):
         if self.bill is not None:
             for i, (text, n, k) in enumerate(self.bill):
-                y = 20 if not i else 218 if n == "" else 172 if text == "TOTAL" else 190 if text == "YOUR SCORE" else 28 + 15 * i; c = gs.GOLD if text == "TOTAL" else gs.PALE; t = text[:k].rstrip()
+                y = 20 if not i else 218 if n == "" else 172 if text == "TOTAL" else 190 if text == "YOUR SCORE" else 27 + 14 * i; c = gs.GOLD if text == "TOTAL" else gs.PALE; t = text[:k].rstrip(); pad = len(t) - len(t.lstrip()); t = t.lstrip()
                 if text == "TOTAL": gs.bar(1, 1, 280, 20, 160, gs.PALE[1])
-                t and big(t, 160 if y == 218 else 20 + 4 * len(t), y, c)
-                if k == 99 and n: n = f"{n:,}" if type(n) is int else n; [big(q, 300 - 8 * (len(n) - j) + 4, y, gs.GOLD if i else c) for j, q in enumerate(n) if q != " "] if text == "YOUR SCORE" else big(n, 300 - 4 * len(n), y, gs.GOLD if i else c)
+                t and big(t, 160 if y == 218 else 20 + 8 * pad + 4 * len(t), y, c)
+                if k == 99 and n and n != " ": n = f"{n:,}" if type(n) is int else n; [big(q, 300 - 8 * (len(n) - j) + 4, y, gs.GOLD if i else c) for j, q in enumerate(n) if q != " "] if text.strip() == "YOUR SCORE" else big(n, 300 - 4 * len(n), y, gs.GOLD if i else c)
             return
         if self.ride:                                                                            # In the lift: a word from those who pay for it
             n = self.ride; gs.draw(gs.A.get(("ride", n), lambda: poster(n).resize((poster(n).width * 2, 88), Image.NEAREST), poster(n).width / 2, 22, None, True), 160, 112, 0, 1); gs.words("THIS RIDE IS BROUGHT TO YOU BY", 160, 72, gs.PALE, 1); return
@@ -838,7 +912,12 @@ class Hospital(gs.World):
         if self.alarm:
             for i, x in enumerate((90, 316, 530, 660)): o = (10, 26, 44, 26)[(self.t // 8 + i) % 4]; gs.draw(gs.soft(("alarm", o), 130, 74, (255, 40, 30), ((1, o // 3), (.7, o * 2 // 3), (.4, o))), x, 226 + FLOOR * int(self.hero.y // FLOOR), 1)
         if self.title: t = self.title[1]; t and big(t, 160, (self.title + [60])[3])
-    def hud(self): self.hud_on and super().hud()
+    def hud(self):
+        if not self.hud_on: return
+        super().hud(); h = self.hero; x = 306
+        for k, n in (("lyssa", "tail"), ("lethe", h.holds)):                                     # What he still suffers from, and how long
+            if h.side[k] > 0: gs.draw(gs.icon(n), x, 200, 0, 1); gs.bar(h.side[k], min(540, 300 + 80 * (h.dose[k] - 1)), 18, x - 9, 210, (214, 58, 44)); x -= 24
+        if self.print: gs.words(self.print[0], 160, 208, gs.PALE, 1)
     def mood(self):
         """The waiting room music follows him everywhere, and it is loudest in the lift. From the alarm on it falls apart, a little more each floor."""
         d = self.hero.drug; much = lambda k: 0 if d[k] <= 0 or self.ride or self.bill is not None else max(0, min(1, (gd.UPGRADES[k] - d[k]) / 40, d[k] / 60))
@@ -847,6 +926,7 @@ class Hospital(gs.World):
         """Lethe: the colours drift, and the building sways and stretches like jelly. Lyssa: all red, and it beats like a heart."""
         d = self.hero.drug; t = self.t; out = [1, 1, 1, 1, 1, 0]
         if self.ride or self.bill is not None: return None
+        if self.beamed(self.hero): return .42, .8, 1.35, 1, 1, 0                                      # As on a film
         def much(k): left = d[k]; return 0 if left <= 0 else min(1, (gd.UPGRADES[k] - left) / 40, left / 60)
         s = much("lethe")
         if s > 0:

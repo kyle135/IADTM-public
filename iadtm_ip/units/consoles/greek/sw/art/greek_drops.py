@@ -31,6 +31,10 @@ ART = {
     "pump":     ["........R........", ".uuuWuuusSs......", "uuuuWuuuusSSSSSSS", "tttttttttts....SS", ".ttttttt.........", "...gk............"],
     "pole":     ["...........s....", "t..........s.tt.", "tSSSSSSSSSSSSSSt", "t..........s.WW.", "...........s.WW."],
     "armour":   [".tt....tt.", "tSSt..tSSt", "tSSSttSSSt", ".tSSSSSSt.", ".tsSuuSst.", ".tsuuuust.", ".tssuusst.", ".tssssssst"[:9] + ".", "..tttttt.."],
+    "duck":     ["....yyy...", "....ykyff.", "y...yyy...", "yyyyyyyy..", ".yyyyyyy..", "..yyyyy..."],
+    "boot":     [".rrrr.....", ".kbbk.....", ".kbbk.....", ".kbbbkk...", ".kbbbbbbk.", ".tttttttt."],
+    "bedpan":   ["..SSSSSS....", ".SttttttS...", "SttttttttSSS", ".SttttttS...", "..ssssss...."],
+    "tail":     ["......WW..", ".....bWW..", "....bb....", "...bB.....", ".bbB......", "bbB......."],
     "missile":  ["t....o...", "tOOOOORR.", "foooooRrr", "tOOOOORR.", "t....o..."]}
 
 def outlined(rgb, on):

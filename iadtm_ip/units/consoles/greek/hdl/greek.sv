@@ -42,6 +42,10 @@ module greek
     output logic signed [15:0] o_right,
     output logic           o_sound,             // Pulse: a new pair; it stays until the next
     //------------------------------------------//---------------------------------------
+    // Game pads, synchronous to i_clk          // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire  [31:0]    i_pads,              // Player 1: 15 there, 11:0 {Start, Select, R, L, X, Y, A, B, Right, Left, Down, Up}; player 2: 16 bits up
+    //------------------------------------------//---------------------------------------
     // DDR, AXI3, 64 bits, INCR (greek_ddr)     // Descriptions
     //------------------------------------------//---------------------------------------
     output logic [31:0]    o_araddr,
@@ -175,7 +179,7 @@ module greek
         .i_pready     ( w_cyc_adr[12] ? w_sm_pready  : w_se_pready  ),
         .i_prdata     ( w_cyc_adr[12] ? w_sm_prdata  : w_se_prdata  ),
         .i_pslverr    ( w_cyc_adr[12] ? w_sm_pslverr : w_se_pslverr ),
-        .o_fault      ( w_bus_fault ));
+        .i_pads       ( i_pads      ), .o_fault      ( w_bus_fault ));
 
     greek_ddr #( .DDR_BASE ( DDR_BASE ) ) u_ddr (
         .i_clk         ( i_clk         ), .i_rst_n       ( i_rst_n       ),

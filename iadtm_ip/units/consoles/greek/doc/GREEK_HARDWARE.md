@@ -30,6 +30,7 @@ from, to and inside it have three clocks; `syn/greek_fit.tcl` tells Vivado so.
 | H'0000000 | 16 KB | Boot ROM: vectors, code, constants | 3 |
 | H'2000000 | 4 KB | The sprite engine's [registers](../../../graphics/sprite_engine/doc/SPRITE_ENGINE_SPEC.md#8-registers) | 3 |
 | H'2001000 | 4 KB | The sample engine's [registers](../../../audio/sample_engine/README.md#registers) | 3 |
+| H'2002000 | 4 bytes | The game pads, to be read only | 3 |
 | H'3000000 | 128 KB | Work RAM: variables, stack, sprite lists, textures | 3 |
 | H'4000000 | 64 MB | DDR, to H'7FFFFFF: textures, sounds, a scene | 10 to 20 |
 
@@ -63,6 +64,15 @@ that it asks for, and a voice at half the output's pitch needs one in eight peri
 One pair of samples every 2,048 clocks: 48,828 a second. `sw/greek_sound.h` runs once a picture and starts what is due.
 Voices 0 to 10 play the tune and follow the picture's mood, 11 and 12 the drums, 13 his gun, 14 and 15 all other effects.
 `sw/art/greek_sound.py` describes the data.
+
+## Game pads
+
+One word at H'2002000, `PADS` in `sw/greek.h`: player 1 in bits 15:0, player 2 in 31:16, 1 for pressed. From bit 0: Up, Down, Left,
+Right, B, A, Y, X, L, R, Select, Start; bit 15 says that the pad is there. The board makes the word from whatever it has and
+synchronises it (`i_pads`). A write there sets `o_fault`.
+
+`sw/greek_scene.c` works the recording with pad 1: Start stops it and lets it go on, Left and Right go 10 seconds back and on,
+L and R a minute, Select goes to the beginning.
 
 ## Memory shared with the engine
 

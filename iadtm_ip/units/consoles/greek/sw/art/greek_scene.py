@@ -269,8 +269,8 @@ class World:
         if self.chain > 0:
             if self.times() > 1: number(f"x{self.times()}", 185, 222, HOT if self.times() > 2 else GOLD)
             bar(self.chain, CHAIN, 44, 139, 233, (240, 158, 46))
-        draw(icon(h.arm), 18, 225, 0, 1)
-        if h.ammo: bar(h.ammo, gd.GUNS[h.arm][1], 24, 6, 233, (240, 158, 46))
+        draw(icon(h.holds or h.arm), 18, 225, 0, 1)
+        if h.ammo and not h.holds: bar(h.ammo, gd.GUNS[h.arm][1], 24, 6, 233, (240, 158, 46))
         x = 306
         for k in ("lyssa", "lethe"):
             if h.drug[k] > 0: draw(icon(k), x, 221, 0, 1); bar(h.drug[k], gd.UPGRADES[k], 18, x - 9, 233, (240, 158, 46)); x -= 24
@@ -493,6 +493,7 @@ def coarse(i, b):
         return Image.fromarray(q, "RGBA")
     return A.get(("coarse", i, b), make, (ox + x0) / b / K, (oy + y0) / b / K, None, True)
 class Hero:
+    holds = None                                                       # What he has in his hands and takes for a gun
     pix = 0                                                            # Pictures that he is in large dots for, after a hit
     def put(self, i, x, y, add=0):
         b = 8 if self.pix > 20 else 4 if self.pix > 9 else 2 if self.pix > 0 else 1
@@ -556,7 +557,7 @@ class Hero:
         else: self.idle += 1
     def show(self):
         if self.pix <= 0 and self.safe > 0 and self.safe // 4 % 2 and self.lit <= 0: return                       # Blinks: nothing can hit it
-        me = self.who + ("" if self.arm == "rifle" else ":" + self.arm)
+        arm = self.holds or self.arm; me = self.who + ("" if arm == "rifle" else ":" + arm)
         if self.drug["lyssa"] > 0 and (self.drug["lyssa"] > 90 or self.drug["lyssa"] // 6 % 2): draw(soft("rage", 40, 26, (80, 220, 190), ((1, 40), (.7, 80))), self.x, self.y, 1)
         i = int(self.phase); swing = self.arm == "pole"; firing = self.recoil < (24 if swing else 14); back = self.go is not None and (self.go - self.aim) % 8 in (3, 4, 5)
         if self.go is None:

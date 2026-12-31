@@ -65,6 +65,20 @@ static void sound_begin(const u32 *s, u32 picture)
     SM_PUT(SM_CTRL, 1);
 }
 
+/* The recording goes on from picture n: the tune plays on, the effects are looked up again */
+static void sound_jump(u32 n)
+{
+    snd.effect = 0;
+    while (snd.effect < snd.many && snd.effects[3 * snd.effect] >> 8 < n) snd.effect++;
+}
+
+static void sound_stop(void)                        /* All voices fade out; the next notes start them again */
+{
+    u32 v;
+    for (v = 0; v < TUNED; v++) snd.off[v] = 0;
+    SM_PUT(SM_KEY_OFF, 0xFFFF);
+}
+
 static void sound_picture(u32 n)
 {
     u32 mood = snd.moods[n], bend = mood >> 16, loud = mood >> 4 & 15, mad = mood >> 3 & 1, rot = mood & 7;

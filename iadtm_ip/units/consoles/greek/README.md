@@ -21,7 +21,7 @@ works; [doc/GREEK_GATES.md](doc/GREEK_GATES.md) the gates, and what is still to 
 | **Sound** | The program plays a tune and the fight's effects. In simulation it writes what it should to the sample engine, which is right to the bit; heard by the author on the ZedBoard (2026-12-30), LD1 and LD2 off |
 | **Works** | A C program in the boot ROM makes textures, a palette and a new sprite list for each picture, and the sprites move. In simulation every pixel of three pictures is right, and the picture has been seen on the ZedBoard |
 | **Fit** | On the ZedBoard's XC7Z020: 18,449 LUTs (35%), 52 block RAM tiles (37%), 40 DSPs (18%); 100 MHz met by 0.590 ns, the SH-2 at 33.3 MHz (2026-12-30). Greek alone (`make fit`), before the DDR: 16,762 LUTs, met by 0.265 ns |
-| **Missing** | Programs from DDR, controllers, games from a card |
+| **Missing** | Programs from DDR, a game that follows the controllers (they only work the recording so far), games from a card |
 | **Boards** | [ZedBoard](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/greek/README.md): Hardware Verified for the demo (2026-12-30) |
 
 ## Quick Start
@@ -77,10 +77,10 @@ which the engine does with its steps `A` and `D`. `greek_scene_image.py` packs i
 the rest doubled and smoothed. A line then has 3,200 clocks instead of 6,400, so some smoke and glow is left out where it is busiest. They need Python 3 with NumPy and Pillow.
 
 `make level1` makes the first level, a hospital where the survivor wakes up: `greek_hospital.py` has its map and story, and the rules are
-those of the street. It is a recording too: 30,563 pictures at 640 x 480, at most 182 sprites at once, in 37.5 million of the 67.1 million
+those of the street. It is a recording too: 33,740 pictures at 640 x 480, at most 200 sprites at once, in 41.9 million of the 67.1 million
 bytes of Greek's DDR. The recording says where each sprite is in the world, and the SH-2 works out the zoom, the slant and what the screen's
 edge leaves of it, as a game would. The packer stores each image once, an image and its mirror image once, and a run of sprites that was
-there before only as a pointer to it.
+there before only as a pointer to it. On a busy line it cuts away the lines of the floor that are all behind walls and doors, which changes no dot of the picture.
 
 `greek_sound.py` makes all instruments and effects from arithmetic (2.8 MB as samples) and has the tune. Each picture says how much the
 music is bent; the SH-2 plays the notes itself, once a picture.

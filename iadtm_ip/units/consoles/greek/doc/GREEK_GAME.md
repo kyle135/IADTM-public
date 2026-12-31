@@ -72,10 +72,11 @@ types out a bill for what he really did:
 | Bed, used | 750 |
 | Waiting room music | 300 |
 | Heads, popped | 50 each |
+| Side effects, yours | 300 each |
 | Lethe (you asked for it) | 400 each time he took it |
 
 **The score is his money.** If he can pay, it goes down by the total and he wakes up in a bed near by, in a hospital gown, and
-has to fetch his things. "Thank you for dying with us." In the recording this happens twice, both on floor three: once in a fight, and once when his gun jams.
+has to fetch his things. "Thank you for dying with us." In the recording this happens twice: in the basement, in a fight, and on floor three, when his gun jams.
 
 Agreed, and not built yet: if he can't pay, his insurance has been declined and the game is over; and an insurance card,
 which is rare, covers one death, less a deductible.
@@ -103,11 +104,30 @@ The upgrades are the makers' own drugs, and what each does is what its name says
 | Lethe (forgetting) | 6 seconds | Foes forget what they were at: slow, and no new attacks | A Lethe crate |
 | Armour | One hit | Takes it, and the chain goes on | Ambulance, laboratory |
 
+### Side effects
+
+A drug helps, and when it has worn off it leaves one problem. The small print says so as he takes it. Each time that he has
+taken that drug before makes it worse: 5 seconds at first, 80 pictures more each time, 9 seconds at most. Another dose takes it away, for now.
+
+| Drug | Side effects may include | And so |
+| --- | --- | --- |
+| Lethe | Forgetting what a gun is | He holds a duck and says QUACK; the second time a boot, BANG; from the third on a bedpan, PEW PEW. Nothing comes out |
+| Lyssa | A tail | It wags, and he runs up to whoever he sees. It is longer each time, up to the third |
+
+What he suffers from is on the right above the drugs, with a red bar for the time that is left.
+
+## Between two levels: the discharge
+
+At the end of a level the hospital lets him go, with a form. **He keeps** his score, his debt (what the next death costs: it doubles
+with each, and does not go back) and one weapon, the one in his hand, with the shots that are left in it. **The hospital keeps** all
+else: the coat, so he begins the next level in the gown, armour, drugs and their side effects, and one kidney. The form is in the recording;
+there is no second level yet that could take it over.
+
 ## Level 1: Asclepius Hospital
 
 The survivor wakes up in a hospital that has turned. It has four floors with 41 rooms, corridors, lifts and stairs, each floor larger than the screen, with walls that
-hide what is behind them and doors that open. `sw/art/greek_hospital.py` has the map and the story. So far it is a **recording** of 8
-minutes 29 seconds, like the street: nobody can play it yet.
+hide what is behind them and doors that open. `sw/art/greek_hospital.py` has the map and the story. So far it is a **recording** of 9
+minutes 22 seconds, like the street: nobody can play it yet.
 
 Who is where: scrappers belong to the levels outside, and the ghouls are kept for later, so neither is in the hospital.
 
@@ -135,7 +155,8 @@ Who is where: scrappers belong to the levels outside, and the ghouls are kept fo
 
 **Floor three**
 
-12. **Quiet rooms,** which aren't. **Marketing,** where the men in black attempt a hostile takeover. **The donors' lounge,** with donors in tanks.
+12. **Quiet rooms,** which aren't. **The X-ray room:** hold your breath. While the X-ray is on, whoever is in the room is bones. In
+    him is a duck, so that is where it went; in a man in black is a smaller man in black. **Marketing,** where the men in black attempt a hostile takeover. **The donors' lounge,** with donors in tanks.
 13. **The Director** has the best view of the burning city. Something large goes up there. The key card is
     good for the exit now: parking validated.
 14. This lift is out of order as well. Five men in black step out of it all the same: this never happened. His rifle jams,
@@ -146,7 +167,7 @@ Who is where: scrappers belong to the levels outside, and the ghouls are kept fo
 **Floor one again**
 
 16. Reception. Visiting hours are over; then the Head Nurse is on duty.
-17. **Out.** An ambulance waits outside.
+17. **Out.** The discharge form, and then outside in the gown. Breezy. An ambulance waits there.
 
 A room is dark until he comes in or something comes out of it.
 
@@ -221,5 +242,4 @@ and the truck drive in and employees get out. All can be shot to wrecks.
 
 ## Open
 
-Playing it with a controller, what comes after level 1, how many hits he can take and how he shows them, a bonus for a wave, high scores, whether vehicles can be driven, whether a drug has
-a price, the name.
+Playing it with a controller (the hardware reads one, [GREEK_HARDWARE.md](GREEK_HARDWARE.md)), what comes after level 1, a bonus for a wave, high scores, whether vehicles can be driven, the name.

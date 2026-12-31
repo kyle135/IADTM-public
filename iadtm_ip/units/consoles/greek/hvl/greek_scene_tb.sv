@@ -25,7 +25,7 @@
 `default_nettype none
 module greek_scene_tb;
     localparam int PLACES = 4, PICTURES = 2;
-    int           places [PLACES] = '{1916, 2677, 3303, 4325}, level1 [16] = '{300, 1970, 4443, 6310, 9860, 11300, 14140, 16600, 17300, 19902, 20600, 22640, 25300, 28698, 29395, 30562};
+    int           places [PLACES] = '{1916, 2677, 3303, 4325}, buttons [6] = '{32'h800, 32'h004, 32'h008, 32'h100, 32'h200, 32'h400}, level1 [20] = '{300, 1970, 2896, 4250, 4960, 7700, 9166, 11300, 11900, 13800, 16700, 20600, 22700, 23135, 25100, 29300, 31799, 33060, 33350, 33739};
 
     logic         clk = 1'b0, rst_n = 1'b0;
     wire          pix_ce, hs_n, vs_n, de, underflow, fault, retire;
@@ -38,6 +38,8 @@ module greek_scene_tb;
     wire  [7:0]   wstrb;
     wire  [1:0]   rresp, bresp;
     int           m_errors, m_reads, m_writes;
+    logic [31:0]  pads = 32'd0;
+    int           pad = 0;                                      // The pad is tried: which button
     wire signed [15:0] left, right;
     wire          sound;
     always #5 clk = !clk;
@@ -50,7 +52,7 @@ module greek_scene_tb;
         .i_rdata ( rdata ), .i_rid ( rid ), .i_rresp ( rresp ), .i_rlast ( rlast ), .i_rvalid ( rvalid ), .o_rready ( rready ),
         .o_awaddr ( awaddr ), .o_awvalid ( awvalid ), .i_awready ( awready ), .o_wdata ( wdata ), .o_wstrb ( wstrb ),
         .o_wvalid ( wvalid ), .i_wready ( wready ), .i_bresp ( bresp ), .i_bvalid ( bvalid ), .o_bready ( bready ),
-        .o_underflow ( underflow ), .o_fault ( fault ), .o_pc ( pc ), .o_retire ( retire ));
+        .o_underflow ( underflow ), .o_fault ( fault ), .o_pc ( pc ), .o_retire ( retire ), .i_pads ( pads ));
     greek_ddr_model u_ddr (
         .i_clk ( clk ), .i_araddr ( araddr ), .i_arid ( arid ), .i_arlen ( arlen ), .i_arvalid ( arvalid ), .o_arready ( arready ),
         .o_rdata ( rdata ), .o_rid ( rid ), .o_rresp ( rresp ), .o_rlast ( rlast ), .o_rvalid ( rvalid ), .i_rready ( rready ),
@@ -79,10 +81,12 @@ module greek_scene_tb;
     always @(posedge clk) if (!rst_n) begin
         picture = 0; x = 0; y = 0; de_before = 1'b0;
     end
-    else if (pix_ce && picture <= PICTURES) begin : DISPLAY
+    else if (pix_ce && picture <= PICTURES + (pad != 0 && pad != 32'h400 && pad != 32'h800 ? 1 : 0)) begin : DISPLAY
         if (de) begin
-            if (picture > 0) begin
-                at = 3 * ((picture - 1) * 640 * lines + (y * lines / 480) * 640 + x);
+            if (pad != 0 && picture < 2) ;                      // The picture before the jump: want is of those after it
+            else if (pad == 32'h400) check({8'd0, rgb}, 0, "the first picture is black");
+            else if (picture > 0) begin
+                at = 3 * ((pad == 0 ? picture - 1 : pad == 32'h800 ? 0 : picture - 2) * 640 * lines + (y * lines / 480) * 640 + x);
                 check({8'd0, rgb}, {8'd0, want[at], want[at + 1], want[at + 2]},
                       $sformatf("picture %0d, dot (%0d, %0d)", first + picture - 1, x, y));
                 if (name != "") $fwrite(ppm, "%0d %0d %0d\n", rgb[23:16], rgb[15:8], rgb[7:0]);
@@ -110,7 +114,7 @@ module greek_scene_tb;
     int  writes, heard, log_file = 0;
     always @(posedge clk) if (rst_n) begin : SOUND
         int adr, dat;
-        if (u_dut.u_samples.i_psel && u_dut.u_samples.i_penable && u_dut.u_samples.o_pready && u_dut.u_samples.i_pwrite) begin
+        if (pad == 0 && u_dut.u_samples.i_psel && u_dut.u_samples.i_penable && u_dut.u_samples.o_pready && u_dut.u_samples.i_pwrite) begin
             if ($fscanf(log_file, "%h %h", adr, dat) != 2) check(1, 0, "a write to the sample engine that the PC doesn't make");
             check({20'd0, u_dut.u_samples.i_paddr}, adr, "where a write to the sample engine goes");
             check(u_dut.u_samples.i_pwdata, dat, "a write to the sample engine");
@@ -128,7 +132,19 @@ module greek_scene_tb;
         if (f == 0) begin $display("SIMULATION FAIL: no build/%s/scene.bin (make %s)", scene, scene); $finish; end
         got = $fread(u_ddr.mem, f); $fclose(f);
         lines = {16'd0, u_ddr.mem[29], u_ddr.mem[28]};
-        for (int i = 0; i < 4; i++) u_ddr.mem[8 + i] = 8'(n >> 8 * i);
+        // With the pad the recording begins somewhere else, and has to be at n one picture later. The button is
+        // held from the start and counts once. With Start it has to stand still at n; with Select it goes to picture 0, which is black
+        begin
+            int from;
+            case (pad)
+                32'h004: from = n + 600;
+                32'h008: from = n - 600;
+                32'h100: from = n + 3600;
+                32'h200: from = n - 3600;
+                default: from = n;
+            endcase
+            for (int i = 0; i < 4; i++) u_ddr.mem[8 + i] = 8'(from >> 8 * i);
+        end
         f = $fopen($sformatf("build/%s/want_%0d.rgb", scene, n), "rb");
         if (f == 0) begin $display("SIMULATION FAIL: no build/%s/want_%0d.rgb", scene, n); $finish; end
         got = $fread(want, f); $fclose(f);
@@ -140,15 +156,17 @@ module greek_scene_tb;
         rst_n <= 1'b1;
         @(posedge clk);
         fork
-            wait (picture > PICTURES);
+            wait (picture > PICTURES + (pad != 0 && pad != 32'h400 && pad != 32'h800 ? 1 : 0));
             repeat (6_000_000) @(posedge clk);
         join_any
         disable fork;
         check(32'(picture > PICTURES), 1, "the pictures came");
         check(32'(underflow), 0, "no dot too late");
         check(32'(fault), 0, "no bus cycle to nowhere");
-        check(32'(writes > 40), 1, "the program plays");
-        check(32'(heard > 300), 1, "and it is heard");
+        if (pad == 0) begin
+            check(32'(writes > 40), 1, "the program plays");
+            check(32'(heard > 300), 1, "and it is heard");
+        end
         check(32'(u_dut.u_samples.r_late || u_dut.u_samples.r_error), 0, "no sample too late, no error");
         check(m_errors, 0, "what the AXI port doesn't allow");
         $display("%s from picture %0d: %0d checks so far, %0d failed; %0d DDR reads, %0d writes for the sound", scene, n, checks, failed, m_reads, writes);
@@ -159,10 +177,12 @@ module greek_scene_tb;
         string scene;
         if (!$value$plusargs("PICTURE=%s", name)) name = "";
         if (!$value$plusargs("SCENE=%s", scene)) scene = "scene";
-        if ($value$plusargs("FIRST=%d", one)) run(scene, one);
+        if ($value$plusargs("PAD=%h", pad)) begin pads = pad; $value$plusargs("FIRST=%d", one); run(scene, one); end
+        else if ($value$plusargs("FIRST=%d", one)) run(scene, one);
         else begin
             foreach (places[i]) begin run("scene", places[i]); run("scene640", places[i]); end
             foreach (level1[i]) run("level1", level1[i]);
+            foreach (buttons[i]) begin pad = buttons[i]; pads = pad; if (buttons[i] == 32'h100) run("level1", 1970); else run("scene640", buttons[i] == 32'h200 ? 4325 : 1916); end
         end
         if (failed == 0) $display("PASS: %0d checks", checks);
         else             $display("SIMULATION FAIL: %0d of %0d checks, PC %08x", failed, checks, pc);

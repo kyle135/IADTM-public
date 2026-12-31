@@ -38,7 +38,8 @@ BIT        := $(RUN_DIR)/$(TOP).bit
 
 include $(CORE)/inc/greek_filelist.mk
 include $(IP_ROOT)/units/peripheral/adau1761/inc/adau1761_filelist.mk
-SOURCES    := $(sort $(ALL_VERILOG_HDL_FILES)) $(ZED_ROOT)/hdl/zedboard_ps7_hp0.sv $(BOARD_ROOT)/hdl/$(TOP).sv
+SOURCES    := $(sort $(ALL_VERILOG_HDL_FILES)) $(addprefix $(ZED_ROOT)/hdl/, zedboard_ps7_hp0.sv zedboard_volume.sv zedboard_scanlines.sv zedboard_usb_pad.sv) \
+              $(addprefix $(IP_ROOT)/units/peripheral/pmod/iCESugar_usbhost/hdl/, usbh_phy.sv usbh_xact.sv usbh_hid_host.sv) $(BOARD_ROOT)/hdl/$(TOP).sv
 INCLUDES   := $(BUILD_DIR) $(sort $(ALL_VERILOG_INCLUDE))
 
 .PHONY: bit program sim clean FORCE

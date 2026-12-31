@@ -132,9 +132,11 @@ def bark(): t = t_(.3); f = 330 * np.exp(-5 * t); s = (np.cumsum(f) / RATE) % 1;
 def stomp(): t = t_(.8); return np.tanh(2.5 * (tone(t, 120, 36, 20) * np.exp(-6 * t) + low(noise(t), 420) * 2 * np.exp(-11 * t)))
 def ding(): t = t_(1.6); return sum(a * np.sin(2 * np.pi * 1318.5 * r * t) * np.exp(-d * t) for r, a, d in ((1, 1, 3), (2.76, .3, 7), (5.4, .1, 16)))
 def clank(): t = t_(.5); return sum(np.sin(2 * np.pi * f * t) * np.exp(-d * t) for f, d in ((310, 9), (487, 12), (811, 15), (1290, 22), (2170, 30))) + noise(t) * np.exp(-90 * t)
+def quack(): t = t_(.24); f = 300 - 330 * t; s = (np.cumsum(f) / RATE) % 1; x = np.where(s < .22, 1.0, -.28); return (low(x, 2600) - low(x, 700)) * (1 + .5 * np.sin(2 * np.pi * 31 * t)) * np.minimum(1, t / .008) * np.minimum(1, (.24 - t) / .07)       # Through the nose
+def buzz(): t = t_(.7); s = (120 * t) % 1; x = np.tanh(3 * low(2 * s - 1, 3200)); return (x + .4 * noise(t) * (np.sin(2 * np.pi * 60 * t) > .6)) * np.minimum(1, t / .004) * np.minimum(1, (.7 - t) / .3)                                             # The X-ray
 #          how, how much of the room, how loud
 EFFECTS = {"rifle": (rifle, .1, .34), "scatter": (scatter, .14, .55), "repeater": (repeater, .08, .27), "pistol": (pistol, .12, .4), "flamer": (flamer, .05, .34), "rocket": (rocket, .12, .5), "blast": (blast, .16, .8), "swing": (swing, 0, .4),
-           "dart": (dart, .08, .3), "pop": (pop, .15, .75), "swell": (swell, .05, .22), "pfft": (pfft, .08, .5), "take": (take, .15, .4), "ouch": (ouch, .1, .5), "groan": (groan, .25, .3), "bark": (bark, .15, .36), "stomp": (stomp, .16, .85), "ding": (ding, .2, .45), "clank": (clank, .2, .4)}
+           "dart": (dart, .08, .3), "pop": (pop, .15, .75), "swell": (swell, .05, .22), "pfft": (pfft, .08, .5), "take": (take, .15, .4), "ouch": (ouch, .1, .5), "groan": (groan, .25, .3), "bark": (bark, .15, .36), "stomp": (stomp, .16, .85), "ding": (ding, .2, .45), "clank": (clank, .2, .4), "quack": (quack, .12, .5), "buzz": (buzz, .15, .3)}
 
 # ---- What scene.bin gets -------------------------------------------------------------------------------
 PARTS = {"bass": 0, "guitar": 1, "pad": 2, "vibes": 3, "flute": 3, "shaker": 4, "kick": 5, "rim": 6, "brush": 7}

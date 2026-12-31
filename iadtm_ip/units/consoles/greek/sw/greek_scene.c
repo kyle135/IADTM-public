@@ -4,7 +4,9 @@
    For each picture this program works out where every sprite is on the screen and writes a new list into work RAM; the
    engine reads the list there and the textures in DDR. The recording says whether the picture has 240
    lines, each shown twice, or 480. Each picture has its own zoom, tint and slant, and
-   a sprite may have a size of its own. greek_sound.h plays the sound. */
+   a sprite may have a size of its own. greek_sound.h plays the sound.
+   Pad 1 works the recording: Start stops it and lets it go on, Left and Right go 10 seconds back and
+   on, L and R a minute, and Select goes to the beginning. */
 #include "greek.h"
 
 typedef short s16;
@@ -110,10 +112,35 @@ static void make_list(sprite_t *s, u32 n)
     s->ctrl = SPR_END;
 }
 
+#define SECONDS_10      600                 /* Pictures */
+#define MINUTE          3600
+
+/* What the pad makes of the next picture's number */
+static u32 steer(u32 n, u32 pictures, u32 *paused)
+{
+    static u32 held;
+    u32 now = PADS, new = now & ~held;
+    s32 by = 0;
+    held = now;
+    if (new & PAD_START) {
+        *paused ^= 1;
+        if (*paused) sound_stop();
+    }
+    if (new & PAD_LEFT)  by -= SECONDS_10;
+    if (new & PAD_RIGHT) by += SECONDS_10;
+    if (new & PAD_L)     by -= MINUTE;
+    if (new & PAD_R)     by += MINUTE;
+    if (new & PAD_SELECT || (by < 0 && n < (u32)-by)) n = 0;
+    else if (by) { n += (u32)by; if (n >= pictures) n = 0; }
+    else { if (!*paused && ++n == pictures) n = 0; return n; }
+    sound_jump(n);
+    return n;
+}
+
 int main(void)
 {
     const u32 *color;
-    u32 n, i;
+    u32 n, i, paused = 0;
     while (SCENE[MAGIC] != SCENE_MAGIC) ;   /* No scene: a black screen */
     color = (const u32 *)SCENE[PALETTE];
     SE_PAL_ADR = 0;
@@ -131,9 +158,9 @@ int main(void)
     sound_picture(n);
     for (i = 1; ; i++) {
         while (loaded < i) ;                /* List i - 1 is on chip: the other one is free */
-        if (++n == SCENE[PICTURES]) n = 0;
+        n = steer(n, SCENE[PICTURES], &paused);
         make_list(list[i & 1], n);
         show_list(list[i & 1]);
-        sound_picture(n);
+        if (!paused) sound_picture(n);
     }
 }

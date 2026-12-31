@@ -79,6 +79,7 @@ def main():
         index.append(np.array([colors[(now[k] >> 24, now[k] >> 16 & 255, now[k] >> 8 & 255, now[k] & 255)] if k else 0 for k in u])[inv].reshape(shape))
     assert len(colors) <= 256, "more colours than a palette of 8 bits has"
     pal = np.array(list(colors)); size = lambda i: ims[i].size; shown = []; worst = (0, 0, 0); over = bad = 0; gone = {}; kind = {i: k[0] if isinstance(k, tuple) else k for k, i in gs.A.ids.items()}
+    whole = {i for i, im in enumerate(ims) if im.getchannel("A").getextrema()[0] == 255}      # Nothing shows through these
     for n, pic in enumerate(pics):
         steps = [*views(pic)]; placed = []
         for i, x, y, add, fixed, *g in ([(-1, -16, -16, 0, 0)] if gs.GROUND else []) + pic[3]:
@@ -91,6 +92,17 @@ def main():
         def cost(q): return 12 + max(q[3], 4 * ((q[3] * steps[q[8]][0] >> 21) + 2))
         clocks = np.zeros(H, int)                                                             # About: a clock a dot, or the time to read its texels, and 12 a sprite
         for q in placed: clocks[q[2]:q[2] + q[4]] += cost(q)
+        if clocks.max() > LIMIT and not steps[0][7]:                                          # First the floor's lines that are all behind walls and doors: nobody misses those
+            hid = np.zeros((H, W), bool); clocks[:] = 0; cut = []
+            for q in placed:
+                if q[0] in whole and not q[7] and kind.get(q[0]) != "floor": hid[q[2]:q[2] + q[4], q[1]:q[1] + q[3]] = True
+            for q in placed:
+                if kind.get(q[0]) != "floor" or q[8]: cut.append(q); continue
+                see = np.flatnonzero(np.diff(np.r_[False, ~hid[q[2]:q[2] + q[4], q[1]:q[1] + q[3]].all(1), False])).tolist()
+                if see == [0, q[4]]: cut.append(q); continue
+                a, d, b, _, n_, _, y0, _ = steps[0]; steps.append((a, d, b)); cut += [(*q[:2], q[2] + r, q[3], e - r, q[5], ((q[2] + r << 16) + 32768 - q[10] * n_ - y0) * d >> 16, 0, len(steps) - 1, 0, 0) for r, e in zip(see[::2], see[1::2])]
+            placed[:] = cut
+            for q in placed: clocks[q[2]:q[2] + q[4]] += cost(q)
         while clocks.max() > LIMIT:                                                           # Too much: what is missed least goes, on the busiest line
             at = int(clocks.argmax()); left = [(LESS.index(kind[q[0]]), -q[3], k) for k, q in enumerate(placed) if kind.get(q[0]) in LESS and q[2] <= at < q[2] + q[4]]
             if not left: break

@@ -172,9 +172,17 @@ def survivor(turn, act, t, parts="both", gun="rifle", wear=0):
         elif gun == "flamer": f.rod(q(-2, 24.5), q(16, 25.4, .8), 1.8, "gun"); f.rod(q(-1, 28), q(7, 28.4, .3), 2.5, "red"); f.ball(q(18, 25.8, 1), 2.2, "gun"); f.ball(q(20, 26.8, 1), 1.4 + .4 * math.sin(w * 3), "fire", lift=.2)
         elif gun == "pump":                                                                    # A bottle of oxygen under his arm, with a nozzle
             f.rod(q(-5, 24), q(6, 25, .4), 3.7, "teal"); f.rod(q(-1, 24.4, .2), q(1, 24.6, .3), 3.9, "white"); f.rod(q(7, 25.2, .4), q(9, 25.4, .5), 2.2, "steel"); f.rod(q(9, 25.4, .5), q(17, 26, 1), 1.2, "steel", 2.2); f.ball(q(8, 28.4, .5), 1.6, "red")
+        elif gun == "duck":                                                                    # What he takes for a gun when Lethe has worn off
+            f.ball((1.5, 12 + g, 27 + up), 4.2, "yellow"); f.ball((1.5, 15.5 + g, 31.5 + up), 3.0, "yellow"); f.rod((.8, 18.2 + g, 31 + up), (2.2, 18.2 + g, 31 + up), 1.1, "fire"); f.rod((1.5, 9 + g, 28 + up), (1.5, 6.5 + g, 30 + up), 1.8, "yellow", 1.0)
+            for x in (.1, 2.9): f.ball((x, 17.4 + g, 32.8 + up), .7, "hair")
+        elif gun == "boot": f.rod((1.5, 9 + g, 32 + up), (1.5, 9 + g, 26 + up), 2.6, "hair"); f.rod((1.5, 9 + g, 25.6 + up), (1.5, 16 + g, 25.4 + up), 2.3, "hair", 2.0); f.rod((1.5, 8 + g, 23.4 + up), (1.5, 17 + g, 23.4 + up), 1.5, "rust")
+        elif gun == "bedpan":
+            for j in range(12): c, u = (2 * math.pi * (j + k) / 12 for k in (0, 1)); f.rod((1 + 6 * math.cos(c), 14 + g + 6 * math.sin(c), 28 + up), (1 + 6 * math.cos(u), 14 + g + 6 * math.sin(u), 28 + up), 1.3, "steel")
+            for e in (2, 4.6): [f.rod((1 + e * math.cos(c), 14 + g + e * math.sin(c), 26 + up), (1 + e * math.cos(c + .6), 14 + g + e * math.sin(c + .6), 26 + up), 1.5, "steel", lift=-.2) for c in np.arange(0, 6.3, .6)]
+            f.rod((2, 4 + g, 27 + up), (1.4, 8 + g, 28 + up), 1.5, "steel")
         elif gun == "rocket": f.rod((6.4, -10 + g, 33 + up), (5.6, 14 + g, 33 + up + rise), 2.9, "olive"); f.rod((5.6, 14 + g, 33 + up + rise), (5.5, 18 + g, 33 + up + rise), 2.7, "red", 1.0); f.rod((6.4, -11 + g, 33 + up), (6.4, -10 + g, 33 + up), 3.4, "gun")
         else: f.rod((3.8, -1 + g, 24.5 + up), (3.8, 9 + g, 25.5 + up + rise * .5), 2.0, "gun"); f.rod((3.8, 9 + g, 25.5 + up + rise * .5), (3.8, 18 + g, 26 + up + rise), 1.4, "gun", lift=.12); f.rod((3.8, 5 + g, 24 + up), (3.8, 6.5 + g, 19.5 + up), 1.5, "gun")
-        if act == "fire" and .1 < t < .75: q = (t - .1) / .65; f.rod((6 + 9 * q, 3 - 2 * q, 27 + 9 * q - 22 * q * q), (7.2 + 9 * q, 3 - 2 * q, 27 + 9 * q - 22 * q * q), .9, "yellow", loose=False)
+        if act == "fire" and .1 < t < .75 and gun not in ("duck", "boot", "bedpan"): q = (t - .1) / .65; f.rod((6 + 9 * q, 3 - 2 * q, 27 + 9 * q - 22 * q * q), (7.2 + 9 * q, 3 - 2 * q, 27 + 9 * q - 22 * q * q), .9, "yellow", loose=False)
     else: lost(f, p, 0, 0, 1.7, "gun")
     n = up - .35 * (2 * abs(math.sin(w - .1)) if p.run else 0) - .5 * rec * .2                       # The head stays calmer than the body
     f.rod((-2.6, 1.6, 32.5 + up), (2.6, 1.6, 32.5 + up), 3.5, "red")
@@ -215,6 +223,32 @@ def patient(turn, act, t, parts="both", gun="rifle"):
     f.ball((2.8, y + 3.2, 40 + n), 1.0, "red")
     for x in (-1.8, 1.8): f.ball((x, y + 4.1, 37.4 + n), .8, "black")
     return f.done()
+
+# ---- What the drugs and the X-ray make of them ---------------------------------------------------------
+def tail(turn, act, t, n=1):
+    """A dog's tail that wags, for whoever has had Lyssa: only the tail, at the height of his belt. n: how many times."""
+    p = Pose("idle", t); f = figure(turn, p, 0); k = 4 + 3 * n; q = (0, -3.4, 18)
+    for i in range(1, k + 1): a = .75 * math.sin(p.w * 2 - i * .28) * min(1, i / 3); h = min(1.15, .35 + i * .13); e = (q[0] + 2.1 * math.sin(a), q[1] - 2.1 * math.cos(a) * math.cos(h), q[2] + 2.1 * math.sin(h)); f.rod(q, e, 2.3 - .8 * i / k, "fur", 2.3 - .8 * (i + 1) / k, lift=.08 if i < k else .5); q = e
+    return f.done()
+def bones(turn, act, t, him=False):
+    """What the X-ray leaves of anybody. Of him too, and there is a duck in it."""
+    p = Pose(act, t); f = figure(turn, p, .1); b, w, fl = p.b, p.w, p.flail; m = "bone"
+    legs(f, p, m, m, 8, 3.0, 1.25, 17, 7)
+    for x in (-1, 1): f.ball((x * 2.6, 0, 17.4 + b), 2.0, m); f.rod((x * 2.6, 0, 18 + b), (x * 3.4, -1, 20 + b), 1.3, m)                         # The pelvis
+    for z in range(6): f.ball((0, -1.6, 19 + 2.1 * z + b), 1.25, m)                                                                       # The spine
+    for i, z in enumerate((23.6, 26, 28.4)):                                                                                              # Ribs, open in front
+        r = 3.9 + .5 * i
+        for x in (-1, 1): f.rod((0, -1.8, z + b), (x * r, .2, z + b), .75, m); f.rod((x * r, .2, z + b), (x * 1.1, 3.4, z - .6 + b), .75, m)
+    f.rod((0, 3.5, 23 + b), (0, 3.2, 29 + b), .8, m); f.rod((-5.8, 0, 30 + b), (5.8, 0, 30 + b), 1.0, m)
+    q = keys(t, (0, 0), (.4, 1), (1, 0)) if act == "attack" else 0
+    for x in (-1, 1): s = x * (math.sin(w) if p.run else 0); H = f.limb((x * 6, 0, 29.6 + b), mix((x * (3 if him else 6.2), 8 + (0 if him else 3 * s) + 4 * q, 23 + b + 5 * q), (x * 13, 0, 37 + b), fl), 7, 7, (x, -.4, -.6), 1.1, m, .9, .8); f.ball(H, 1.5, m)
+    if him:
+        if fl < .3: f.rod((3.8, 2, 24 + b), (3.8, 20, 25.5 + b), 1.3, "gun", lift=.2)
+        f.ball((0, 1.6, 20.6 + b), 2.9, "yellow", lift=.1); f.ball((0, 4.2, 23.4 + b), 2.0, "yellow", lift=.1); f.rod((-.6, 6, 23.2 + b), (.6, 6, 23.2 + b), .8, "fire")
+    y = 1.4 + 2 * p.hit; f.rod((0, -.6, 31 + b), (0, .4, 34 + b), 1.1, m); f.ball((0, y, 38.4 + b), 4.5, m, lift=.06); f.rod((-1.6, y + 2.4, 34.8 + b), (1.6, y + 2.4, 34.8 + b), 1.7, m)
+    for x in (-1.8, 1.8): f.ball((x, y + 3.6, 38.2 + b), 1.35, "black", lift=-.2)
+    f.ball((0, y + 4.3, 36.4 + b), .6, "black"); f.rod((-1.7, y + 3.9, 34.9 + b), (1.7, y + 3.9, 34.9 + b), .5, "black"); return f.done()
+def mybones(turn, act, t): return bones(turn, "attack" if act == "fire" else act, t, True)
 
 # ---- He wakes up -------------------------------------------------------------------------------------
 # x to the right, y up the screen from the bed's foot, z up from the floor; the mattress is 20 high.
@@ -668,6 +702,7 @@ def solid(kind):
 
 WHO = {"suit": suit, "suit2": suit2, "director": director, "cook": cook, "cook2": cook2, "agent": agent, "survivor": survivor, "torn": torn, "gowned": gowned, "patient": patient, "inmate": inmate, "surgeon": surgeon, "nurse": nurse, "nurse2": nurse2, "nurse3": nurse3, "nurse4": nurse4, "doctor": doctor, "doctor2": doctor2, "scrapper": scrapper, "burner": burner, "lethe": lethe, "lyssa": lyssa, "ghoul": ghoul, "hound": hound, "brute": brute, "rat": rat, "hydra": hydra, "hydra2": hydra2, "hydra1": hydra1}
 FOOT = {**{k: 62 for k in ("nurse", "nurse2", "nurse3", "nurse4", "doctor", "doctor2")}, "suit": 62, "suit2": 62, "director": 80, "cook": 62, "cook2": 62, "agent": 62, "survivor": 62, "torn": 62, "gowned": 62, "patient": 62, "inmate": 62, "surgeon": 80, "scrapper": 62, "burner": 62, "lethe": 62, "lyssa": 62, "ghoul": 62, "hound": 46, "brute": 80, "rat": 24, "hydra": 92, "hydra2": 92, "hydra1": 92}
+WHO.update({"bones": bones, "mybones": mybones, **{f"tail{n}": (lambda n: lambda turn, act, t: tail(turn, act, t, n))(n) for n in (1, 2, 3)}}); FOOT.update({k: 62 for k in ("bones", "mybones", "tail1", "tail2", "tail3")})
 WIDE = {"director": 112, "surgeon": 112, "hound": 80, "brute": 112, "rat": 44, "hydra": 128, "hydra2": 128, "hydra1": 128}                             # And 88 for all others
 ACTS = {"idle": (8, 110), "run": (12, 45), "attack": (12, 55), "die": (14, 65)}      # Frames, and milliseconds each
 def part(n, which):

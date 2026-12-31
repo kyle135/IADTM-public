@@ -2,7 +2,7 @@
 
 [Greek](../../../../iadtm_ip/units/consoles/greek/README.md), our own console, on the ZedBoard: it plays a recorded fight
 with its textures from the board's DDR, on the 12-bit VGA port. The processing system is there for its DDR only. Sound
-comes out of the headphone (black) and line-out (green) jacks. No controllers yet.
+comes out of the headphone (black) and line-out (green) jacks. USB controllers on a PMOD-USBHOST in JC work the recording.
 
 | Field | Value |
 | --- | --- |
@@ -12,8 +12,8 @@ comes out of the headphone (black) and line-out (green) jacks. No controllers ye
 | Top level | [`hdl/greek_zedboard_top.sv`](hdl/greek_zedboard_top.sv) |
 | Constraints | [`syn/greek_zedboard.xdc`](syn/greek_zedboard.xdc) |
 | Clocks | The board's 100 MHz as it is; the SH-2 moves in every third clock (33.3 MHz). A quarter of it, 25 MHz, for the audio codec |
-| Timing | Met by 0.564 ns, hold 0.057 ns, with `XILINX_IMPL_EXPLORE=1` (the image that was loaded, 2026-12-30) |
-| Resources | 18,503 LUTs (35%), 10,001 registers (9%), 52 block RAM tiles (37%), 40 DSPs (18%) |
+| Timing | Met by 0.195 ns, hold 0.010 ns, with `XILINX_IMPL_EXPLORE=1` (2026-12-31) |
+| Resources | 20,220 LUTs (38%), 11,362 registers (11%), 52 block RAM tiles (37%), 42 DSPs (19%) |
 
 ## Build and run
 
@@ -22,7 +22,7 @@ XILINX_IMPL_EXPLORE=1 make bit   # synthesis, place and route, bitstream (about 
 make program                     # set up the DDR, write the scene into it, load the bitstream: xsdb over J17 ("PROG")
 make program SCENE=../../../../iadtm_ip/units/consoles/greek/build/scene640/scene.bin   # the same fight at 640 x 480 (make scene640 there)
 make program SCENE=../../../../iadtm_ip/units/consoles/greek/build/level1/scene.bin     # level 1, the hospital (make level1 there)
-make sim                         # Verilator: the board's top for two pictures of the demo
+make sim                         # Verilator: the board's top with the demo, the switches and the buttons
 make bit PROGRAM=demo            # the first demo instead, all on chip
 ```
 
@@ -32,18 +32,26 @@ programmer has to be handed over by Windows first: `usbipd bind --busid <id>` on
 
 ## What it shows
 
-A fight of 72 seconds on a road at night, which fades out and starts again; or level 1, 8 minutes 29 seconds in a hospital. With `PROGRAM=demo`: a dark blue screen with a colour-gradient square and a red box that go left and right, a small striped sprite that goes
+A fight of 72 seconds on a road at night, which fades out and starts again; or level 1, 9 minutes 22 seconds in a hospital. With `PROGRAM=demo`: a dark blue screen with a colour-gradient square and a red box that go left and right, a small striped sprite that goes
 up and down, and a see-through green bar that stands still in front of the red box.
 
 | Control or light | Meaning |
 | --- | --- |
 | BTNC | Reset |
+| USB controller (iCESugar PMOD-USBHOST in JC, either socket) | Start: stop the recording and let it go on. Left, Right: 10 seconds back, on. L, R: a minute back, on. Select: from the beginning |
+| BTNL, BTNR, SW7 | Left, Right and Start of the same pad |
+| SW6 up + BTNU / BTND | Volume ([`zedboard_volume`](../hdl/zedboard_volume.sv)), 3 dB a step, from full. The LEDs show it as a bar |
+| SW5 up + BTNU / BTND | Every second line darker, for an interlaced look ([`zedboard_scanlines`](../hdl/zedboard_scanlines.sv)), 16 steps; the timing doesn't change. The LEDs show it as a bar. With SW6 up too the buttons are the volume |
+| LD0 to LD7 below | Only with SW5 and SW6 down |
 | LD0 | Changes every 30 pictures, about twice a second |
 | LD1 | A dot came too late; stays on until reset |
 | LD2 | A bus cycle went where nothing is, or the DDR answered with an error; stays on until reset |
 | LD3 | The SH-2 is running |
 | LD4 | The audio codec is set up |
 | LD5 | The audio codec never answered |
+| LD6 | A USB controller is there |
 | LD7 | Out of reset; off if the DDR was never set up (`make program`) |
+
+SW5 and SW6 are the other way round than on this board's other consoles, where SW5 is the volume.
 
 VGA has the top four bits of each colour.

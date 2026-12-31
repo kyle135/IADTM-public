@@ -11,6 +11,7 @@
 //        H'0000000-0003FFF  boot ROM, 16 KB: the program, from HEX_FILE
 //        H'2000000-2000FFF  the sprite engine's registers (APB), 32 bits at a time or less
 //        H'2001000-2001FFF  the sample engine's registers, 32 bits at a time
+//        H'2002000          the game pads, one word, to be read only
 //        H'3000000-301FFFF  work RAM (greek_ram)
 //        H'4000000-7FFFFFF  DDR, 64 MB (greek_ddr)
 //        elsewhere          nothing: reads 0, ignores writes, and sets o_fault
@@ -72,6 +73,10 @@ module greek_bus
     input  wire  [31:0]    i_prdata,
     input  wire            i_pslverr,
     //------------------------------------------//---------------------------------------
+    // Game pads                                // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire  [31:0]    i_pads,              // Read at H'2002000; synchronous to i_clk
+    //------------------------------------------//---------------------------------------
     // Monitor                                  // Descriptions
     //------------------------------------------//---------------------------------------
     output logic           o_fault              // Stays 1: a cycle to where nothing is
@@ -79,7 +84,7 @@ module greek_bus
     //-----------------------------------------------------------------------------------
     // Types and local nets
     //-----------------------------------------------------------------------------------
-    typedef enum logic [2:0] { R_ROM, R_REGS, R_RAM, R_DDR, R_NONE } region_t;
+    typedef enum logic [2:0] { R_ROM, R_REGS, R_RAM, R_DDR, R_PADS, R_NONE } region_t;
 
     region_t         c_region;                  // Of the cycle that is on
     logic [31:0]     c_rdat;
@@ -101,6 +106,7 @@ module greek_bus
     always_comb begin : DECODE
         if      (o_adr[26:14] == 13'h0000) c_region = R_ROM;
         else if (o_adr[26:13] == 14'h1000) c_region = R_REGS;
+        else if (o_adr[26:2] == 25'h0800800) c_region = R_PADS;
         else if (o_adr[26:17] == 10'h180)  c_region = R_RAM;
         else if (o_adr[26])                c_region = R_DDR;
         else                               c_region = R_NONE;
@@ -112,6 +118,7 @@ module greek_bus
             R_REGS,
             R_DDR:   c_rdat = r_reg_dat;
             R_RAM:   c_rdat = i_ram_rdat;
+            R_PADS:  c_rdat = i_pads;
             default: c_rdat = 32'd0;
         endcase
     end : READ
@@ -152,7 +159,7 @@ module greek_bus
             r_begun <= r_on;
             if (!r_on)                      r_reg_done <= 1'b0;
             else if ((o_penable && i_pready) || i_ddr_done) r_reg_done <= 1'b1;
-            if (w_go && ((c_region == R_NONE) || (o_we && (c_region == R_ROM)))) o_fault <= 1'b1;
+            if (w_go && ((c_region == R_NONE) || (o_we && ((c_region == R_ROM) || (c_region == R_PADS))))) o_fault <= 1'b1;
             if (o_penable && i_pready && i_pslverr) o_fault <= 1'b1;
         end
         if (w_go) r_rom_dat <= m_rom[o_adr[13:2]];

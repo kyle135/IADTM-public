@@ -19,6 +19,11 @@ typedef unsigned int u32;
 #define SE_CTRL_DOUBLE  2u                  /* Shows each line twice, for 240 lines */
 #define SE_IRQ_LIST     1u                  /* The list has been loaded: its memory is free */
 
+/* The game pads, past the cache: player 1 in bits 15:0, player 2 in 31:16. 1: pressed */
+#define PADS            (*(volatile u32 *)0x22002000u)
+enum { PAD_UP = 1, PAD_DOWN = 2, PAD_LEFT = 4, PAD_RIGHT = 8, PAD_B = 16, PAD_A = 32, PAD_Y = 64, PAD_X = 128, PAD_L = 256, PAD_R = 512,
+       PAD_SELECT = 1024, PAD_START = 2048, PAD_THERE = 32768 };
+
 /* CTRL of a sprite */
 #define SPR_END         2u
 #define SPR_AFFINE      (1u << 7)

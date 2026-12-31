@@ -40,7 +40,7 @@ int main(int c, char **a)
     many = scene[1]; if (c > 5) { first = (u32)atoi(a[4]); many = (u32)atoi(a[5]); }
     log_writes = !strcmp(a[2], "writes"); out = fopen(a[3], "wb");
     if (!log_writes) for (i = 0; i < 11; i++) fwrite((u32[]){0x46464952, 0, 0x45564157, 0x20746D66, 16, 0x20001, 48828, 195312, 0x100004, 0x61746164, 0} + i, 4, 1, out);
-    sound_begin(at(scene[16]), first);
+    sound_begin(at(scene[16]), first); (void)sound_jump; (void)sound_stop;
     for (n = 0; n < many; n++) {
         sound_picture((first + n) % scene[1]);
         if (log_writes) continue;
