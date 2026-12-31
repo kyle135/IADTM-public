@@ -68,24 +68,50 @@ The upgrades are the makers' own drugs, and what each does is what its name says
 
 ## Level 1: Asclepius Hospital
 
-The survivor wakes up in a hospital that has turned. It has two floors with 19 rooms, larger than the screen, with walls that hide
-what is behind them and doors that open. `sw/art/greek_hospital.py` has the map and the story. So far it is a **recording** of 4
-minutes and 2 seconds, like the street: nobody can play it yet.
+The survivor wakes up in a hospital that has turned. It has four floors with 41 rooms, corridors, lifts and stairs, each floor larger than the screen, with walls that
+hide what is behind them and doors that open. `sw/art/greek_hospital.py` has the map and the story. So far it is a **recording** of 6
+minutes 31 seconds, like the street: nobody can play it yet.
 
-1. **The ward.** He sleeps, looks about, sits up, swings his legs over the edge and holds his head. Then he takes the IV stand as a weapon. A patient and a nurse come at him.
+**Floor one**
+
+1. **The ward.** He sleeps, looks about, sits up, swings his legs over the edge and holds his head. The city burns outside the window. Then he takes the IV stand as a weapon. A patient and a nurse come at him.
 2. **The staff's lockers.** His coat and his rifle are there. Then the alarm goes off.
 3. **The corridor.** Nurses and doctors stream out of the lift, more of them down the stairs, then out of the lounge and the morgue.
 4. **The pharmacy.** A Lethe and a Lyssa crate, and rats.
 5. **The operating theatre.** The Head Surgeon comes out, with staff behind him; he drops the rocket launcher.
 6. **Reception.** The exit is locked down because of the outbreak. He needs a key card.
-7. **The lift down.** The ride is brought to him by Lethe.
-8. **The basement,** where the makers try their medicines: hounds out of the kennel, patients out of the trial ward and the showers,
+
+**The basement,** by lift; Lethe brings him the ride
+
+7. The makers try their medicines here: hounds out of the kennel, patients out of the trial ward and the showers,
    burners, the laboratory with people in tanks, employees out of the store, the board of directors.
-9. **The vault.** Patient Zero is two Head Surgeons. Behind them is the key card. The way back to the lift isn't free either.
-10. **Up again,** by courtesy of Ker, to reception, where the Head Nurse is on duty.
-11. **Out.** An ambulance waits outside.
+8. **The vault.** Patient Zero is two Head Surgeons. Behind them is the key card. It is valid on floor three only.
+9. The lift is out of order now. He takes the stairs.
+
+**Floor two**
+
+10. **Billing.** Your bill is ready. **The waiting room.** Now serving everybody.
+11. **The canteen.** Soup of the day is you. Then rats. This lift works, to his surprise; Lyssa brings him the ride.
+
+**Floor three**
+
+12. **Quiet rooms,** which aren't. **Marketing. The donors' lounge,** with donors in tanks.
+13. **The Director,** another Head Surgeon, has the best view of the burning city. Something large goes up there. The key card is
+    good for the exit now: parking validated.
+14. This lift is out of order as well. He takes the stairs, all the way down.
+
+**Floor one again**
+
+15. Reception, where the Head Nurse is on duty.
+16. **Out.** An ambulance waits outside.
 
 A room is dark until he comes in or something comes out of it.
+
+## Windows
+
+Rooms at the back of the first, second and third floor have windows. The wall's image has holes there; behind it is one strip of
+burning city, 512 units wide, that moves by half as much as the wall does, so it looks far away. Its fires flicker with added light, and the same light
+lies on the floor below each window. `WINDOWS` in `greek_hospital.py` says where they are, `city()` draws the strip.
 
 ## Heads and the Head Nurse
 
@@ -116,7 +142,7 @@ A drug changes the picture as long as it lasts, and not the score:
 
 - **Lethe:** the colours drift, and the building sways and stretches like jelly. He says "I had a hat" and the like.
 - **Lyssa:** all is red and beats like a heart. He growls.
-- Both at once do both. Level 1 has three crates of each.
+- Both at once do both. Level 1 has five crates of each.
 
 The sprite engine does it: a `TINT` for all sprites of a picture, another step for a dot and for a line, and `B`, which slants.
 

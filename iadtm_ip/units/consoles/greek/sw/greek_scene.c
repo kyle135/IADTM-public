@@ -1,16 +1,20 @@
 /* Author: Kyle D. Gilsdorf */
 /* Greek plays a recorded scene from DDR, over and over. sw/art/greek_scene_image.py makes it, and
-   describes its words: textures, a palette, and for each picture what is drawn where, front first.
-   For each picture this program looks up every image and writes a new sprite list into work RAM; the
+   describes its words: textures, a palette, and for each picture what is where in the world, front first.
+   For each picture this program works out where every sprite is on the screen and writes a new list into work RAM; the
    engine reads the list there and the textures in DDR. The recording says whether the picture has 240
    lines, each shown twice, or 480. Each picture has its own zoom, tint and slant, and
    a sprite may have a size of its own. */
 #include "greek.h"
 
+typedef short s16;
+typedef int s32;
+typedef long long s64;
+
 #define SCENE           ((const u32 *)0x04000000u)
 #define SCENE_MAGIC     0x47524B31u         /* "GRK1" */
 #define MOST            200                 /* Sprites in a list */
-enum { MAGIC, PICTURES, FIRST, IMAGES, INDEX, PALETTE, COLORS, LINES, STEP_A, STEP_D };
+enum { MAGIC, PICTURES, FIRST, IMAGES, INDEX, PALETTE, COLORS, LINES, STILL };
 
 static sprite_t      list[2][MOST + 1];
 static volatile u32  loaded;                /* Lists that the engine has loaded */
@@ -22,41 +26,84 @@ void __attribute__((interrupt_handler)) sprites_irq(void)
     loaded++;
 }
 
+typedef struct { s32 a, d, b, m, n, x0, y0, lean; } view_t;     /* 16 bits after the point: greek_scene_image.py */
+
+static inline s32 mul(s32 x, s32 y) { return (s32)(((s64)x * y) >> 16); }
+
+/* Where a sprite with its corner at texel x, y of the world is on the screen, and what the screen's edge leaves of it. */
+static void project(sprite_t *s, s32 x, s32 y, u32 size, const view_t *v, s32 lines)
+{
+    s32 l = x * v->m + v->x0, t = y * v->n + v->y0;
+    s32 r = l + (s32)((size & 0xFFFF) + 1) * v->m, e = t + (s32)((size >> 16) + 1) * v->n;
+    s32 top = (t + 32767) >> 16, end = (e + 32767) >> 16, left, right, first = 0;
+    if (top < 0) top = 0;
+    if (end > lines) end = lines;
+    if (v->lean) {
+        s32 last = (v->lean * (2 * end - 1 - lines)) >> 1;
+        first = (v->lean * (2 * top + 1 - lines)) >> 1;
+        left  = (l + (first < last ? first : last) + 32767) >> 16;
+        right = (r + (first < last ? last : first) + 32767) >> 16;
+    } else {
+        left  = (l + 32767) >> 16;
+        right = (r + 32767) >> 16;
+    }
+    if (left < 0) left = 0;
+    if (right > 640) right = 640;
+    s->xy  = (u32)top << 16 | (u32)left;
+    s->box = (u32)(end - top - 1) << 16 | (u32)(right - left - 1);
+    s->u0  = (u32)mul((left << 16) + 32768 - first - l, v->a);
+    s->v0  = (u32)mul((top << 16) + 32768 - t, v->d);
+    s->a   = (u32)v->a;
+    s->d   = (u32)v->d;
+    s->b   = (u32)v->b;
+}
+
 static void make_list(sprite_t *s, u32 n)
 {
     const u32 *p = (const u32 *)((const u32 *)SCENE[INDEX])[n];
     const u32 *images = (const u32 *)SCENE[IMAGES];
-    u32 count = *p & 0xFF, color = COLOR(16, *p >> 8);
-    u32 a = p[1], d = p[2], b = p[3], still_a = SCENE[STEP_A], still_d = SCENE[STEP_D];                 /* The zoom: steps for a dot and for a line; b slants it */
+    const u32 *back = 0;                    /* After a run of sprites from an earlier picture */
+    u32 run = 0, count = *p & 0xFF, color = COLOR(16, *p >> 8), lines = SCENE[LINES], i;
+    view_t view[2];                         /* The picture's, and that of the score, which stays where it is */
+    for (i = 0; i < 8; i++) {
+        ((s32 *)&view[0])[i] = (s32)p[1 + i];
+        ((s32 *)&view[1])[i] = (s32)SCENE[STILL + i];
+    }
     if (count > MOST) count = MOST;
-    for (p += 4; count; count--, s++) {
-        const u32 *image = images + 4 * (p[0] & 0xFFFF);
-        u32 own = p[0] & 0x80000;
-        s->ctrl     = SPR_IDX8 | SPR_AFFINE | (p[0] & 0x10000 ? SPR_ADD : 0);
-        s->xy       = p[1];
+    for (p += 9; count; count--, s++) {
+        u32 what = p[0];
+        const u32 *image;
+        if (!run && what & 0x80000000u) {
+            run  = (what >> 23 & 0xFF) + 1;
+            back = p + 1;
+            p    = (const u32 *)SCENE + (what & 0x7FFFFF);
+            what = p[0];
+        }
+        image = images + 4 * (what & 0xFFFF);
+        s->ctrl     = SPR_IDX8 | SPR_AFFINE | (what & 0x10000 ? SPR_ADD : 0);
         s->tex_adr  = image[0];
         s->tex_size = image[1];
-        s->box      = p[2];
         s->tex_row  = image[3];
         s->color    = color;
-        s->a        = p[0] & 0x20000 ? still_a : a;     /* The score does not zoom */
-        s->d        = p[0] & 0x20000 ? still_d : d;
-        s->b        = p[0] & 0x20000 ? 0 : b;
-        if (p[0] & 0x40000) {               /* Both below 1: they share a word */
-            s->u0 = p[3] & 0xFFFF;
-            s->v0 = p[3] >> 16;
-            p += 4;
+        if (what & 0x80000) {               /* A size of its own: worked out before */
+            s->xy  = p[1];
+            s->box = p[2];
+            s->u0  = p[3];
+            s->v0  = p[4];
+            s->a   = p[5];
+            s->d   = p[6];
+            s->b   = p[7];
+            p += 8;
         } else {
-            s->u0 = p[3];
-            s->v0 = p[4];
-            p += 5;
+            project(s, (s16)p[1], (s32)p[1] >> 16, image[1], &view[what >> 17 & 1], (s32)lines);
+            if (image[2]) {                     /* Mirrored: from its right edge, to the left */
+                s->u0 = (((image[1] & 0xFFFF) + 1) << 16) - 1 - s->u0;
+                s->a  = -s->a;
+                s->b  = -s->b;
+            }
+            p += 2;
         }
-        if (own) {                          /* A size of its own */
-            s->a = p[0];
-            s->d = p[1];
-            s->b = p[2];
-            p += 3;
-        }
+        if (run && !--run) p = back;
     }
     s->ctrl = SPR_END;
 }

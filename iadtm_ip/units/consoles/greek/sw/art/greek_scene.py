@@ -181,6 +181,7 @@ class World:
     lw, lh, fence, flicker = W, H, True, 16                            # The level's size; whether the survivor keeps away from its edges; its light
     # What a level with walls does in its own way
     def sees(self, x0, y0, x1, y1): return True
+    def open(self, x0, y0, x1, y1): return True                      # Whether nothing is in the way, however low
     def solid_at(self, x, y): return False
     def path(self, a, x, y): return x, y
     def keep(self, a, r): pass
@@ -539,8 +540,8 @@ class Foe:
                 a = self.turn * math.pi / 4; X, Y = self.x + 26 * math.sin(a), self.y - 26 * SI * math.cos(a); dust(X, Y, 14, 26, 2.2); w.shake = 6; [w.struck()] if math.hypot(h.x - X, (h.y - Y) / SI) < 30 else None; w.floor.append((A.get("crater", crater, 24, 15), X, Y))
             if self.c >= (24 if self.k == "burner" else 12): self.act, self.c, self.rest = "run", 0.0, 40
             return
-        if not w.sees(self.x, self.y, h.x, h.y): X, Y = w.path(self, h.x, h.y); dx, dy = X - self.x, Y - self.y; d = math.hypot(dx, dy / SI) + .1; blind = True
-        else: blind = False
+        blind = not w.sees(self.x, self.y, h.x, h.y)
+        if blind or d > 44 and not w.open(self.x, self.y, h.x, h.y): X, Y = w.path(self, h.x, h.y); dx, dy = X - self.x, Y - self.y; d = max(self.reach + 1, math.hypot(dx, dy / SI) + .1)
         g = way(dx, dy); self.rest -= 1; self.turned -= 1
         if g != self.turn and self.turned <= 0: self.turn = (self.turn + (1 if (g - self.turn) % 8 <= 4 else -1)) % 8; self.turned = 5
         if d < self.reach and self.rest <= 0 and not calm and not blind and g == self.turn and 6 < self.x < w.lw - 6:
@@ -630,7 +631,7 @@ def run():
     global picture
     w = LEVEL(); out = []; end = None
     while end is None or w.t < end:
-        w.step(); a = w.t * 2.4; w.sx, w.sy = round(w.shake * math.cos(a)), round(w.shake * .7 * math.sin(a * 1.3)); picture = []; w.show(); assert w.t < 20000, "the fight does not end"
+        w.step(); a = w.t * 2.4; w.sx, w.sy = round(w.shake * math.cos(a)), round(w.shake * .7 * math.sin(a * 1.3)); picture = []; w.show(); assert w.t < 40000, "the fight does not end"
         if end is None and w.over(): end = w.t + 40
         light = min(w.flicker, w.t // 2, 16 if end is None else (end - w.t) // 2); trip = w.trip(); out.append((w.sx, w.sy, light, [p for p in picture if on(p, w.view() if trip is None else (w.view()[0] * .8, *w.view()[1:]))], w.view(), *([trip] if trip else [])))
         if w.t % 120 == 0: print(f"{w.t:5} hero {w.hero.x:4.0f},{w.hero.y:4.0f}  alive", " ".join(f"{a.k}:{a.act}:{a.hp}" for a in w.who if a.act != "die"))
