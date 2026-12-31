@@ -1,5 +1,5 @@
 /* Author: Kyle D. Gilsdorf */
-/* sw/pill/pill.c or sw/corridor/corridor.c on a PC (PROGRAM names it), right to the bit as on the SH-2, shown by the reference models of both engines.
+/* sw/pill/pill.c, sw/corridor/corridor.c or sw/charon/salesman.c on a PC (PROGRAM names it), right to the bit as on the SH-2, shown by the reference models of both engines.
 
      greek_<program>_host <art.bin> <file> <first picture> <options> <pictures>        640 x 480 dots of 3 bytes a picture, for greek_pill_tb */
 #include <stdio.h>
@@ -39,6 +39,9 @@ int main(int argc, char **argv)
     fclose(f);
     if (!(f = fopen(argv[2], "wb"))) return 1;
     backdrop(); screen();
+#ifdef SPRITE_COLORS                                /* The program's sprites have a palette */
+    for (m = 0; m < 2; m++) { sprite_engine_write(model[m], 0x6C, 0, 15); for (i = 0; i < SPRITE_COLORS; i++) sprite_engine_write(model[m], 0x70, SPRITE_PALETTE[i], 15); }
+#endif
     for (n = 0; n < atoi(argv[5]); n++) {
         int twice = SE_CTRL & SE_CTRL_DOUBLE ? 2 : 1, wide;
         triangles((s32)OPTION(0) + n); sprites(list[0], (s32)OPTION(0) + n);

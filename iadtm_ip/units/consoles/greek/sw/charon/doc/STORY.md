@@ -17,12 +17,18 @@ Author: Kyle D. Gilsdorf. A draft. It gives away the end. The game tells it bit 
 7. **He is an anti-hero: a salesman.** He used to sell for all five makers, Lethe to people who then needed Lyssa, and was employee of the month. He doesn't
    want to save the world, he disputes his bill. When he learns who owns the makers, he learns who he worked for.
 
-## How he looks (proposed with the salesman; a sheet of him comes before the game changes)
+## How he looks (approved by the author, 2026-12-31)
 
-Kept: the green goggles, and something red that trails behind him, now a necktie worn as a scarf. New: a long coat that was once expensive, its sleeves torn
-off; stubble, and a cigarette that is really a thermometer; his sample case on his back, the five marks on it scratched out; the hospital's bracelet.
-The coat, the torn coat and the gown stay as they are for how badly he is hurt, but the tie always survives. He slouches, never looks at an explosion, and
-reads his bill when he has nothing to do. The sheet: standing, walking, running and turning, from the front, the back, the left and the right.
+On holiday from everything. A yellow Hawaiian shirt with buttons, which ends at his belt, over a small belly; khaki shorts, brown sandals, a gold watch that
+has stopped. Red sunglasses in a wire frame. His hair, a brownish red, has gone from the front. Stubble, and a cigarette that is really a thermometer. A
+red necktie, worn as a scarf, trails behind him. His sample case is on his back, the five makers' marks on it scratched out; the hospital's bracelet, a thin
+band, is on his left wrist.
+
+The shirt, the torn shirt and the hospital's gown show how badly he is hurt; the tie always survives. He slouches, one hand in his pocket, and reads his bill.
+When he is left standing he shoots finger guns at whoever is watching: **"ASK YOUR DOCTOR"**.
+
+`make salesman` has him on show on the ZedBoard, from all sides (`sw/charon/salesman.c`); `art/charon_salesman.py` draws a sheet of him. In the game he is still the
+man with the coat.
 
 ## The circle (agreed by the author, 2026-12-31)
 

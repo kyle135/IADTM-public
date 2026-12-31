@@ -13,7 +13,8 @@
 //      engine and no dot too late, no bus cycle to nowhere, nothing that the AXI port doesn't allow.
 //
 //      The places are those of "make pill_places" and "make corridor_places": build/pill/want_<case>.rgb, and the
-//      corridor's from case 8 on. +CASE=<n> does one only.
+//      corridor's from case 8 on; from case 14 on those of "make salesman_places",
+//      the hero of Charon on show (sw/charon/salesman.c), all sprites, with a palette. +CASE=<n> does one only.
 //
 //  Date:        2026-12-31
 //---------------------------------------------------------------------------------------
@@ -21,9 +22,10 @@
 `default_nettype none
 module greek_pill_tb;
     // The picture to begin with, and the program's options. The Makefile has them too
-    localparam int PILLS = 8, CASES = PILLS + 6, PICTURES = 3;
+    localparam int PILLS = 8, CORRIDORS = 6, CASES = PILLS + CORRIDORS + 6, PICTURES = 3;
     int           places [CASES][2] = '{'{0, 0}, '{100, 0}, '{215, 1}, '{330, 2}, '{60, 3}, '{60, 4}, '{430, 0}, '{150, 8},
-                                    '{0, 0}, '{210, 0}, '{700, 1}, '{1100, 2}, '{460, 3}, '{900, 4}};
+                                    '{0, 0}, '{210, 0}, '{700, 1}, '{1100, 2}, '{460, 3}, '{900, 4},
+                                    '{319, 0}, '{741, 0}, '{1660, 0}, '{47, 769}, '{60, 907}, '{30, 612}};
 
     logic         clk = 1'b0, rst_n = 1'b0;
     wire          pix_ce, hs_n, vs_n, de, underflow, fault, retire;
@@ -138,14 +140,14 @@ module greek_pill_tb;
     task automatic run(input int n);
         int    f, got;
         string name;
-        name = (n < PILLS) ? "pill" : "corridor";
+        name = (n < PILLS) ? "pill" : (n < PILLS + CORRIDORS) ? "corridor" : "salesman";
         rst_n <= 1'b0;
         repeat (100) @(posedge clk);                            // The DDR's last answers come in
         f = $fopen({"build/", name, "/", name, ".bin"}, "rb");
         if (f == 0) begin $display("SIMULATION FAIL: no build/%s/%s.bin (make %s)", name, name, name); $finish; end
         got = $fread(u_ddr.mem, f); $fclose(f);
         for (int i = 0; i < 4; i++) begin u_ddr.mem[8 + i] = 8'(places[n][0] >> 8 * i); u_ddr.mem[12 + i] = 8'(places[n][1] >> 8 * i); end
-        f = $fopen($sformatf("build/%s/want_%0d.rgb", name, (n < PILLS) ? n : n - PILLS), "rb");
+        f = $fopen($sformatf("build/%s/want_%0d.rgb", name, (n < PILLS) ? n : (n < PILLS + CORRIDORS) ? n - PILLS : n - PILLS - CORRIDORS), "rb");
         if (f == 0) begin $display("SIMULATION FAIL: no pictures to compare with (make %s_places)", name); $finish; end
         got = $fread(want, f); $fclose(f);
         check(got, PICTURES * 640 * 480 * 3, "bytes to compare with");
@@ -160,8 +162,8 @@ module greek_pill_tb;
         check(32'(underflow), 0, "no dot too late");
         check(32'(fault), 0, "no bus cycle to nowhere");
         check(late, 0, "lines that the triangle engine didn't finish");
-        check(32'(drawn > 0), 32'(n >= PILLS || places[n][1] != 4), "the triangle engine draws, or not");
-        check(32'(rows_most > 0), 32'(n >= PILLS), "textures are read, or not");
+        check(32'(drawn > 0), 32'((n >= PILLS || places[n][1] != 4) && n < PILLS + CORRIDORS), "the triangle engine draws, or not");
+        check(32'(rows_most > 0), 32'(n >= PILLS && n < PILLS + CORRIDORS), "textures are read, or not");
         check(m_errors, 0, "what the AXI port doesn't allow");
         $display("case %0d: %0d checks so far, %0d failed; %0d pictures shown again; clocks for a picture: %0d at most, of 1680000; for a line of triangles: %0d at most, of %0d; %0d rows of textures a picture at most; %0d pictures until the first",
                  n, checks, failed, again, t_most, slowest, places[n][1] % 2 ? 3200 : 6400, rows_most, blank);

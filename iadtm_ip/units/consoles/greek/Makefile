@@ -14,7 +14,8 @@
 #   make game_soak        The game plays itself on this PC for a long time, also with a pad that is pressed at random
 #   make pill             A pill that turns behind a figure (sw/pill): build/pill/pill.bin for the DDR; the same needs
 #   make corridor         A corridor with textures, and the staff in it (sw/corridor): build/corridor/corridor.bin for the DDR
-#   make pill_places, make corridor_places      What greek_pill_tb compares with, drawn by the engines' models on this PC
+#   make salesman         The hero of Charon on show (sw/charon/salesman.c), from all sides: build/salesman/salesman.bin for the DDR
+#   make pill_places, make corridor_places, make salesman_places      What greek_pill_tb compares with, drawn by the engines' models on this PC
 #   make fit              Greek alone in the ZedBoard's part at 100 MHz (Vivado 2024.2); build/fit/fit.log
 SHELL                   := /bin/bash
 THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
@@ -44,7 +45,7 @@ sw/greek_%.hex: sw/greek_%.c sw/greek_crt0.S sw/greek.h sw/greek_sound.h sw/gree
 	python3 sw/greek_hex.py build/greek_$*.bin $@
 
 game: build/game/game.bin
-GAME_ART := $(filter-out sw/charon/art/charon_game_show.py, $(wildcard sw/charon/art/*.py))
+GAME_ART := $(filter-out sw/charon/art/charon_game_show.py $(wildcard sw/charon/art/charon_salesman*.py), $(wildcard sw/charon/art/*.py))
 build/game/art.bin: $(GAME_ART) ../../graphics/triangle_engine/scripts/triangle_engine_scenes.py
 	python3 sw/charon/art/charon_game_image.py build/game
 build/game/game.bin: build/game/art.bin build/pill/art.bin sw/greek_pill.h sw/charon/charon.c sw/charon/charon_ride.h sw/charon/charon_styx.h sw/charon/charon_waders.h sw/greek_game_crt0.S sw/greek_game.ld sw/greek.h sw/greek_sound.h sw/greek_game_bin.py
@@ -71,31 +72,41 @@ game_soak: $(GAME_HOST)
 
 pill: build/pill/pill.bin
 corridor: build/corridor/corridor.bin
+salesman: build/salesman/salesman.bin
+build/salesman/art.bin: sw/charon/art/charon_salesman_image.py sw/charon/art/charon_salesman.py sw/charon/art/charon_people.py sw/charon/art/charon_art.py
+	python3 $< $(@D)
+build/salesman/salesman.bin: sw/charon/salesman.c build/salesman/art.bin
 build/pill/art.bin build/corridor/art.bin: $(GAME_ART)
 	python3 sw/$(@D:build/%=%)/$(@D:build/%=%)_data.py $(@D)
 build/pill/art.bin: sw/pill/pill_data.py
 build/corridor/art.bin: sw/corridor/corridor_data.py
 build/pill/pill.bin: sw/pill/pill.c sw/greek_pill.h build/pill/art.bin
 build/corridor/corridor.bin: sw/corridor/corridor.c build/corridor/art.bin
-build/pill/pill.bin build/corridor/corridor.bin: sw/greek_game_crt0.S sw/greek_game.ld sw/greek.h sw/greek_game_bin.py
-	$(SH_CROSS)gcc $(SH_FLAGS) -Isw -I$(@D) -T sw/greek_game.ld -o build/greek_$(basename $(@F)).elf sw/greek_game_crt0.S sw/$(basename $(@F))/$(basename $(@F)).c -lgcc
+build/pill/pill.bin build/corridor/corridor.bin build/salesman/salesman.bin: sw/greek_game_crt0.S sw/greek_game.ld sw/greek.h sw/greek_game_bin.py
+	$(SH_CROSS)gcc $(SH_FLAGS) -Isw -I$(@D) -T sw/greek_game.ld -o build/greek_$(basename $(@F)).elf sw/greek_game_crt0.S $(filter %/$(basename $(@F)).c, $^) -lgcc
 	$(SH_CROSS)objcopy -O binary -j .text build/greek_$(basename $(@F)).elf build/greek_$(basename $(@F)).bin
 	python3 sw/greek_game_bin.py build/greek_$(basename $(@F)).bin $(@D)/art.bin $@
 build/greek_pill_host: sw/pill/pill.c sw/greek_pill.h build/pill/art.bin
 build/greek_corridor_host: sw/corridor/corridor.c build/corridor/art.bin
-build/greek_pill_host build/greek_corridor_host: build/greek_%_host: sw/engines_host.c sw/greek.h $(ENGINE_MODELS)
-	gcc -O2 -Wall -Wextra -Wno-unused-function -fsanitize=undefined -fno-sanitize-recover=all -DPROGRAM='"$*.c"' -Isw -Isw/$* -Ibuild/$* -c -o $@.o $<
+build/greek_salesman_host: sw/charon/salesman.c build/salesman/art.bin
+build/greek_pill_host build/greek_corridor_host build/greek_salesman_host: build/greek_%_host: sw/engines_host.c sw/greek.h $(ENGINE_MODELS)
+	gcc -O2 -Wall -Wextra -Wno-unused-function -fsanitize=undefined -fno-sanitize-recover=all -DPROGRAM='"$*.c"' -Isw -Isw/$* -Isw/charon -Ibuild/$* -c -o $@.o $<
 	g++ -std=c++14 -O2 -fsanitize=undefined -o $@ $@.o $(ENGINE_MODELS)
 # As in greek_pill_tb: first picture : options of the program
 PILL_PLACES     := 0:0 100:0 215:1 330:2 60:3 60:4 430:0 150:8
 CORRIDOR_PLACES := 0:0 210:0 700:1 1100:2 460:3 900:4
+SALESMAN_PLACES := 319:0 741:0 1660:0 47:769 60:907 30:612
 pill_places: build/pill/places.timestamp
 corridor_places: build/corridor/places.timestamp
+salesman_places: build/salesman/places.timestamp
 build/pill/places.timestamp: build/greek_pill_host build/pill/pill.bin
 	n=0; for p in $(PILL_PLACES); do build/greek_pill_host build/pill/art.bin build/pill/want_$$n.rgb $${p%:*} $${p#*:} 3 || exit 1; n=$$((n + 1)); done
 	touch $@
 build/corridor/places.timestamp: build/greek_corridor_host build/corridor/corridor.bin
 	n=0; for p in $(CORRIDOR_PLACES); do build/greek_corridor_host build/corridor/art.bin build/corridor/want_$$n.rgb $${p%:*} $${p#*:} 3 || exit 1; n=$$((n + 1)); done
+	touch $@
+build/salesman/places.timestamp: build/greek_salesman_host build/salesman/salesman.bin
+	n=0; for p in $(SALESMAN_PLACES); do build/greek_salesman_host build/salesman/art.bin build/salesman/want_$$n.rgb $${p%:*} $${p#*:} 3 & q="$$q $$!"; n=$$((n + 1)); done; for p in $$q; do wait $$p || exit 1; done
 	touch $@
 
 # The places that greek_scene_tb looks at. scene is 320 x 240, scene640 the same fight at 640 x 480
@@ -121,7 +132,7 @@ build/writes.timestamp: $(HOST) build/scene/scene.bin build/scene640/scene.bin b
 	touch $@
 sound: $(HOST) build/level1/scene.bin
 	$(HOST) build/level1/scene.bin wav build/level1_sound.wav
-.verilator.simulate.timestamp .questa.simulate.timestamp .xilinx.simulate.timestamp: build/writes.timestamp build/game/places.timestamp build/pill/places.timestamp build/corridor/places.timestamp
+.verilator.simulate.timestamp .questa.simulate.timestamp .xilinx.simulate.timestamp: build/writes.timestamp build/game/places.timestamp build/pill/places.timestamp build/corridor/places.timestamp build/salesman/places.timestamp
 
 VIVADO ?= /NAS/tools/xilinx/Vivado/2024.2/Vivado/2024.2/bin/vivado
 fit: sw/greek_demo.hex

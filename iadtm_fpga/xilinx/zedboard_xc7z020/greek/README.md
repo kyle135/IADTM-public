@@ -25,6 +25,7 @@ make program SCENE=../../../../iadtm_ip/units/consoles/greek/build/level1/scene.
 make program SCENE=../../../../iadtm_ip/units/consoles/greek/build/game/game.bin        # level 1 to be played (make game there)
 make program SCENE=../../../../iadtm_ip/units/consoles/greek/build/pill/pill.bin        # the 3D: a pill behind a figure (make pill there)
 make program SCENE=../../../../iadtm_ip/units/consoles/greek/build/corridor/corridor.bin   # the 3D with textures (make corridor there)
+make program SCENE=../../../../iadtm_ip/units/consoles/greek/build/salesman/salesman.bin   # the hero of Charon on show (make salesman there)
 make sim                         # Verilator: the board's top with the demo, the switches and the buttons
 make bit PROGRAM=demo            # the first demo instead, all on chip
 ```

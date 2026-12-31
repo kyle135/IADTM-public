@@ -15,6 +15,7 @@ All commands are run in Greek's folder, `iadtm_ip/units/consoles/greek`.
 | `charon_ride.h` | The rides in the lift, in 3D |
 | `charon_styx.h` | The river Styx and the ferry, in 3D |
 | `charon_waders.h` | Who and what is in the river, and shooting from the boat |
+| `salesman.c` | The hero as he is going to be, on show from all sides; not in the game yet |
 | `../greek_pill.h` | The pills on the title, in 3D; `sw/pill` shows them too |
 | `charon_host.c` | The same on a PC: its rules checked, long runs, and what `greek_game_tb` compares with |
 | `charon_sound_host.c` | The recordings' sound on a PC |
@@ -23,6 +24,7 @@ All commands are run in Greek's folder, `iadtm_ip/units/consoles/greek`.
 | `art/charon_ride.py` | The rides: the hospital's front, the burning city, the lift, as textures and tables of flat shapes |
 | `art/charon_styx.py` | The river: its tunnel, water and pipes as a table, and pictures of it on a PC |
 | `art/charon_people.py`, `charon_cars.py`, `charon_drops.py`, `charon_art.py` | Characters, vehicles, weapons and upgrades, scenery |
+| `art/charon_salesman.py`, `charon_salesman_image.py` | The hero as he is going to be: a sheet and a film of him, and what `salesman.c` needs |
 | `art/charon_sound.py` | Instruments, the tune, effects and voices |
 | `art/charon_scene_image.py` | Packs a recording for the DDR |
 
@@ -32,6 +34,22 @@ All commands are run in Greek's folder, `iadtm_ip/units/consoles/greek`.
 it finds one there instead of a recording. `sw/charon/art/charon_game_image.py` draws every pose of everyone in advance and writes down the
 map. The same C runs on a PC (`sw/charon/charon_host.c`), where `make game_soak` tries the rules and plays for a long time; `greek_game_tb` checks that the SH-2
 makes the same pictures and the same sound, dot for dot. [CHARON.md](doc/CHARON.md#playing-it) says which rules are in it.
+
+## The salesman on show
+
+`make salesman` makes `build/salesman/salesman.bin`, a program of its own for the DDR: the hero that the author approved, large, and beside that as the game's
+camera sees him. It begins with a show of all he does in each of his clothes. Any button ends that; Start, or 20 seconds without the pad, begins it again.
+
+| Button | |
+| --- | --- |
+| Left, Right | Turn him; held, he goes on turning |
+| Up, Down | Closer, and back |
+| B, A, X | He stands, walks, runs |
+| Y | Finger guns, and "ASK YOUR DOCTOR"; left standing for five seconds he does it by himself |
+| L, R | He reads his bill; he is armed |
+| Select | His shirt, the torn shirt, the gown |
+
+All 1,392 moments are drawn in advance for both cameras, 46.7 MB. The closer view is the same picture with each dot twice as wide and high.
 
 ## The art and the recordings
 
