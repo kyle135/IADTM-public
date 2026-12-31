@@ -8,7 +8,8 @@
 //  Description:
 //      Greek plays level 1, sw/charon/charon.c, from a DDR model (build/game/game.bin), started by the boot ROM. What it shows
 //      and what it writes to the sample engine is held against the same program on a PC (sw/charon/charon_host.c) and
-//      the engine's specification (sw/charon/art/charon_game_show.py), dot for dot. A picture that takes the SH-2 too long is
+//      the engine's specification (sw/charon/art/charon_game_show.py), dot for dot; the rides in the lift, which the triangle engine
+//      draws behind the sprites, against the models of both engines. The last two cases are the end of a ride and the beginning of one. A picture that takes the SH-2 too long is
 //      shown twice: that is counted, not wrong. Also: no dot too late, no bus cycle to nowhere, nothing that the
 //      AXI port doesn't allow.
 //
@@ -20,9 +21,10 @@
 `timescale 1ns/1ps
 `default_nettype none
 module greek_game_tb;
-    // Pictures to play unseen first, the room to begin in (0: as the game does; and 256 times a gun), the pad, and pictures to look at. The Makefile has them too
-    localparam int CASES = 11, PICTURES = 4;
-    int           places [CASES][3] = '{'{0, 0, 0}, '{60, 9, 0}, '{40, 10, 0}, '{50, 26, 0}, '{40, 38, 0}, '{30, 0, 32'h8028}, '{70, 1053, 0}, '{50, 40, 0}, '{114, 1034, 0}, '{60, 42, 0}, '{90, 2, 0}};
+    // Pictures to play unseen first, the room to begin in (0: as the game does; 256 times a gun; and 65536 for a ride in its lift), the pad, and pictures to look at. The Makefile has them too
+    localparam int CASES = 16, PICTURES = 4;
+    int           places [CASES][3] = '{'{0, 0, 0}, '{60, 9, 0}, '{40, 10, 0}, '{50, 26, 0}, '{40, 38, 0}, '{30, 0, 32'h8028}, '{70, 1053, 0}, '{50, 40, 0}, '{114, 1034, 0}, '{60, 42, 0}, '{90, 2, 0},
+                                    '{60, 65548, 0}, '{190, 65538, 0}, '{250, 65559, 0}, '{309, 65559, 0}, '{0, 65538, 0}};
 
     logic         clk = 1'b0, rst_n = 1'b0;
     wire          pix_ce, hs_n, vs_n, de, underflow, fault, retire;
@@ -106,6 +108,17 @@ module greek_game_tb;
         de_before = de;
     end : DISPLAY
 
+    // The triangle engine's lines, and when each set is complete
+    int late, slowest, rides;
+    always @(posedge clk) if (!rst_n) begin late = 0; slowest = 0; rides = 0; end
+    else begin
+        if (u_dut.u_triangles.i_frame_go && u_dut.u_triangles.o_bg_on) rides++;
+        if (u_dut.u_triangles.w_drawn) begin
+            if (u_dut.u_triangles.w_late) late++;
+            if (int'(u_dut.u_triangles.w_clocks) > slowest) slowest = int'(u_dut.u_triangles.w_clocks);
+        end
+    end
+
     int  writes, log_file = 0;
     always @(posedge clk) if (rst_n) begin : SOUND
         int adr, dat;
@@ -170,9 +183,11 @@ module greek_game_tb;
         check(32'(fault), 0, "no bus cycle to nowhere");
         check(32'(writes > 40), 1, "the program plays");
         check(32'(u_dut.u_samples.r_late || u_dut.u_samples.r_error), 0, "no sample too late, no error");
+        check(late, 0, "lines that the triangle engine didn't finish");
+        check(32'(rides > 0), 32'(places[n][1] >= 65536), "the triangle engine shows, or not");
         check(m_errors, 0, "what the AXI port doesn't allow");
-        $display("case %0d: %0d checks so far, %0d failed; %0d pictures shown again, %0d times one; clocks for a picture: %0d on average, %0d at most, of 1680000; %0d writes for the sound; %0d pictures until the first",
-                 n, checks, failed, again, late_most, t_n ? t_sum / t_n : 0, t_most, writes, blank);
+        $display("case %0d: %0d checks so far, %0d failed; %0d pictures shown again, %0d times one; clocks for a picture: %0d on average, %0d at most, of 1680000; %0d writes for the sound; %0d pictures until the first; a line of triangles %0d at most, of 6400",
+                 n, checks, failed, again, late_most, t_n ? t_sum / t_n : 0, t_most, writes, blank, slowest);
     endtask
 
     initial begin : TEST

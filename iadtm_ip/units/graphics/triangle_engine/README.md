@@ -2,7 +2,7 @@
 
 Author: Kyle D. Gilsdorf
 
-🚧 **In progress: step 5 of 6.** Triangles of one colour, shaded, see-through or with textures right in perspective, depth and added light are there in RTL and draw dot for dot what the model does, in Questa and Verilator.
+🚧 **A draft; all six steps of its plan are done,** the last one the lift rides in [Charon](../../consoles/greek/sw/charon/README.md). Triangles of one colour, shaded, see-through or with textures right in perspective, depth and added light are there in RTL and draw dot for dot what the model does, in Questa and Verilator.
 It is the 3D engine of [Greek](../../consoles/greek/README.md), where a [pill](../../consoles/greek/sw/pill/pill.c) runs on the ZedBoard, LD1 and LD2 off (reported by the author, 2026-12-31). Triangles drawn line by line
 without a frame buffer, 320 x 240, behind the sprites of the [sprite engine](../sprite_engine/README.md). The
 [plan](../../consoles/greek/doc/GREEK_3D_PLAN.md) has the reasons and the steps, the [specification](doc/TRIANGLE_ENGINE_SPEC.md) says how it works.

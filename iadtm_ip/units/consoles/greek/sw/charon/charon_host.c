@@ -3,6 +3,7 @@
 
      greek_game_host <art.bin> list <file> <unseen> <room> <first> <pictures> [<pad> <sound file>]
                                 each list as words, 1 word with their number first; and each write to the sample engine
+     greek_game_host <art.bin> rgb <file> <unseen> <room> <pictures>              what the screen shows, drawn by both engines' models: 640 x 480 dots of 3 bytes a picture
      greek_game_host <art.bin> rules                                              buttons, health, the bill, the end: each tried
      greek_game_host <art.bin> soak <pictures> [<seed of a wild pad>]            what happened, and whether anything was wrong */
 #define _DEFAULT_SOURCE
@@ -18,7 +19,41 @@ static FILE *host_log;
 #define SM_PUT(o, v)    do { host_sound += (o) ^ (v); if (host_log) fprintf(host_log, "%03x %08x\n", (u32)(o), (u32)(v)); } while (0)
 #define AT(a)           ((const u32 *)(unsigned long)(a))
 typedef unsigned int u32;
+/* The models: hvl/c_model/..._dpi.cpp of units/graphics/triangle_engine and sprite_engine */
+void triangle_engine_write(u32 adr, u32 data), triangle_engine_frame_go(int ready), triangle_engine_reset(void), triangle_engine_poke(u32 adr, u32 data);
+int triangle_engine_on(void), triangle_engine_width(void), triangle_engine_line(int y, int limit), triangle_engine_kept(void);
+u32 triangle_engine_dot(int x);
+void *sprite_engine_new(int max_sprites, int line_sprites, int line_width, int cache_kb, int bg_in);
+int sprite_engine_write(void *h, u32 adr, u32 data, u32 strobes);
+void sprite_engine_poke(void *h, u32 adr, u32 data), sprite_engine_frame_go(void *h, int descriptors), sprite_engine_line_go(void *h, int line);
+void sprite_engine_background_on(void *h, int on), sprite_engine_background(void *h, int x, int y, u32 rgb, int pri);
+u32 sprite_engine_shown(void *h, int x);
+static int host_draws;
+#define TE_PUT(o, v)    do { if (host_draws) triangle_engine_write(o, v); } while (0)
 #include "charon.c"
+static int drawn(const u32 *art, long size, const char *name, int n)
+{
+    static unsigned char dots[480][640][3]; void *m = sprite_engine_new(256, 128, 640, 16, 1); FILE *f = fopen(name, "wb"); long i; int x, y, k, most = 0; u32 corners = 0, lost = 0;
+    if (!f) return 1;
+    triangle_engine_reset(); host_draws = 1; ride_setup();
+    for (i = 0; i < size / 4; i++) { triangle_engine_poke(0x04040000u + 4 * (u32)i, art[i]); sprite_engine_poke(m, 0x04040000u + 4 * (u32)i, art[i]); }
+    sprite_engine_write(m, 0x6C, 0, 15); for (i = 0; i < COLORS; i++) sprite_engine_write(m, 0x70, PALETTE[i], 15);
+    sprite_engine_write(m, 0x20, SE_CTRL_ON, 15); sprite_engine_write(m, 0x24, 0x03000000, 15); sprite_engine_write(m, 0x28, SIZE(640, 480), 15); sprite_engine_write(m, 0x2C, 0x06060A, 15);
+    while (n--) {
+        game_picture(list[0]); game_sound(); TE_PUT(TE_CTRL, g.ride ? TE_CTRL_ON | TE_CTRL_DOUBLE : 0);
+        if (g.ride) { k = triangle_engine_kept(); if (k > most) most = k; if (eye.corner > corners) corners = eye.corner; lost += eye.lost; }
+        triangle_engine_frame_go(g.ride > 0);
+        for (i = 0; i < (long)(sizeof list[0] / 4); i++) sprite_engine_poke(m, 0x03000000 + 4 * (u32)i, ((const u32 *)list[0])[i]);
+        sprite_engine_background_on(m, triangle_engine_on()); sprite_engine_frame_go(m, -1);
+        for (y = -2; y < 480; y++) {
+            if (y >= 0 && triangle_engine_on()) { if (y % 2 == 0) triangle_engine_line(y / 2, -1); for (x = 0; x < 640; x++) { u32 d = triangle_engine_dot(x / 2); sprite_engine_background(m, x, y, d & 0xFFFFFF, (int)(d >> 24)); } }
+            sprite_engine_line_go(m, y);
+            if (y >= 0) for (x = 0; x < 640; x++) for (k = 0; k < 3; k++) dots[y][x][k] = (unsigned char)(sprite_engine_shown(m, x) >> (16 - 8 * k));
+        }
+        fwrite(dots, 1, sizeof dots, f);
+    }
+    printf("ride picture %d, at most %d triangles kept, %u corners, %u shapes had no room\n", g.ride, most, corners, lost); if (lost) return 1; return fclose(f) != 0;
+}
 static void frames(u32 pad, int n) { while (n--) { host_pads = 0x8000 | pad; game_picture(list[0]); game_sound(); } }
 static int wrong;
 #define T(what, ok) do { int o_ = (ok); wrong += !o_; printf("%s  %s\n", o_ ? "ok  " : "FAIL", what); } while (0)
@@ -49,18 +84,26 @@ static int rules(void)                              /* What a person can do, tri
     {                                               /* Up the stairs with a crowd behind him, then down the room and along the corridor */
         s32 i, off = 0;
         begin(); wake(F(272), U(2 * FLOOR + 210)); frames(PAD_UP, 1); for (i = 0; i < 6; i++) come('n', g.x + (i - 3) * F(9), g.y + F(40));
-        for (i = 0; i < 40; i++) { g.safe = 9; frames(0, 1); } for (i = 0; i < 160 && g.y < U(3 * FLOOR); i++) { g.safe = 9; frames(PAD_UP, 1); } T("the lift goes up to floor three", g.y >= U(3 * FLOOR));
+        for (i = 0; i < 40; i++) { g.safe = 9; frames(0, 1); } for (i = 0; i < 480 && g.y < U(3 * FLOOR); i++) { g.safe = 9; frames(PAD_UP, 1); } T("the lift goes up to floor three", g.y >= U(3 * FLOOR));
         for (i = 0; i < 400; i++) { s32 y = mul(g.y - view_y, g.z), x = mul(g.x - view_x, g.z); g.safe = 9; frames(i < 200 ? PAD_DOWN : i < 300 ? PAD_RIGHT : PAD_LEFT, 1); off += abs_(x) > F(158) || y > F(118) || y < F(-100); }
         T("and he stays on the screen there", !off);
         for (i = 0; i < 4; i++) {                   /* Every lift and all stairs, from outside, with the button held: one floor, and no further */
             static const signed char up[4] = { 2, 0, 3, 3 }, down[4] = { 1, 1, 0, 2 }; s32 k;
-            begin(); wake(F(272), U(i * FLOOR + 215)); for (k = 0; k < 400; k++) { g.safe = 9; frames(PAD_UP, 1); } T(i == 3 ? "the lift on floor three is out of order" : "a lift goes one floor up", (g.y >> 16) / FLOOR == up[i]);
+            begin(); wake(F(272), U(i * FLOOR + 215)); for (k = 0; k < 900; k++) { g.safe = 9; frames(PAD_UP, 1); } T(i == 3 ? "the lift on floor three is out of order" : "a lift goes one floor up", (g.y >> 16) / FLOOR == up[i]);
             if (i < 3) { for (k = 0; k < 90; k++) { g.safe = 9; frames(PAD_DOWN, 1); } T("and he gets out of it there", (g.y >> 16) / FLOOR == up[i] && (g.y >> 16) % FLOOR > 205 && !g.came); }
             begin(); wake(F(486), U(i * FLOOR + 215)); for (k = 0; k < 400; k++) { g.safe = 9; frames(PAD_UP, 1); } T(i == 1 ? "the stairs in the basement are out of order" : "stairs go one floor down", (g.y >> 16) / FLOOR == down[i]);
         }
         {                                           /* Into the lift at the top from below, out, and it's shut for good */
-            begin(); wake(F(272), U(2 * FLOOR + 215)); for (i = 0; i < 400 && g.y < U(3 * FLOOR); i++) { g.safe = 9; frames(PAD_UP, 1); } for (i = 0; i < 90; i++) { g.safe = 9; frames(PAD_DOWN, 1); }
+            begin(); wake(F(272), U(2 * FLOOR + 215)); for (i = 0; i < 700 && g.y < U(3 * FLOOR); i++) { g.safe = 9; frames(PAD_UP, 1); } for (i = 0; i < 90; i++) { g.safe = 9; frames(PAD_DOWN, 1); }
             for (i = 0; i < 200; i++) { g.safe = 9; frames(PAD_UP, 1); } T("the lift at the top breaks once he is out of it", (g.y >> 16) / FLOOR == 3 && !door[LIFT_DOOR[3]] && (g.y >> 16) % FLOOR > 190);
+        }
+        for (i = 0; i < 2; i++) {                   /* A ride: nothing else happens meanwhile, a button makes it faster, and he walks out by himself */
+            s32 k, x, h, d; static foe_t before[FOES];
+            begin(); wake(F(272), U(2 * FLOOR + 215)); g.arm = PUMP; g.ammo = 7; for (k = 0; k < 400 && !g.ride; k++) { g.safe = 9; frames(PAD_UP, 1); }
+            come('n', g.x + F(5), g.y + F(9)); x = g.x; h = g.health; memcpy(before, foe, sizeof foe); T("the ride begins with its doors shut", g.ride == 1 && g.lids == 256);
+            for (k = 0; k < 500 && g.ride && g.ride < RIDE_LASTS - 1; k++) { d = g.ride; frames(i ? PAD_A : 0, 1); if (g.ride == d) break; } T(i ? "with a button it takes less than two seconds" : "it takes five", i ? k < 120 : k > 280);
+            T("nobody has moved, and he is as he was", g.x == x && g.health == h && !memcmp(before, foe, sizeof foe) && g.ammo == 7);
+            for (k = 0; k < 90; k++) { g.safe = 9; frames(0, 1); } T("and he is out on the next floor without a button", (g.y >> 16) / FLOOR == 3 && (g.y >> 16) % FLOOR > 194 && !g.ride && !g.lids && !g.out);
         }
         begin(); wake(F(140), F(130)); g.health = 5; g.lethe = 0; leave(LETHE, g.x, g.y); for (i = 0; i < (s32)N(drop); i++) if (drop[i].on) { drop[i].x1 = g.x; drop[i].y1 = g.y; } frames(0, 40); T("Lethe gives 4 of health", g.health == 9 && g.lethe > 0);
         i = g.x; frames(PAD_RIGHT, 20); i = g.x - i; g.lethe = 0; s = (u32)g.x; frames(PAD_LEFT, 20); T("and makes him slow while it lasts", i > F(12) && i < (s32)(s - (u32)g.x) * 4 / 5);
@@ -90,6 +133,9 @@ int main(int c, char **a)
     fclose(f); (void)list;
     (void)sound_jump;
     if (!strcmp(a[2], "rules")) return rules();
+    if (!strcmp(a[2], "rgb") && c == 7) {
+        host_option[0] = (u32)atoi(a[4]); host_option[1] = (u32)atoi(a[5]); setup(); sound_begin(SOUND, 0); snd.moods = &mood; return drawn(art, size, a[3], atoi(a[6]));
+    }
     if (!strcmp(a[2], "list")) {
         if (c > 9) { host_pads = (u32)strtoul(a[8], 0, 16); host_log = fopen(a[9], "w"); }
         host_option[0] = (u32)atoi(a[4]); host_option[1] = (u32)atoi(a[5]); setup(); sound_begin(SOUND, 0); snd.moods = &mood; f = fopen(a[3], "wb"); n = atoi(a[6]) + atoi(a[7]);

@@ -12,10 +12,12 @@ All commands are run in Greek's folder, `iadtm_ip/units/consoles/greek`.
 | File | What it is |
 | --- | --- |
 | `charon.c` | The game |
+| `charon_ride.h` | The rides in the lift, in 3D |
 | `charon_host.c` | The same on a PC: its rules checked, long runs, and what `greek_game_tb` compares with |
 | `charon_sound_host.c` | The recordings' sound on a PC |
 | `art/charon_game_image.py`, `charon_game_show.py` | Everything drawn in advance, and the map; a list of sprites as a picture |
 | `art/charon_hospital.py`, `charon_scene.py` | Level 1, and the fight in the street with the rules of both |
+| `art/charon_ride.py` | The rides: the hospital's front, the burning city, the lift, as textures and tables of flat shapes |
 | `art/charon_people.py`, `charon_cars.py`, `charon_drops.py`, `charon_art.py` | Characters, vehicles, weapons and upgrades, scenery |
 | `art/charon_sound.py` | Instruments, the tune, effects and voices |
 | `art/charon_scene_image.py` | Packs a recording for the DDR |

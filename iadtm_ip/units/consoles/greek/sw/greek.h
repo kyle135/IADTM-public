@@ -62,6 +62,7 @@ enum { PAD_UP = 1, PAD_DOWN = 2, PAD_LEFT = 4, PAD_RIGHT = 8, PAD_B = 16, PAD_A 
 #define SPR_AFFINE      (1u << 7)
 #define SPR_IDX8        (1u << 8)
 #define SPR_ADD         (1u << 14)          /* Light: added to what is beneath */
+#define SPR_PRI(n)      ((u32)(n) << 16)    /* Against the triangle engine's picture; the sprite wins a tie */
 #define SPR_ARGB8888    (3u << 8)
 #define SPR_SOLID       (4u << 8)
 

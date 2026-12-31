@@ -45,21 +45,24 @@ sw/greek_%.hex: sw/greek_%.c sw/greek_crt0.S sw/greek.h sw/greek_sound.h sw/gree
 
 game: build/game/game.bin
 GAME_ART := $(filter-out sw/charon/art/charon_game_show.py, $(wildcard sw/charon/art/*.py))
-build/game/art.bin: $(GAME_ART)
+build/game/art.bin: $(GAME_ART) ../../graphics/triangle_engine/scripts/triangle_engine_scenes.py
 	python3 sw/charon/art/charon_game_image.py build/game
-build/game/game.bin: build/game/art.bin sw/charon/charon.c sw/greek_game_crt0.S sw/greek_game.ld sw/greek.h sw/greek_sound.h sw/greek_game_bin.py
+build/game/game.bin: build/game/art.bin sw/charon/charon.c sw/charon/charon_ride.h sw/greek_game_crt0.S sw/greek_game.ld sw/greek.h sw/greek_sound.h sw/greek_game_bin.py
 	$(SH_CROSS)gcc $(SH_FLAGS) -Wno-unused-function -Isw -Ibuild/game -T sw/greek_game.ld -o build/greek_game.elf sw/greek_game_crt0.S sw/charon/charon.c -lgcc
 	$(SH_CROSS)objcopy -O binary -j .text build/greek_game.elf build/greek_game.bin
 	python3 sw/greek_game_bin.py build/greek_game.bin build/game/art.bin $@
 GAME_HOST := build/greek_game_host
+ENGINE_MODELS := $(filter-out %_main.cpp, $(wildcard $(addprefix $(IADTM_IP_DIRECTORY)/units/graphics/, triangle_engine/hvl/c_model/*.cpp sprite_engine/hvl/c_model/*.cpp)))
+$(GAME_HOST): $(ENGINE_MODELS) sw/charon/charon_ride.h
 $(GAME_HOST): sw/charon/charon_host.c sw/charon/charon.c sw/greek.h sw/greek_sound.h build/game/art.bin
-	gcc -O2 -g -Wall -Wextra -Wno-unused-function -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast -fsanitize=undefined,bounds -fno-sanitize-recover=all -Isw -Ibuild/game -o $@ $<
-# As in greek_game_tb: pictures played unseen : room, and 256 times a gun : pad
-GAME_PLACES := 0:0:0 60:9:0 40:10:0 50:26:0 40:38:0 30:0:8028 70:1053:0 50:40:0 114:1034:0 60:42:0 90:2:0
+	gcc -O2 -g -Wall -Wextra -Wno-unused-function -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast -fsanitize=undefined,bounds -fno-sanitize-recover=all -Isw -Ibuild/game -c -o $@.o $<
+	g++ -std=c++14 -O2 -fsanitize=undefined -o $@ $@.o $(ENGINE_MODELS)
+# As in greek_game_tb: pictures played unseen : room, 256 times a gun, and 65536 for a ride in its lift : pad. Both engines' models draw the rides
+GAME_PLACES := 0:0:0 60:9:0 40:10:0 50:26:0 40:38:0 30:0:8028 70:1053:0 50:40:0 114:1034:0 60:42:0 90:2:0 60:65548:0 190:65538:0 250:65559:0 309:65559:0 0:65538:0
 game_places: build/game/places.timestamp
-build/game/places.timestamp: $(GAME_HOST) build/game/game.bin sw/charon/art/charon_game_show.py
+build/game/places.timestamp: $(GAME_HOST) build/game/game.bin sw/charon/art/charon_game_show.py Makefile
 	n=0; for p in $(GAME_PLACES); do IFS=: read u r k <<< $$p; $(GAME_HOST) build/game/art.bin list build/game/list_$$n $$u $$r 0 4 $$k build/game/writes_$$n.txt || exit 1; \
-	    python3 sw/charon/art/charon_game_show.py build/game build/game/list_$$n rgb build/game/want_$$n.rgb || exit 1; n=$$((n + 1)); done
+	    if [ $$r -ge 65536 ]; then $(GAME_HOST) build/game/art.bin rgb build/game/want_$$n.rgb $$u $$r 4; else python3 sw/charon/art/charon_game_show.py build/game build/game/list_$$n rgb build/game/want_$$n.rgb; fi || exit 1; n=$$((n + 1)); done
 	touch $@
 game_soak: $(GAME_HOST)
 	$(GAME_HOST) build/game/art.bin rules
@@ -77,7 +80,6 @@ build/pill/pill.bin build/corridor/corridor.bin: sw/greek_game_crt0.S sw/greek_g
 	$(SH_CROSS)gcc $(SH_FLAGS) -Isw -I$(@D) -T sw/greek_game.ld -o build/greek_$(basename $(@F)).elf sw/greek_game_crt0.S sw/$(basename $(@F))/$(basename $(@F)).c -lgcc
 	$(SH_CROSS)objcopy -O binary -j .text build/greek_$(basename $(@F)).elf build/greek_$(basename $(@F)).bin
 	python3 sw/greek_game_bin.py build/greek_$(basename $(@F)).bin $(@D)/art.bin $@
-ENGINE_MODELS := $(filter-out %_main.cpp, $(wildcard $(addprefix $(IADTM_IP_DIRECTORY)/units/graphics/, triangle_engine/hvl/c_model/*.cpp sprite_engine/hvl/c_model/*.cpp)))
 build/greek_pill_host: sw/pill/pill.c build/pill/art.bin
 build/greek_corridor_host: sw/corridor/corridor.c build/corridor/art.bin
 build/greek_pill_host build/greek_corridor_host: build/greek_%_host: sw/engines_host.c sw/greek.h $(ENGINE_MODELS)

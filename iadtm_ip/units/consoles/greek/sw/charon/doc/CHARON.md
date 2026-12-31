@@ -141,7 +141,10 @@ hospital gown from 4 down. The other rules are those on this page. All four floo
 | One | Up to two | Down to the basement |
 | Basement | Up to one | Out of order |
 
-He walks into a lift, its door shuts behind him, and he is there. On the new floor neither takes him on before he has walked out of it.
+He walks into a lift and its doors close over the whole screen. Then we see it **from outside, in 3D**: a small glass lift on the hospital's front, with him in it as he is, his coat and his weapon, and
+beyond the corner the burning city. The basement's lift starts in a pit in the street, so the city only comes into view as he rises out of it. "THIS RIDE IS BROUGHT TO YOU BY": Lethe on the pit's wall
+(FORGET IT), and on boards in the city Ker (NO REFUNDS) and Lyssa (GOOD BOY). It takes five seconds, or two with a fire button held. Nobody else moves meanwhile, his drugs don't run out, and the music is loudest here.
+The door on the next floor opens, he goes in, and in the hospital he walks out of the lift by himself. Neither lift nor stairs take him on before he has walked away from them.
 
 **Bathrooms,** in the game but not in the recording: Number One and Number Two by the reception, Not Soup beside the canteen, the Throne beside the donors' room,
 and toilets in the showers in the basement, where there is no singing. Something flushes when he first comes in.
@@ -157,7 +160,7 @@ everyone but the hounds and the two bosses, who only take 2 from it. In a big cr
 **Voices.** Whoever is near is heard: patients and nurses moan, those in hazmat suits talk through a mask, suits mumble, men in black have a radio, hounds growl, the bosses roar.
 Most cry out when they are hit or killed. Two effects at a time at most, besides his guns; idle talk never cuts anything off.
 
-**Not in it yet,** only in the recording: waking up and fetching his things, the rides in the lifts with their advertising, the pole, the flamer, side effects,
+**Not in it yet,** only in the recording: waking up and fetching his things, the pole, the flamer, side effects,
 the swaying of the drug trips (there is only their colour), large pixels when he is hit, the Head Nurse, the full bill (it has the first line only, and he wakes where he fell),
 the insurance card, and the discharge form.
 

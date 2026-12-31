@@ -26,7 +26,7 @@ typedef struct { u8 kind; s16 x, y; } goods_t;
 #include "charon_art.h"
 #ifndef HOST
 #define IMAGES          ((const u32 *)0x04040000u)
-#define OPTION(n)       (((const u32 *)0x04000000u)[2 + (n)])  /* For the benches: pictures to play unseen first, the room to begin in, and 256 times a gun for it */
+#define OPTION(n)       (((const u32 *)0x04000000u)[2 + (n)])  /* For the benches: pictures to play unseen first, the room to begin in, and 256 times a gun for it; and 65536 for a ride from there, which has to be in a lift */
 #endif
 #include "greek_sound.h"
 
@@ -78,6 +78,8 @@ static s32 angle(s32 dx, s32 dy)
 static s32 way(s32 dx, s32 dy) { return ((angle(dx, dy + (dy >> 2) + (dy >> 6)) + 64 + 16) >> 5) & 7; }        /* 1 / SI is 1.27 */
 static s32 turn_to(s32 from, s32 to) { return (from + (((to - from) & 7) <= 4 ? 1 : 7)) & 7; }
 
+#include "charon_ride.h"
+
 /* ---- The game ---- */
 enum { RUN, ATTACK, DIE };
 enum { NURSE, DOCTOR, INMATE, COOK, AGENT, SUIT, HAZMAT, HOUND, BRUTE };
@@ -113,7 +115,7 @@ static struct {
     u32 t, mode, since, score, shown, cost, pad, held, idle, demo, paused, busy_by, popped, thrown, chat, beam, beamed;     /* beam: pictures since the X-ray came on, 0 while he is elsewhere; beamed: how often it did */
     s32 z, cx, cy, shake, near, chain, kills;
     s32 x, y, vx, vy, phase;                        /* Him */
-    s32 go, back, aim, turned, gun, recoil, stand, health, safe, lit, arm, ammo, armour, lethe, lyssa, stairs, lift, came;     /* lift: for how long he has been in one; came: he hasn't left yet what brought him to this floor */
+    s32 go, back, aim, turned, gun, recoil, stand, health, safe, lit, arm, ammo, armour, lethe, lyssa, stairs, lift, came, ride, lids, out;     /* lift: for how long he has been in one; ride: which picture of the ride it is, 0 for none; lids: how far the lift's doors are shut over the screen, of 256; out: pictures for which he walks out by himself; came: he hasn't left yet what brought him to this floor */
     u32 lit_rooms[2], met[2], beaten, dropped, title, title_t, later, told;
     s32 field_new, head, tail, field_x, field_y, field_floor, goal_x, goal_y, goal_t, demo_x, demo_y, lost, lost_way;
 } g;
@@ -545,8 +547,18 @@ static void stairs(void)
     } else if (f == 3 && x > 252 && x < 292 && y >= 194 && y < 208 && g.go >= 0 && (g.go < 2 || g.go > 6) && g.t - g.told > 150) { g.told = g.t; heard(S_CLANK, g.x, g.y); says(W_ASIF, g.x, g.y - F(46)); }
     if (x >= 248 && x <= 296 && y >= 146 && y <= 172 && ABOVE[f] >= 0) {
         if (++g.lift < LIFT_WAITS) return;          /* The door shuts behind him first */
-        door[LIFT_DOOR[f]] = 0; carve(&DOOR[LIFT_DOOR[f]], 1); change_floor(ABOVE[f]); g.lift = 0; g.shake = F(3); heard(S_DING, g.x, g.y);
+        door[LIFT_DOOR[f]] = 0; carve(&DOOR[LIFT_DOOR[f]], 1); g.lift = 0; g.ride = 1; g.lids = 256; title(B_RIDE);
     } else g.lift = 0;
+}
+#define RIDE_OF(f)      ((f) == 1 ? 0 : (f) == 0 ? 1 : 2)   /* From the basement, floor one, floor two */
+#define RIDE_WALKS      (RIDE_THERE + 32)           /* The door is open: he goes in */
+static void ride(void)                              /* Nobody else moves meanwhile. A button makes it faster */
+{
+    s32 was = g.ride;
+    g.ride += g.ride > 30 && g.pad & (PAD_A | PAD_B | PAD_X | PAD_Y) ? 4 : 1;
+    if (was < RIDE_THERE && g.ride >= RIDE_THERE) heard(S_DING, g.x, g.y);
+    if (g.ride < RIDE_LASTS) return;
+    g.ride = 0; g.out = 60; g.lids = 256; change_floor(ABOVE[(g.y >> 16) / FLOOR]); g.aim = 4;
 }
 
 /* ---- The others ---- */
@@ -726,7 +738,7 @@ static void wake(s32 x, s32 y)
 {
     s32 i;
     g.x = x; g.y = y; g.health = HEALTH; g.safe = 120; g.mode = PLAYS; g.since = g.t; g.aim = 4; g.go = -1; g.recoil = 99; g.gun = g.lit = g.turned = g.stand = 0; g.phase = 0;
-    g.lethe = g.lyssa = g.kills = g.chain = g.lift = g.came = 0; g.cx = x; g.cy = y; g.z = F(1.5); g.stairs = 60; g.shake = g.near = 0;
+    g.lethe = g.lyssa = g.kills = g.chain = g.lift = g.came = g.ride = g.lids = g.out = 0; g.cx = x; g.cy = y; g.z = F(1.5); g.stairs = 60; g.shake = g.near = 0;
     for (i = 0; i < (s32)N(flung); i++) flung[i].on = 0;
     field_begin(); while (g.head != g.tail) { s32 old = g.field_new; field_more(1); if (g.field_new != old) break; }
 }
@@ -765,6 +777,10 @@ static void step(void)
         else if (g.mode != BILL && g.t - g.since > 60 && on) { begin(); wake(F(140), F(130)); title(B_TITLE); }
         return;
     }
+    i = g.ride ? g.ride > RIDE_LASTS - 18 : g.mode == PLAYS && g.lift > LIFT_WAITS - 18; g.lids = max_(0, min_(256, g.lids + (i ? 16 : -16)));
+    if (g.ride) { ride(); return; }
+    if (g.out > 0 && ((g.y >> 16) % FLOOR > 195 || g.mode != PLAYS)) g.out = 0;
+    if (g.out > 0) g.out--;
     for (i = 0; i < DOOR_N; i++) {
         const door_t *d = &DOOR[i]; s32 was = door[i], k, x0 = (d->x0 - 14) << 16, x1 = (d->x1 + 14) << 16, y = (d->y0 + 6) << 16, want;
         if (d->y0 / FLOOR != floor_ && !was) continue;
@@ -804,7 +820,7 @@ static void step(void)
 }
 
 /* ---- What is seen: first all of it from the back to the front, then a list from the front to the back ---- */
-enum { STILL = 1, LIGHT = 2, SOLID = 4, MUST = 8, SIZED = 16 };
+enum { STILL = 1, LIGHT = 2, SOLID = 4, MUST = 8, SIZED = 16, TOP = 32 };       /* TOP: in front of the triangle engine's picture, all of it */
 typedef struct { s16 x, y; u16 image, w, h; u8 how, alpha; u32 tint; s16 ax, ay; } cmd_t;      /* A corner in texels; w and h for SOLID; and for SIZED how large, 256 is as it is */
 static cmd_t cmd[330];
 static s32   cmds;
@@ -854,6 +870,19 @@ static void block_(s32 x, s32 y, s32 w, s32 h, u32 tint, u32 alpha, u32 how)
 static void bar(s32 x, s32 y, s32 w, s32 h, s32 n, s32 of, u32 tint)        /* On the screen, in units */
 {
     block_(2 * x, 2 * y, 2 * w, 2 * h, 0x0A080B, 16, STILL); block_(2 * x + 2, 2 * y + 2, 2 * w - 4, 2 * h - 4, 0x1C181A, 16, STILL); block_(2 * x + 2, 2 * y + 2, (2 * w - 4) * max_(0, n) / of, 2 * h - 4, tint, 16, STILL);
+}
+static void lids(void)                             /* The lift's doors, over all of the screen */
+{
+    s32 w = 320 * g.lids >> 8;
+    block_(0, 0, w, 480, 0x12302F, 16, STILL | TOP); block_(640 - w, 0, w, 480, 0x12302F, 16, STILL | TOP);
+    if (w > 60) { block_(w - 60, 120, 28, 200, 0x090D12, 16, STILL | TOP); block_(640 - w + 32, 120, 28, 200, 0x090D12, 16, STILL | TOP); }      /* A narrow window in each */
+    if (w > 6) { block_(w - 6, 0, 6, 480, 0x285450, 16, STILL | TOP); block_(640 - w, 0, 6, 480, 0x0A1C1C, 16, STILL | TOP); }
+}
+static void him_riding(void)                        /* From behind, with what he has on and in his hands */
+{
+    s32 x, y, on = along(g.ride, RIDE_WALKS, RIDE_WALKS + 36), coat = max_(0, 2 - (g.health - 1) / 4), i;
+    ride_place(on, &x, &y); i = on > 0 && on < F(1) ? g.ride / 3 % 12 : g.ride / 12 & 7;
+    draw((u32)(HERO_LEGS[coat][on > 0 && on < F(1)] + i), x, y, STILL | MUST); draw((u32)(HERO_TOP[coat][g.arm][on > 0 && on < F(1)] + i), x, y, STILL | MUST);
 }
 static void him(void)
 {
@@ -956,6 +985,13 @@ static void scene(void)
     for (i = 0; i < (s32)N(flung); i++) if (flung[i].on) at_the_glass(&flung[i]);
     hud();
 }
+static void riding(void)
+{
+    him_riding();
+    if (g.ride < 100) words(g.title, 160, 14);
+    if (g.demo && g.t / 40 % 2) words(PADS & PAD_THERE ? B_START : B_PAD, 160, 226);
+    if (g.paused) words(B_PAUSED, 160, 110);
+}
 static void screen(void)                            /* Black, with words */
 {
     s32 n = (s32)(g.t - g.since);
@@ -973,12 +1009,12 @@ static box_t box[N(cmd)];
 static void place(s32 i, s32 x0, s32 y0)            /* Where it is on the screen; w is 0 if it isn't */
 {
     cmd_t *c = &cmd[i]; box_t *b = &box[i]; u32 size = c->how & SOLID ? (u32)(c->h - 1) << 16 | (c->w - 1u) : IMAGES[4 * c->image + 1];
-    s32 z = c->how & STILL ? F(1) : g.z, l = c->x * z, t = c->y * z, zx = z, zy = z, r, e, x, y;
+    s32 z = c->how & STILL ? F(1) : g.z, l = c->x * z, t = c->y * z, zx = z, zy = z, r, e, x, y, shut = c->how & TOP ? 0 : 320 * g.lids >> 8;      /* What the lift's doors hide isn't drawn */
     if (!(c->how & STILL)) { l += x0; t += y0; }
     if (c->how & SIZED) { zx = (z >> 8) * c->w; zy = (z >> 8) * c->h; }
     r = l + (s32)((size & 0xFFFF) + 1) * zx; e = t + (s32)((size >> 16) + 1) * zy;
-    x = max_(0, (l + 32767) >> 16); y = max_(0, (t + 32767) >> 16); b->l = l; b->t = t; b->x = (s16)x; b->y = (s16)y;
-    b->w = (s16)(min_(640, (r + 32767) >> 16) - x); b->h = (s16)(min_(480, (e + 32767) >> 16) - y);
+    x = max_(shut, (l + 32767) >> 16); y = max_(0, (t + 32767) >> 16); b->l = l; b->t = t; b->x = (s16)x; b->y = (s16)y;
+    b->w = (s16)(min_(640 - shut, (r + 32767) >> 16) - x); b->h = (s16)(min_(480, (e + 32767) >> 16) - y);
     if (b->w <= 0 || b->h <= 0) b->w = 0;
 }
 static void make_list(sprite_t *s)
@@ -989,7 +1025,8 @@ static void make_list(sprite_t *s)
     else if (g.lyssa > 0) { s32 q = (s32)g.t % 44, beat = q < 9 ? 9 - q : 0; colors = (u32)(0x90 + 6 * beat) << 16 | 0x5050; }
     else if (g.lethe > 0) colors = (u32)(0x80 + (si((s32)g.t * 2) >> 11)) << 16 | (u32)(0x80 + (si((s32)g.t * 2 + 85) >> 11)) << 8 | (u32)(0x80 + (si((s32)g.t * 2 + 170) >> 11));
     view(); cx = view_x; cy = view_y;
-    if (g.mode >= BILL) { colors = 0x808080; screen(); } else scene();
+    if (g.mode >= BILL) { colors = 0x808080; screen(); } else if (g.ride) riding(); else scene();
+    if (g.lids) lids();
     cx += mul(g.shake, co((s32)g.t * 98)); cy += mul(g.shake, si((s32)g.t * 127));
     x0 = F(320) - 2 * mul(cx, g.z); y0 = F(240) - 2 * mul(cy, g.z);
     step_ = 0x40000000 / (g.z >> 2);                                                     /* Texels a dot */
@@ -1009,7 +1046,7 @@ static void make_list(sprite_t *s)
         if (c->how & MUST) must--;
         else { if (n + must >= MOST || !fits(b->y, b->h, b->w + 12)) { g.dropped++; continue; } takes(b->y, b->h, b->w + 12); }
         s->xy = XY(b->x, b->y); s->box = SIZE(b->w, b->h); s->color = COLOR(c->alpha, c->tint);
-        if (c->how & SOLID) { s->ctrl = SPR_SOLID; s->tex_size = s->box; s->tex_adr = 0; s->tex_row = 0; s->u0 = s->v0 = 0; }
+        if (c->how & SOLID) { s->ctrl = SPR_SOLID | (c->how & TOP ? SPR_PRI(2) : 0); s->tex_size = s->box; s->tex_adr = 0; s->tex_row = 0; s->u0 = s->v0 = 0; }
         else {
             image = &IMAGES[4 * c->image]; a = d = c->how & STILL ? F(1) : step_;
             if (c->how & SIZED) { a = 0x40000000 / ((g.z >> 8) * c->w >> 2); d = 0x40000000 / ((g.z >> 8) * c->h >> 2); }
@@ -1030,7 +1067,8 @@ static void press(void)
     g.held = g.pad;
     if (now & 0xFFF) { if (g.demo) { g.demo = 0; begin(); wake(F(140), F(130)); title(B_TITLE); now = 0; } g.idle = 0; }
     else if (++g.idle > 1800 && !g.demo) { g.demo = 1; g.paused = 0; begin(); wake(F(140), F(130)); }
-    g.pad = g.demo ? (g.mode == PLAYS ? demo_pad() : 0) : now;
+    g.pad = g.demo ? (g.mode == PLAYS && !g.ride ? demo_pad() : 0) : now;
+    if (g.out > 0) g.pad = (g.pad & 0xFF0) | PAD_DOWN;
     if (!g.demo && g.mode == PLAYS && g.pad & ~g.held & PAD_START) g.paused ^= 1;
 }
 static void setup(void)
@@ -1038,16 +1076,27 @@ static void setup(void)
     s32 i, f; u32 n;
     for (i = 0, f = 0; f < 5; f++) { while (i < THING_N && THING[i].sort < f * FLOOR * 16) i++; sort_at[f] = i; }
     sort_at[4] = THING_N; mood = 32768u << 16 | 128u << 8 | 9u << 4;
-    begin(); g.demo = 1; wake(F(140), F(130));
-    if (OPTION(1)) { const room_t *r = &ROOM[(OPTION(1) & 255) - 1]; s32 arm = (s32)(OPTION(1) >> 8); wake((r->x0 + r->x1) << 15, (r->y1 - 30) << 16); g.arm = arm ? arm : REPEATER; g.ammo = GUN[g.arm].shots; }
-    title(B_TITLE); g.later = 1;
+    begin(); g.demo = 1; wake(F(140), F(130)); ride_setup();
+    if (OPTION(1)) { const room_t *r = &ROOM[(OPTION(1) & 255) - 1]; s32 arm = (s32)(OPTION(1) >> 8 & 255); wake((r->x0 + r->x1) << 15, (r->y1 - 30) << 16); g.arm = arm ? arm : REPEATER; g.ammo = GUN[g.arm].shots; }
+    title(B_TITLE); if (OPTION(1) >> 16) { g.ride = 1; g.lids = 256; title(B_RIDE); } g.later = 1;
     for (n = OPTION(0); n; n--) { press(); step(); }
     g.later = 0;
 }
-static void game_picture(sprite_t *s) { press(); if (!g.paused) step(); make_list(s); }
+static void game_picture(sprite_t *s)
+{
+    press(); if (!g.paused) step();
+    if (g.ride) {
+#ifndef HOST
+        while (!(TE_STATE & TE_FREE)) ;             /* The set shown before is still there for a moment */
+#endif
+        ride_triangles(RIDE_OF((g.y >> 16) / FLOOR), g.ride);
+    } else eye.ride = 0;
+    make_list(s);
+}
+static void game_show(const sprite_t *s) { TE_PUT(TE_CTRL, g.ride ? TE_CTRL_ON | TE_CTRL_DOUBLE : 0); show_list(s); }       /* Both from the next picture on */
 static void game_sound(void)
 {
-    mood = 32768u << 16 | (g.lyssa > 0 ? 166u : g.lethe > 0 ? 84u : 128u) << 8 | (g.mode >= BILL ? 15u : 9u) << 4 | (g.lyssa > 0) << 3 | (g.lethe > 0 ? 3u : 0u);
+    mood = 32768u << 16 | (g.lyssa > 0 ? 166u : g.lethe > 0 ? 84u : 128u) << 8 | (g.mode >= BILL || g.ride ? 15u : 9u) << 4 | (g.lyssa > 0) << 3 | (g.lethe > 0 ? 3u : 0u);
     sound_picture(0);
     if (fx_on) SM_PUT(SM_KEY_ON, fx_on);
     fx_on = 0;
@@ -1060,7 +1109,7 @@ int main(void)
     for (i = 0; i < COLORS; i++) SE_PAL_DAT = PALETTE[i];
     SE_SCREEN = SIZE(640, 480); SE_BACKDROP = 0;
     setup(); sound_begin(SOUND, 0); snd.moods = &mood;                                      /* Before the first picture: somebody may make a noise in it */
-    game_picture(list[0]); show_list(list[0]);
+    game_picture(list[0]); game_show(list[0]);
     SE_IRQ_STATUS = 0xFF; SE_IRQ_ENABLE = SE_IRQ_LIST; seen = loaded; SE_BACKDROP = 0x06060A; SE_CTRL = SE_CTRL_ON;
     irq_on();
     for (;;) {
@@ -1069,7 +1118,7 @@ int main(void)
         which ^= 1;
         game_picture(list[which]);
         seen = loaded;
-        show_list(list[which]);
+        game_show(list[which]);
     }
 }
 #endif
