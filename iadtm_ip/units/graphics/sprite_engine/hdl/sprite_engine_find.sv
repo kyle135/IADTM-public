@@ -19,7 +19,12 @@
 //      port B is the drawing's. Drawing gives a line's lowest bit, a place in its list and a
 //      beat; two clocks later o_rd_dat has these two words of that sprite's descriptor.
 //
-//  Date:        2026-12-29
+//      It has the line table too, a shift to the right for each line, in dots and signed. A
+//      sprite with WAVE is looked for that much further to the right, and drawn there: the shift is
+//      read when the search begins and kept with the line's list, so what is written later can't
+//      come between the two.
+//
+//  Date:        2026-12-31
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module sprite_engine_find
@@ -43,6 +48,13 @@ module sprite_engine_find
     input  wire  [63:0]    i_tab_dat,           // Two words
     input  wire  [SW:0]    i_count,             // Sprites in the table
     //------------------------------------------//---------------------------------------
+    // Line table, sprite_engine_regs           // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire            i_wave_wr,           // Write
+    input  wire  [9:0]     i_wave_adr,          // Line
+    input  wire  [10:0]    i_wave_dat,          // Its shift, signed
+    input  wire  [1:0]     i_wave_strb,         // Byte strobes
+    //------------------------------------------//---------------------------------------
     // Search                                   // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire            i_frame_go,          // The frame is over: no search goes on
@@ -60,6 +72,7 @@ module sprite_engine_find
     input  wire  [LW-1:0]  i_rd_place,          // Place in its list
     input  wire  [2:0]     i_rd_beat,           // Two of the descriptor's words
     output logic [LW:0]    o_rd_kept,           // Sprites in that line's list, at once
+    output logic [10:0]    o_rd_shift,          // The line's shift, at once
     output logic [63:0]    o_rd_dat             // The words, two clocks later
 );
 
@@ -77,6 +90,10 @@ module sprite_engine_find
     logic [9:0]         r_line;                 // Its line
     logic [SW:0]        r_next;                 // The entry to read next
     logic [LW:0]        r_kept [0:1];           // Sprites in each list
+    logic               r_new;                  // It has just begun: its shift is read
+    logic [10:0]        r_shift [0:1];          // The lines' shifts, one for each list
+    logic [16:0]        r_first;                // With WAVE: a box's last column is this or more,
+    logic [16:0]        r_past;                 // and its first one less than this, signed
     logic               r1_valid;               // Clock 1: the entry's box is read
     logic [SW-1:0]      r1_sprite;
     logic               r2_valid;               // Clock 2: how far the line is into it
@@ -93,20 +110,23 @@ module sprite_engine_find
     logic               c_end;                  // The last entry has been tested
     logic [16:0]        c_left;                 // The box's first and last column, signed
     logic [16:0]        c_right;
+    logic               c_wave;                 // The sprite has WAVE
 
     // Wire / connectivity signals
     wire  [63:0]        w_box;                  // Port A's data
     wire  [SW-1:0]      w_rd_sprite;            // The list's data
+    wire  [15:0]        w_shift;                // The line table's data
     wire                w_unused;
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
-    assign w_unused  = &{1'b0, w_box[63:58], w_box[47:42], c_right[15:0]};
+    assign w_unused  = &{1'b0, w_box[62:58], w_box[47:42], w_shift[15:11]};
 
     assign c_read    = r_busy && (r_next < i_count);
     assign c_left    = {w_box[15], w_box[15:0]};
     assign c_right   = c_left + 17'(w_box[41:32]);
+    assign c_wave    = w_box[63];
     assign c_hit     = r2_valid && r2_across && (r2_dy <= 16'(r2_height));
     assign c_full    = (r_kept[r_odd] == (LW+1)'(LINE_SPRITES));
     assign c_end     = r_busy && !c_read && !r1_valid && !r2_valid;
@@ -116,6 +136,7 @@ module sprite_engine_find
     assign o_done    = c_end || o_over || o_late;
     assign o_kept    = r_kept[r_odd];
     assign o_rd_kept = r_kept[i_rd_odd];
+    assign o_rd_shift = r_shift[i_rd_odd];
 
     //-----------------------------------------------------------------------------------
     // Sequential logic
@@ -155,11 +176,20 @@ module sprite_engine_find
 
     // Data beside the valid bits
     always_ff @(posedge i_clk) begin : PIPELINE
+        // The shift goes to the screen's two sides, not to each box: that leaves one adder in front
+        // of a comparison. It is there when the first box is
+        r_new <= i_go;
+        if (r_new) begin
+            r_shift[r_odd] <= w_shift[10:0];
+            r_first        <= 17'd0 - {{6{w_shift[10]}}, w_shift[10:0]};
+            r_past         <= {6'd0, i_width} - {{6{w_shift[10]}}, w_shift[10:0]};
+        end
         r1_sprite <= r_next[SW-1:0];
         r2_sprite <= r1_sprite;
         r2_dy     <= {6'd0, r_line} - w_box[31:16];
         r2_height <= w_box[57:48];
-        r2_across <= ($signed(c_left) < $signed({6'd0, i_width})) && !c_right[16];
+        r2_across <= ($signed(c_left) < $signed(c_wave ? r_past : {6'd0, i_width})) &&
+                     ($signed(c_right) >= $signed(c_wave ? r_first : 17'd0));
         r_rd_beat <= i_rd_beat;
     end : PIPELINE
 
@@ -220,6 +250,30 @@ module sprite_engine_find
         .i_rstrb            ( 1'b1              ), // [I][1]    Not used (READ_STRB 0)
         .i_einj_mask        ( '0                ), // [I][SW]   Not used (INJECT_PORT 0)
         .o_rdat             ( w_rd_sprite       )); // [O][SW]  Read data
+
+    simple_dual_port_memory
+    #(  //-----------------------------------------//------------------------------------
+        // Parameters                              // Descriptions
+        //-----------------------------------------//------------------------------------
+        .D                  ( 16                ), // A shift, in the lower 11 bits
+        .B                  ( 8                 ), // Written by bytes
+        .N                  ( 1024              ), // Lines
+        .A                  ( 10                )) // Address bits
+    u_shifts                                       //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1]    Clock
+        .i_rst_n            ( i_rst_n           ), // [I][1]    Not used (RESET_RDAT 0)
+        .i_wadr             ( i_wave_adr        ), // [I][10]
+        .i_wena             ( i_wave_wr         ), // [I][1]    Write
+        .i_wstrb            ( i_wave_strb       ), // [I][2]
+        .i_wdat             ( {5'd0, i_wave_dat} ), // [I][16]
+        .i_radr             ( i_line            ), // [I][10]
+        .i_rena             ( 1'b1              ), // [I][1]    Read
+        .i_rstrb            ( '1                ), // [I][2]    Not used (READ_STRB 0)
+        .i_einj_mask        ( '0                ), // [I][16]   Not used (INJECT_PORT 0)
+        .o_rdat             ( w_shift           )); // [O][16]  Read data
 
 endmodule : sprite_engine_find
 `default_nettype wire

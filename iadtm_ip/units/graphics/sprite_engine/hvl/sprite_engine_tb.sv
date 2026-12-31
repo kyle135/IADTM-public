@@ -46,7 +46,12 @@
 //      60 clocks, holds back at random and is away at times; or it is slower, or always as
 //      fast. +SEED=<n> and +FRAMES=<n> give other and more frames.
 //
-//  Date:        2026-12-30
+//      Any sprite may have WAVE, and any a MIX; the line table is filled anew for one frame in three,
+//      mostly with a few dots to either side, and software writes to it in the middle of the picture.
+//      By hand, and by rules of the bench's own, come a texture that each line moves anywhere on and off the
+//      screen, and every MIX.
+//
+//  Date:        2026-12-31
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module sprite_engine_tb
@@ -85,6 +90,8 @@ module sprite_engine_tb
     localparam int unsigned STAT_LOST  = 'h68;
     localparam int unsigned PAL_ADR    = 'h6C;
     localparam int unsigned PAL_DAT    = 'h70;
+    localparam int unsigned WAVE_ADR   = 'h74;
+    localparam int unsigned WAVE_DAT   = 'h78;
 
     localparam int unsigned I_LIST     = 'h01;          // Interrupts
     localparam int unsigned I_LINE     = 'h02;
@@ -206,6 +213,7 @@ module sprite_engine_tb
     int                 n_see, n_add, n_layers;
     int                 n_group, n_box, n_met, n_apart_, n_flags, n_pair [0:9], n_touch;
     int                 n_mesh, n_inside, n_outside, n_hidden, n_ruled;
+    int                 n_wave, n_mixes, n_waved_lines;
     int                 n_bg_off;               // Frames with the background off
     int                 n_back, n_behind, n_starved, n_mixed;
     int                 n_affine, n_wrap, n_turned_lines, n_turned_dots, n_turned_tex;
@@ -563,8 +571,12 @@ module sprite_engine_tb
     end : DRAWING
 
     // A sprite's dots on the screen
-    function automatic int dots_of(input int sprite);
-        automatic int x = int'(signed'(16'(sprite_engine_table(model, sprite, 2))));
+    function automatic int left_of(input int sprite, input int line);     // Moved by the line table
+        return int'(signed'(16'(sprite_engine_table(model, sprite, 2)))) +
+               (sprite_engine_table(model, sprite, 3)[31] ? sprite_engine_shift(model, line) : 0);
+    endfunction
+    function automatic int dots_of(input int sprite, input int line);
+        automatic int x = left_of(sprite, line);
         automatic int e = x + int'(sprite_engine_table(model, sprite, 3) & 1023) + 1;
         return (e < width ? e : width) - (x > 0 ? x : 0);
     endfunction
@@ -583,13 +595,13 @@ module sprite_engine_tb
     function automatic longint step_of(input int sprite, input int w);
         return longint'(signed'(22'(sprite_engine_table(model, sprite, w))));
     endfunction
-    function automatic place_t place_of(input int sprite);
+    function automatic place_t place_of(input int sprite, input int line);
         automatic int unsigned xy   = sprite_engine_table(model, sprite, 2);
         automatic int unsigned size = sprite_engine_table(model, sprite, 5);
         place_of.ctrl = sprite_engine_table(model, sprite, 0);
         place_of.adr  = sprite_engine_table(model, sprite, 4);
         place_of.row  = sprite_engine_table(model, sprite, 6) & 'hFFFF;
-        place_of.x    = int'(signed'(16'(xy)));
+        place_of.x    = left_of(sprite, line);
         place_of.y    = int'(signed'(16'(xy >> 16)));
         place_of.w    = int'(size & 1023);
         place_of.h    = int'(size >> 16 & 1023);
@@ -728,10 +740,11 @@ module sprite_engine_tb
             go    = ready > walk + 1 ? ready : walk + 1;
             walk  = go;
             sprite = sprite_engine_find(model, line, i);
-            place  = place_of(sprite);
+            place  = place_of(sprite, line);
+            if (place.x != int'(signed'(16'(sprite_engine_table(model, sprite, 2))))) n_waved_lines++;
             if (place.ctrl[7]) n_turned_lines++;
             if (place.ctrl[26]) n_smooth_lines++;
-            for (int d = 0; d < dots_of(sprite); d++) begin
+            for (int d = 0; d < dots_of(sprite, line); d++) begin
                 automatic four_t want;
                 automatic bit    gives;
                 automatic int    look, step, last_;
@@ -973,6 +986,12 @@ module sprite_engine_tb
         return {2'(rnd()), one_in(4), level(), 24'(rnd())};
     endfunction
 
+    // A shift of the line table: a few dots mostly, at times none, or anything up to the largest
+    function automatic int unsigned wave_word();
+        automatic int unsigned by = one_in(6) ? 0 : one_in(8) ? between(-LINE_WIDTH - 20, LINE_WIDTH + 20) : between(-12, 12);
+        return one_in(20) ? rnd() : (rnd() & ~32'h7FF) | (by & 32'h7FF);
+    endfunction
+
     // A line for LINE_IRQ. The lowest ten bits of lines -2 and -1 are 1022 and 1023
     function automatic int unsigned likely_line();
         return one_in(4) ? between(1021, 1023) : between(0, sprite_engine_height(model));
@@ -996,11 +1015,12 @@ module sprite_engine_tb
     // so while one goes on the interrupts are left alone, and in the last line the counts
     task automatic traffic(input bit working);
         int unsigned adr, data, strobes;
-        adr     = one_in(12) ? rnd() & 'hFFF : 4 * between(0, 30) + between(0, 3);
+        adr     = one_in(12) ? rnd() & 'hFFF : 4 * between(0, 32) + between(0, 3);
         data    = one_in(3) ? rnd() & 'h03FF_03FF : rnd();
         strobes = one_in(3) ? between(0, 15) : 15;
         if (one_in(4)) adr = PAL_DAT;
         if (one_in(6)) adr = BACKDROP;
+        if (one_in(6)) adr = one_in(3) ? WAVE_ADR : WAVE_DAT;
         if (one_in(5)) adr = WINDOWS + 32'(4 * between(0, 7));
         if (one_in(2)) begin
             if (!(working && (adr & 'hFFC) == IRQ_STATUS) &&
@@ -1010,6 +1030,7 @@ module sprite_engine_tb
             if ((adr & 'hFFC) == LINE_IRQ) data = likely_line();
             if ((adr & 'hFE0) == WINDOWS && !one_in(6))
                 data = {6'(rnd()), 10'(between(0, height)), 6'(rnd()), 10'(between(0, width))};
+            if ((adr & 'hFFC) == WAVE_DAT) data = wave_word();
             if ((adr & 'hFFC) == PAL_DAT) begin
                 // While it is on screen only a bank that isn't is written, and none when any may be
                 if (in_lines) write(PAL_ADR, 32'(16 * spare + between(0, 15)));
@@ -1258,6 +1279,7 @@ module sprite_engine_tb
     logic [LW-1:0] rd_place;
     logic [2:0]    rd_beat;
     wire  [LW:0]   rd_kept;
+    wire  [10:0]   rd_shift;
     wire  [63:0]   rd_dat;
     wire  [2:0]    rd_said;
     wire  [LW:0]   rd_said_kept;
@@ -1288,6 +1310,7 @@ module sprite_engine_tb
                           sprite_engine_table(model, sprite_engine_find(model, line, place), w),
                           "a word through the drawing's port");
             check(32'(rd_kept), n, "the count through the drawing's port");
+            check(32'(signed'(rd_shift)), sprite_engine_shift(model, line), "the shift through the drawing's port");
         end
     endtask
 
@@ -1346,6 +1369,8 @@ module sprite_engine_tb
                 n_smooth += int'(!clear_ && ctrl[26]);
                 n_edge   += int'(!clear_ && ctrl[26] && ctrl[27]);
                 n_add    += int'(!clear_ && ctrl[14]);
+                n_wave   += int'(!clear_ && box[31]);
+                n_mixes  += int'(!clear_ && word(adr + 28)[31:29] != 3'd0);
                 n_mesh    += int'(!clear_ && ctrl[15]);
                 n_inside  += int'(!clear_ && ctrl[24] && !ctrl[25]);
                 n_outside += int'(!clear_ && ctrl[24] && ctrl[25]);
@@ -1504,6 +1529,12 @@ module sprite_engine_tb
         write(IRQ_ENABLE, rnd());
         if (one_in(2)) write(BACKDROP, rnd());
         if (one_in(2)) write(IRQ_STATUS, rnd());
+        if (one_in(3)) begin
+            automatic int from = one_in(2) ? 0 : between(0, height - 1);
+            write(WAVE_ADR, 32'(from));
+            for (int i = from; i < height; i++) write(WAVE_DAT, wave_word());
+        end
+        repeat (2) tick();                      // The last word is in the table by then
     endtask
 
     // A place in a line's drawing for the next line to begin at: after so many dots, counted
@@ -1513,7 +1544,7 @@ module sprite_engine_tb
         int n, total, least, at, s;
         n     = sprite_engine_find(model, line, -1);
         total = 0;
-        for (int i = 0; i < n; i++) total += dots_of(sprite_engine_find(model, line, i));
+        for (int i = 0; i < n; i++) total += dots_of(sprite_engine_find(model, line, i), line);
         least = (width > MAX_SPRITES ? width : MAX_SPRITES) + 60;
         cut   = 0;
         whole = 1'b0;
@@ -1523,7 +1554,7 @@ module sprite_engine_tb
         // Sprite and dot; at times just where one ends
         at = cut;
         for (s = 0; s < n; s++) begin
-            automatic int d = dots_of(sprite_engine_find(model, line, s));
+            automatic int d = dots_of(sprite_engine_find(model, line, s), line);
             if (at < d) break;
             at -= d;
         end
@@ -1595,6 +1626,10 @@ module sprite_engine_tb
                 // The model has drawn all of that line. If this raised BUS_ERR, the design gets as far
                 void'(sprite_engine_read(model, IRQ_STATUS, status));
                 if ((status & ~earlier & I_BUS_ERR) != 0) while (!drawn) tick();
+                // It may go on for a while, and the memory's pace and the textures are the next frame's from here
+                // on, so neither its clocks nor its groups are known any more
+                expected   = 0;
+                want_known = 1'b0;
                 n_short++;
                 return;
             end
@@ -2485,6 +2520,140 @@ module sprite_engine_tb
         write(IRQ_STATUS, 'hFF);
     endtask
 
+    // The line table by a rule of the bench's own, whatever the model says. In front is a row of texels, each of
+    // another colour, that every line moves: anywhere, or so that just its first or last dots are on the
+    // screen, or just none. A red box behind it hasn't got WAVE and stays. In half of the frames software
+    // goes on writing to the table; a shift counts if it was there when the line's search began
+    task automatic waves_by_hand();
+        automatic int unsigned back = 'h123456;
+        automatic int          table_ [0:39];       // As written
+        automatic int          counts [0:39];        // As they count
+        pool      = 'h0046_0000;
+        bad_first = '1;
+        bad_last  = 0;
+        speed     = 3;
+        delay     = 10;
+        pace      = 0;
+        begun     = 1'b0;
+        height    = 40;
+        write(SCREEN, 'h0027_003F);
+        write(CTRL, 1);
+        write(LIST_ADR, pool);
+        write(BACKDROP, back);
+        for (int w = 0; w < 32; w++) poke(slot(0) + 32'(4 * w), 0);
+        for (int i = 0; i < 64; i++) poke(TEXTURES + 32'(4 * i), 'hFF00_0000 | 32'(i + 1) * 'h03_0201);
+        poke(slot(0), 'h0000_0300);
+        poke(slot(0) + 16, TEXTURES);
+        poke(slot(0) + 28, 'h1080_8080);
+        poke(slot(1), 'h0000_0400);
+        poke(slot(1) + 8, 32'd20);
+        poke(slot(1) + 12, 'h0027_0009);
+        poke(slot(1) + 20, 'h0027_0009);
+        poke(slot(1) + 28, 'h1080_0000);
+        descriptor(slot(2), 2, 0);
+        for (int f = 0; f < 200; f++) begin
+            automatic int wide = one_in(4) ? 1 : between(1, 64);
+            automatic int x0   = one_in(6) ? between(-1100, 1100) : between(-70, 70);
+            automatic int y0   = between(-3, 0);
+            poke(slot(0) + 8, {y0[15:0], x0[15:0]});
+            poke(slot(0) + 12, {1'b1, 5'(rnd()), 10'd63, 6'(rnd()), 10'(wide - 1)});
+            poke(slot(0) + 20, 32'(63 << 16 | (wide - 1)));
+            write(WAVE_ADR, 0);
+            foreach (table_[y]) begin
+                case (between(0, 5))
+                    0:       table_[y] = -wide - x0 + between(0, 1);        // Just off to the left, or not
+                    1:       table_[y] = 64 - x0 - between(0, 1);           // To the right
+                    2:       table_[y] = one_in(2) ? -1024 : 1023;
+                    default: table_[y] = between(-70, 70) - x0;
+                endcase
+                if (table_[y] < -1024 || table_[y] > 1023) table_[y] = between(-1024, 1023);
+                write(WAVE_DAT, {21'(rnd()), 11'(table_[y])});
+            end
+            if (f % 2 == 0) begin
+                whole_frame();
+                counts = table_;
+            end
+            else begin
+                pulse_frame();
+                sprite_engine_frame_go(model, -1);
+                cut_lines();
+                while (!loaded) tick();
+                for (int n = -2; n < height; n++) begin
+                    model_line(n);
+                    next_expected = 0;
+                    if (n >= -1 && n + 1 < height) line_clocks(n + 1, next_expected, next_reading);
+                    if (n + 2 < height) counts[n+2] = table_[n+2];
+                    pulse_line(n);
+                    repeat (between(0, 60)) tick();
+                    // The two lines in work, which it is too late for, and those after them
+                    for (int i = 0; i < 2; i++) begin
+                        automatic int y = n + between(1, 5);
+                        if (y >= 0 && y < height) begin
+                            table_[y] = between(-70, 70);
+                            write(WAVE_ADR, 32'(y));
+                            write(WAVE_DAT, 32'(table_[y]));
+                        end
+                    end
+                    repeat (2) tick();
+                    while (!quiet(n)) tick();
+                end
+                tick();
+            end
+            for (int y = 0; y < 40; y++) for (int x = 0; x < 64; x++) begin
+                automatic int u = x - x0 - counts[y];
+                check(32'(seen_rgb[y][x]), u >= 0 && u < wide ? 32'(u + 1) * 'h03_0201 : x >= 20 && x < 30 ? 'hFF_0000 : back,
+                      $sformatf("line table, frame %0d of them, line %0d, dot %0d", f, y, x));
+                n_ruled++;
+            end
+        end
+        write(IRQ_STATUS, 'hFF);
+    endtask
+
+    // Every MIX by a rule of the bench's own: so many eighths of the way from an opaque texel's colour to TINT,
+    // to the nearest; 7 is TINT itself. Lines are one sprite each, of 64 texels of any colour
+    task automatic mixes_by_hand();
+        automatic logic [23:0] texel_ [0:63];
+        automatic logic [23:0] tint_ [0:15];
+        pool      = 'h0047_0000;
+        bad_first = '1;
+        bad_last  = 0;
+        speed     = 3;
+        delay     = 10;
+        pace      = 0;
+        begun     = 1'b0;
+        height    = 16;
+        write(SCREEN, 'h000F_003F);
+        write(CTRL, 1);
+        write(LIST_ADR, pool);
+        for (int w = 0; w < 256; w++) poke(slot(0) + 32'(4 * w), 0);
+        descriptor(slot(16), 2, 0);
+        for (int f = 0; f < 60; f++) begin
+            foreach (texel_[x]) begin
+                texel_[x] = one_in(8) ? {24{1'(rnd())}} : 24'(rnd());
+                poke(TEXTURES + 32'(4 * x), {8'hFF, texel_[x]});
+            end
+            for (int y = 0; y < 16; y++) begin
+                tint_[y] = one_in(4) ? {24{1'(rnd())}} : 24'(rnd());
+                poke(slot(y), 'h0000_0300 | 32'(one_in(2)) << 26);
+                poke(slot(y) + 8, 32'(y << 16));
+                poke(slot(y) + 12, 'h0000_003F);
+                poke(slot(y) + 16, TEXTURES);
+                poke(slot(y) + 20, 'h0000_003F);
+                poke(slot(y) + 28, {3'(y), 5'd16, tint_[y]});
+            end
+            whole_frame();
+            for (int y = 0; y < 16; y++) for (int x = 0; x < 64; x++) for (int c = 0; c < 3; c++) begin
+                automatic int from = int'(texel_[x][8*c +: 8]), to = int'(tint_[y][8*c +: 8]);
+                automatic int part = y % 8 == 7 ? 8 : y % 8;
+                automatic int want = y % 8 == 0 ? (from * to + 64) / 128 : (from * (8 - part) + to * part + 4) / 8;
+                check(32'(seen_rgb[y][x][8*c +: 8]), want > 255 ? 255 : want,
+                      $sformatf("MIX %0d, frame %0d of them, dot %0d, channel %0d", y % 8, f, x, c));
+                n_ruled++;
+            end
+        end
+        write(IRQ_STATUS, 'hFF);
+    endtask
+
     // Which groups touch, by a rule of the bench's own, whatever the model says. First boxes: a pair of
     // groups that shares one dot, two that only lie side by side or one above the other, two that meet
     // off the screen; then up to six boxes, of which some have ALPHA 0, another PRI, ADD, MESH or a
@@ -2813,7 +2982,7 @@ module sprite_engine_tb
             for (int d = 15; d >= 0; d--) begin // Which dot is the first?
                 automatic four_t lines_;
                 automatic bit    gives;
-                cache_lines(place_of(0), 0, d, lines_, gives);
+                cache_lines(place_of(0, 0), 0, d, lines_, gives);
                 foreach (lines_[k]) if (lines_[k] == longint'(a >> 5)) first_bad = d;
             end
             check(32'(first_bad >= 0), 32'((want & I_BUS_ERR) != 0), "the bench knows which dots have the error");
@@ -3091,6 +3260,8 @@ module sprite_engine_tb
         for (int unsigned a = 0; a < 32'(POOL); a += 4) poke(TEXTURES + a, texture_word());
         write(PAL_ADR, 0);
         for (int i = 0; i < 1024; i++) write(PAL_DAT, palette_entry());
+        write(WAVE_ADR, 0);
+        for (int i = 0; i < 1024; i++) write(WAVE_DAT, wave_word());
         if (only_budget) begin
             budget_from_file(budget);
             frames = 0;
@@ -3105,6 +3276,8 @@ module sprite_engine_tb
             behind_kind = 1;                    // For these the bench knows what is behind
             full_size_by_hand();
             windows_by_hand();
+            waves_by_hand();
+            mixes_by_hand();
             behind_kind = 0;
             blend_by_hand();
             background_by_hand();
@@ -3132,6 +3305,7 @@ module sprite_engine_tb
         $display("%0d texels sent aside where a texture repeats; %0d dots at full size, smooth as sharp;",
                  n_apart, n_equal);
         $display("%0d with an ALPHA of 1 to 15, %0d with ADD; %0d dots of layers over each other;", n_see, n_add, n_layers);
+        $display("%0d with WAVE, moved on %0d of their lines; %0d with a MIX;", n_wave, n_waved_lines, n_mixes);
         $display("%0d with MESH, %0d inside a window and %0d outside; %0d dots hidden; %0d dots by the bench's own rule;",
                  n_mesh, n_inside, n_outside, n_hidden, n_ruled);
         $display("%0d in a group, %0d of them with ALPHA 0; %0d lines on which groups meet, %0d without; %0d dots' flags,",
@@ -3158,7 +3332,7 @@ module sprite_engine_tb
                       n_bus_err > 0 && n_off > 0 && n_over > 0 && n_double > 0 && n_unshown > 0 &&
                       n_cut > 0 && n_whole > 0 && n_short > 0 &&
                       n_affine > 0 && n_wrap > 0 && n_smooth > 0 && n_edge > 0 && n_split > 0 && n_apart > 0 &&
-                      n_see > 0 && n_add > 0 && n_mesh > 0 && n_inside > 0 && n_outside > 0 && n_hidden > 0 &&
+                      n_wave > 0 && n_waved_lines > 0 && n_mixes > 0 && n_see > 0 && n_add > 0 && n_mesh > 0 && n_inside > 0 && n_outside > 0 && n_hidden > 0 &&
                       n_group > 0 && n_box > 0 && n_met > 0 && n_apart_ > 0 &&
                       (!BG_IN || (n_behind > 0 && n_mixed > 0 && n_starved > 0 && n_bg_off > 0))), 1,
                   "every kind of frame came up");
@@ -3195,12 +3369,15 @@ module sprite_engine_tb
     (   .i_clk       (clk),                 .i_rst_n    (rst_n),
         .i_tab_wr    (u_dut.w_tab_wr),      .i_tab_adr  (u_dut.w_tab_adr),
         .i_tab_dat   (u_dut.w_tab_dat),     .i_count    (u_dut.w_count),
+        .i_wave_wr   (u_dut.w_wave_wr),     .i_wave_adr (u_dut.w_wave_adr),
+        .i_wave_dat  (u_dut.w_wave_dat),    .i_wave_strb(u_dut.w_wave_strb),
         .i_frame_go  (frame_go),            .i_go       (u_dut.w_find_go),
         .i_line      (u_dut.w_find_line),   .i_width    (u_dut.w_width),
         .o_done      (rd_said[0]),          .o_kept     (rd_said_kept),
         .o_over      (rd_said[1]),          .o_late     (rd_said[2]),
         .i_rd_odd    (rd_odd),              .i_rd_place (rd_place),     .i_rd_beat (rd_beat),
-        .o_rd_kept   (rd_kept),             .o_rd_dat   (rd_dat));
+        .o_rd_kept   (rd_kept),             .o_rd_shift (rd_shift),
+        .o_rd_dat   (rd_dat));
 
 endmodule : sprite_engine_tb
 `default_nettype wire

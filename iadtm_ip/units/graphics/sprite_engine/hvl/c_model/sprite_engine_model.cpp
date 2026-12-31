@@ -10,7 +10,7 @@
 
 namespace sprite_engine {
 
-static const uint32_t UNIT_ID = 0x53450001;     // "SE", version 1
+static const uint32_t UNIT_ID = 0x53450002;     // "SE", version 2
 static const int BACK_ROWS = 1024;
 
 static int channel(uint32_t rgb, int i) { return int(rgb >> (16 - 8 * i) & 255); }     // 0 is R
@@ -20,6 +20,7 @@ static int channel(uint32_t rgb, int i) { return int(rgb >> (16 - 8 * i) & 255);
 //---------------------------------------------------------------------------------------
 Model::Model(const Params& p) : m_par(p) {
     std::fill(m_palette, m_palette + 1024, 0u);
+    std::fill(m_wave, m_wave + 1024, 0u);
     if (m_par.bg_in) m_back.assign(size_t(m_par.line_width) * BACK_ROWS, 0u);
     reset();
 }
@@ -28,7 +29,8 @@ void Model::reset() {
     m_status = m_enable = m_ctrl = m_list = m_backdrop = m_line_irq = 0;
     m_screen = 479u << 16 | 639;
     std::fill(m_win, m_win + 8, 0u);
-    m_pal_adr = m_frame = m_collision = m_stat_list = m_stat_lost = 0;
+    m_shift[0] = m_shift[1] = 0;
+    m_pal_adr = m_wave_adr = m_frame = m_collision = m_stat_list = m_stat_lost = 0;
     m_on = m_double = false;
     m_width = std::min(640, m_par.line_width);
     m_height = 480;
@@ -64,7 +66,12 @@ bool Model::write(uint32_t adr, uint32_t data, uint32_t strobes) {
             put(m_palette[m_pal_adr], 0x3FFFFFFF);
             m_pal_adr = (m_pal_adr + 1) & 1023;
             break;
-        default: return adr <= PAL_DAT;                     // read-only and reserved words
+        case WAVE_ADR:   put(m_wave_adr, 1023);             break;
+        case WAVE_DAT:
+            put(m_wave[m_wave_adr], 2047);
+            m_wave_adr = (m_wave_adr + 1) & 1023;
+            break;
+        default: return adr <= WAVE_DAT;                    // read-only and reserved words
     }
     return true;
 }
@@ -94,7 +101,8 @@ bool Model::read(uint32_t adr, uint32_t& data) const {
         case STAT_LIST:  data = m_stat_list; break;
         case STAT_LOST:  data = m_stat_lost; break;
         case PAL_ADR:    data = m_pal_adr;   break;
-        default: return adr <= PAL_DAT;                     // STAT_LINE is clocks: 0 here
+        case WAVE_ADR:   data = m_wave_adr;  break;
+        default: return adr <= WAVE_DAT;                    // STAT_LINE is clocks: 0 here
     }
     return true;
 }
@@ -218,7 +226,8 @@ std::vector<int> Model::find(int line, bool& over) const {
     for (size_t i = 0; i < m_table.size(); i++) {
         const Sprite& s = m_table[i];
         if (line < s.y() || line >= s.y() + s.height()) continue;
-        if (s.x() >= m_width || s.x() + s.width() <= 0) continue;
+        const int x = left(s, line);
+        if (x >= m_width || x + s.width() <= 0) continue;
         if (int(out.size()) == m_par.line_sprites) { over = true; break; }
         out.push_back(int(i));
     }
@@ -261,9 +270,11 @@ void Model::line_go(int n) {
             m_cuts.clear();
         }
     }
-    // FIND: line n + 2. draw() takes the same list from find(), for the table doesn't change.
+    // FIND: line n + 2, with the line table's shift as it is now. draw() takes the same list from
+    // find(), for neither that shift nor the table changes.
     if (n + 2 >= 0 && n + 2 < m_height) {
         bool over;
+        m_shift[n & 1] = int32_t(m_wave[n + 2] << 21) >> 21;    // 11 bits, signed
         m_most = std::max(m_most, int(find(n + 2, over).size()));
         if (over) { m_over++; m_status |= IRQ_OVER; }
     }
@@ -382,8 +393,9 @@ void Model::draw(int line) {
     for (size_t n = 0; n < list.size(); n++) {
         const Sprite& s = m_table[list[n]];
         const uint32_t ctrl = s.w[W_CTRL];
-        const int first = std::max(0, s.x());
-        int last = std::min(m_width, s.x() + s.width());
+        const int left_ = left(s, line);
+        const int first = std::max(0, left_);
+        int last = std::min(m_width, left_ + s.width());
         bool late = false;
         if (cut != m_cuts.end() && int(n) >= cut->second.first) {
             const int dots = int(n) == cut->second.first ? cut->second.second : 0;
@@ -403,7 +415,7 @@ void Model::draw(int line) {
             if ((ctrl & MESH) && (x + line) % 2) continue;
             Filtered f;
             bool solid;
-            if (!dot(s, x - s.x(), line - s.y(), f, solid)) continue;
+            if (!dot(s, x - left_, line - s.y(), f, solid)) continue;
             Dot& d = m_drawn[x];
             if (solid && group >= 1 && group <= 4) {        // collision (7)
                 static const int FIRST[5] = {0, 0, 4, 7, 9};    // pairs 11, 22, 33 and 44
@@ -444,10 +456,14 @@ Filtered filter(const Texel four[4], int fx, int fy) {
     return f;
 }
 
-void compose(Dot& d, const Filtered& f, uint32_t tint, int alpha, bool add) {
+void compose(Dot& d, const Filtered& f, uint32_t color, int alpha, bool add) {
     const int t = 256 - d.k;
+    const int mix_ = int(color >> MIX_SHIFT), eighths = mix_ == 7 ? 8 : mix_;
     for (int i = 0; i < 3; i++) {
-        const int q = std::min(255 * f.s, (f.p[i] * channel(tint, i) + 64) >> 7);
+        const int tint = channel(color, i);
+        // MIX 0: times TINT. Otherwise so many eighths of the way from its own colour to TINT
+        const int sum = mix_ == 0 ? f.p[i] * tint : 16 * (f.p[i] * (8 - eighths) + f.s * tint * eighths);
+        const int q = std::min(255 * f.s, (sum + 64) >> 7);
         d.c[i] = std::min(255, d.c[i] + int((int64_t(q) * alpha * t + 524288) >> 20));
     }
     if (!add) d.k += (f.v * alpha * t + 2048) >> 12;

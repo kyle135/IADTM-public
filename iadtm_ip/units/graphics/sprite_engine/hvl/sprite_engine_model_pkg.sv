@@ -82,6 +82,8 @@ package sprite_engine_model_pkg;
     import "DPI-C" function int sprite_engine_table_size(input chandle model);
     import "DPI-C" function int unsigned sprite_engine_table(
         input chandle model, input int sprite, input int word);
+    // The line table's shift for a line that is found or drawn
+    import "DPI-C" function int sprite_engine_shift(input chandle model, input int line);
     // A line's list: how many sprites with n = -1, otherwise the nth one's place in the table
     import "DPI-C" function int sprite_engine_find(
         input chandle model, input int line, input int n);

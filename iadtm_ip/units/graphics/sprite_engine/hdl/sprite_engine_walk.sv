@@ -33,7 +33,10 @@
 //      its clock but has no texel, so nothing is read for it. The windows are taken over when a
 //      line begins, and which of them the line goes through is worked out then.
 //
-//  Date:        2026-12-30
+//      A sprite with WAVE starts as much further to the right as the line table says for the
+//      line. That is settled when XY is read; from there on it is like any other.
+//
+//  Date:        2026-12-31
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module sprite_engine_walk
@@ -65,6 +68,7 @@ module sprite_engine_walk
     output logic [LW-1:0]  o_rd_place,          // Place in its list
     output logic [2:0]     o_rd_beat,           // Two of the descriptor's words
     input  wire  [LW:0]    i_rd_kept,           // Sprites in the list
+    input  wire  [10:0]    i_rd_shift,          // The line's shift to the right, signed
     input  wire  [63:0]    i_rd_dat,            // The words, two clocks later
     //------------------------------------------//---------------------------------------
     // Dots, held while i_ready is low          // Descriptions
@@ -83,6 +87,7 @@ module sprite_engine_walk
     output logic           o_dot_key_off,       // KEY_OFF,
     output logic [5:0]     o_dot_bank,          // palette bank,
     output logic [23:0]    o_dot_tint,          // TINT, {R, G, B},
+    output logic [2:0]     o_dot_mix,           // MIX,
     output logic [4:0]     o_dot_level,         // ALPHA, 0 to 16,
     output logic           o_dot_add,           // ADD
     output logic [2:0]     o_dot_pri,           // PRI
@@ -121,6 +126,7 @@ module sprite_engine_walk
         logic        key_off;
         logic [5:0]  bank;
         logic [23:0] tint;
+        logic [2:0]  mix;                       // MIX
         logic [4:0]  level;                     // ALPHA, 0 to 16
         logic        add;
         logic [2:0]  pri;
@@ -245,6 +251,7 @@ module sprite_engine_walk
     look_t              r_dot3_look;
 
     // Combinational signals
+    logic [15:0]        c_x;                    // A box's first column, moved by WAVE
     logic               c_begin;                // Reading of a sprite begins
     logic               c_reading;              // A beat is asked for
     logic               c_set_up;               // r_words goes to r_next
@@ -308,6 +315,7 @@ module sprite_engine_walk
         c_next.x     = r_words.x[15] ? 10'd0 : r_words.x[9:0];
         c_next.right = {r_words.x[15], r_words.x} + 17'(r_words.box_w);
     end : SET_UP
+    assign c_x         = i_rd_dat[15:0] + (i_rd_dat[63] ? {{5{i_rd_shift[10]}}, i_rd_shift} : 16'd0);
     assign c_product   = UW'($signed(r_product));
 
     // A window's border is inside (section 6). In one that ends before it starts there is nothing
@@ -461,8 +469,8 @@ module sprite_engine_walk
         if (r2_valid) begin
             case (r2_turn)
                 R_BOX: begin
-                    r_words.x     <= i_rd_dat[15:0];
-                    r_words.dx    <= i_rd_dat[15] ? 10'd0 - i_rd_dat[9:0] : 10'd0;  // At most 1,023
+                    r_words.x     <= c_x;
+                    r_words.dx    <= c_x[15] ? 10'd0 - c_x[9:0] : 10'd0;  // At most 1,023
                     r_words.dy    <= r_line - i_rd_dat[25:16];
                     r_words.box_w <= i_rd_dat[41:32];
                 end
@@ -504,6 +512,7 @@ module sprite_engine_walk
                     r_words.tex.row    <= i_rd_dat[15:3];
                     r_words.look.bank  <= i_rd_dat[21:16];
                     r_words.look.tint  <= i_rd_dat[55:32];
+                    r_words.look.mix   <= i_rd_dat[63:61];
                     r_words.look.level <= i_rd_dat[60] ? 5'd16 : i_rd_dat[60:56];
                 end
                 default: ;
@@ -601,6 +610,7 @@ module sprite_engine_walk
             o_dot_key_off <= r_dot3_look.key_off;
             o_dot_bank    <= r_dot3_look.bank;
             o_dot_tint    <= r_dot3_look.tint;
+            o_dot_mix     <= r_dot3_look.mix;
             o_dot_level   <= r_dot3_look.level;
             o_dot_add     <= r_dot3_look.add;
             o_dot_pri     <= r_dot3_look.pri;

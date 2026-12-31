@@ -15,6 +15,8 @@ typedef unsigned int u32;
 #define SE_BACKDROP     SE(0x2C)
 #define SE_PAL_ADR      SE(0x6C)
 #define SE_PAL_DAT      SE(0x70)
+#define SE_WAVE_ADR     SE(0x74)            /* The line table: a screen line, */
+#define SE_WAVE_DAT     SE(0x78)            /* and how many dots BOX_WAVE goes to the right on it, signed; then the next line */
 #define SE_CTRL_ON      1u
 #define SE_CTRL_DOUBLE  2u                  /* Shows each line twice, for 240 lines */
 #define SE_IRQ_LIST     1u                  /* The list has been loaded: its memory is free */
@@ -75,8 +77,10 @@ typedef struct {
 
 #define XY(x, y)        (((u32)(y) << 16) | ((u32)(x) & 0xFFFFu))
 #define SIZE(w, h)      ((((u32)(h) - 1u) << 16) | ((u32)(w) - 1u))
+#define BOX_WAVE        (1u << 31)          /* In box: follows the line table */
 #define ROW(bytes, bank) (((u32)(bank) << 16) | (bytes))        /* bank: of 16 colours of the palette, which has 64 */
 #define COLOR(alpha, tint) (((u32)(alpha) << 24) | (tint))
+#define MIX(n)          ((u32)(n) << 29)    /* In color: 0 tint multiplies; else so many eighths of the way from the texture's colour to tint, and 7 all of it */
 
 /* Shows a list from the next picture on. Always use this, not SE_LIST_ADR alone: the compiler can't see
    that the engine reads the list and its textures, and would leave out what the program itself never

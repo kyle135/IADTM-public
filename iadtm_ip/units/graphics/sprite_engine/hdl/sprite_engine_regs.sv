@@ -73,6 +73,13 @@ module sprite_engine_regs
     output logic [29:0]    o_pal_dat,           // {ADD, ALPHA, R, G, B}
     output logic [3:0]     o_pal_strb,          // Byte strobes
     //------------------------------------------//---------------------------------------
+    // Line table writes                        // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic           o_wave_wr,           // Write
+    output logic [9:0]     o_wave_adr,          // Line
+    output logic [10:0]    o_wave_dat,          // Shift to the right, signed
+    output logic [1:0]     o_wave_strb,         // Byte strobes
+    //------------------------------------------//---------------------------------------
     // What happened (one-clock pulses)         // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire            i_list_done,         // The list has been loaded, or loading stopped
@@ -92,7 +99,7 @@ module sprite_engine_regs
     //-----------------------------------------------------------------------------------
     //  Local parameters
     //-----------------------------------------------------------------------------------
-    localparam int NREG = 21;                   // Words from 0x20 to 0x70
+    localparam int NREG = 23;                   // Words from 0x20 to 0x78
     localparam int NIRQ = 8;
 
     // Places in the bank: (offset - 0x20) / 4
@@ -109,8 +116,10 @@ module sprite_engine_regs
     localparam int STAT_LOST = 18;
     localparam int PAL_ADR   = 19;
     localparam int PAL_DAT   = 20;
+    localparam int WAVE_ADR  = 21;
+    localparam int WAVE_DAT  = 22;
 
-    localparam logic [31:0] ID     = 32'h5345_0001;          // "SE", version 1
+    localparam logic [31:0] ID     = 32'h5345_0002;          // "SE", version 2
     localparam logic [31:0] CAP    = {8'(CACHE_KB), 8'(MAX_SPRITES / 8), 8'(LINE_SPRITES / 8),
                                       8'(LINE_WIDTH / 8)};
     localparam logic [31:0] PLACE  = 32'h03FF_03FF;          // Y in 25:16, X in 9:0
@@ -146,6 +155,7 @@ module sprite_engine_regs
     logic               r_double;
     logic [31:0]        r_frame;                // FRAME
     logic [9:0]         r_pal_adr;              // PAL_ADR
+    logic [9:0]         r_wave_adr;             // WAVE_ADR
     logic [31:0]        r_wdat;                 // The last access's write data
     logic [3:0]         r_strb;                 // Its strobes
     logic [15:0]        r_most;                 // This frame's counts so far
@@ -229,6 +239,12 @@ module sprite_engine_regs
     assign o_pal_dat   = r_wdat[29:0];
     assign o_pal_strb  = r_strb;
 
+    // The line table
+    assign o_wave_wr   = w_wr[WAVE_DAT];
+    assign o_wave_adr  = r_wave_adr;
+    assign o_wave_dat  = r_wdat[10:0];
+    assign o_wave_strb = r_strb[1:0];
+
     always_comb begin : WINDOW_WORDS
         for (int i = 0; i < 8; i++) o_windows[20*i +: 20] = {w_reg[WINDOWS + i][25:16], w_reg[WINDOWS + i][9:0]};
     end : WINDOW_WORDS
@@ -241,6 +257,7 @@ module sprite_engine_regs
         c_hw[STAT_LINE] = r_stat_line;
         c_hw[STAT_LOST] = r_stat_lost;
         c_hw[PAL_ADR]   = 32'(r_pal_adr);
+        c_hw[WAVE_ADR]  = 32'(r_wave_adr);
     end : HARDWARE_WORDS
 
     //-----------------------------------------------------------------------------------
@@ -262,11 +279,12 @@ module sprite_engine_regs
     end : TAKEN_OVER
 
     // The bank's o_wr comes a clock after the access, so the data is kept that long
-    always_ff @(posedge i_clk) begin : PALETTE_ADDRESS
+    always_ff @(posedge i_clk) begin : TABLE_ADDRESSES
         if (!i_rst_n) begin
-            r_wdat    <= '0;
-            r_strb    <= '0;
-            r_pal_adr <= '0;
+            r_wdat     <= '0;
+            r_strb     <= '0;
+            r_pal_adr  <= '0;
+            r_wave_adr <= '0;
         end
         else begin
             r_wdat <= i_pwdata;
@@ -276,8 +294,13 @@ module sprite_engine_regs
                 if (r_strb[1]) r_pal_adr[9:8] <= r_wdat[9:8];
             end
             else if (w_wr[PAL_DAT]) r_pal_adr <= r_pal_adr + 10'd1;
+            if (w_wr[WAVE_ADR]) begin
+                if (r_strb[0]) r_wave_adr[7:0] <= r_wdat[7:0];
+                if (r_strb[1]) r_wave_adr[9:8] <= r_wdat[9:8];
+            end
+            else if (w_wr[WAVE_DAT]) r_wave_adr <= r_wave_adr + 10'd1;
         end
-    end : PALETTE_ADDRESS
+    end : TABLE_ADDRESSES
 
     always_ff @(posedge i_clk) begin : COUNTS
         if (!i_rst_n) begin

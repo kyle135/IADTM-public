@@ -29,7 +29,8 @@ enum Reg : uint32_t {
     ID = 0x00, CAP = 0x04, IRQ_STATUS = 0x08, IRQ_ENABLE = 0x0C, IRQ_RAW = 0x10,
     CTRL = 0x20, LIST_ADR = 0x24, SCREEN = 0x28, BACKDROP = 0x2C, LINE_IRQ = 0x30,
     COLLISION = 0x34, FRAME = 0x38, WIN0_MIN = 0x40, WIN0_MAX = 0x44,
-    STAT_LIST = 0x60, STAT_LINE = 0x64, STAT_LOST = 0x68, PAL_ADR = 0x6C, PAL_DAT = 0x70
+    STAT_LIST = 0x60, STAT_LINE = 0x64, STAT_LOST = 0x68, PAL_ADR = 0x6C, PAL_DAT = 0x70,
+    WAVE_ADR = 0x74, WAVE_DAT = 0x78
 };
 
 // Interrupts (8)
@@ -50,6 +51,8 @@ enum : uint32_t {
     PRI_SHIFT = 16, COLL_SHIFT = 19, WIN_SHIFT = 22,
     WIN_EN = 1u << 24, WIN_OUT = 1u << 25, SMOOTH = 1u << 26, EDGE = 1u << 27
 };
+enum : uint32_t { WAVE = 1u << 31 };            // in BOX: the line table moves it sideways
+enum { MIX_SHIFT = 29 };                        // in COLOR
 
 struct Params {                                 // the RTL's parameters (9)
     int max_sprites, line_sprites, line_width, cache_kb;
@@ -86,7 +89,7 @@ struct Dot {                                    // a dot of the line buffer (12)
 
 // The arithmetic of section 7 by itself, for the checks
 Filtered filter(const Texel four[4], int fx, int fy);
-void compose(Dot& d, const Filtered& f, uint32_t tint, int alpha, bool add);
+void compose(Dot& d, const Filtered& f, uint32_t color, int alpha, bool add);  // COLOR: MIX and TINT
 uint32_t mix(const Dot& d, uint32_t back);
 
 class Model {
@@ -136,6 +139,8 @@ public:
     const std::vector<Sprite>& table() const { return m_table; }
     std::vector<int> find(int line) const;      // the sprites kept for a line, by table index
     uint32_t palette(int n) const { return m_palette[n & 1023]; }
+    // The line table's shift for a line being drawn or found, as it was when its search began
+    int shift(int line) const { return m_shift[line & 1]; }
     const std::unordered_map<uint32_t, std::vector<uint8_t> >& pages() const { return m_mem; }
     static const uint32_t PAGE = 4096;
 
@@ -145,15 +150,16 @@ private:
     bool bad(uint32_t adr) const;
     void load(int limit);
     void draw(int line);
+    int left(const Sprite& s, int line) const { return s.x() + (s.w[W_BOX] & WAVE ? shift(line) : 0); }
     std::vector<int> find(int line, bool& over) const;
 
     Params m_par;
     std::unordered_map<uint32_t, std::vector<uint8_t> > m_mem;
     std::vector<std::pair<uint32_t, uint32_t> > m_bad;      // first and last 32-byte line
-    uint32_t m_palette[1024];
+    uint32_t m_palette[1024], m_wave[1024];
     // registers
     uint32_t m_status, m_enable, m_ctrl, m_list, m_screen, m_backdrop, m_line_irq, m_win[8];
-    uint32_t m_pal_adr, m_frame, m_collision, m_stat_list, m_stat_lost;
+    uint32_t m_pal_adr, m_wave_adr, m_frame, m_collision, m_stat_list, m_stat_lost;
     // taken over at the start of vertical blank
     bool m_on, m_double;
     int m_width, m_height;
@@ -163,6 +169,7 @@ private:
     std::vector<Sprite> m_table;
     std::vector<Dot> m_drawn;
     uint32_t m_drawn_backdrop;
+    int m_shift[2];                             // of the last even and the last odd line searched for
     bool m_back_on = true;
     std::map<int, std::pair<int, int> > m_cuts;
     std::vector<uint32_t> m_shown, m_picture, m_back;       // m_back: PRI in 26:24, colour below

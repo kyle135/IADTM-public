@@ -8,7 +8,8 @@ but it hasn't run on a board (`FEAT-057`).
 Of the nine build steps, seven are done in simulation (2026-12-30): registers, list loader, the search
 for each line's sprites, the line buffers, textures, scaling and turning, the smooth filter with soft edges, alpha and `ADD` of
 sprites, texels and palette entries, the four clip windows and `MESH`, collisions between four groups, and an incoming background
-with a priority for each dot. Open are the limits checked row by row (8), and a demo on a board (9), for which the engine alone meets 100 MHz in the ZedBoard's part.
+with a priority for each dot. Since then also `MIX`, which takes a sprite part or all of the way to one flat colour, and a line table by which
+sprites with `WAVE` are shifted on each line. Open are the limits checked row by row (8), and a demo on a board (9), for which the engine alone meets 100 MHz in the ZedBoard's part.
 
 **New design:** [`doc/SPRITE_ENGINE_SPEC.md`](doc/SPRITE_ENGINE_SPEC.md) (2026-12-29) specifies a
 new engine from the sprite hardware of the repository's consoles and answers those decisions. The author
@@ -21,12 +22,12 @@ design, which was never built.
 | File | Does |
 | --- | --- |
 | [`hdl/sprite_engine.sv`](hdl/sprite_engine.sv) | Top: the ports of the specification's section 9, and wiring. `BG_IN` = 1 has a background come in; [section 9](doc/SPRITE_ENGINE_SPEC.md#9-interfaces) says what its source has to do |
-| [`hdl/sprite_engine_regs.sv`](hdl/sprite_engine_regs.sv) | Registers, interrupts, counts and palette writes, on [`apb_register_bank`](../../apb/apb_register_bank/README.md) |
+| [`hdl/sprite_engine_regs.sv`](hdl/sprite_engine_regs.sv) | Registers, interrupts, counts and writes to the palette and the line table, on [`apb_register_bank`](../../apb/apb_register_bank/README.md) |
 | [`hdl/sprite_engine_list.sv`](hdl/sprite_engine_list.sv) | Loads the sprite list over AXI in vertical blank: links, calls, origins, animation, and every way it can end |
-| [`hdl/sprite_engine_find.sv`](hdl/sprite_engine_find.sv) | The sprite table, and the search for the sprites on a line, one a clock |
+| [`hdl/sprite_engine_find.sv`](hdl/sprite_engine_find.sv) | The sprite table, the line table, and the search for the sprites on a line, one a clock |
 | [`hdl/sprite_engine_walk.sv`](hdl/sprite_engine_walk.sv) | Sets up each sprite on a line and goes through its dots, one a clock, with the addresses of each one's texel, or of four for a smooth sprite: any size, turn or slant, flips, soft or repeated edges, and textures that repeat. The clip windows and `MESH` leave dots out here |
 | [`hdl/sprite_engine_cache.sv`](hdl/sprite_engine_cache.sv) | The texture cache: 16 KB, up to eight AXI reads asked for ahead while the dots wait in a FIFO, and the four lines used last, which all texels are picked from |
-| [`hdl/sprite_engine_color.sv`](hdl/sprite_engine_color.sv) | Texels to colours in all formats, with 256 levels of alpha or a palette's 16, four palettes, the filter, and the sprite's tint; and whether a dot counts for collisions |
+| [`hdl/sprite_engine_color.sv`](hdl/sprite_engine_color.sv) | Texels to colours in all formats, with 256 levels of alpha or a palette's 16, four palettes, the filter, and the sprite's tint or, with `MIX`, its flat colour; and whether a dot counts for collisions |
 | [`hdl/sprite_engine_line.sv`](hdl/sprite_engine_line.sv) | The two line buffers: one is drawn into, front to back, by each sprite's `ALPHA` and `ADD`, while the other is shown and cleared. Each dot also has a flag for each collision group |
 | [`hdl/sprite_engine_mix.sv`](hdl/sprite_engine_mix.sv) | The last stage: the sprites over the backdrop, or over the incoming background or behind it, by the priority of each of its dots |
 | [`hvl/sprite_engine_tb.sv`](hvl/sprite_engine_tb.sv) | The RTL against the reference model over DPI, with random lists and textures, register traffic, memory delays and a display at its own pace |
@@ -46,6 +47,11 @@ obj_dir_sprite_engine_two/Vsprite_engine_two_tb +PICTURE=two.bmp    # one engine
 
 Since `i_bg_on` came (2026-12-31) all seven pass on Verilator 5.052 and in Questa 2021.1: 22,242,787 checks, 25,384,323 and, with a background that is off in one frame of four,
 25,589,029 in the three random benches on Verilator.
+
+With `MIX` and the line table (2026-12-31) all seven pass on both again. On Verilator the three random benches pass with every seed tried, 40 runs and 1.07 billion checks: 30,561,224,
+27,481,450 and 27,240,645 with the first seed. In that full-size run 5,748 sprites had `WAVE` and were moved on 47,787 of their lines, and 10,005 had a `MIX`. Before that about one seed in
+twelve reported a wrong number of clocks or groups; that was a mistake of the bench ([specification](doc/SPRITE_ENGINE_SPEC.md#14-verification)), no dot was wrong.
+Of 36 faults planted for the two all caught.
 
 Results on Verilator 5.020 (2026-12-30), before that:
 
@@ -109,7 +115,7 @@ A C++ model of the new design, written from the specification: registers and mem
 by itself or from a SystemVerilog bench, and both draw with the same code.
 
 ```sh
-make model_test      # the hand cases, 277 checks; needs only a C++14 compiler
+make model_test      # the hand cases, 302 checks; needs only a C++14 compiler
 make pictures        # draws hvl/scenes/*.txt to build/*.bmp (python3 makes the art first)
 make verilator_all   # among others the DPI bench: 78 checks in SystemVerilog, then the hand cases again
 make scene_check     # every scene over DPI, and packed for $readmemh, against the program's CRC

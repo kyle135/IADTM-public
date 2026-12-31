@@ -9,7 +9,8 @@
 //      From the 32 bits that each of a dot's four texels is in to the dot's colour
 //      (specification, section 7): picks the texels, looks indices up in the palette, widens
 //      15-bit colour, multiplies each by its own alpha, weighs the four by where the dot falls
-//      between them, and multiplies by the sprite's TINT. One dot a clock, and seven clocks from
+//      between them, and multiplies by the sprite's TINT, or with MIX goes part of the way from
+//      there to TINT. One dot a clock, and seven clocks from
 //      i_dot_valid to o_dot_valid.
 //
 //      A texel's alpha is 0 to 256: 256 levels of it in ARGB8888, 16 in the palette. The filter
@@ -29,7 +30,11 @@
 //      Each texel has a palette of its own, all four written together over APB, at once: a dot
 //      that is looked up later has the new colour.
 //
-//  Date:        2026-12-30
+//      Both are one sum: colour times GAIN, and alpha times FLAT, which are worked out from TINT
+//      and MIX for each channel. Without MIX GAIN is TINT and FLAT is 0; with L eighths of the
+//      way to go GAIN is 16 (8 - L) and FLAT is TINT times L, which counts 16 times.
+//
+//  Date:        2026-12-31
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module sprite_engine_color
@@ -62,6 +67,7 @@ module sprite_engine_color
     input  wire            i_dot_key_off,       // Index 0 isn't clear
     input  wire  [5:0]     i_dot_bank,          // Palette bank of 16 colours
     input  wire  [23:0]    i_dot_tint,          // {R, G, B}
+    input  wire  [2:0]     i_dot_mix,           // MIX: eighths of the way to TINT, 7 all of it; 0 none
     input  wire  [4:0]     i_dot_level,         // Its sprite's ALPHA, 0 to 16
     input  wire            i_dot_add,           // and ADD
     input  wire  [2:0]     i_dot_pri,           // Its sprite's PRI
@@ -101,7 +107,11 @@ module sprite_engine_color
     logic [2:0]         r_pri [1:6];
     logic [2:0]         r_coll [1:6];
     logic [9:0]         r_x [1:6];
-    logic [23:0]        r_tint [1:5];
+    logic [23:0]        r_tint [1:4];
+    logic [2:0]         r_mix [1:3];
+    logic [3:0]         r4_part;                // Eighths of the way to TINT, 0 to 8
+    logic [7:0]         r5_gain [0:2];          // What colour is multiplied by
+    logic [10:0]        r5_flat [0:2];          // And alpha, up to 255 times 8
     logic [7:0]         r_fx [1:3];
     logic [7:0]         r_fy [1:4];
     logic [3:0]         r1_has;                 // Clock 1: the palettes' entries are there
@@ -122,6 +132,7 @@ module sprite_engine_color
     logic [8:0]         r5_alpha;
     logic [8:0]         r5_cover;
     logic [23:0]        r6_tinted [0:2];        // Clock 6: times TINT
+    logic [18:0]        r6_flat [0:2];          // Alpha times FLAT
     logic [8:0]         r6_alpha;
     logic [8:0]         r6_cover;
 
@@ -133,6 +144,8 @@ module sprite_engine_color
     logic [8:0]         c_alpha [0:3];
     logic [8:0]         c_entry_alpha [0:3];    // The palette's, at most 256
     logic [15:0]        c_most;                 // 255 times alpha
+    logic [23:0]        c_sum [0:2];            // 128 times the colour, not more than 24 bits
+    logic [16:0]        c_colour [0:2];
 
     // Wire / connectivity signals
     wire  [31:0]        w_entry [0:3];          // {2'b0, ADD, ALPHA, R, G, B}
@@ -207,8 +220,15 @@ module sprite_engine_color
             c_entry_alpha[i] = w_entry[i][28] ? 9'd256 : {1'b0, w_entry[i][27:24], 4'd0};
     end : LOOKED_UP
 
-    // Section 7's step 3: colour x TINT / 128 to the nearest, at most 255 times alpha
+    // Section 7's step 3: colour x GAIN / 128 + alpha x FLAT / 8 to the nearest, at most 255 times
+    // alpha. With MIX the first is 65,280 x 112 at most, so with the second it stays in 24 bits
     assign c_most       = {r6_alpha[7:0], 8'd0} - 16'(r6_alpha);
+    always_comb begin : TINTED
+        for (int c = 0; c < 3; c++) begin
+            c_sum[c]    = r6_tinted[c] + {1'b0, r6_flat[c], 4'd0};
+            c_colour[c] = c_sum[c][23:7];
+        end
+    end : TINTED
     assign o_left       = (r_valid != '0) || o_dot_valid;
 
     //-----------------------------------------------------------------------------------
@@ -231,13 +251,20 @@ module sprite_engine_color
         r_coll[1]  <= i_dot_coll;
         r_x[1]     <= i_dot_x;
         r_tint[1]  <= i_dot_tint;
+        r_mix[1]   <= i_dot_mix;
         r_fx[1]    <= i_dot_fx;
         r_fy[1]    <= i_dot_fy;
         for (int n = 2; n <= 6; n++) r_level[n] <= r_level[n-1];
         for (int n = 2; n <= 6; n++) r_pri[n] <= r_pri[n-1];
         for (int n = 2; n <= 6; n++) r_coll[n] <= r_coll[n-1];
         for (int n = 2; n <= 6; n++) r_x[n] <= r_x[n-1];
-        for (int n = 2; n <= 5; n++) r_tint[n] <= r_tint[n-1];
+        for (int n = 2; n <= 4; n++) r_tint[n] <= r_tint[n-1];
+        for (int n = 2; n <= 3; n++) r_mix[n] <= r_mix[n-1];
+        r4_part <= (r_mix[3] == 3'd7) ? 4'd8 : {1'b0, r_mix[3]};
+        for (int c = 0; c < 3; c++) begin
+            r5_gain[c] <= (r4_part == 4'd0) ? r_tint[4][8*c +: 8] : {4'd8 - r4_part, 4'd0};
+            r5_flat[c] <= 11'(r_tint[4][8*c +: 8]) * 11'(r4_part);
+        end
         for (int n = 2; n <= 3; n++) r_fx[n] <= r_fx[n-1];
         for (int n = 2; n <= 4; n++) r_fy[n] <= r_fy[n-1];
 
@@ -267,7 +294,8 @@ module sprite_engine_color
 
         for (int c = 0; c < 3; c++) begin
             r5_rgb[c]    <= down(r4_rgb[0][c], r4_rgb[1][c], r_fy[4]);
-            r6_tinted[c] <= 24'(r5_rgb[c]) * 24'(r_tint[5][8*c +: 8]) + 24'd64;
+            r6_tinted[c] <= 24'(r5_rgb[c]) * 24'(r5_gain[c]) + 24'd64;
+            r6_flat[c]   <= 19'(r5_alpha) * 19'(r5_flat[c]);
         end
         r5_alpha     <= 9'(down(24'(r4_alpha[0]), 24'(r4_alpha[1]), r_fy[4]));
         r5_cover     <= 9'(down(24'(r4_cover[0]), 24'(r4_cover[1]), r_fy[4]));
@@ -275,7 +303,7 @@ module sprite_engine_color
         r6_cover     <= r_add[5] ? 9'd0 : r5_cover;
 
         for (int c = 0; c < 3; c++)
-            o_dot_rgb[16*c +: 16] <= (r6_tinted[c][23:7] > 17'(c_most)) ? c_most : r6_tinted[c][22:7];
+            o_dot_rgb[16*c +: 16] <= (c_colour[c] > 17'(c_most)) ? c_most : c_colour[c][15:0];
         o_dot_cover  <= r6_cover;
         o_dot_level  <= r_level[6];
         o_dot_draw   <= (r6_alpha != 9'd0) && (r_level[6] != 5'd0);

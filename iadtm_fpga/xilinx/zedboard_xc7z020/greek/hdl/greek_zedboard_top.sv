@@ -37,7 +37,7 @@ module greek_zedboard_top
     input  wire           i_clk_100,            // 100 MHz GCLK (Y9)
     input  wire           i_btn_c,              // BTNC: reset
     input  wire  [3:0]    i_btn,                // {BTNU, BTND, BTNL, BTNR}
-    input  wire  [7:5]    i_sw,                 // SW7: Start, SW6: volume, SW5: lines
+    input  wire  [7:4]    i_sw,                 // SW7: Start, SW6: volume, SW5: lines, SW4: no dithering
     inout  wire           io_usb1_dp,           // PMOD-USBHOST in JC
     inout  wire           io_usb1_dn,
     inout  wire           io_usb2_dp,
@@ -96,7 +96,9 @@ module greek_zedboard_top
     logic [31:0]          r_pads;
     wire  [7:0]           w_vol_bar, w_scan_bar;
     wire  [23:0]          w_scan_rgb;
-    wire                  w_de, w_scan_hs, w_scan_vs;
+    wire                  w_de, w_scan_hs, w_scan_vs, w_scan_de;
+    wire  [11:0]          w_vga_rgb;            // Four bits a colour
+    wire                  w_vga_hs, w_vga_vs;
     logic [4:0]           r_pictures;
     logic [19:0]          r_quiet;              // Clocks since the SH-2's last instruction
 
@@ -187,7 +189,7 @@ module greek_zedboard_top
         .o_p1      ( w_p1      ), .o_p2      ( w_p2        ), .o_two     ( w_two      ));
 
     always_ff @(posedge i_clk_100) begin : PADS
-        r_in   <= {r_in[0], {i_sw, i_btn}};
+        r_in   <= {r_in[0], {i_sw[7:5], i_btn}};
         r_pads <= {w_two, 3'd0, w_p2,
                    1'b1, 3'd0, w_p1 | {w_sw[2], 7'd0, w_btn[0], w_btn[1], w_btn[2] && !w_adjust, w_btn[3] && !w_adjust}};
     end : PADS
@@ -195,15 +197,19 @@ module greek_zedboard_top
     zedboard_scanlines #( .CLK_HZ ( 100_000_000 ), .W ( 8 ) ) u_scanlines (
         .i_clk     ( i_clk_100 ), .i_mode    ( i_sw[5]     ), .i_up      ( w_btn[3] && !w_sw[1] ), .i_down ( w_btn[2] && !w_sw[1] ),
         .i_rgb     ( w_rgb     ), .i_hsync   ( w_hs_n      ), .i_vsync   ( w_vs_n      ), .i_de   ( w_de      ),
-        .o_rgb     ( w_scan_rgb ), .o_hsync  ( w_scan_hs   ), .o_vsync   ( w_scan_vs   ), .o_de   (           ),
+        .o_rgb     ( w_scan_rgb ), .o_hsync  ( w_scan_hs   ), .o_vsync   ( w_scan_vs   ), .o_de   ( w_scan_de ),
         .o_level   (           ), .o_bar     ( w_scan_bar  ));
 
+    // Eight bits a colour as a pattern of the port's four. SW4 up: the low four are dropped
+    zedboard_dither #( .DOT_CLOCKS ( 4 ) ) u_dither (
+        .i_clk     ( i_clk_100 ), .i_flat    ( i_sw[4]     ),
+        .i_rgb     ( w_scan_rgb ), .i_hsync  ( w_scan_hs   ), .i_vsync   ( w_scan_vs   ), .i_de   ( w_scan_de ),
+        .o_rgb     ( w_vga_rgb ), .o_hsync   ( w_vga_hs    ), .o_vsync   ( w_vga_vs    ));
+
     always_ff @(posedge i_clk_100) begin : PINS
-        o_vga_r  <= w_scan_rgb[23:20];
-        o_vga_g  <= w_scan_rgb[15:12];
-        o_vga_b  <= w_scan_rgb[7:4];
-        o_vga_hs <= w_scan_hs;
-        o_vga_vs <= w_scan_vs;
+        {o_vga_r, o_vga_g, o_vga_b} <= w_vga_rgb;
+        o_vga_hs <= w_vga_hs;
+        o_vga_vs <= w_vga_vs;
         if (w_sw[1])      o_led <= w_vol_bar;
         else if (w_sw[0]) o_led <= w_scan_bar;
         else o_led <= {w_rst_n, |w_present, w_ac_error, w_ac_ready, w_rst_n && !(&r_quiet), w_fault, w_underflow, r_blink};

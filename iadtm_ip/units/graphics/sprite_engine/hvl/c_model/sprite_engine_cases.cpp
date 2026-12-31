@@ -63,6 +63,8 @@ struct D {
     }
     D& bank(int n) { w[W_TEX_ROW] = (w[W_TEX_ROW] & 0xFFFF) | uint32_t(n) << 16; return *this; }
     D& color(int alpha, uint32_t tint) { w[W_COLOR] = uint32_t(alpha) << 24 | tint; return *this; }
+    D& mix(int n) { w[W_COLOR] |= uint32_t(n) << MIX_SHIFT; return *this; }
+    D& wave() { w[W_BOX] |= WAVE; return *this; }
     D& link(uint32_t adr) { w[W_LINK] = adr; return *this; }
     D& set(int word, uint32_t v) { w[word] = v; return *this; }
     // The matrix, in sixteenths
@@ -92,6 +94,10 @@ struct Bench : Model {
         write(PAL_ADR, first);
         for (uint32_t v : e) write(PAL_DAT, v);
     }
+    void shifts(int first, const std::vector<int>& by) {
+        write(WAVE_ADR, first);
+        for (int v : by) write(WAVE_DAT, uint32_t(v));
+    }
     void bytes(uint32_t adr, const std::vector<int>& b) { for (int v : b) poke8(adr++, uint8_t(v)); }
     // A row of 32-bit texels, opaque when only a colour is given
     void texels(uint32_t adr, const Row& t) {
@@ -111,12 +117,12 @@ uint32_t grey(int v) { return uint32_t(v) * 0x10101; }
 //---------------------------------------------------------------------------------------
 void registers() {                                          // 8
     Model m;
-    check(m.reg(ID), 0x53450001, "ID");
+    check(m.reg(ID), 0x53450002, "ID");
     check(m.reg(CAP), 0x10201050, "CAP: 16 KB, 256 / 8, 128 / 8, 640 / 8");
     check(m.reg(SCREEN), 0x01DF027F, "SCREEN after reset: 640 x 480");
     const uint32_t rw[][2] = {{IRQ_ENABLE, 0xFF}, {CTRL, 3}, {LIST_ADR, 0xFFFFFFC0}, {SCREEN, 0x03FF03FF},
                               {BACKDROP, 0xFFFFFF}, {LINE_IRQ, 0x3FF}, {WIN0_MIN, 0x03FF03FF},
-                              {WIN0_MAX, 0x03FF03FF}, {WIN0_MAX + 24, 0x03FF03FF}, {PAL_ADR, 0x3FF}};
+                              {WIN0_MAX, 0x03FF03FF}, {WIN0_MAX + 24, 0x03FF03FF}, {PAL_ADR, 0x3FF}, {WAVE_ADR, 0x3FF}};
     for (const auto& r : rw) {
         check(m.write(r[0], ~0u), 1, "a write is answered");
         check(m.reg(r[0]), r[1], "the bits a register keeps");
@@ -133,8 +139,8 @@ void registers() {                                          // 8
     }
     uint32_t v;
     check(m.read(0x3C, v) && v == 0, 1, "the reserved word 0x3C");
-    check(m.read(0x74, v), 0, "past the last register");
-    check(m.write(0x74, 0), 0, "past the last register, written");
+    check(m.read(0x7C, v), 0, "past the last register");
+    check(m.write(0x7C, 0), 0, "past the last register, written");
     m.write(PAL_ADR, 1023);
     m.write(PAL_DAT, 0xFFFFFFFF);
     m.write(PAL_DAT, 0x10445566);
@@ -142,6 +148,11 @@ void registers() {                                          // 8
     check(m.palette(0), 0x10445566, "PAL_ADR goes on from 1,023 to 0");
     check(m.reg(PAL_ADR), 1, "PAL_ADR after two writes");
     check(m.reg(PAL_DAT), 0, "PAL_DAT can't be read");
+    m.write(WAVE_ADR, 1023);
+    m.write(WAVE_DAT, 5);
+    m.write(WAVE_DAT, 6);
+    check(m.reg(WAVE_ADR), 1, "WAVE_ADR goes on from 1,023 to 0");
+    check(m.reg(WAVE_DAT), 0, "WAVE_DAT can't be read");
 
     // Interrupts and when writes count, on a picture of 4 x 4
     Bench b(4, 4);
@@ -347,6 +358,36 @@ void boxes() {                                              // 6, rules 1 to 3
     b.show({solid(0, 0, 8, 4).tex(3, 2, 0)});
     check(b.row(1), {W, W, W, O, O, O, O, O}, "a texture smaller than its box");
     check(b.row(2), Row(8, O), "below the texture");
+    // The line table moves those with WAVE, and nothing else
+    b.shifts(0, {0, 1, -1, 7});
+    b.show({solid(1, 0, 2, 4).wave()});
+    check(b.row(0), {O, W, W, O, O, O, O, O}, "WAVE: a shift of 0");
+    check(b.row(1), {O, O, W, W, O, O, O, O}, "one to the right");
+    check(b.row(2), {W, W, O, O, O, O, O, O}, "one to the left");
+    check(b.row(3), Row(8, O), "off the screen");
+    check(b.find(3).size(), 0, "and not found there");
+    b.show({solid(1, 0, 2, 4)});
+    check(b.row(1), {O, W, W, O, O, O, O, O}, "without WAVE it stays");
+    b.shifts(0, {-1024, 1023, 0x7FF, 0x800});
+    b.show({solid(1024, 0, 2, 4).wave(), solid(-1023, 0, 1, 4).wave(), solid(3, 0, 1, 4).wave()});
+    check(b.row(0), {W, W, O, O, O, O, O, O}, "the largest shift to the left brings one in");
+    check(b.row(1), {W, O, O, O, O, O, O, O}, "and to the right");
+    check(b.row(2), {O, O, W, O, O, O, O, O}, "7FFh is -1");
+    check(b.row(3), {O, O, O, W, O, O, O, O}, "bit 11 doesn't count");
+    b.texels(TEX, {0x111111, 0x222222, 0x333333});
+    b.shifts(0, {-1, 2});
+    b.show({D(ARGB8888).box(3, 2).tex(3, 1, 0).steps(16, 0, 0, 0, 8, 8).wave()});
+    check(b.row(0), {0x222222, 0x333333, O, O, O, O, O, O}, "its texture goes with it, off the left");
+    check(b.row(1), {O, O, 0x111111, 0x222222, 0x333333, O, O, O}, "and in from there");
+    // A shift is taken over when the line's search begins, two lines before it is shown
+    b.shifts(0, {0, 0, 0, 0});
+    b.list({solid(0, 0, 1, 4).wave(), end()});
+    b.frame_go();
+    b.line_go(-2);
+    b.line_go(-1);
+    b.shifts(0, {4, 4, 4, 4});
+    for (int n = 0; n < 4; n++) b.line_go(n);
+    check(b.row(0)[0] == W && b.row(1)[0] == W && b.row(2)[4] == W && b.row(3)[4] == W, 1, "a shift counts from two lines on");
     // Windows: the border is inside
     b.write(WIN0_MIN + 8, 1u << 16 | 2);                    // window 1: (2, 1) to (5, 2)
     b.write(WIN0_MAX + 8, 2u << 16 | 5);
@@ -612,6 +653,14 @@ void blending() {                                           // 7, steps 3 to 5
     // Tint: Q = min(255 S, (P T + 64) >> 7)
     see({one(16, 0x40FF00)}, 0x1EB300, "TINT 40h halves, FFh nearly doubles, 0 is black: 30, 179.3, 0");
     see({one(16, 0xFFFFFF)}, 0x78B3FF, "a tint stops at 255: 119.5, 179.3, 255");
+    // MIX: so many eighths of the way to TINT, and 7 all of it
+    see({one(16, 0xFFFFFF).mix(2)}, 0x6D83FF, "a quarter of the way to white: 108.75, 131.25, 255");
+    see({one(16, 0x204000).mix(6)}, 0x274740, "three quarters of the way to 204000h: 39, 70.5, 63.75");
+    see({one(16, 0xFF8001).mix(7)}, 0xFF8001, "MIX 7: TINT itself");
+    see({one(16, 0).mix(1)}, 0x354FDF, "an eighth darker: 52.5, 78.75, 223.1");
+    see({one(8, 0xFF0000).mix(7)}, 0xB2640A, "its ALPHA counts as before: 177.5, 100, 10");
+    see({one(16, 0x202020, ADD).mix(7)}, 0x84E834, "with ADD as well: + 32");
+    see({D(ARGB8888).tex(1, 1, 8, TEX + 0x80).color(16, 0xFF0000).mix(7)}, BACK, "a clear texel stays clear");
     // Front to back: the first opaque dot settles it
     see({solid(0, 0, 1, 1, 0x800000), one(16), one(16, 0x808080, ADD)}, 0xFF0000, "nothing shows behind an opaque dot");
     see({solid(0, 0, 1, 1, 0x800000, 8), solid(0, 0, 1, 1, 0x000080, 8)}, 0x993245, "red over blue: 152.5, 50, 68.75");
@@ -820,6 +869,7 @@ void arithmetic() {                                         // 5 to 7
             for (int n = 0; n < layers; n++) {
                 Texel four[4];
                 const int fx = random(256), fy = random(256), alpha = random(17), tint = random(2) ? 128 : random(256);
+                const int mix_ = random(3) ? 0 : random(8), part = mix_ == 7 ? 8 : mix_;
                 const bool add = random(5) == 0;
                 const double x = fx / 256.0, y = fy / 256.0, w[4] = {(1 - x) * (1 - y), x * (1 - y), (1 - x) * y, x * y};
                 double pp = 0, s = 0, v = 0;
@@ -831,8 +881,9 @@ void arithmetic() {                                         // 5 to 7
                     s += w[i] * four[i].a / 256;
                     v += four[i].add ? 0 : w[i] * four[i].a / 256;
                 }
-                compose(d, filter(four, fx, fy), uint32_t(tint) * 0x10101, alpha, add);
-                c += t * std::min(255 * s, pp * tint / 128) * alpha / 16;
+                compose(d, filter(four, fx, fy), uint32_t(mix_) << MIX_SHIFT | uint32_t(tint) * 0x10101, alpha, add);
+                const double q = mix_ ? (pp * (8 - part) + s * tint * part) / 8 : pp * tint / 128;
+                c += t * std::min(255 * s, q) * alpha / 16;
                 if (!add) t *= 1 - v * alpha / 16;
             }
             worst = std::max(worst, std::fabs(int(mix(d, grey(back)) & 255) - std::min(255.0, c + t * back)));

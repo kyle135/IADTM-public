@@ -159,9 +159,9 @@ Each stage is one module, named as `axim_xbar` names its parts:
 | Module | Does | Reuses |
 | --- | --- | --- |
 | `sprite_engine` | Top: ports and wiring | |
-| `sprite_engine_regs` | Registers, interrupts, palette writes | [`apb_register_bank`](../../../apb/apb_register_bank/README.md) |
+| `sprite_engine_regs` | Registers, interrupts, writes to the palette and the line table | [`apb_register_bank`](../../../apb/apb_register_bank/README.md) |
 | `sprite_engine_list` | Walks the list, adds origins, picks animation frames, fills the table | |
-| `sprite_engine_find` | Holds the table; tests Y and X of every entry, writes the line lists | `true_dual_port_memory` (table), `simple_dual_port_memory` (line lists) |
+| `sprite_engine_find` | Holds the table and the line table; tests Y and X of every entry, writes the line lists | `true_dual_port_memory` (table), `simple_dual_port_memory` (line lists, line table) |
 | `sprite_engine_walk` | Setup, the dot-by-dot step, and the address of each dot's texel | |
 | `sprite_engine_cache` | Tags, dot FIFO, AXI reads, texture data, and the four lines kept for the filter | `simple_dual_port_memory` (tags, data). The FIFO is its own: `fifo_synchronous` has an asynchronous reset, and a late line empties this one at once |
 | `sprite_engine_color` | Four texels to colours, the palette, colour times alpha, the filter, tint | `simple_dual_port_memory` (the palette, four copies) |
@@ -188,11 +188,11 @@ chip: skips, jumps, origins and animation are settled there, and drawing never s
 | 0 | `CTRL` | Below |
 | 1 | `LINK` | 31:6 address for a jump or call |
 | 2 | `XY` | 31:16 Y, 15:0 X of the box's upper left dot, signed; for an origin, the origin |
-| 3 | `BOX` | 25:16 height - 1, 9:0 width - 1, on the screen |
+| 3 | `BOX` | 31 `WAVE`: the box follows the line table ([section 6](#6-which-dots-are-drawn)); 25:16 height - 1, 9:0 width - 1, on the screen; the rest 0 |
 | 4 | `TEX_ADR` | 31:3 texture address (31:5 in blocks); for `SOLID`, not used |
 | 5 | `TEX_SIZE` | 25:16 height - 1, 9:0 width - 1, in texels |
 | 6 | `TEX_ROW` | 21:16 palette bank of 16 colours, 15:0 bytes from one row (or row of blocks) to the next, a multiple of 8 (32) |
-| 7 | `COLOR` | 28:24 `ALPHA`, 0 clear to 16 opaque; 23:0 `TINT`, 80h a channel leaves it as it is |
+| 7 | `COLOR` | 31:29 `MIX`, how far the colour goes to `TINT`: 0 not at all, `TINT` multiplies; 1 to 6 so many eighths of the way; 7 all of it. 28:24 `ALPHA`, 0 clear to 16 opaque; 23:0 `TINT`, with `MIX` 0 80h a channel leaves the colour as it is |
 | 8, 9 | `A`, `B` | U's step for a dot to the right, and for a line down; signed 16.16 |
 | 10, 11 | `C`, `D` | V's step for a dot to the right, and for a line down; signed 16.16 |
 | 12, 13 | `U0`, `V0` | Texture place of the box's upper left dot; signed 16.16 |
@@ -264,6 +264,15 @@ at size 1 upright the picture is the same as without. `WRAP` and the flips act o
 In place of rule 4: with `EDGE`, the dot is drawn where the nearest texel is in the texture, and texels
 beyond the edge repeat it; without, texels beyond the edge are clear, and rule 5 decides.
 
+**With `WAVE`** the box's X is another on each line: the descriptor's plus the line table's entry for the screen line y, from
+-1,024 to 1,023 dots. Everything about the sprite on that line goes by the moved X, its texture too, and whether it is on the
+line at all. The windows and `MESH` stay where they are. The entry is read when the search for the line begins, while the line two above it begins to be shown,
+and is kept with that line's list: a write after that counts from the next picture on. It costs no clocks.
+
+**For a scene:** what follows the line table should be wider than the screen by the largest shift on either side, or the backdrop is
+seen at the edges. Water that ripples is a sine that moves down the table, a shaken picture is one number in all of it, and
+a road that bends is one that grows with the distance.
+
 **In the RTL** one multiplier works out the four products of a line's first dot, one after the other, while
 the sprite is set up, and from dot to dot A and C are added. It keeps the low 33 bits of the sums: U0, A dx and
 B dy are at most 2^31 each, so a sum that needs the 34th bit is at least 2^32 from zero, and what is left of
@@ -314,7 +323,18 @@ and fx fy, 65,536 together. Without `SMOOTH` one texel has it all.
 The palette is looked up before the filter, since a mean of two indices means nothing. The colours are
 weighted by their alpha, so a clear texel thins its neighbour out but never tints it: no dark rims.
 
-**3. Tint**, each channel: `Q = min(255 * S, (P * TINT + 64) >> 7)`.
+**3. Tint**, each channel, with L the eighths of the way that `MIX` stands for (0 to 6, and 8 for 7):
+
+```text
+ L = 0:  Q = min(255 * S, (P * TINT + 64) >> 7)
+ L > 0:  Q = min(255 * S, (16 * (P * (8 - L) + S * TINT * L) + 64) >> 7)
+```
+
+So with `MIX` the colour goes from its own in a straight line to `TINT`, and is `TINT` itself at 7, whatever the texture has.
+Clear texels stay clear, a soft edge stays soft, and `ALPHA` and `ADD` act afterwards as ever.
+
+*In the RTL* both are one sum, P times a gain plus S times a flat part, and the two factors are made from `TINT` and `MIX`
+while the filter is at work. So `MIX` costs no clock.
 
 **4. Compose, front to back.** Each dot of the line buffer holds a colour C and how much of the dot is
 already covered, K, from 0 to 256; both start at 0. With `t = 256 - K`:
@@ -348,6 +368,8 @@ has, until its lights had closer boxes.
 | PS1 mode 1, B + F | `ADD`, `ALPHA` 16 |
 | PS1 mode 3, B + F/4 | `ADD`, `ALPHA` 4 |
 | A shadow in the sprite's shape | `TINT` 0, `ALPHA` 8 |
+| A figure that is hit, all white | `MIX` 7, `TINT` FFFFFFh; or 4 for half of the way |
+| Mist, the further away the thicker | `MIX` by the distance, `TINT` the mist's colour |
 | A fade of the whole screen | A `SOLID` sprite first in the list, its `ALPHA` changing |
 
 **Accuracy** (*model*, 40,000 random dots each, steps 2 to 5 together): against exact arithmetic the
@@ -402,12 +424,12 @@ as `SOLID` it needs no memory. Scene `15_treasure` does all this: two boxes over
 ## 8. Registers
 
 On APB, 32 bits, zero wait states. The first eight words are `apb_register_bank`'s own. Words not in the
-table up to 0x70 read 0, and past it an access is answered with `PSLVERR`. After reset `SCREEN` is
+table up to 0x78 read 0, and past it an access is answered with `PSLVERR`. After reset `SCREEN` is
 640 x 480 and the other registers are 0.
 
 | Offset | Name | Access | Bits |
 | --- | --- | --- | --- |
-| 0x00 | `ID` | RO | 0x53450001: "SE", version 1 |
+| 0x00 | `ID` | RO | 0x53450002: "SE", version 2. Version 1 had no `MIX`, no `WAVE` and no line table |
 | 0x04 | `CAP` | RO | 31:24 `CACHE_KB`, 23:16 `MAX_SPRITES` / 8, 15:8 `LINE_SPRITES` / 8, 7:0 `LINE_WIDTH` / 8 |
 | 0x08 | `IRQ_STATUS` | W1C | Below |
 | 0x0C | `IRQ_ENABLE` | RW | |
@@ -425,6 +447,8 @@ table up to 0x70 read 0, and past it an access is answered with `PSLVERR`. After
 | 0x68 | `STAT_LOST` | RO | 31:16 lines with too many sprites, 15:0 lines not finished; last frame |
 | 0x6C | `PAL_ADR` | RW | 9:0 palette entry for the next write |
 | 0x70 | `PAL_DAT` | WO | Writes the entry and goes on to the next, whichever of its bytes are written |
+| 0x74 | `WAVE_ADR` | RW | 9:0 screen line for the next write to the line table |
+| 0x78 | `WAVE_DAT` | WO | 10:0 the line's shift to the right, signed, for sprites with `WAVE`; then goes on to the next line, whichever bytes are written. The table isn't cleared by reset |
 
 Interrupts: 0 `LIST` loading has ended, with or without an error, and the list's memory is free,
 1 `LINE` the line of `LINE_IRQ` begins to be shown, 2 `FRAME` the last line has been drawn, 3 `OVER` too
@@ -435,6 +459,7 @@ many sprites on a line, 4 `LATE` a line was not finished, 5 `COLL` with `FRAME`,
 `BACKDROP` at the start of each line drawn, so a `LINE` interrupt can change them part-way down: when
 line n begins to be shown, n + 1 is being drawn, so a change counts from line n + 2.
 The palette at once: write it in vertical blank, or use a bank that isn't on screen.
+The line table at the search for a line, which begins with the `i_line_go` of the line two above it; a write takes two clocks to get there.
 
 **`BUS_ERR` from a texture** is raised by each dot whose texel couldn't be read, when the dot would be
 drawn, not by the read itself. So a line of the cache that came with an error raises it again on every line
@@ -787,6 +812,10 @@ anything in their descriptors. Textures
   Of the other 58, 57 are caught and one changes nothing. None was found in the RTL, the model or this document.
   Two of fourteen other seeds showed a mistake of the bench in the collisions' step: it looked at the last line's groups with the
   width of the frame that came next, when the test had set that one clock before.
+  For `MIX` and the line table: 36 planted in the colours, the search, the walk and the registers, all caught. By hand come every
+  `MIX` over clear, half and opaque texels, and boxes shifted to just on and just off either side of the screen, for both of which the bench has a rule of its
+  own. More seeds showed one more mistake of the bench: when a frame ends early its last line is still being drawn for a while, with what software sets for the
+  next frame, and the bench compared that line's clocks and groups. It no longer does.
 - **Synthesis:** Yosys for size and latches, Vivado for timing, once step 8 is through.
 
 ## 15. Build order
@@ -805,9 +834,10 @@ Each step ends with its own bench passing, the earlier ones still passing, and t
 | 8 | The limits, counters and errors; planted faults; random scenes in quantity | [Section 11](#11-at-the-limits) is checked row by row |
 | 9 | Synthesis, timing, and a demo on a board: moving, turning, smooth and see-through sprites | It runs on the board, and `STAT_LINE` agrees with the budget |
 
+After step 7 came `MIX` and the line table with `WAVE` (2026-12-31), the small effects.
+
 Later, if wanted: two dots a clock through even and odd line-buffer
-halves as in `ng_sprite.sv`, tile maps, a line table for waves and mosaic, dithering for 12-bit
-VGA with the PS1's 4 x 4 pattern, and ending a line early once every dot is covered.
+halves as in `ng_sprite.sv`, tile maps, mosaic, and ending a line early once every dot is covered.
 
 ## 16. Not checked
 

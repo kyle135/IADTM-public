@@ -74,6 +74,7 @@ unsigned sprite_engine_pairs(void* h) { return model(h).pairs(); }
 unsigned sprite_engine_crc(void* h) { return model(h).crc(); }
 
 // The palette, the table and the line lists
+int sprite_engine_shift(void* h, int line) { return model(h).shift(line); }
 unsigned sprite_engine_palette(void* h, int entry) { return model(h).palette(entry); }
 int sprite_engine_table_size(void* h) { return int(model(h).table().size()); }
 unsigned sprite_engine_table(void* h, int sprite, int word) {

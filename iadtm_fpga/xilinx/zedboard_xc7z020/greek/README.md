@@ -50,6 +50,7 @@ up and down, and a see-through green bar that stands still in front of the red b
 | BTNL, BTNR, SW7 | Left, Right and Start of the same pad |
 | SW6 up + BTNU / BTND | Volume ([`zedboard_volume`](../hdl/zedboard_volume.sv)), 3 dB a step, from full. The LEDs show it as a bar |
 | SW5 up + BTNU / BTND | Every second line darker, for an interlaced look ([`zedboard_scanlines`](../hdl/zedboard_scanlines.sv)), 16 steps; the timing doesn't change. The LEDs show it as a bar. With SW6 up too the buttons are the volume |
+| SW4 up | No dithering: the low four bits of each colour are dropped, to compare. Down, a colour between two of the VGA port's 16 levels is a pattern of both ([`zedboard_dither`](../hdl/zedboard_dither.sv)), so that glows and shadows have no bands |
 | LD0 to LD7 below | Only with SW5 and SW6 down |
 | LD0 | Changes every 30 pictures, about twice a second |
 | LD1 | A dot came too late; stays on until reset |
