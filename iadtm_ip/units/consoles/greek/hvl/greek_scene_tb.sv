@@ -8,12 +8,12 @@
 //  Description:
 //      Greek runs sw/greek_scene.c with a recorded scene in a DDR model (build/scene/scene.bin). It begins
 //      at four places of the street, at 320 x 240 and at 640 x 480, and at thirteen of level 1, the hospital.
-//      Every pixel of two pictures each is held against sw/art/greek_scene_image.py's own calculation.
+//      Every pixel of two pictures each is held against sw/charon/art/charon_scene_image.py's own calculation.
 //      The street: while the view zooms, the Hydra, the busiest line at 640 x 480, and the end, where it
 //      starts again. The hospital: he wakes up at a window, a head swells, three drug trips (tinted, slanted,
 //      stretched), the ride in the lift, a lift out of order, the most sprites, the burning city from the
 //      third floor, the men in black, the busiest line, the Head Nurse large with her syringe, then tiny, and the end.
-//      The sound: each write of the program to the sample engine is the one that sw/greek_sound_host.c, the
+//      The sound: each write of the program to the sample engine is the one that sw/charon/charon_sound_host.c, the
 //      same program on a PC, makes too (build/<scene>/writes_<n>.txt), it isn't silent, and it is never late.
 //      Also: no dot too late, no bus cycle to nowhere, nothing that the AXI port doesn't allow.
 //

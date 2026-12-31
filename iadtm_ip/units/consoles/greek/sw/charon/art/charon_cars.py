@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 # Author: Kyle D. Gilsdorf
-"""The vehicles of Greek's first game: greek_cars.py <out directory> draws them all on one sheet.
+"""The vehicles of Greek's first game: charon_cars.py <out directory> draws them all on one sheet.
 
 Each is a block of small cubes, x across it, y from its back to its front, z up, seen at the same slant
-as the people of greek_people.py. The makers are those of its MAKERS. The ambulance has the staff of
+as the people of charon_people.py. The makers are those of its MAKERS. The ambulance has the staff of
 Asclepius, not the red cross or the Star of Life, which are protected.
 """
 import math, sys
 import numpy as np
 from PIL import Image
-import greek_people as gp
+import charon_people as gp
 
 R = dict(gp.RAMPS); SI, CO = gp.SI, gp.CO
 R["white"] = [*R["white"][:3], (232, 236, 234)]

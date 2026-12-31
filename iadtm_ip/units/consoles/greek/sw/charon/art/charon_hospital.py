@@ -2,21 +2,21 @@
 # Author: Kyle D. Gilsdorf
 """Level 1 of Greek's first game: the hospital where the survivor wakes up. For HI=2 (640 x 480) only.
 
-    HI=2 greek_hospital.py <out directory>        writes map.png, the whole floor. For the recording:
-    make level1                                   build/level1/scene.bin, by greek_scene_image.py
+    HI=2 charon_hospital.py <out directory>        writes map.png, the whole floor. For the recording:
+    make level1                                   build/level1/scene.bin, by charon_scene_image.py
 
-It plays by itself by the rules of greek_scene.py; story() is what happens, in order. x and y are in
+It plays by itself by the rules of charon_scene.py; story() is what happens, in order. x and y are in
 units of two dots, y down the screen. Walls are WALL high on the screen, so each hides what is behind it.
 """
 import math, os, sys
 import numpy as np
 from PIL import Image
-import greek_people as gp, greek_scene as gs, greek_cars as gc, greek_drops as gd
+import charon_people as gp, charon_scene as gs, charon_cars as gc, charon_drops as gd
 
 assert gp.K == 2, "HI=2 is needed"
 LW, LH, FLOOR, WALL, SI = 1040, 1792, 448, 26, gp.SI                 # Four floors, each FLOOR below the last in y: the first, the basement, the second, the third
 TWO, THREE = 2 * FLOOR, 3 * FLOOR
-GAME = os.environ.get("GREEK_GAME") == "1"                            # The game has bathrooms and other signs at its lifts and stairs; the recording stays as it was
+GAME = os.environ.get("CHARON_GAME") == "1"                            # The game has bathrooms and other signs at its lifts and stairs; the recording stays as it was
 C = {k: [np.array(c) for c in v] for k, v in gc.R.items()}
 HEX = lambda t: [np.array([int(c[i:i + 2], 16) for i in (0, 2, 4)]) for c in t.split()]
 

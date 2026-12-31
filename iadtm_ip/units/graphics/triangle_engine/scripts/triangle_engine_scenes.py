@@ -8,10 +8,10 @@ Each gives <scene>.gif, 640 x 480, and <scene>.png, eight pictures of it at half
 in whole numbers on the SH-2; here NumPy does. Cameras look along +z, y is up; colours are 0 to 255, and 128 leaves a texture as it is.
 """
 import math, os, subprocess, sys
-ART = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../consoles/greek/sw/art"); sys.path.insert(0, ART); os.environ.update(LEVEL="greek_hospital", HI="2")
+ART = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../consoles/greek/sw/charon/art"); sys.path.insert(0, ART); os.environ.update(LEVEL="charon_hospital", HI="2")
 import numpy as np
 from PIL import Image
-import greek_people as gp, greek_hospital as gh
+import charon_people as gp, charon_hospital as gh
 W, H, NEAR, F = 320, 240, .5, 260                     # The picture, the nearest depth, and dots across at depth 1
 TEXTURE, ADD, BOTH, FRONT, HOLES = 1, 2, 4, 8, 16
 ink = lambda m, i=1: tuple(int(v) for v in gh.ink(m, i))

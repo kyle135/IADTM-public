@@ -1,7 +1,7 @@
 /* Author: Kyle D. Gilsdorf */
 /* Plays the sound of a scene on the sample engine: the tune, over and over, bent by each picture's mood,
-   and the effects of the picture. sw/art/greek_sound.py describes the words. sound_picture() is called
-   once a picture. The same code runs on a PC in sw/greek_sound_host.c, which has its own SM_PUT and AT. */
+   and the effects of the picture. sw/charon/art/charon_sound.py describes the words. sound_picture() is called
+   once a picture. The same code runs on a PC in sw/charon/charon_sound_host.c, which has its own SM_PUT and AT. */
 #ifndef GREEK_SOUND_H
 #define GREEK_SOUND_H
 #ifndef SM_PUT
@@ -14,7 +14,7 @@
 #define SM_KEY_OFF      0x2Cu
 #define SM_VOICE(v)     (0x100u + 0x20u * (v))      /* START, LENGTH, LOOP, STEP, VOLUME */
 #define EIGHTH          4681u                       /* 65536 / 14: a picture, in eighths, at the tune's own speed */
-#define BOOM            20u                         /* greek_sound.py */
+#define BOOM            20u                         /* charon_sound.py */
 enum { TUNED = 11, VOICES = 16 };                   /* Voices 0 to 10 follow the mood; 11, 12 drums; 13 his gun, 14 and 15 all else */
 enum { BASS, GUITAR, STRINGS, AIR, SHAKER, KICK, RIM, BRUSH };
 

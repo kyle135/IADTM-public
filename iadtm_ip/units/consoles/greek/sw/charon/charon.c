@@ -1,13 +1,13 @@
 /* Author: Kyle D. Gilsdorf */
-/* Level 1 of Greek's first game, to be played. Runs from DDR; the boot ROM (greek_scene.c) starts it. The rules are
-   those of the recording, sw/art/greek_scene.py and greek_hospital.py; doc/GREEK_GAME.md says which are here already.
-   The art, the map and the numbers of the images come from sw/art/greek_game_image.py.
+/* Charon, Greek's first game: level 1, to be played. Runs from DDR; the boot ROM (greek_scene.c) starts it. The rules are
+   those of the recording, sw/charon/art/charon_scene.py and charon_hospital.py; doc/CHARON.md says which are here already.
+   The art, the map and the numbers of the images come from sw/charon/art/charon_game_image.py.
 
    Pad 1: the cross walks; Y, B, A and X shoot to the left, down, right and up, two together at a slant; Start holds the game.
    When nobody touches the pad it plays by itself, as a demonstration, always in the same way.
 
    Positions are in units of the map, 16 bits after the point; two texels are a unit. Angles are 0 to 255, clockwise
-   from the right. A direction is 0 to 7, clockwise from up. The same code runs on a PC in sw/greek_game_host.c. */
+   from the right. A direction is 0 to 7, clockwise from up. The same code runs on a PC in sw/charon/charon_host.c. */
 #include "greek.h"
 #ifdef HOST
 #undef PADS
@@ -23,7 +23,7 @@ typedef struct { s16 x0, x1, y0; u16 panel; s16 room; u8 shut; } door_t;
 typedef struct { s16 x, y; u16 image; s16 room; } tile_t;
 typedef struct { s32 sort; s16 x, y; u16 image; s16 room; u8 wall; } thing_t;
 typedef struct { u8 kind; s16 x, y; } goods_t;
-#include "greek_game_art.h"
+#include "charon_art.h"
 #ifndef HOST
 #define IMAGES          ((const u32 *)0x04040000u)
 #define OPTION(n)       (((const u32 *)0x04000000u)[2 + (n)])  /* For the benches: pictures to play unseen first, the room to begin in, and 256 times a gun for it */

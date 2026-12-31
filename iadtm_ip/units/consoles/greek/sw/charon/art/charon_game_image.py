@@ -2,20 +2,20 @@
 # Author: Kyle D. Gilsdorf
 """What level 1 needs to be played: every pose of everyone, the building, texts and sounds.
 
-    greek_game_image.py <out directory>     writes art.bin, for H'4040000 in Greek's DDR, and greek_game_art.h
+    charon_game_image.py <out directory>     writes art.bin, for H'4040000 in Greek's DDR, and charon_art.h
 
-The drawings, the map and the sounds are those of the recording (greek_scene.py, greek_hospital.py, greek_sound.py);
-sw/greek_game.c has the rules. art.bin is made of 32-bit words: the images first, 4 words each {address; height - 1, width - 1;
+The drawings, the map and the sounds are those of the recording (charon_scene.py, charon_hospital.py, charon_sound.py);
+sw/charon/charon.c has the rules. art.bin is made of 32-bit words: the images first, 4 words each {address; height - 1, width - 1;
 1 if the engine turns it round, the bytes of a row; where its corner is from its anchor, y and x}, then what they and the header point to.
 All positions are in texels, two to a unit of the map. Images of one act follow each other: all of its pictures for direction 0, then 1, to 7.
 """
 import math, multiprocessing, os, struct, sys
-os.environ.update(LEVEL="greek_hospital", HI="2")
+os.environ.update(LEVEL="charon_hospital", HI="2")
 import numpy as np
 from PIL import Image
-os.environ["GREEK_GAME"] = "1"                   # The hospital as it is in the game
-import greek_scene as gs, greek_hospital as gh, greek_people as gp, greek_drops as gd, greek_sound
-from greek_scene_image import fewer
+os.environ["CHARON_GAME"] = "1"                   # The hospital as it is in the game
+import charon_scene as gs, charon_hospital as gh, charon_people as gp, charon_drops as gd, charon_sound
+from charon_scene_image import fewer
 
 BASE, A = 0x04040000, gs.A
 HERO, ARMS = ("survivor", "torn", "gowned"), ("rifle", "scatter", "repeater", "rocket", "pump")
@@ -142,12 +142,12 @@ def main():
     data[:16 * len(images)] = b"".join(words(where[i]) for i in images)
     for k, b in extra.items(): say(f"#define {k} ((u32 *)0x{put(b):08X}u)")
     pal = [(int(k & 255) << 24) | int(k >> 8) for k in colors]; say(f"#define PALETTE ((const u32 *)0x{put(words(pal)):08X}u)"); say(f"#define COLORS {len(pal)}")
-    all_ = {**greek_sound.EFFECTS, **greek_sound.VOICES}; first = sum(len(q) for q in greek_sound.instruments().values())
-    say(f"#define SOUND ((const u32 *)0x{greek_sound.image(put, words, [(0, 0, 0, .6)], [], greek_sound.VOICES):08X}u)"); say("enum { " + ", ".join(f"S_{k.upper()} = {first + i}" for i, k in enumerate(all_)) + " };")
+    all_ = {**charon_sound.EFFECTS, **charon_sound.VOICES}; first = sum(len(q) for q in charon_sound.instruments().values())
+    say(f"#define SOUND ((const u32 *)0x{charon_sound.image(put, words, [(0, 0, 0, .6)], [], charon_sound.VOICES):08X}u)"); say("enum { " + ", ".join(f"S_{k.upper()} = {first + i}" for i, k in enumerate(all_)) + " };")
     say("/* How loud each is; and how much it matters: 0 cuts nothing off, and the more it matters the less cuts it off */")
-    say("static const u16 LOUD[] = {" + ", ".join(str(round(v[2] * greek_sound.LOUD)) for v in all_.values()) + "};"); say("static const u8 MATTERS[] = {" + ", ".join(str(0 if k in greek_sound.CHATTER else greek_sound.MATTERS.get(k, 1)) for k in all_) + "};")
-    say(f"#define SOUND_STEP {round(65536 * greek_sound.RATE / greek_sound.FS)}"); say(f"#define SOUND_PICTURE {round(greek_sound.RATE / greek_sound.PIC)}"); say(f"#define S_FIRST {first}")
-    open(f"{out}/greek_game_art.h", "w").write("/* Made by sw/art/greek_game_image.py: don't change it */\n" + "\n".join(header) + "\n"); open(f"{out}/art.bin", "wb").write(data)
+    say("static const u16 LOUD[] = {" + ", ".join(str(round(v[2] * charon_sound.LOUD)) for v in all_.values()) + "};"); say("static const u8 MATTERS[] = {" + ", ".join(str(0 if k in charon_sound.CHATTER else charon_sound.MATTERS.get(k, 1)) for k in all_) + "};")
+    say(f"#define SOUND_STEP {round(65536 * charon_sound.RATE / charon_sound.FS)}"); say(f"#define SOUND_PICTURE {round(charon_sound.RATE / charon_sound.PIC)}"); say(f"#define S_FIRST {first}")
+    open(f"{out}/charon_art.h", "w").write("/* Made by sw/charon/art/charon_game_image.py: don't change it */\n" + "\n".join(header) + "\n"); open(f"{out}/art.bin", "wb").write(data)
     print(f"art.bin: {len(data)} bytes, {len(images)} images of which {len(kept)} differ, {len(pal)} colours"); assert len(data) + BASE <= 0x08000000, "more than Greek's DDR"
 
 if __name__ == "__main__": main()

@@ -2,7 +2,7 @@
 # Author: Kyle D. Gilsdorf
 """The characters of Greek's first game, seen from above at a slant.
 
-    greek_people.py <out directory>
+    charon_people.py <out directory>
 
 A character is a posed figure of rods and balls in space, drawn once for each direction and step. So
 all directions agree, and the light always comes from the upper left of the screen. x is to its right,
@@ -17,7 +17,7 @@ turn against each other, the body is highest between two landings, and cloth and
 import math, os, sys
 import numpy as np
 from PIL import Image
-import greek_art as ga
+import charon_art as ga
 
 SLANT = math.radians(52)                        # The camera's height above the ground's plane
 SI, CO = math.sin(SLANT), math.cos(SLANT)

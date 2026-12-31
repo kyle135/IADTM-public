@@ -1,5 +1,5 @@
 ! Author: Kyle D. Gilsdorf
-! The start of a program in DDR: what the boot ROM looks for, two options for the benches (greek_game.c), its own
+! The start of a program in DDR: what the boot ROM looks for, two options for the benches (charon.c), its own
 ! vectors, since those in the ROM belong to the player of recordings, then the stack, variables that are 0, and main
     .section .header, "a"
     .long   0x47524B50, _start, 0, 0

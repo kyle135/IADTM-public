@@ -2,7 +2,7 @@
 # Author: Kyle D. Gilsdorf
 """A fight that plays by itself, over and over: how Greek's first game could look and move.
 
-    greek_scene.py <out directory>        writes scene.html (60 pictures a second) and scene.gif
+    charon_scene.py <out directory>        writes scene.html (60 pictures a second) and scene.gif
 
 This runs on the PC. It records what each picture is made of, as a list of sprites of the kinds that
 Greek's sprite engine has (4-bit colour, mirrored, see-through, added light), and scene.html plays that
@@ -11,7 +11,7 @@ list. The fight comes from simple rules and a fixed seed, so it is the same each
 import base64, io, json, math, os, random, sys
 import numpy as np
 from PIL import Image, ImageEnhance
-import greek_art as ga, greek_people as gp, greek_cars as gc, greek_drops as gd
+import charon_art as ga, charon_people as gp, charon_cars as gc, charon_drops as gd
 
 W, H, SI, CO, K = 320, 240, gp.SI, gp.CO, gp.K
 rnd = random.Random(7)
@@ -85,7 +85,7 @@ def splat(k, mat):
 GOO, OIL = (62, 96, 30), (74, 20, 18)
 
 
-# What each is worth. doc/GREEK_GAME.md has the rules
+# What each is worth. doc/CHARON.md has the rules
 POINTS = {"ghoul": 100, "hound": 150, "scrapper": 200, "lethe": 250, "lyssa": 250, "burner": 300, "brute": 2000, "rat": 25, "hydra": 3000, "nurse": 150, "doctor": 200, "agent": 500, "suit": 250}
 VEHICLES = {"ambulance": (500, 30), "government": (1000, 34), "army": (1500, 48), "lab": (10000, 110)}     # Points, and what it stands
 GOODS = {"fuel": 50, "crate": 25, "crate2": 25}                            # A maker's goods, shot to pieces
@@ -149,7 +149,7 @@ def bullet(turn):
         return p.rotate(-turn, Image.NEAREST)
     return A.get(("bullet", turn), make, 6, 6)
 
-SOUNDS, MOODS = [], []                          # For greek_sound.py: (picture, name, loudness, left to right), and what the music is like
+SOUNDS, MOODS = [], []                          # For charon_sound.py: (picture, name, loudness, left to right), and what the music is like
 def sound(w, name, x, y=None, loud=1.0):
     """Something is heard, unless it is far outside the picture. It draws no random numbers, so the fight stays the same."""
     z, cx, cy = w.view(); dx, dy = (x - cx) * z / (W / 2), 0 if y is None else (y - cy) * z / (H / 2)

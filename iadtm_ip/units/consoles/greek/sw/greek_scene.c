@@ -1,11 +1,11 @@
 /* Author: Kyle D. Gilsdorf */
-/* Greek plays a recorded scene from DDR, over and over. sw/art/greek_scene_image.py makes it, and
+/* Greek plays a recorded scene from DDR, over and over. sw/charon/art/charon_scene_image.py makes it, and
    describes its words: textures, a palette, and for each picture what is where in the world, front first.
    For each picture this program works out where every sprite is on the screen and writes a new list into work RAM; the
    engine reads the list there and the textures in DDR. The recording says whether the picture has 240
    lines, each shown twice, or 480. Each picture has its own zoom, tint and slant, and
    a sprite may have a size of its own. greek_sound.h plays the sound.
-   If there is a program in DDR instead (sw/greek_game.c), it is started.
+   If there is a program in DDR instead (sw/charon/charon.c), it is started.
    Pad 1 works the recording: Start stops it and lets it go on, Left and Right go 10 seconds back and
    on, L and R a minute, and Select goes to the beginning. */
 #include "greek.h"
@@ -30,7 +30,7 @@ void __attribute__((interrupt_handler)) sprites_irq(void)
     loaded++;
 }
 
-typedef struct { s32 a, d, b, m, n, x0, y0, lean; } view_t;     /* 16 bits after the point: greek_scene_image.py */
+typedef struct { s32 a, d, b, m, n, x0, y0, lean; } view_t;     /* 16 bits after the point: charon_scene_image.py */
 
 #include "greek_sound.h"
 

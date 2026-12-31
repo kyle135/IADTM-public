@@ -2,14 +2,14 @@
 # Author: Kyle D. Gilsdorf
 """What falls in Greek's first game: weapons, and upgrades, which are the makers' own drugs.
 
-    greek_drops.py <out directory>        draws them all on one sheet, drops.png
+    charon_drops.py <out directory>        draws them all on one sheet, drops.png
 
-doc/GREEK_GAME.md has the rules.
+doc/CHARON.md has the rules.
 """
 import sys
 import numpy as np
 from PIL import Image
-import greek_people as gp
+import charon_people as gp
 
 # Pictures between two shots, shots that a find has (0: no end), harm of one shot, how far it goes in dots
 GUNS = {"rifle": (8, 0, 1, 190), "scatter": (22, 20, 1, 130), "repeater": (4, 110, 1, 190), "flamer": (4, 90, .8, 84), "rocket": (42, 8, 10, 190), "pole": (30, 0, 2.5, 26), "pump": (24, 14, 2, 150)}

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Author: Kyle D. Gilsdorf
 """The sound of Greek's first game, all made from arithmetic: instruments, the hospital's waiting room music "Someone
-Will Be With You Shortly", and the effects of the fight. greek_scene_image.py puts it into scene.bin, where
+Will Be With You Shortly", and the effects of the fight. charon_scene_image.py puts it into scene.bin, where
 sw/greek_sound.h plays it on the sample engine:
 
     0  address of the instruments, 4 words each: address of the samples, how many, LOOP and STEP of the sample engine as played as it is

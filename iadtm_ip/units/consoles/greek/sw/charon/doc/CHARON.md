@@ -3,7 +3,7 @@
 A top-down shooter after the end of the world. The makers of medicine ended it: their drugs made the
 ghouls, and their employees are still at work. Its name is **Charon** (the author, 2026-12-31), after the ferryman who takes nobody across without pay, like the
 hospital with its bill. No search for others who use the name has been made, and the game doesn't show it yet. All numbers here are a **proposal**, except
-that the laboratory is the big prize; they are in `sw/art/greek_scene.py` and `greek_drops.py`, which play by these rules.
+that the laboratory is the big prize; they are in `sw/charon/art/charon_scene.py` and `charon_drops.py`, which play by these rules.
 
 ## The makers
 
@@ -126,7 +126,7 @@ there is no second level yet that could take it over.
 
 ## Playing it
 
-`make game`, `sw/greek_game.c`. The cross walks. Y, B, A and X shoot to the left, down, right and up, two together at a slant, so he can walk one
+`make game`, `sw/charon/charon.c`. The cross walks. Y, B, A and X shoot to the left, down, right and up, two together at a slant, so he can walk one
 way and shoot another. Start holds the game, pays the bill and begins again. After 30 seconds without a button the game plays itself, as a demonstration.
 
 **Health:** the bar at the top left, 12 points; it replaces the recording's three hits. A blow takes 2, a bullet or needle 1, a boss 5, an explosion 4. His coat still shows it: torn from 8 down, the
@@ -164,7 +164,7 @@ the insurance card, and the discharge form.
 ## Level 1: Asclepius Hospital
 
 The survivor wakes up in a hospital that has turned. It has four floors with 41 rooms (45 in the game, with its bathrooms), corridors, lifts and stairs, each floor larger than the screen, with walls that
-hide what is behind them and doors that open. `sw/art/greek_hospital.py` has the map and the story. So far it is a **recording** of 9
+hide what is behind them and doors that open. `sw/charon/art/charon_hospital.py` has the map and the story. So far it is a **recording** of 9
 minutes 22 seconds, like the street; what can be played is above.
 
 Who is where: scrappers belong to the levels outside, and the ghouls are kept for later, so neither is in the hospital.
@@ -222,7 +222,7 @@ PFFT, the voices of his enemies (in the game), a find, a hit, the lift's ding, a
 
 Rooms at the back of the first, second and third floor have windows. The wall's image has holes there; behind it is one strip of
 burning city, 512 units wide, that moves by half as much as the wall does, so it looks far away. Its fires flicker with added light, and the same light
-lies on the floor below each window. `WINDOWS` in `greek_hospital.py` says where they are, `city()` draws the strip.
+lies on the floor below each window. `WINDOWS` in `charon_hospital.py` says where they are, `city()` draws the strip.
 
 ## Heads and the Head Nurse
 
@@ -241,7 +241,7 @@ and slide down.
 ## Advertising and warnings
 
 The tone is absurd. The makers advertise on the walls, on old televisions in the rooms (never in a corridor), and in the lift; the warnings of
-the outbreak are yellow and no help. All words are in `ADS` and `WARN` in `greek_hospital.py`; `hang()` puts them where there is free wall.
+the outbreak are yellow and no help. All words are in `ADS` and `WARN` in `charon_hospital.py`; `hang()` puts them where there is free wall.
 
 | Who | Says |
 | --- | --- |

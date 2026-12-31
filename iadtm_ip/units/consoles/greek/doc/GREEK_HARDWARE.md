@@ -68,7 +68,7 @@ variables: `sw/greek_game_crt0.S` and `sw/greek_game.ld`. `sw/greek_game_bin.py`
 
 One pair of samples every 2,048 clocks: 48,828 a second. `sw/greek_sound.h` runs once a picture and starts what is due.
 Voices 0 to 10 play the tune and follow the picture's mood, 11 and 12 the drums, 13 his gun, 14 and 15 all other effects.
-`sw/art/greek_sound.py` describes the data.
+`sw/charon/art/charon_sound.py` describes the data.
 
 ## Game pads
 
@@ -76,7 +76,7 @@ One word at H'2002000, `PADS` in `sw/greek.h`: player 1 in bits 15:0, player 2 i
 Right, B, A, Y, X, L, R, Select, Start; bit 15 says that the pad is there. The board makes the word from whatever it has and
 synchronises it (`i_pads`). A write there sets `o_fault`.
 
-`sw/greek_game.c` is played with pad 1 ([GREEK_GAME.md](GREEK_GAME.md#playing-it)). `sw/greek_scene.c` works the recording with it: Start stops it and lets it go on, Left and Right go 10 seconds back and on,
+`sw/charon/charon.c` is played with pad 1 ([CHARON.md](../sw/charon/doc/CHARON.md#playing-it)). `sw/greek_scene.c` works the recording with it: Start stops it and lets it go on, Left and Right go 10 seconds back and on,
 L and R a minute, Select goes to the beginning.
 
 ## Memory shared with the engine

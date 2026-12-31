@@ -9,7 +9,7 @@
 #   make sound            Level 1's sound as build/level1_sound.wav, as the sample engine plays it
 #   make sw               Builds sw/greek_demo.c and sw/greek_scene.c into their .hex again (needs
 #                         sh-elf). The hex files are committed, so the benches need no toolchain
-#   make game             Level 1 to be played: build/game/game.bin for the DDR (sh-elf, Python 3, NumPy, Pillow)
+#   make game             Charon (sw/charon), to be played: build/game/game.bin for the DDR (sh-elf, Python 3, NumPy, Pillow)
 #   make game_places      What greek_game_tb compares with, worked out on this PC
 #   make game_soak        The game plays itself on this PC for a long time, also with a pad that is pressed at random
 #   make fit              Greek alone in the ZedBoard's part at 100 MHz (Vivado 2024.2); build/fit/fit.log
@@ -41,22 +41,22 @@ sw/greek_%.hex: sw/greek_%.c sw/greek_crt0.S sw/greek.h sw/greek_sound.h sw/gree
 	python3 sw/greek_hex.py build/greek_$*.bin $@
 
 game: build/game/game.bin
-GAME_ART := $(filter-out sw/art/greek_game_show.py, $(wildcard sw/art/*.py))
+GAME_ART := $(filter-out sw/charon/art/charon_game_show.py, $(wildcard sw/charon/art/*.py))
 build/game/art.bin: $(GAME_ART)
-	python3 sw/art/greek_game_image.py build/game
-build/game/game.bin: build/game/art.bin sw/greek_game.c sw/greek_game_crt0.S sw/greek_game.ld sw/greek.h sw/greek_sound.h sw/greek_game_bin.py
-	$(SH_CROSS)gcc $(SH_FLAGS) -Wno-unused-function -Ibuild/game -T sw/greek_game.ld -o build/greek_game.elf sw/greek_game_crt0.S sw/greek_game.c -lgcc
+	python3 sw/charon/art/charon_game_image.py build/game
+build/game/game.bin: build/game/art.bin sw/charon/charon.c sw/greek_game_crt0.S sw/greek_game.ld sw/greek.h sw/greek_sound.h sw/greek_game_bin.py
+	$(SH_CROSS)gcc $(SH_FLAGS) -Wno-unused-function -Isw -Ibuild/game -T sw/greek_game.ld -o build/greek_game.elf sw/greek_game_crt0.S sw/charon/charon.c -lgcc
 	$(SH_CROSS)objcopy -O binary -j .text build/greek_game.elf build/greek_game.bin
 	python3 sw/greek_game_bin.py build/greek_game.bin build/game/art.bin $@
 GAME_HOST := build/greek_game_host
-$(GAME_HOST): sw/greek_game_host.c sw/greek_game.c sw/greek.h sw/greek_sound.h build/game/art.bin
-	gcc -O2 -g -Wall -Wextra -Wno-unused-function -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast -fsanitize=undefined,bounds -fno-sanitize-recover=all -Ibuild/game -o $@ $<
+$(GAME_HOST): sw/charon/charon_host.c sw/charon/charon.c sw/greek.h sw/greek_sound.h build/game/art.bin
+	gcc -O2 -g -Wall -Wextra -Wno-unused-function -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast -fsanitize=undefined,bounds -fno-sanitize-recover=all -Isw -Ibuild/game -o $@ $<
 # As in greek_game_tb: pictures played unseen : room, and 256 times a gun : pad
 GAME_PLACES := 0:0:0 60:9:0 40:10:0 50:26:0 40:38:0 30:0:8028 70:1053:0 50:40:0 114:1034:0 60:42:0 90:2:0
 game_places: build/game/places.timestamp
-build/game/places.timestamp: $(GAME_HOST) build/game/game.bin sw/art/greek_game_show.py
+build/game/places.timestamp: $(GAME_HOST) build/game/game.bin sw/charon/art/charon_game_show.py
 	n=0; for p in $(GAME_PLACES); do IFS=: read u r k <<< $$p; $(GAME_HOST) build/game/art.bin list build/game/list_$$n $$u $$r 0 4 $$k build/game/writes_$$n.txt || exit 1; \
-	    python3 sw/art/greek_game_show.py build/game build/game/list_$$n rgb build/game/want_$$n.rgb || exit 1; n=$$((n + 1)); done
+	    python3 sw/charon/art/charon_game_show.py build/game build/game/list_$$n rgb build/game/want_$$n.rgb || exit 1; n=$$((n + 1)); done
 	touch $@
 game_soak: $(GAME_HOST)
 	$(GAME_HOST) build/game/art.bin rules
@@ -68,16 +68,16 @@ LEVEL1_PLACES := 300:2 1970:2 2896:2 4250:2 4960:2 7700:2 9166:2 11300:2 11900:2
 scene: build/scene/scene.bin
 scene640: build/scene640/scene.bin
 level1: build/level1/scene.bin
-build/scene/scene.bin: $(wildcard sw/art/*.py)
-	HI=1 python3 sw/art/greek_scene_image.py build/scene $(PLACES)
-build/scene640/scene.bin: $(wildcard sw/art/*.py)
-	HI=2 python3 sw/art/greek_scene_image.py build/scene640 $(PLACES)
-build/level1/scene.bin: $(wildcard sw/art/*.py)
-	LEVEL=greek_hospital HI=2 python3 sw/art/greek_scene_image.py build/level1 $(LEVEL1_PLACES)
+build/scene/scene.bin: $(wildcard sw/charon/art/*.py)
+	HI=1 python3 sw/charon/art/charon_scene_image.py build/scene $(PLACES)
+build/scene640/scene.bin: $(wildcard sw/charon/art/*.py)
+	HI=2 python3 sw/charon/art/charon_scene_image.py build/scene640 $(PLACES)
+build/level1/scene.bin: $(wildcard sw/charon/art/*.py)
+	LEVEL=charon_hospital HI=2 python3 sw/charon/art/charon_scene_image.py build/level1 $(LEVEL1_PLACES)
 HOST := build/greek_sound_host
-$(HOST): sw/greek_sound_host.c sw/greek_sound.h
+$(HOST): sw/charon/charon_sound_host.c sw/greek_sound.h
 	@mkdir -p build
-	gcc -O2 -Wall -Wextra -o $@ $<
+	gcc -O2 -Wall -Wextra -Isw -o $@ $<
 writes: build/writes.timestamp
 build/writes.timestamp: $(HOST) build/scene/scene.bin build/scene640/scene.bin build/level1/scene.bin
 	for p in $(PLACES:%:2=%); do for s in scene scene640; do $(HOST) build/$$s/scene.bin writes build/$$s/writes_$$p.txt $$p 8 || exit 1; done; done

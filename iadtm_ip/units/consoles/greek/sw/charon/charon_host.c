@@ -1,5 +1,5 @@
 /* Author: Kyle D. Gilsdorf */
-/* sw/greek_game.c on a PC, right to the bit as on the SH-2: what it draws, and a long demonstration to see that all goes well.
+/* sw/charon/charon.c on a PC, right to the bit as on the SH-2: what it draws, and a long demonstration to see that all goes well.
 
      greek_game_host <art.bin> list <file> <unseen> <room> <first> <pictures> [<pad> <sound file>]
                                 each list as words, 1 word with their number first; and each write to the sample engine
@@ -18,7 +18,7 @@ static FILE *host_log;
 #define SM_PUT(o, v)    do { host_sound += (o) ^ (v); if (host_log) fprintf(host_log, "%03x %08x\n", (u32)(o), (u32)(v)); } while (0)
 #define AT(a)           ((const u32 *)(unsigned long)(a))
 typedef unsigned int u32;
-#include "greek_game.c"
+#include "charon.c"
 static void frames(u32 pad, int n) { while (n--) { host_pads = 0x8000 | pad; game_picture(list[0]); game_sound(); } }
 static int wrong;
 #define T(what, ok) do { int o_ = (ok); wrong += !o_; printf("%s  %s\n", o_ ? "ok  " : "FAIL", what); } while (0)
@@ -106,7 +106,7 @@ int main(int c, char **a)
             while (list[0][k].ctrl != SPR_END) k++;
             if (k > most) most = k;
             if (g.dropped >= d + 1000) over++;
-            {                                       /* A clock a dot, or the time to read its texels, and 12 a sprite: as greek_scene_image.py */
+            {                                       /* A clock a dot, or the time to read its texels, and 12 a sprite: as charon_scene_image.py */
                 static s32 clocks[481]; u32 q; memset(clocks, 0, sizeof clocks);
                 for (q = 0; q < k; q++) { s32 w = (s32)(list[0][q].box & 0xFFFF) + 1, y = (s32)(list[0][q].xy >> 16), h = (s32)(list[0][q].box >> 16) + 1; clocks[y] += w + 12; clocks[y + h] -= w + 12; }
                 for (j = 1; j < 480; j++) clocks[j] += clocks[j - 1];

@@ -6,9 +6,9 @@
 //  File:        greek_game_tb.sv
 //  Module:      greek_game_tb
 //  Description:
-//      Greek plays level 1, sw/greek_game.c, from a DDR model (build/game/game.bin), started by the boot ROM. What it shows
-//      and what it writes to the sample engine is held against the same program on a PC (sw/greek_game_host.c) and
-//      the engine's specification (sw/art/greek_game_show.py), dot for dot. A picture that takes the SH-2 too long is
+//      Greek plays level 1, sw/charon/charon.c, from a DDR model (build/game/game.bin), started by the boot ROM. What it shows
+//      and what it writes to the sample engine is held against the same program on a PC (sw/charon/charon_host.c) and
+//      the engine's specification (sw/charon/art/charon_game_show.py), dot for dot. A picture that takes the SH-2 too long is
 //      shown twice: that is counted, not wrong. Also: no dot too late, no bus cycle to nowhere, nothing that the
 //      AXI port doesn't allow.
 //

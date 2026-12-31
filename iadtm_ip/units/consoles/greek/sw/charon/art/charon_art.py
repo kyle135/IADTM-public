@@ -2,7 +2,7 @@
 # Author: Kyle D. Gilsdorf
 """The sprites of Greek's first game, a top-down shooter after the end of the world.
 
-    greek_art.py <out directory>
+    charon_art.py <out directory>
 
 Everything is drawn here, nothing is copied. Sprites look up the screen, so the engine can turn them
 any way. Each has at most 15 colours and a clear one: a 4-bit texture with a palette bank of its own. Only

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # Author: Kyle D. Gilsdorf
-"""The scene of greek_scene.py as Greek's DDR holds it, for sw/greek_scene.c.
+"""The scene of charon_scene.py as Greek's DDR holds it, for sw/greek_scene.c.
 
-    greek_scene_image.py <out directory> [<first picture>:<pictures> ...]
+    charon_scene_image.py <out directory> [<first picture>:<pictures> ...]
 
 writes scene.bin, which goes to H'4000000 as 32-bit little-endian words:
 
@@ -12,7 +12,7 @@ writes scene.bin, which goes to H'4000000 as 32-bit little-endian words:
     5  address of the palette       6  its colours, as PAL_DAT takes them
     7  lines: 240, each shown twice, or 480
     8  the view of what doesn't move with the picture: 8 words, as below
-    16  address of the sound: greek_sound.py
+    16  address of the sound: charon_sound.py
 
 A picture is a word {the TINT of all its sprites in 31:8, 80h a channel leaves them as they are, sprites in 7:0}, its view,
 and its sprites, the front one first. A view is A, D and B, the engine's steps, then M and N, the dots and lines that a texel
@@ -29,8 +29,8 @@ the engine should show, worked out here from its specification (sections 6 and 7
 """
 import math, os, struct, sys
 import numpy as np
-import greek_scene as gs, greek_sound
-if os.environ.get("LEVEL"): __import__(os.environ["LEVEL"])       # Another level: it tells greek_scene what to play
+import charon_scene as gs, charon_sound
+if os.environ.get("LEVEL"): __import__(os.environ["LEVEL"])       # Another level: it tells charon_scene what to play
 
 BASE, W, H = 0x04000000, 640, 240 * gs.K
 LINE = 6400 // gs.K                             # Clocks that the engine has for a line
@@ -141,7 +141,7 @@ def main():
             row.append(q)
         at.append(put(words(out_), 4))
     head = [0x47524B33, len(pics), 0, put(words(table)), put(words(at)), put(words([int(a) << 24 | int(r) << 16 | int(g) << 8 | int(b) for r, g, b, a in pal])), len(pal)]
-    head += [H, *shown[0][2][1]]; head += [greek_sound.image(put, words, gs.MOODS, gs.SOUNDS)]; data[:4 * len(head)] = words(head); print(len(data), "bytes"); assert len(data) <= 64 << 20, f"{len(data)} bytes are more than Greek's 64 MB of DDR"; open(f"{out}/scene.bin", "wb").write(data)
+    head += [H, *shown[0][2][1]]; head += [charon_sound.image(put, words, gs.MOODS, gs.SOUNDS)]; data[:4 * len(head)] = words(head); print(len(data), "bytes"); assert len(data) <= 64 << 20, f"{len(data)} bytes are more than Greek's 64 MB of DDR"; open(f"{out}/scene.bin", "wb").write(data)
     print(f"scene.bin: {len(data)} bytes, {len(pics)} pictures, {len(ims)} images, {len(pal)} colours, at most {most} sprites, busiest line about {worst[0]} clocks of {LINE} (picture {worst[1]}, line {worst[2]}); {over} lines in {bad} pictures have too many; left out: {gone}")
 
     def want(light, s, steps):

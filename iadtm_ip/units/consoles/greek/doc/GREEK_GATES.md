@@ -39,7 +39,7 @@ demo's picture on a VGA monitor, with LD1 (a dot too late) and LD2 (a bus cycle 
 ## Gate 3
 
 **Built.** `greek_ddr`, the way to 32 MB of DDR (64 MB since 8.88) for the SH-2 and the engine; 240 lines shown twice;
-`sw/greek_scene.c`, which plays the fight of `sw/art/greek_scene.py` from DDR. It is a recording: the SH-2
+`sw/greek_scene.c`, which plays the fight of `sw/charon/art/charon_scene.py` from DDR. It is a recording: the SH-2
 works out where each sprite is on the screen and builds each list, but the fight's rules ran on a PC.
 
 **Checked** (2026-12-30, Questa 2021.1 and Verilator 5.052, 0 failures). `greek_scene_tb`: 19,383,945 checks,
@@ -70,4 +70,4 @@ The same for twenty places of level 1, the hospital, at 640 x 480: tinted, slant
 | Sound | Kyle chose a new sample engine, the sound twin of the sprite engine (2026-12-30): [sample_engine](../../../audio/sample_engine/README.md). The hospital gets waiting-room music that goes wrong |
 | Byte order of textures | Words, as Gate 1 has it, or bytes: [Byte order](GREEK_HARDWARE.md#byte-order) |
 | Where games come from | SD card is likely, as in the other consoles |
-| Theme and games | A top-down shooter after the end of the world; its art and its [rules](GREEK_GAME.md) are a draft |
+| Theme and games | Charon, a top-down shooter after the end of the world; its art and its [rules](../sw/charon/doc/CHARON.md) are a draft |
