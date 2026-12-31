@@ -13,11 +13,14 @@ trademark search.
 
 | Name | Greek for | Mark | Where |
 | --- | --- | --- | --- |
-| Ate | Ruin | A fire | Red barrels, which explode |
-| Ker | Violent death | A skull | Yellow barrels |
-| Ara | A curse | An eye | Brown barrels |
-| Lethe | Forgetting | A capsule, red and cream | Crates, the laboratory on wheels, employees in red |
-| Lyssa | Rage, rabies | A mad dog | Crates, employees in teal |
+| Ate | Ruin | A fire | Red barrels, which explode; employees in orange suits |
+| Ker | Violent death | A skull | Yellow barrels; employees in yellow suits |
+| Ara | A curse | An eye | Brown barrels; employees in brown suits |
+| Lethe | Forgetting | A capsule, red and cream | Crates, the laboratory on wheels, employees in white and red |
+| Lyssa | Rage, rabies | A mad dog | Crates, employees in white and teal |
+
+The employees of Ate, Ker and Ara are in the game only, in the laboratory and the donors' lounge. They are Lyssa's drawings with another set of the
+sprite engine's palette, which has four sets of 256 colours: the game's own, and one for each of these three (`DYES` in `charon_game_image.py`). They fight like the others.
 
 ## Points
 
@@ -26,7 +29,7 @@ trademark search.
 | Ghoul | 100 | 5 | Claws |
 | Hound | 150 | 4 | Leaps |
 | Scrapper | 200 | 7 | A pipe |
-| Employee | 250 | 6 | White hazmat suit; shoots syringes, two at a time |
+| Employee | 250 | 6 | Hazmat suit in the maker's colours; shoots syringes, two at a time |
 | Burner | 300 | 12 | Flame thrower; explodes |
 | Brute | 2,000 | 52 | Smashes the ground |
 | Nurse | 150 | 5 | Turned like the ghouls, and faster; stabs with a syringe. Three women and a man |
@@ -249,6 +252,9 @@ The sprite engine does this too: each sprite can have steps `A` and `D` of its o
 
 Explosions throw things towards the glass: a boot, a duck, a syringe, a capsule, a bedpan, a head. They tumble and grow until they hit it, leave a crack,
 and slide down.
+
+In the game the sprite engine also turns them, a little in each picture, between the eight poses that are drawn. A crate's splinters and the rags of his coat turn as well.
+What is turned is stored in blocks (`TURNS` in `charon_game_image.py`), since the engine would wait too long for texels in rows.
 
 ## Advertising and warnings
 

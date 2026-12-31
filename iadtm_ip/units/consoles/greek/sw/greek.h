@@ -61,6 +61,7 @@ enum { PAD_UP = 1, PAD_DOWN = 2, PAD_LEFT = 4, PAD_RIGHT = 8, PAD_B = 16, PAD_A 
 #define SPR_END         2u
 #define SPR_AFFINE      (1u << 7)
 #define SPR_IDX8        (1u << 8)
+#define SPR_BLOCK       (1u << 11)          /* The texture is in blocks of 32 bytes: for what is turned */
 #define SPR_ADD         (1u << 14)          /* Light: added to what is beneath */
 #define SPR_PRI(n)      ((u32)(n) << 16)    /* Against the triangle engine's picture; the sprite wins a tie */
 #define SPR_ARGB8888    (3u << 8)
@@ -74,6 +75,7 @@ typedef struct {
 
 #define XY(x, y)        (((u32)(y) << 16) | ((u32)(x) & 0xFFFFu))
 #define SIZE(w, h)      ((((u32)(h) - 1u) << 16) | ((u32)(w) - 1u))
+#define ROW(bytes, bank) (((u32)(bank) << 16) | (bytes))        /* bank: of 16 colours of the palette, which has 64 */
 #define COLOR(alpha, tint) (((u32)(alpha) << 24) | (tint))
 
 /* Shows a list from the next picture on. Always use this, not SE_LIST_ADR alone: the compiler can't see

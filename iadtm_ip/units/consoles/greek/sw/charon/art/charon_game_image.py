@@ -6,7 +6,9 @@
 
 The drawings, the map and the sounds are those of the recording (charon_scene.py, charon_hospital.py, charon_sound.py);
 sw/charon/charon.c has the rules. art.bin is made of 32-bit words: the images first, 4 words each {address; height - 1, width - 1;
-1 if the engine turns it round, the bytes of a row; where its corner is from its anchor, y and x}, then what they and the header point to.
+1 if the engine turns it round, 1 if it is stored in blocks, the bytes of a row (of blocks); where its corner is from its anchor, y and x}, then what they and the header point to.
+What the game turns by an angle is stored in blocks of 8 x 4 texels, or reading it would take the engine too long. The palette has a set of 256 colours
+for each of DYES and one before them: the same colours, but for the maker's own on an employee, and the white of the suit, so one drawing serves all makers.
 All positions are in texels, two to a unit of the map. Images of one act follow each other: all of its pictures for direction 0, then 1, to 7.
 """
 import math, multiprocessing, os, struct, sys
@@ -20,10 +22,10 @@ from charon_scene_image import fewer
 BASE, A = 0x04040000, gs.A
 HERO, ARMS = ("survivor", "torn", "gowned"), ("rifle", "scatter", "repeater", "rocket", "pump")
 FOES = ("nurse", "nurse2", "nurse3", "nurse4", "doctor", "doctor2", "inmate", "cook", "cook2", "agent", "suit", "suit2", "lethe", "lyssa", "hound", "surgeon", "director")
-# Who waits in a room: n nurse, d doctor, i inmate, c cook, a man in black, b business, l and y the makers' people, h hound, S surgeon, D director
-WAITS = {"ward": "", "lockers": "nn", "stairs": "", "pharmacy": "dly", "corridor": "nn", "lounge": "nnd", "morgue": "iiii", "theatre": "ddnS", "reception": "nnnaa", "kennel": "hhhh", "trials": "iiid", "stairs0": "", "lab": "lylyd", "board": "bbbba",
+# Who waits in a room: n nurse, d doctor, i inmate, c cook, a man in black, b business, l, y, e, k and r the people of Lethe, Lyssa, Ate, Ker and Ara, h hound, S surgeon, D director
+WAITS = {"ward": "", "lockers": "nn", "stairs": "", "pharmacy": "dly", "corridor": "nn", "lounge": "nnd", "morgue": "iiii", "theatre": "ddnS", "reception": "nnnaa", "kennel": "hhhh", "trials": "iiid", "stairs0": "", "lab": "lekrd", "board": "bbbba",
          "hall": "iih", "burner": "iih", "showers": "iiii", "store": "aah", "vault": "aaaa", "icu": "nnndd", "nursery": "", "stairs2": "", "billing": "bbbb", "waiting": "nniii", "hall2": "nnd", "canteen": "ccnn", "kitchen": "ccccc", "gifts": "nnbb",
-         "cells": "iiiii", "naps": "nnn", "stairs3": "", "market": "bbbaa", "director": "Dbb", "hall3": "aan", "theatre2": "dddn", "xray": "ddna", "donors": "aaanbl", "lift": "", "lift2": "", "lift3": "", "lift4": "", "one": "n", "two_": "id", "soup": "c", "throne": "b"}
+         "cells": "iiiii", "naps": "nnn", "stairs3": "", "market": "bbbaa", "director": "Dbb", "hall3": "aan", "theatre2": "dddn", "xray": "ddna", "donors": "aaanbk", "lift": "", "lift2": "", "lift3": "", "lift4": "", "one": "n", "two_": "id", "soup": "c", "throne": "b"}
 LIFTS = ("lift", "lift2", "lift3", "lift4")          # By floor. They only go up, and the stairs only down
 SHUT = ("lift4", "exit")                         # The lift at the top goes nowhere
 SAY = {"title": "ASCLEPIUS HOSPITAL", "start": "PRESS START", "fare": "NOBODY CROSSES FOR FREE", "pad": "PLUG IN A CONTROLLER", "paused": "PLEASE HOLD", "bill": "RESURRECTION, BASIC", "owe": "YOUR SCORE", "you": "PATIENT: YOU", "again": "YOU AGAIN", "bullets": "BULLETS REMOVED", "needles": "NEEDLES REMOVED", "wounds": "WOUNDS, VARIOUS", "coat": "COAT, REPLACED", "bed": "BED, USED", "music": "WAITING ROOM MUSIC", "heads": "HEADS, POPPED", "effects": "SIDE EFFECTS, YOURS",
@@ -32,7 +34,12 @@ SAY = {"title": "ASCLEPIUS HOSPITAL", "start": "PRESS START", "fare": "NOBODY CR
 CALL = {"armour": "ARMOUR", "scatter": "SCATTER", "repeater": "REPEATER", "rocket": "ROCKET", "pump": gd.NAMES["pump"], "pop": "POP", "lethe": "LETHE", "lyssa": "LYSSA", "up": "UP", "down": "DOWN", "huh": "?", "went": "SO THAT IS WHERE IT WENT", "still": "HOLD STILL", "pinch": "SMALL PINCH", "next": "NEXT PATIENT", "salt": "NEEDS SALT",
         "budget": "NO BUDGET", "never": "THIS NEVER HAPPENED", "synergy": "SYNERGY", "patient": "PATIENT", "asif": "AS IF", "again": "AGAIN?", "nope": "OUT OF ORDER"}
 
+# Lyssa's people become those of the other makers: what is teal has another material, and the white suit is seen through a colour,
+# since at a distance gloves and air tank alone don't tell them apart
+DYES = {"ate": ("fire", (250, 140, 84)), "ker": ("yellow", (250, 218, 84)), "ara": ("rust", (150, 116, 88))}
+TURNS = ("WOOD", "RAG", "FLUNG")                 # Of the effects
 images, header = [], []                         # What the game calls an image: one of A's, by its place here
+turned = set()                                 # Those of A's that the game turns
 def add(*ids): images.extend(ids); return len(images) - len(ids)
 def say(line): header.append(line)
 def caught(f):
@@ -105,7 +112,7 @@ def effects():
          "ICON": [gs.icon(k) for k in (*ARMS, "armour", "lethe", "lyssa")], "GOODS": [A.get(("solid", k), lambda k=k: gs.SOLID[k], 16, 33) for k in ("crate", "crate2", "fuel")], "ORDER": [A.get("order", gh.order, 15, 17, None, True)], "CITY": [A.get("city", gh.city, 0, 0, None, True)],
          "FLUNG": [A.get(("flung", f, k), lambda f=f, k=k: gp.flung(f, k), 22, 22, None, True) for f in gp.FLUNG for k in range(gp.TUMBLE)], "CRACK": [gs.crack(0), gs.crack(1)], "NAME": [A.get("charon", title, 0, 0, None, True)], "FERRY": [A.get("ferry", ferry, 0, 0, None, True)],
          "DIGIT": [gs.glyph(c, True, *gs.PALE) for c in "0123456789"], "TIMES": [gs.glyph(c, True, *gs.HOT) for c in "x12345"]}
-    say("enum { " + ", ".join(f"E_{k} = {add(*v)}" for k, v in e.items()) + " };")
+    say("enum { " + ", ".join(f"E_{k} = {add(*v)}" for k, v in e.items()) + " };"); turned.update(i for k in TURNS for i in e[k])
     water = np.random.default_rng(9).uniform(-1, 1, 54); stops = (0, (8, 6, 16)), (150, (40, 14, 34)), (185, (96, 30, 36)), (186, (74, 40, 40)), (200, (22, 48, 46)), (240, (6, 20, 24)); say("/* Behind the title: the sky, and the river Styx */")
     say("static const u32 TITLE_BACK[240] = {" + ", ".join("0x%02X%02X%02X" % tuple(round(max(0, float(np.interp(l, [q for q, _ in stops], [c[i] for _, c in stops])) * (1 + (.28 * water[l - 186] if l > 185 else 0)))) for i in range(3)) for l in range(240)) + "};")
     C = gs.Flung.COMES; say(f"#define FLUNG_KINDS {len(gp.FLUNG)}"); say(f"#define FLUNG_COMES {C}"); say(f"#define FLUNG_STICKS {gs.Flung.STICKS}")
@@ -170,24 +177,36 @@ def main():
         for k, m in zip(u.tolist(), n.tolist()):
             if k: dots[k] = dots.get(k, 0) + m
     now = fewer(dots); colors = {0: 0}; [colors.setdefault(now[k], len(colors)) for k in sorted(dots)]
-    data = bytearray(16 * len(images)); kept = {}; where = {}
+    data = bytearray(16 * len(images)); kept = {}; blocks = {}; where = {}
     def put(b, on=8): data.extend(bytes(-len(data) % on)); a = len(data); data.extend(b); return BASE + a
     def words(w): return struct.pack(f"<{len(w)}I", *[v & 0xFFFFFFFF for v in w])
     for i in ids:
         u, inv, (h, w) = found[i]; t = np.zeros((h, (w + 7) // 8 * 8), np.uint8); t[:, :w] = np.array([colors[now[k]] if k else 0 for k in u])[inv].reshape(h, w); row = t.shape[1]; assert w <= 1024 and h <= 1024
+        if i in turned:
+            t = np.pad(t, ((0, -h % 4), (0, 0))).reshape(-1, 4, row // 8, 8).swapaxes(1, 2).tobytes(); at = blocks[t] if t in blocks else blocks.setdefault(t, put(t, 32))
+            ox, oy = A.off[i]; where[i] = at, h - 1 << 16 | w - 1, 1 << 30 | 4 * row, (oy & 0xFFFF) << 16 | ox & 0xFFFF; continue
         if (t == t[0]).all(): t, row = t[:1], 0
         m = np.zeros_like(t); m[:, :w] = t[:, :w][:, ::-1]; t, m = t.tobytes(), m.tobytes(); flip = t not in kept and m in kept
         ox, oy = A.off[i]; where[i] = kept[m] if flip else kept[t] if t in kept else kept.setdefault(t, put(t)), h - 1 << 16 | w - 1, flip << 31 | row, (oy & 0xFFFF) << 16 | ox & 0xFFFF
     data[:16 * len(images)] = b"".join(words(where[i]) for i in images)
     for k, b in extra.items(): say(f"#define {k} ((u32 *)0x{put(b):08X}u)")
     charon_ride.write(put, words, say)
-    pal = [(int(k & 255) << 24) | int(k >> 8) for k in colors]; say(f"#define PALETTE ((const u32 *)0x{put(words(pal)):08X}u)"); say(f"#define COLORS {len(pal)}")
+    pal = [(int(k & 255) << 24) | int(k >> 8) for k in colors]; pal += [0] * (256 - len(pal)); ramp = {r << 16 | g << 8 | b: i for i, (r, g, b) in enumerate(gp.RAMPS["teal"])}; teal = len(ramp)
+    white = {r << 16 | g << 8 | b for r, g, b in gp.RAMPS["white"]}
+    def dye(c, to, seen):
+        q = gp.RAMPS[to]; k = c & 0xFFFFFF
+        if k in ramp: k = int.from_bytes(bytes(q[ramp[k] + (len(q) > teal)]), "big")
+        elif k in white: k = sum((k >> n & 255) * v // 255 << n for n, v in zip((16, 8, 0), seen))
+        return c & 0xFF000000 | k
+    assert sum(c & 0xFFFFFF in ramp for c in pal) == teal, "Lyssa's colours aren't all there"; pal += [dye(c, *to) for to in DYES.values() for c in pal[:256]]; assert len(pal) <= 1024
+    say("/* Banks of the palette, of 16 colours, for employees in the colours of */"); say("enum { " + ", ".join(f"DYE_{k.upper()} = {16 * (i + 1)}" for i, k in enumerate(DYES)) + " };")
+    say(f"#define PALETTE ((const u32 *)0x{put(words(pal)):08X}u)"); say(f"#define COLORS {len(pal)}")
     all_ = {**charon_sound.EFFECTS, **charon_sound.VOICES}; first = sum(len(q) for q in charon_sound.instruments().values())
     say(f"#define SOUND ((const u32 *)0x{charon_sound.image(put, words, [(0, 0, 0, .6)], [], charon_sound.VOICES):08X}u)"); say("enum { " + ", ".join(f"S_{k.upper()} = {first + i}" for i, k in enumerate(all_)) + " };")
     say("/* How loud each is; and how much it matters: 0 cuts nothing off, and the more it matters the less cuts it off */")
     say("static const u16 LOUD[] = {" + ", ".join(str(round(v[2] * charon_sound.LOUD)) for v in all_.values()) + "};"); say("static const u8 MATTERS[] = {" + ", ".join(str(0 if k in charon_sound.CHATTER else charon_sound.MATTERS.get(k, 1)) for k in all_) + "};")
     say(f"#define SOUND_STEP {round(65536 * charon_sound.RATE / charon_sound.FS)}"); say(f"#define SOUND_PICTURE {round(charon_sound.RATE / charon_sound.PIC)}"); say(f"#define S_FIRST {first}")
     open(f"{out}/charon_art.h", "w").write("/* Made by sw/charon/art/charon_game_image.py: don't change it */\n" + "\n".join(header) + "\n"); open(f"{out}/art.bin", "wb").write(data)
-    print(f"art.bin: {len(data)} bytes, {len(images)} images of which {len(kept)} differ, {len(pal)} colours"); assert len(data) + BASE <= 0x08000000, "more than Greek's DDR"
+    print(f"art.bin: {len(data)} bytes, {len(images)} images of which {len(kept) + len(blocks)} differ, {len(colors)} colours in {len(pal) // 256} sets"); assert len(data) + BASE <= 0x08000000, "more than Greek's DDR"
 
 if __name__ == "__main__": main()

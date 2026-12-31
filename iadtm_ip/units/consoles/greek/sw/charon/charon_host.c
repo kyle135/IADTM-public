@@ -139,6 +139,15 @@ static int rules(void)                              /* What a person can do, tri
         for (i = 0; i < 6000; i++) { u32 was = g.news_t, n = g.news; g.safe = 9; frames(0, 1); for (k = 0; k < FOES; k++) foe[k].on = 0; if (!was && g.news_t) { ok &= (s32)g.news == seen_; seen_++; } ok &= g.news == n || g.news == n + 1; if (g.idle > 1000) g.idle = 0; }
         T("announcements, one after the other", ok && seen_ == 4); T("each is on for less than seven seconds", g.news_t <= 400);
     }
+    {                                               /* The makers' people, and what turns */
+        static const u8 dyes[4] = { 0, DYE_ATE, DYE_KER, DYE_ARA }; s32 i, k, n = 0, m = 0; const sprite_t *s;
+        begin(); wake((ROOM[R_LAB].x0 + ROOM[R_LAB].x1) << 15, U(ROOM[R_LAB].y1 - 30)); frames(0, 20);
+        for (k = 0; k < 4; k++) for (i = 0; i < FOES; i++) if (foe[i].on && foe[i].kind == HAZMAT && foe[i].dye == dyes[k]) { n++; break; }
+        for (s = list[0]; s->ctrl != SPR_END; s++) m |= 1 << (s->tex_row >> 20);
+        T("four makers have people in the laboratory", n == 4); T("and those in sight have their own colours", m & 1 && m & 14);
+        begin(); wake(F(140), F(130)); frames(0, 30); g.safe = 0; g.health = 9; hurt_him(1, 2); frames(0, 6); for (n = 0, s = list[0]; s->ctrl != SPR_END; s++) n += s->ctrl & SPR_BLOCK && s->b && s->c == -s->b && s->a == s->d;
+        T("a hit tears his coat, and the rags turn", n > 4);
+    }
     frames(0, 1801); T("nobody there for half a minute: the title", g.mode == TITLE); return wrong;
 }
 int main(int c, char **a)
@@ -170,9 +179,9 @@ int main(int c, char **a)
             while (list[0][k].ctrl != SPR_END) k++;
             if (k > most) most = k;
             if (g.dropped >= d + 1000) over++;
-            {                                       /* A clock a dot, or the time to read its texels, and 12 a sprite: as charon_scene_image.py */
+            {                                       /* A clock a dot, or the time to read its texels, and 12 a sprite: as charon_scene_image.py. What is turned waits for texels more often */
                 static s32 clocks[481]; u32 q; memset(clocks, 0, sizeof clocks);
-                for (q = 0; q < k; q++) { s32 w = (s32)(list[0][q].box & 0xFFFF) + 1, y = (s32)(list[0][q].xy >> 16), h = (s32)(list[0][q].box >> 16) + 1; clocks[y] += w + 12; clocks[y + h] -= w + 12; }
+                for (q = 0; q < k; q++) { s32 w = ((s32)(list[0][q].box & 0xFFFF) + 1) * (list[0][q].ctrl & SPR_BLOCK ? 11 : 8) / 8, y = (s32)(list[0][q].xy >> 16), h = (s32)(list[0][q].box >> 16) + 1; clocks[y] += w + 12; clocks[y + h] -= w + 12; }
                 for (j = 1; j < 480; j++) clocks[j] += clocks[j - 1];
                 for (j = 0; j < 480; j++) { if (clocks[j] > line) { line = clocks[j]; line_at = i; } late += clocks[j] > 3200; }
             }

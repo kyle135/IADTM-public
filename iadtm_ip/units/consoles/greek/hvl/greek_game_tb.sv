@@ -9,7 +9,8 @@
 //      Greek plays level 1, sw/charon/charon.c, from a DDR model (build/game/game.bin), started by the boot ROM. What it shows
 //      and what it writes to the sample engine is held against the same program on a PC (sw/charon/charon_host.c) and
 //      the engine's specification (sw/charon/art/charon_game_show.py), dot for dot; the rides in the lift, which the triangle engine
-//      draws behind the sprites, against the models of both engines. Cases 14 and 15 are the end of a ride and the beginning of one, 16 the hospital bill, 0 and 17 the title, 18 an announcement. A picture that takes the SH-2 too long is
+//      draws behind the sprites, against the models of both engines. Cases 14 and 15 are the end of a ride and the beginning of one, 16 the hospital bill, 0 and 17 the title, 18 an announcement; the last
+//      three have people of four makers, drawn with other banks of the palette, and what the engine turns: splinters, and things that fly at the screen. A picture that takes the SH-2 too long is
 //      shown twice: that is counted, not wrong. Also: no dot too late, no bus cycle to nowhere, nothing that the
 //      AXI port doesn't allow.
 //
@@ -22,9 +23,10 @@
 `default_nettype none
 module greek_game_tb;
     // Pictures to play unseen first, the room to begin in (0: as the game does; 256 times a gun; 65536 for a ride in its lift, 131072 for the hospital bill, 524288 for an announcement), the pad, and pictures to look at. The Makefile has them too
-    localparam int CASES = 19, PICTURES = 4;
+    localparam int CASES = 22, PICTURES = 4;
     int           places [CASES][3] = '{'{0, 0, 0}, '{60, 9, 0}, '{40, 10, 0}, '{50, 26, 0}, '{40, 38, 0}, '{30, 0, 32'h8028}, '{70, 1053, 0}, '{50, 40, 0}, '{114, 1034, 0}, '{60, 42, 0}, '{90, 2, 0},
-                                    '{60, 65548, 0}, '{190, 65538, 0}, '{250, 65559, 0}, '{309, 65559, 0}, '{0, 65538, 0}, '{330, 131073, 0}, '{700, 0, 0}, '{60, 524289, 0}};
+                                    '{60, 65548, 0}, '{190, 65538, 0}, '{250, 65559, 0}, '{309, 65559, 0}, '{0, 65538, 0}, '{330, 131073, 0}, '{700, 0, 0}, '{60, 524289, 0},
+                                    '{60, 15, 0}, '{34, 10, 0}, '{46, 773, 0}};
 
     logic         clk = 1'b0, rst_n = 1'b0;
     wire          pix_ce, hs_n, vs_n, de, underflow, fault, retire;
