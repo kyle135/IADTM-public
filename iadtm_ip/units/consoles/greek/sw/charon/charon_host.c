@@ -36,13 +36,17 @@ static int drawn(const u32 *art, long size, const char *name, int n)
     static unsigned char dots[480][640][3]; void *m = sprite_engine_new(256, 128, 640, 16, 1); FILE *f = fopen(name, "wb"); long i; int x, y, k, most = 0; u32 corners = 0, lost = 0;
     if (!f) return 1;
     triangle_engine_reset(); host_draws = 1; ride_setup();
-    for (i = 0; i < size / 4; i++) { triangle_engine_poke(0x04040000u + 4 * (u32)i, art[i]); sprite_engine_poke(m, 0x04040000u + 4 * (u32)i, art[i]); }
+    for (i = 0; i < size / 4; i++) sprite_engine_poke(m, 0x04040000u + 4 * (u32)i, art[i]);
+    for (k = 0; k < (int)N(RIDE_TEXTURE); k++) {    /* Only these: the triangle engine's model has 4 MB, and what lies further on would come to lie over them */
+        u32 at = RIDE_TEXTURE[k] & ~63u, bytes = 64u << (RIDE_TEXTURE[k] >> 3 & 7) << (RIDE_TEXTURE[k] & 7);
+        for (i = 0; i < (long)bytes; i += 4) triangle_engine_poke(at + (u32)i, art[(at - 0x04040000u + (u32)i) / 4]);
+    }
     sprite_engine_write(m, 0x6C, 0, 15); for (i = 0; i < COLORS; i++) sprite_engine_write(m, 0x70, PALETTE[i], 15);
     sprite_engine_write(m, 0x20, SE_CTRL_ON, 15); sprite_engine_write(m, 0x24, 0x03000000, 15); sprite_engine_write(m, 0x28, SIZE(640, 480), 15); sprite_engine_write(m, 0x2C, 0x06060A, 15);
     while (n--) {
-        game_picture(list[0]); game_sound(); TE_PUT(TE_CTRL, g.ride ? TE_CTRL_ON | TE_CTRL_DOUBLE : 0);
-        if (g.ride) { k = triangle_engine_kept(); if (k > most) most = k; if (eye.corner > corners) corners = eye.corner; lost += eye.lost; }
-        triangle_engine_frame_go(g.ride > 0);
+        game_picture(list[0]); game_sound(); TE_PUT(TE_CTRL, THREE ? TE_CTRL_ON | TE_CTRL_DOUBLE : 0);
+        if (THREE) { k = triangle_engine_kept(); if (k > most) most = k; if (eye.corner > corners) corners = eye.corner; lost += eye.lost; }
+        triangle_engine_frame_go(THREE);
         for (i = 0; i < (long)(sizeof list[0] / 4); i++) sprite_engine_poke(m, 0x03000000 + 4 * (u32)i, ((const u32 *)list[0])[i]);
         sprite_engine_background_on(m, triangle_engine_on()); sprite_engine_frame_go(m, -1);
         for (y = -2; y < 480; y++) {
@@ -61,13 +65,22 @@ static int rules(void)                              /* What a person can do, tri
 {
     u32 s, t;
     setup(); sound_begin(SOUND, 0); snd.moods = &mood;
-    frames(0, 200); T("the demonstration plays without a button", g.demo);
+    frames(0, 200); T("first the title", g.mode == TITLE && !g.demo); frames(0, 750); T("then the demonstration", g.demo && g.mode == PLAYS); frames(0, 6000); T("and the two take turns", g.demo || g.mode == TITLE);
+    frames(PAD_A, 1); frames(0, 2); T("a button in the demonstration starts the game", !g.demo && g.mode == PLAYS && g.t < 9); setup(); frames(0, 60);
     frames(PAD_START, 1); frames(0, 2); T("a button starts the game", !g.demo && g.mode == PLAYS && !g.paused && g.score == 0 && g.health == HEALTH);
     s = (u32)g.x; frames(PAD_RIGHT, 20); T("right goes right", g.x > (s32)s + F(20)); frames(PAD_Y, 20); T("Y shoots left", g.aim == 6 && shot[0].vx < 0);
     frames(PAD_START, 1); frames(0, 1); t = g.t; frames(PAD_RIGHT, 30); T("Start holds it", g.paused && g.t == t); frames(PAD_START, 1); frames(0, 5); T("and lets it go on", !g.paused && g.t > t);
-    g.score = 7000; g.safe = 0; hurt_him(4); T("a hit takes health", g.health == 8); frames(0, 46); hurt_him(4); frames(0, 46); hurt_him(4); T("the last one ends him", g.mode == FALLS);
-    frames(0, 115); T("the bill comes", g.mode == BILL); frames(0, 300); T("and waits for Start", g.mode == BILL); frames(PAD_START, 1); frames(0, 2); T("paid: he lives, 5,000 less, the next costs 10,000", g.mode == PLAYS && g.score == 2000 && g.cost == 10000 && g.health == HEALTH);
-    g.safe = 0; hurt_him(12); frames(0, 115); T("no money: declined", g.mode == OVER); frames(0, 70); frames(PAD_START, 1); frames(0, 2); T("Start begins again", g.mode == PLAYS && g.score == 0 && g.cost == 5000 && !g.beaten);
+    g.score = 7000; g.safe = 0; hurt_him(4, 2); T("a hit takes health", g.health == 8); frames(0, 46); hurt_him(4, 2); frames(0, 46); hurt_him(4, 2); T("the last one ends him", g.mode == FALLS);
+    frames(0, 115); T("the bill comes", g.mode == BILL); T("for three wounds, and what everybody pays", g.total == 5000 + 3 * 150 + 450 + 750 + 300 && bills == 8);
+    frames(0, 900); T("it is typed out, and waits for Start", g.mode == BILL && g.typed > g.done); frames(PAD_START, 1); frames(0, 2);
+    T("paid: he lives, 6,950 less, the next costs 10,000", g.mode == PLAYS && g.score == 50 && g.cost == 10000 && g.health == HEALTH); T("beside a bed", (g.x >> 16) == BED[0].x || (g.x >> 16) == BED[1].x || (g.x >> 16) == BED[2].x);
+    g.safe = 0; hurt_him(12, 0); frames(0, 115); T("the next bill has only what is new", g.total == 10000 + 200 + 450 + 750 + 300); frames(PAD_START, 1); T("Start types all of it", g.typed == g.done); T("no money: declined", g.mode == OVER);
+    frames(0, 70); frames(PAD_START, 1); frames(0, 2); T("Start begins again", g.mode == PLAYS && g.score == 0 && g.cost == 5000 && !g.beaten && !g.deaths);
+    {                                               /* A boss outlives it: without him the street never opens */
+        s32 i, n = 0; begin(); wake(F(140), F(130)); g.score = 90000; come('S', g.x + F(40), g.y); come('n', g.x - F(40), g.y); g.safe = 0; hurt_him(12, 2); g.mode = BILL; charge(); frames(PAD_START, 1); frames(0, 1); frames(PAD_START, 1);
+        for (i = 0; i < FOES; i++) n += foe[i].on && foe[i].kind == BRUTE;
+        T("a boss is still there after the bill", g.mode == PLAYS && n == 1); begin(); wake(F(140), F(130));
+    }
     g.x = F(878); g.y = F(84); g.safe = 1 << 20; frames(PAD_UP, 200); T("the street is shut", g.mode == PLAYS && g.y > F(68)); g.beaten = 3; g.x = F(878); g.y = F(84); frames(PAD_UP, 200); T("both bosses beaten: it opens, and the level is clear", g.mode == CLEAR);
     frames(0, 70); frames(PAD_START, 1); frames(0, 2); T("Start begins again after that", g.mode == PLAYS && g.score == 0);
     {                                               /* The Second Opinion, on a row of three and a hound, in the ward */
@@ -121,7 +134,12 @@ static int rules(void)                              /* What a person can do, tri
         for (i = 0; i < 180; i++) { d = (s32)g.dropped; g.safe = 9; frames(0, 1); most = max_(most, (s32)g.dropped - d); } for (i = 0, d = 0; i < (s32)N(flung); i++) d += flung[i].on;
         T("an explosion throws four things at the screen, and in the end they are gone", n == 4 && !d && most < 1000);
     }
-    frames(0, 1801); T("nobody there for half a minute: the demonstration", g.demo); return wrong;
+    {                                               /* The loudspeakers */
+        s32 i, k, seen_ = 0, ok = 1; begin(); wake(F(140), F(130)); title(0);
+        for (i = 0; i < 6000; i++) { u32 was = g.news_t, n = g.news; g.safe = 9; frames(0, 1); for (k = 0; k < FOES; k++) foe[k].on = 0; if (!was && g.news_t) { ok &= (s32)g.news == seen_; seen_++; } ok &= g.news == n || g.news == n + 1; if (g.idle > 1000) g.idle = 0; }
+        T("announcements, one after the other", ok && seen_ == 4); T("each is on for less than seven seconds", g.news_t <= 400);
+    }
+    frames(0, 1801); T("nobody there for half a minute: the title", g.mode == TITLE); return wrong;
 }
 int main(int c, char **a)
 {
@@ -143,8 +161,8 @@ int main(int c, char **a)
         fclose(f); printf("him %d,%d health %d score %u mode %u, %u left out\n", g.x >> 16, g.y >> 16, g.health, g.score, g.mode, g.dropped); return 0;
     }
     {
-        u32 wild = c > 4 ? (u32)atoi(a[4]) : 0, most = 0, over = 0, stuck = 0, stay = 0, modes[5] = { 0 }, last = 9, longest = 0, runs = 0; s32 lx = 0, ly = 0, line = 0, late = 0; long line_at = 0;
-        setup(); sound_begin(SOUND, 0); snd.moods = &mood; n = atoi(a[3]);
+        u32 wild = c > 4 ? (u32)atoi(a[4]) : 0, most = 0, over = 0, stuck = 0, stay = 0, modes[6] = { 0 }, last = 9, longest = 0, runs = 0; s32 lx = 0, ly = 0, line = 0, late = 0; long line_at = 0;
+        host_option[1] = wild ? 0 : 1 << 18; setup(); sound_begin(SOUND, 0); snd.moods = &mood; n = atoi(a[3]);       /* 1 << 18: no title, the demonstration goes on for ever */
         for (i = 0; i < n; i++) {
             u32 k = 0, d = g.dropped; s32 j;
             if (wild) { if (i % 23 == 0) { wild = wild * 1664525u + 1013904223u; host_pads = 0x8000 | (wild >> 12 & 0xFF) | (wild >> 24 & 63 ? 0 : PAD_START); } }
@@ -158,7 +176,7 @@ int main(int c, char **a)
                 for (j = 1; j < 480; j++) clocks[j] += clocks[j - 1];
                 for (j = 0; j < 480; j++) { if (clocks[j] > line) { line = clocks[j]; line_at = i; } late += clocks[j] > 3200; }
             }
-            if (g.mode != last) { if (n < 100000 && !wild) printf("%6ld mode %u at %d,%d score %u health %d lit %08x%08x beaten %u\n", i, g.mode, g.x >> 16, g.y >> 16, g.score, g.health, g.lit_rooms[1], g.lit_rooms[0], g.beaten); if (g.mode < 5) modes[g.mode]++; last = g.mode; }
+            if (g.mode != last) { if (n < 100000 && !wild) printf("%6ld mode %u at %d,%d score %u health %d lit %08x%08x beaten %u\n", i, g.mode, g.x >> 16, g.y >> 16, g.score, g.health, g.lit_rooms[1], g.lit_rooms[0], g.beaten); if (g.mode < 6) modes[g.mode]++; last = g.mode; }
             if (g.mode == PLAYS && wall(SIGHT, g.x, g.y)) { stuck++; if (stuck == 1) printf("in a wall at %d,%d, picture %ld\n", g.x >> 16, g.y >> 16, i); }
             if (far(g.x - lx, g.y - ly) > F(20)) { lx = g.x; ly = g.y; stay = 0; } else if (++stay > longest) { longest = stay; }
             runs += alive() > 0;

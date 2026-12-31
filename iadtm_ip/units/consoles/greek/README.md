@@ -58,7 +58,7 @@ writes `/tmp/greek0.ppm` to `/tmp/greek2.ppm`.
 | `sw/greek_sound.h` | Plays the tune and the effects; `sw/charon/charon_sound_host.c` runs it on a PC |
 | `sw/greek_game_crt0.S`, `sw/greek_game.ld`, `sw/greek_game_bin.py` | The same for a game that runs from the DDR |
 | `sw/charon/` | The first game, [Charon](sw/charon/README.md) |
-| `sw/pill/` | A pill, half of glass, that turns behind a figure, with smaller ones in front of it and behind, and two searchlights: both engines at once |
+| `sw/pill/` | A pill, half of glass, that turns behind a figure, with smaller ones in front of it and behind, and two searchlights: both engines at once. Its 3D is `sw/greek_pill.h`, which is also Charon's title |
 | `sw/corridor/` | A walk along a corridor of the hospital, with textures; the staff comes towards us as sprites |
 | `sw/engines_host.c` | Runs either of the two on a PC with the engines' models |
 | `hvl/greek_pill_tb.sv` | The bench of both |

@@ -1,0 +1,69 @@
+# Charon: the story
+
+Author: Kyle D. Gilsdorf. A draft. It gives away the end. The game tells it bit by bit, and never all at once.
+
+## Settled by the author, 2026-12-31
+
+1. **The drug companies were one of the main beginnings of the end.** Each solves one medical problem and makes another. The
+   next company exists only to fix that one, and makes another again, until all of them just make each other rich.
+2. **The hospital's loudspeakers explain that the end of the world is upon us,** in the tone of a hospital.
+3. **Aliens actually run the drug companies.** Nobody finds that out until the quest is nearly complete. In the end we go to space and kill them.
+4. **From the hospital he comes out on the road:** the fight in the street that this project began with, with its vehicles, sewers and crates.
+5. **There has to be a river Styx,** and it lies between every two levels. What the makers pour away ends up in it. The ferry takes a fare, from the
+   score, as the hospital does. The last crossing goes up instead of across, into space. On the title he crosses it already; in the game it isn't built yet.
+   Pictures of how it looks: `art/charon_styx.py`, which the author likes.
+6. **To get to the river he has to take a Ker,** "one pill a lifetime", as others had a coin under the tongue. So nobody knows whether the river is
+   real or a side effect.
+7. **He is an anti-hero: a salesman.** He used to sell for all five makers, Lethe to people who then needed Lyssa, and was employee of the month. He doesn't
+   want to save the world, he disputes his bill. When he learns who owns the makers, he learns who he worked for.
+
+## How he looks (proposed with the salesman; a sheet of him comes before the game changes)
+
+Kept: the green goggles, and something red that trails behind him, now a necktie worn as a scarf. New: a long coat that was once expensive, its sleeves torn
+off; stubble, and a cigarette that is really a thermometer; his sample case on his back, the five marks on it scratched out; the hospital's bracelet.
+The coat, the torn coat and the gown stay as they are for how badly he is hurt, but the tie always survives. He slouches, never looks at an explosion, and
+reads his bill when he has nothing to do. The sheet: standing, walking, running and turning, from the front, the back, the left and the right.
+
+## The circle (agreed by the author, 2026-12-31)
+
+The five makers that are already on every crate and wall, each with the next one's customers:
+
+| Maker | Cures | And causes | Which is treated by |
+| --- | --- | --- | --- |
+| Lethe | Pain: one forgets it | One forgets everything else too, and stays in bed | Lyssa |
+| Lyssa | Staying in bed | Rage, and biting | Ate |
+| Ate | Rage: it burns off | One is on fire | Ker |
+| Ker | Fire: it cools down, for good | Death, mostly. Some walk on: these are the ghouls | Ara |
+| Ara | Walking about dead: she watches over them | Being watched. Nobody sleeps any more | Lethe, to forget it |
+
+## What is told where (agreed by the author, 2026-12-31)
+
+| Where | What the player learns | What only makes sense later |
+| --- | --- | --- |
+| Asclepius Hospital | The end of the world runs on time. Each cure is the next one's illness | "The owners could not be reached. They are above this kind of thing." |
+| The road | The makers' trucks deliver to each other. Nobody else is left to buy | All five have the same address on their trucks |
+| The laboratory on wheels | The outbreak is in the business plan | The plan has a column for another planet |
+| Near the end | Who the owners are | |
+| Space | The bill, this time for them | |
+
+## The loudspeakers
+
+In the game: a chime, a voice that nobody can understand, and what it says in two lines on the screen. The first comes after ten seconds, then
+one about every half minute, always in this order, and only when fewer than six enemies are about. The words are `NEWS` in `art/charon_hospital.py`.
+
+1. Good morning. The end of the world is running on time.
+2. Lethe helps you forget the pain. And the stairs. And your name.
+3. Visitors are kindly asked not to be eaten in the corridors.
+4. Too forgetful to get out of bed? That is the Lethe. Try Lyssa.
+5. The fire outside is not a drill. Drills have been cancelled.
+6. Lyssa users may bite. This is normal. Ate burns the anger right off.
+7. The morgue is full. Please wait to be called before dying.
+8. On fire? That is the Ate. Ker cools you down. For good.
+9. Will the owner of the burning city please move it.
+10. Still walking after Ker? Ara will keep an eye on you.
+11. The cure has been found. We are working on a cure for it.
+12. Cannot sleep while Ara watches? Lethe helps you forget.
+13. Our five partners thank each other for another record year.
+14. The end of the world is not covered by your plan.
+15. The owners could not be reached. They are above this kind of thing.
+16. Thank you for your patients. We will take more.

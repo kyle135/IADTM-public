@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Author: Kyle D. Gilsdorf
-"""What sw/pill/pill.c needs: pill_data.py <out directory> writes pill_data.h, the shapes and tables, and art.bin for the DDR, the figure and its shadow.
+"""What sw/pill/pill.c needs: pill_data.py <out directory> writes pill_shapes.h, the shapes and tables, pill_data.h and art.bin for the DDR, the figure and its shadow.
 
 The pills are those of units/graphics/triangle_engine/scripts/triangle_engine_scenes.py, without the label."""
 import math, os, sys
@@ -38,11 +38,12 @@ def main():
     for i in range(8): p = gp.frame("survivor", 4, "idle", i); image(p)
     y, x = np.mgrid[0:24, 0:96]; r = np.clip(1 - ((x - 47.5) / 48) ** 2 - ((y - 11.5) / 12) ** 2, 0, 1); s = np.zeros((24, 96, 4), np.uint8); s[..., 3] = 200 * r; image(Image.fromarray(s, "RGBA"))
     stops = (0, (8, 6, 16)), (150, (40, 14, 34)), (185, (96, 30, 36)), (186, (22, 18, 26)), (240, (10, 9, 14)); back = [[int(np.interp(l, [a for a, _ in stops], [c[i] for _, c in stops])) for i in range(3)] for l in range(240)]
-    f = open(f"{out}/pill_data.h", "w"); f.write("/* Written by sw/pill/pill_data.py */\n"); table = lambda kind, name, v: f.write(f"static const {kind} {name}[] = {{" + ", ".join(map(str, v)) + "};\n")
+    f = open(f"{out}/pill_shapes.h", "w"); f.write("/* Written by sw/pill/pill_data.py */\n"); table = lambda kind, name, v: f.write(f"static const {kind} {name}[] = {{" + ", ".join(map(str, v)) + "};\n")
     for name, (p, t) in ("BIG", pill(16, 4)), ("SMALL", pill(8, 2)), ("BEAD", beads()):
         f.write(f"#define {name}_CORNERS {len(p)}\n#define {name}_TRIANGLES {len(t)}\n"); table("s16", f"{name}_AT", [v for q in p for v in q]); table("u8", f"{name}_TRI", [v for q in t for v in q])
-    table("s16", "SINE", [round(16384 * math.sin(2 * math.pi * i / 1024)) for i in range(1024)]); table("u8", "SHINE", [round(110 * (i / 64) ** 18) for i in range(65)])
-    sun = np.array((-.5, .7, -.55)); sun /= np.linalg.norm(sun); half = sun + (0, 0, -1); half /= np.linalg.norm(half); table("s16", "SUN", np.rint(sun * 16384).astype(int)); table("s16", "HALF", np.rint(half * 16384).astype(int))
-    table("u32", "BACK", [f"0x{r << 16 | g << 8 | b:06X}" for r, g, b in back]); table("u32", "IMAGE", [f"0x{v:X}" for q in images for v in q]); f.write(f"#define FOOT {gp.FOOT['survivor']}\n"); open(f"{out}/art.bin", "wb").write(art)
+    table("s16", "PILL_SINE", [round(16384 * math.sin(2 * math.pi * i / 1024)) for i in range(1024)]); table("u8", "PILL_SHINE", [round(110 * (i / 64) ** 18) for i in range(65)])
+    sun = np.array((-.5, .7, -.55)); sun /= np.linalg.norm(sun); half = sun + (0, 0, -1); half /= np.linalg.norm(half); table("s16", "PILL_SUN", np.rint(sun * 16384).astype(int)); table("s16", "PILL_HALF", np.rint(half * 16384).astype(int))
+    table("u32", "PILL_BACK", [f"0x{r << 16 | g << 8 | b:06X}" for r, g, b in back])
+    f = open(f"{out}/pill_data.h", "w"); f.write("/* Written by sw/pill/pill_data.py */\n"); table("u32", "IMAGE", [f"0x{v:X}" for q in images for v in q]); f.write(f"#define FOOT {gp.FOOT['survivor']}\n"); open(f"{out}/art.bin", "wb").write(art)
 
 if __name__ == "__main__": main()

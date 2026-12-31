@@ -172,8 +172,17 @@ def flush():
     """Water that turns, faster and lower, and what the pipe says at the end."""
     t = t_(2.2); x = noise(t); y = (low(x, 2600) - low(x, 500)) * curve(t, (0, 0), (.08, 1), (1.2, .8), (1.7, .15), (2.2, 0)); y *= 1 + .5 * np.sin(2 * np.pi * np.cumsum(curve(t, (0, 5), (1.7, 17), (2.2, 9))) / RATE)
     return y + .8 * np.sin(2 * np.pi * np.cumsum(curve(t, (0, 90), (1.4, 90), (1.8, 190), (2.2, 70))) / RATE) * curve(t, (0, 0), (1.4, 0), (1.6, .5), (1.8, .9), (2.2, 0)) * (np.sin(2 * np.pi * 11 * t) > 0)
+def chime():
+    """Before an announcement: three soft notes, down."""
+    t = t_(2.0); return sum(np.where(t >= d, (np.sin(p := 2 * np.pi * hz(m) * (t - d)) + .3 * np.sin(2 * p) + .12 * np.sin(4 * p)) * np.exp(-3.2 * np.maximum(0, t - d)), 0) for m, d in ((76, 0), (72, .38), (67, .76)))
+def speaker(seed, n, base):
+    """An announcement: calm, friendly, and nobody could say what it was. A small loudspeaker in a long corridor."""
+    x = voice(n * .17, *syllables(n, .17, base, np.random.default_rng(seed)), .05); return np.tanh(2.2 * norm(low(x, 3000) - low(x, 520))) * .7
+def news(): return speaker(21, 13, 205)
+def news2(): return speaker(22, 11, 190)
 VOICES = {"moan": (moan, .22, .26), "moan2": (moan2, .22, .24), "moan3": (moan3, .22, .3), "hurt": (hurt, .12, .32), "cry": (cry, .2, .36), "cry2": (cry2, .2, .4), "mask": (mask, .1, .26), "mumble": (mumble, .15, .27), "radio": (radio, .06, .2),
-          "growl": (growl, .12, .32), "yelp": (yelp, .15, .3), "roar": (roar, .25, .6), "flush": (flush, .3, .4)}
+          "growl": (growl, .12, .32), "yelp": (yelp, .15, .3), "roar": (roar, .25, .6), "flush": (flush, .3, .4),
+          "chime": (chime, .3, .34), "news": (news, .4, .3), "news2": (news2, .4, .3)}
 CHATTER = ("moan", "moan2", "moan3", "mask", "mumble", "radio", "growl")          # Never cuts anything off
 
 # ---- What scene.bin gets -------------------------------------------------------------------------------
@@ -206,5 +215,5 @@ def image(put, words, raw, effects, more={}):
     print(f"sound: {len(fx) // 3} effects, {lost} more found no voice")
     return put(words([put(words(table)), put(words(out)), len(out) // 3, end, put(words(list(moods(raw)))), put(words(fx)), len(fx) // 3]))
 GUNS = ("rifle", "scatter", "repeater", "flamer", "rocket", "swing")
-MATTERS = {"blast": 3, "pop": 3, "pfft": 3, "stomp": 3, "ding": 3, "clank": 3, "take": 2, "swell": 2, "ouch": 2}        # All others 1
+MATTERS = {"blast": 3, "pop": 3, "pfft": 3, "stomp": 3, "ding": 3, "clank": 3, "take": 2, "swell": 2, "ouch": 2, "chime": 3, "news": 2, "news2": 2}        # All others 1
 BOOM = 20                                               # The instrument that the kick becomes on Lyssa

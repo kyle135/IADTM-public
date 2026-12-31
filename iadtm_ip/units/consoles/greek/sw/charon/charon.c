@@ -22,6 +22,7 @@ typedef struct { s16 x0, y0, x1, y1; const char *waits; } room_t;
 typedef struct { s16 x0, x1, y0; u16 panel; s16 room; u8 shut; } door_t;
 typedef struct { s16 x, y; u16 image; s16 room; } tile_t;
 typedef struct { s32 sort; s16 x, y; u16 image; s16 room; u8 wall; } thing_t;
+typedef struct { s16 x, y; } bed_t;
 typedef struct { u8 kind; s16 x, y; } goods_t;
 #include "charon_art.h"
 #ifndef HOST
@@ -79,6 +80,7 @@ static s32 way(s32 dx, s32 dy) { return ((angle(dx, dy + (dy >> 2) + (dy >> 6)) 
 static s32 turn_to(s32 from, s32 to) { return (from + (((to - from) & 7) <= 4 ? 1 : 7)) & 7; }
 
 #include "charon_ride.h"
+#include "greek_pill.h"
 
 /* ---- The game ---- */
 enum { RUN, ATTACK, DIE };
@@ -105,7 +107,9 @@ static const struct { u8 every, shots; s16 far; u8 harm; s32 v; } GUN[] = { { 8,
 #define LETHE_LASTS     360                         /* Health, and nobody minds him; but he is slow */
 #define LETHE_HEALS     4
 #define LYSSA_LASTS     480                         /* Twice as fast and twice as hard; but his hands shake */
-enum { PLAYS, FALLS, BILL, OVER, CLEAR };
+enum { PLAYS, FALLS, BILL, OVER, CLEAR, TITLE };
+#define TITLE_LASTS     900                         /* Then the demonstration, and after that the title again */
+#define DEMO_LASTS      3600
 
 #define LIFT_WAITS      32                          /* Pictures from when he is in a lift until it is there */
 #define FOES            26
@@ -117,6 +121,7 @@ static struct {
     s32 x, y, vx, vy, phase;                        /* Him */
     s32 go, back, aim, turned, gun, recoil, stand, health, safe, lit, arm, ammo, armour, lethe, lyssa, stairs, lift, came, ride, lids, out;     /* lift: for how long he has been in one; ride: which picture of the ride it is, 0 for none; lids: how far the lift's doors are shut over the screen, of 256; out: pictures for which he walks out by himself; came: he hasn't left yet what brought him to this floor */
     u32 lit_rooms[2], met[2], beaten, dropped, title, title_t, later, told;
+    u32 hits[3], heads, lethes, effects, deaths, total, typed, pays, closes, done, news, news_t, news_at;      /* Since the last bill: what hit him, 0 bullets, 1 needles, 2 all else, heads popped, drugs taken. Of the bill: how far it is typed, and when he pays, its last line comes and it is done. news: how many announcements there were; news_t: how long this one has been on, 0 for none; news_at: until the next */
     s32 field_new, head, tail, field_x, field_y, field_floor, goal_x, goal_y, goal_t, demo_x, demo_y, lost, lost_way;
 } g;
 static foe_t   foe[FOES];
@@ -127,6 +132,8 @@ static drop_t  drop[12];
 static label_t label[10];
 static crate_t crate[GOODS_N];
 static flung_t flung[6];
+static struct { u16 image; s16 n, each; u32 cost, at, ends; } bill[14];     /* The lines of the hospital bill; when each is begun and typed */
+static s32     bills;
 static s16     door[DOOR_N];                        /* 0 shut to 256 open */
 static s16     fade[ROOM_N];                        /* 0 light to 256 dark */
 static u32     marks, fxs;                 /* How many there were */
@@ -152,7 +159,7 @@ static void heard(u32 what, s32 x, s32 y)
     if (far_ > 160) v = v * (260 - far_) / 100;
     dx = max_(-128, min_(128, dx));
     left = dx > 0 ? v * (160 - dx) / 160 : v; right = dx < 0 ? v * (160 + dx) / 160 : v;
-    step_ = what >= S_MOAN ? SOUND_STEP - 3600 + (s32)(rnd() & 8191) : SOUND_STEP - 1500 + (s32)(rnd() & 2047);     /* No two have the same voice */
+    step_ = what == S_CHIME ? SOUND_STEP : what >= S_MOAN ? SOUND_STEP - 3600 + (s32)(rnd() & 8191) : SOUND_STEP - 1500 + (s32)(rnd() & 2047);     /* No two have the same voice */
     fx_on |= play(voice, what, (u32)step_, (u32)left << 16 | (u32)right);
 }
 static fx_t *puff(u32 image, u32 frames, u32 ticks, s32 x, s32 y, s32 vx, s32 vy, u32 light, u32 back)
@@ -304,13 +311,13 @@ static void earn(s32 points, s32 x, s32 y, s32 kill)
     n = points * times(); g.score += (u32)n;
     for (i = 0; i < POINTS_N; i++) if (POINTS[i] == n) says((u32)(W_POINTS + i), x, y);
 }
-static void hurt_him(s32 by)
+static void hurt_him(s32 by, s32 what)              /* what: 0 a bullet, 1 a needle, 2 all else */
 {
     s32 i, coat = (g.health + 3) / 4;
     if (g.safe > 0 || g.mode != PLAYS) return;
     g.safe = 45; g.lit = 4;
     if (g.armour) { g.armour = 0; says(W_ARMOUR, g.x, g.y - F(44)); return; }
-    heard(S_OUCH, g.x, g.y); g.kills = g.chain = 0; g.health -= by; g.shake = max_(g.shake, F(2));
+    g.hits[what]++; heard(S_OUCH, g.x, g.y); g.kills = g.chain = 0; g.health -= by; g.shake = max_(g.shake, F(2));
     spark(g.x, g.y - F(18), E_BLOOD);
     if (g.health <= 0) { g.health = 0; g.mode = FALLS; g.since = g.t; g.phase = 0; g.shake = F(5); return; }
     if ((g.health + 3) / 4 != coat) for (i = 0; i < 9; i++) puff(E_RAG, 1, 24, g.x, g.y - F(20), co(i * 28) * 3 / 2, si(i * 28), 0, 0);
@@ -358,7 +365,7 @@ static void pop(foe_t *a)
     dust(a->x, y, many ? 9 : 3, E_DUST16, F(1.5));
     for (i = 0; i < (many ? 7 : 2); i++) spark(a->x + 15 * co(i * (many ? 37 : 128)), y + 13 * si(i * (many ? 37 : 128)), KIND[a->kind].side ? E_BLOOD : E_GOO);
     for (i = 0; i < (many ? 4 : 2); i++) { s32 u = between(F(-26), F(26)), v = between(F(-12), F(14)); stain((u32)((KIND[a->kind].side ? E_OIL : E_SPLAT) + i), a->x + u, a->y + v); }      /* One by one: in a call their order is the compiler's */
-    a->pop = 0; a->headless = 1;
+    a->pop = 0; a->headless = 1; g.heads++;
     for (i = 0; i < FOES; i++) { foe_t *b = &foe[i]; if (b->on && b->act != DIE && b->kind <= HAZMAT && far(b->x - a->x, (b->y - a->y) * 5 / 4) < F(46) && sees(a->x, a->y, b->x, b->y)) inflate(b, a->x, a->y); }
 }
 static void smash(crate_t *c, s32 n)
@@ -405,7 +412,7 @@ static void burst(s32 x, s32 y, s32 big)
         if (!a->on || a->act == DIE || (d = far(a->x - x, (a->y - y) * 5 / 4)) > F(72) || !sees(x, y, a->x, a->y)) continue;
         hurt(a, big || d < F(34) ? (a->kind == BRUTE ? 18 : 60) : 1, x, y);
     }
-    if (big && far(g.x - x, (g.y - y) * 5 / 4) < F(44) && sees(x, y, g.x, g.y)) hurt_him(4);
+    if (big && far(g.x - x, (g.y - y) * 5 / 4) < F(44) && sees(x, y, g.x, g.y)) hurt_him(4, 2);
     for (i = 0; i < GOODS_N; i++) if (crate[i].hp > 0 && far((crate[i].x << 16) - x, (crate[i].y << 16) - y) < F(40)) { crate[i].hp = 1; if (big) smash(&crate[i], 1); }
 }
 
@@ -518,8 +525,8 @@ static void walk_him(void)
         d->on = 0; heard(S_TAKE, g.x, g.y); puff(E_RING, 3, 4, g.x, g.y, 0, 0, 1, 1);
         if (d->what <= PUMP) { g.arm = d->what; g.ammo = GUN[d->what].shots; says((u32)(W_SCATTER + d->what - SCATTER), g.x, g.y - F(46)); }
         else if (d->what == ARMOUR) { g.armour = 1; says(W_ARMOUR, g.x, g.y - F(46)); }
-        else if (d->what == LETHE) { g.lethe = LETHE_LASTS; g.health = min_(HEALTH, g.health + LETHE_HEALS); title(B_SLOW); says(W_LETHE, g.x, g.y - F(46)); }
-        else { g.lyssa = LYSSA_LASTS; title(B_SHAKY); says(W_LYSSA, g.x, g.y - F(46)); }
+        else if (d->what == LETHE) { g.lethes++; g.lethe = LETHE_LASTS; g.health = min_(HEALTH, g.health + LETHE_HEALS); title(B_SLOW); says(W_LETHE, g.x, g.y - F(46)); }
+        else { g.effects++; g.lyssa = LYSSA_LASTS; title(B_SHAKY); says(W_LYSSA, g.x, g.y - F(46)); }
     }
 }
 /* Lifts only go up, and stairs only go down. The lift at the top and the stairs at the bottom are out of order */
@@ -564,7 +571,7 @@ static void ride(void)                              /* Nobody else moves meanwhi
 /* ---- The others ---- */
 static void strike(foe_t *a, foe_t *prey, s32 harm)
 {
-    if (!prey) hurt_him(harm);
+    if (!prey) hurt_him(harm, 2);
     else { g.busy_by = 1; hurt(prey, 1, a->x, a->y); g.busy_by = 0; }
 }
 static foe_t *rival(foe_t *a)                       /* The men in black and the makers' people fight each other */
@@ -646,7 +653,7 @@ static void fly(shot_t *s)
     s32 i, hit = 0, harm = s->side ? 1 : s->harm, rocket = !s->side && s->gun == ROCKET;
     s->x += s->vx; s->y += s->vy; s->left--;
     if (rocket) { s->vx += s->vx >> 5; s->vy += s->vy >> 5; if (s->left % 3 == 0) puff(E_DUST12, 5, 4, s->x - 2 * s->vx, s->y - 2 * s->vy, 0, F(-.1), 0, 0); }
-    if (s->side && abs_(s->x - g.x) < F(8) && abs_(s->y - g.y + F(16)) < F(10) && g.mode == PLAYS) { hurt_him(1); hit = 1; }
+    if (s->side && abs_(s->x - g.x) < F(8) && abs_(s->y - g.y + F(16)) < F(10) && g.mode == PLAYS) { hurt_him(1, s->side == 2); hit = 1; }
     for (i = 0; i < FOES && !hit; i++) {
         foe_t *a = &foe[i]; s32 r = a->kind == BRUTE ? F(16) : F(9), h = a->kind == BRUTE ? F(26) : a->kind == HOUND ? F(9) : F(15);
         if (!a->on || a->act == DIE || abs_(s->x - a->x) > r || abs_(s->y - a->y + h) > r + F(3) || (s->side && (!KIND[a->kind].side || KIND[a->kind].side == s->side))) continue;
@@ -718,6 +725,7 @@ static u32 demo_pad(void)
 }
 
 /* ---- A picture's worth of it all ---- */
+static void paid_up(void) { g.hits[0] = g.hits[1] = g.hits[2] = g.heads = g.lethes = g.effects = 0; }
 static void begin(void)
 {
     s32 i; u32 score_kept = 0;
@@ -732,7 +740,7 @@ static void begin(void)
     for (i = 0; i < DOOR_N; i++) { door[i] = 0; carve(&DOOR[i], 1); }
     for (i = 0; i < ROOM_N; i++) fade[i] = 256;
     g.score = g.shown = score_kept; g.cost = 5000; g.lit_rooms[0] = g.lit_rooms[1] = g.beaten = 0;
-    g.arm = RIFLE; g.ammo = g.armour = 0; seed = 7; g.t = 0; marks = fxs = 0; g.chat = 60; g.thrown = -99; g.popped = g.beam = g.beamed = 0; g.told = 0; g.goal_t = g.lost = g.demo_x = g.demo_y = 0;
+    g.arm = RIFLE; g.ammo = g.armour = 0; seed = 7; g.t = 0; marks = fxs = 0; g.chat = 60; g.thrown = -99; g.popped = g.beam = g.beamed = 0; g.told = g.deaths = g.news = g.news_t = 0; g.news_at = 600; paid_up(); g.goal_t = g.lost = g.demo_x = g.demo_y = 0;
 }
 static void wake(s32 x, s32 y)
 {
@@ -765,16 +773,75 @@ static void camera(void)
     dz = (goal - g.z) / 14; g.z += max_(-F(.012), min_(F(.016), dz)); if (abs_(goal - g.z) < F(.003)) g.z = goal;
     g.cx += (gx - g.cx) / 20; g.cy += (gy - g.cy) / 20; view();
 }
+/* ---- The hospital bill ---- */
+static s32 wide(u32 image) { return (s32)(IMAGES[4 * image + 1] & 0xFFFF) + 1; }          /* In dots: a letter is 16 */
+static void item(u32 image, s32 n, s32 each, u32 cost)
+{
+    if (!cost) return;
+    bill[bills].image = (u16)image; bill[bills].n = (s16)n; bill[bills].each = (s16)each; bill[bills].cost = cost; g.total += cost; bills++;
+}
+static void charge(void)                            /* What it costs is what he did in this life. It is typed line by line */
+{
+    s32 i; u32 at = 40;
+    g.mode = BILL; g.since = g.t; g.typed = g.total = 0; g.deaths++; bills = 1; bill[0].image = B_TITLE; bill[0].n = 0; bill[0].cost = 0; g.shown = g.score; g.shake = 0;
+    item(B_BILL, 0, 0, g.cost);
+    item(B_BULLETS, (s32)g.hits[0], 200, 200 * g.hits[0]); item(B_NEEDLES, (s32)g.hits[1], 100, 100 * g.hits[1]); item(B_WOUNDS, (s32)g.hits[2], 150, 150 * g.hits[2]);
+    item(B_COAT, 0, 0, 450); item(B_BED, 0, 0, 750); item(B_MUSIC, 0, 0, 300);
+    item(B_HEADS, (s32)g.heads, 50, 50 * g.heads); item(B_EFFECTS, (s32)g.effects, 300, 300 * g.effects); item(B_LETHE, 0, 0, 400 * g.lethes);
+    bill[bills].image = B_TOTAL_GOLD; bill[bills].n = 0; bill[bills].cost = g.total; bills++;
+    bill[bills].image = B_OWE; bill[bills].n = 0; bill[bills].cost = g.score; bills++;
+    for (i = 0; i < bills; i++) { if (i == bills - 2) at += 20; bill[i].at = at; at += (u32)wide(bill[i].image) >> 4; bill[i].ends = at; at += 12; }
+    g.pays = at + 50; g.closes = g.pays + (g.score >= g.total ? 90 : 0); g.done = g.closes + 45;
+}
+static void bed(void)                               /* He wakes up beside the nearest bed on this floor, in a room he has been in, and away from those who run the place */
+{
+    s32 i, k, x = g.x, y = g.y, best = F(9999), f = (g.y >> 16) / FLOOR;
+    for (i = 0; i < BED_N; i++) {
+        s32 u = BED[i].x << 16, v = BED[i].y << 16, d = far(u - g.x, v - g.y), r = room_at(u, v);
+        if (BED[i].y / FLOOR != f || r < 0 || !LIT(r) || d >= best) continue;
+        for (k = 0; k < FOES && !(foe[k].on && foe[k].kind == BRUTE && far(foe[k].x - u, foe[k].y - v) < F(150)); k++) ;
+        if (k == FOES) { best = d; x = u; y = v; }
+    }
+    wake(x, y); says(W_AGAIN, x, y - F(46));
+    for (i = 0; i < FOES; i++) if (foe[i].on && foe[i].kind != BRUTE && far(foe[i].x - g.x, foe[i].y - g.y) < F(150)) foe[i].on = 0;     /* A boss stays: without him the street never opens */
+}
+static void news(void)                              /* The loudspeakers: only when there is time to read it */
+{
+    if (!g.news_t) { if (g.news_at) g.news_at--; else if (alive() < 6 && g.title_t > 150) { g.news_t = 1; heard(S_CHIME, g.cx, g.cy); } return; }
+    if (++g.news_t == 90) heard(S_NEWS, g.cx, g.cy);
+    if (g.news_t == 230) heard(S_NEWS2, g.cx, g.cy);
+    if (g.news_t > 400) { g.news_t = 0; g.news++; g.news_at = 1300; }
+}
+static void billing(void)
+{
+    u32 on = g.pad & ~g.held & PAD_START, t = g.typed; s32 i;
+    if (t < g.done) {
+        if (on) { g.typed = g.done; heard(S_DING, g.x, g.y); }                            /* Start: all of it at once */
+        else {
+            g.typed = ++t;
+            for (i = 0; i < bills; i++) if (t == bill[i].ends) heard(i == bills - 2 ? S_DING : S_CLANK, g.x, g.y);
+            if (g.score >= g.total && t > g.pays && t <= g.pays + 60 && (t - g.pays) % 6 == 0) heard(t == g.pays + 60 ? S_DING : S_CLANK, g.x, g.y);
+            if (g.score < g.total && t == g.closes) heard(S_BUZZ, g.x, g.y);
+        }
+        if (g.typed >= g.closes && g.score < g.total) g.mode = OVER;
+        return;
+    }
+    g.typed++;
+    if (!on && !(g.demo && g.typed > g.done + 180)) return;
+    if (g.mode == OVER) { begin(); wake(F(140), F(130)); title(B_TITLE); return; }
+    g.score -= g.total; g.shown = g.score; g.cost *= 2; paid_up(); g.title = 0; bed();
+}
 static void step(void)
 {
     s32 i, f, floor_ = (g.y >> 16) / FLOOR;
     now_++; g.t++; g.shake = g.shake * 14 / 16; g.title_t++;
     if (g.shown < g.score) g.shown += min_((s32)(g.score - g.shown), 10 * (((s32)(g.score - g.shown) + 119) / 120));
     if (g.shown > g.score) g.shown = g.score;
-    if (g.mode == BILL || g.mode == OVER || g.mode == CLEAR) {
+    if (g.mode == TITLE) return;
+    if (g.mode == BILL || g.mode == OVER) { billing(); return; }
+    if (g.mode == CLEAR) {
         u32 on = g.pad & ~g.held & PAD_START || (g.demo && g.t - g.since > 240);
-        if (g.mode == BILL && g.t - g.since > 60 && on) { g.score -= g.cost; g.cost *= 2; wake(g.x, g.y); for (i = 0; i < FOES; i++) if (foe[i].on && far(foe[i].x - g.x, foe[i].y - g.y) < F(150)) foe[i].on = 0; title(B_DOUBLE); }
-        else if (g.mode != BILL && g.t - g.since > 60 && on) { begin(); wake(F(140), F(130)); title(B_TITLE); }
+        if (g.t - g.since > 60 && on) { begin(); wake(F(140), F(130)); title(B_TITLE); }
         return;
     }
     i = g.ride ? g.ride > RIDE_LASTS - 18 : g.mode == PLAYS && g.lift > LIFT_WAITS - 18; g.lids = max_(0, min_(256, g.lids + (i ? 16 : -16)));
@@ -795,7 +862,7 @@ static void step(void)
     if (g.t % 8 == 0) light(room_at(g.x, g.y));
     for (i = 0; i < ROOM_N; i++) if (LIT(i) && fade[i] > 0) fade[i] = (s16)max_(0, fade[i] - 12);
     if (g.mode == PLAYS) { walk_him(); stairs(); }
-    else { g.lit--; g.phase = min_(F(13), g.phase + F(.2)); if (g.t - g.since > 110) { g.mode = g.score >= g.cost ? BILL : OVER; g.since = g.t; } }
+    else { g.lit--; g.phase = min_(F(13), g.phase + F(.2)); if (g.t - g.since > 110) { charge(); g.since = g.t; } }
     if (room_at(g.x, g.y) != R_XRAY) g.beam = 0;
     else {
         if (++g.beam > BEAM_EVERY) g.beam = 1;
@@ -804,7 +871,7 @@ static void step(void)
     }
     field_more(220);
     for (i = 0; i < FOES; i++) if (foe[i].on && ((foe[i].y >> 16) / FLOOR == floor_)) act(&foe[i], i);
-    more(); chat();
+    more(); chat(); news();
     for (i = 0; i < (s32)N(shot); i++) if (shot[i].on) fly(&shot[i]);
     if (--g.chain <= 0) g.kills = 0;
     for (i = 0; i < (s32)N(label); i++) if (label[i].t < 99) label[i].t++;        /* No short count goes on for ever: it would come round */
@@ -907,7 +974,7 @@ static void number(u32 n, s32 x, s32 y)
 static void words(u32 image, s32 x, s32 y) { draw(image, x << 16, y << 16, STILL | MUST); }
 static void hud(void)
 {
-    s32 x = 306;
+    s32 x = 306, i;
     words(W_PATIENT, 24, 7); bar(8, 15, 98, 9, g.health, HEALTH, g.health > 8 ? 0x2C7038 : g.health > 4 ? 0x785018 : 0x781A14); number(g.shown, 139, 222);
     if (g.chain > 0) { if (times() > 1) { draw_at(E_TIMES, 370, 444, STILL | MUST); draw_at((u32)(E_TIMES + times()), 384, 444, STILL | MUST); } bar(139, 233, 44, 4, g.chain, 150, 0x784F17); }
     words((u32)(E_ICON + g.arm), 18, 225); if (g.ammo) bar(6, 233, 24, 4, g.ammo, GUN[g.arm].shots, 0x784F17);
@@ -915,6 +982,7 @@ static void hud(void)
     if (g.lethe > 0) { words(E_ICON + LETHE, x, 221); bar(x - 9, 233, 18, 4, g.lethe, LETHE_LASTS, 0x784F17); x -= 24; }
     if (g.armour) words(E_ICON + ARMOUR, x, 224);
     if (g.title && g.title_t < 150) words(g.title, 160, 60);
+    else for (i = 0; i < 2; i++) if (g.news_t > (i ? 200u : 60u)) { u32 text = NEWS[g.news % NEWS_N][i]; draw_at(text, 320 - wide(text) / 2, 76 + 28 * i, STILL | MUST); }
     if (g.demo && g.t / 40 % 2) words(PADS & PAD_THERE ? B_START : B_PAD, 160, 200);
     if (g.demo) words(B_DEMO, 160, 30);
     if (g.paused) words(B_PAUSED, 160, 110);
@@ -992,13 +1060,58 @@ static void riding(void)
     if (g.demo && g.t / 40 % 2) words(PADS & PAD_THERE ? B_START : B_PAD, 160, 226);
     if (g.paused) words(B_PAUSED, 160, 110);
 }
+static void sum(u32 n, s32 x, s32 y, u32 digits)    /* Its last digit ends at x; with commas */
+{
+    s32 k = 0;
+#define PUT_(c) do { u32 im_ = digits + (c); x -= 16; draw_at(im_, x + (s16)IMAGES[4 * im_ + 3] - (s16)IMAGES[4 * digits + 3], y + ((s32)IMAGES[4 * im_ + 3] >> 16) - ((s32)IMAGES[4 * digits + 3] >> 16), STILL | MUST); } while (0)       /* An image has no empty edges */
+    do { u32 q = n / 10; if (k == 3 || k == 6) PUT_(10); PUT_(n - 10 * q); n = q; k++; } while (n);
+#undef PUT_
+}
+static void typed(u32 image, s32 x, s32 y, s32 letters)       /* From the left, and a cover on what isn't typed yet */
+{
+    s32 w = wide(image), k = 16 * letters;
+    if (letters <= 0) return;
+    draw_at(image, x, y, STILL | MUST); if (k < w) block_(x + k, y, w - k, (s32)(IMAGES[4 * image + 1] >> 16) + 1, 0x030305, 16, STILL);
+}
+static void the_bill(void)
+{
+    s32 i, t = (s32)g.typed, paid = g.score >= g.total ? max_(0, min_(60, t - (s32)g.pays)) : 0;
+    for (i = 0; i < bills; i++) {
+        s32 y = !i ? 40 : i == bills - 2 ? 354 : i == bills - 1 ? 380 : 54 + 26 * i, x = 40 + wide(bill[i].image) + 14; u32 n = bill[i].cost;
+        if (t < (s32)bill[i].at) break;
+        if (i == bills - 2) block_(40, 346, 560, 2, 0xE8DCB8, 16, STILL);
+        typed(bill[i].image, 40, y, t - (s32)bill[i].at + 1);
+        if (t < (s32)bill[i].ends) break;
+        if (!i) { u32 who = g.deaths > 1 ? B_AGAIN : B_YOU; draw_at(who, 600 - wide(who), y, STILL | MUST); continue; }
+        if (bill[i].n) { s32 w = bill[i].n > 99 ? 48 : bill[i].n > 9 ? 32 : 16; sum((u32)bill[i].n, x + w, y, B_PALE); draw_at(B_PALE + 11, x + w + 16, y + ((s32)IMAGES[4 * (B_PALE + 11) + 3] >> 16) - ((s32)IMAGES[4 * B_PALE + 3] >> 16), STILL | MUST); sum((u32)bill[i].each, x + w + 96, y, B_PALE); }
+        if (i == bills - 1) n -= g.total / 60 * (u32)paid + g.total % 60 * (u32)paid / 60;
+        sum(n, 600, y, B_GOLD);
+    }
+    if (t >= (s32)g.closes) { u32 last = g.mode == OVER ? B_DECLINED : g.deaths > 1 ? B_LOYAL : B_THANKS; typed(last, 320 - wide(last) / 2, 412, t - (s32)g.closes + 1); }
+    if (t >= (s32)g.done) { u32 last = (t - (s32)g.done) / 50 % 2 ? B_START : g.mode == OVER ? B_OVER : B_DOUBLE; draw_at(last, 320 - wide(last) / 2, 442, STILL | MUST); }
+}
+static void name(void)                              /* The title: he crosses the Styx, and a pill turns behind him */
+{
+    s32 t = (s32)(g.t - g.since), i = t / 7 & 7, k, y = si(t * 3 / 2) * 5 >> 17; u32 start = PADS & PAD_THERE ? B_START : B_PAD;
+    draw_at(E_NAME, 320 - wide(E_NAME) / 2, 34 + (si(t) >> 14), STILL | MUST); draw_at(B_FARE, 320 - wide(B_FARE) / 2, 126, STILL | MUST);
+    for (k = 0; k < 26; k++) {                      /* Light on the water: longer and faster the nearer it is */
+        s32 near_ = 3 + k * k / 9, v = 376 + near_ + k, w = 14 + 3 * k, x = (k * 211 + t * (4 + k) / 9) % (640 + w) - w, dim = 3 + (si(t * 2 + k * 57) + 65536) * 5 / 131072;
+        if (x < 0) { w += x; x = 0; }
+        if (x + w > 640) w = 640 - x;
+        block_(x, v, w, k > 14 ? 2 : 1, k % 5 ? 0x2C5A54 : 0x6A3A2C, (u32)dim, STILL);
+    }
+    draw((u32)(HERO_LEGS[0][0] + 32 + i), F(160), F(199) + y * 32768, STILL | MUST); draw((u32)(HERO_TOP[0][RIFLE][0] + 32 + i), F(160), F(199) + y * 32768, STILL | MUST);
+    draw_at(E_FERRY, 228, 354 + y, STILL | MUST); draw(E_LAMP + (u32)(t / 5 % 7 == 0), F(208), F(186), STILL | LIGHT);
+    if (t / 40 % 2) draw_at(start, 320 - wide(start) / 2, 442, STILL | MUST);
+}
 static void screen(void)                            /* Black, with words */
 {
     s32 n = (s32)(g.t - g.since);
-    words(g.mode == BILL ? B_BILL : g.mode == OVER ? B_DECLINED : B_CLEAR, 160, 70);
-    if (g.mode == BILL && n > 20) number(g.cost, 139, 84);
+    if (g.mode == TITLE) { name(); return; }
+    if (g.mode != CLEAR) { the_bill(); return; }
+    words(B_CLEAR, 160, 70);
     if (n > 40) { words(B_OWE, 160, 116); number(g.score, 139, 126); }
-    if (n > 60) { words(g.mode == BILL ? B_DOUBLE : B_OVER, 160, 160); if (g.t / 30 % 2) words(B_START, 160, 200); }
+    if (n > 60) { words(B_OVER, 160, 160); if (g.t / 30 % 2) words(B_START, 160, 200); }
 }
 
 static u16 band[BANDS];
@@ -1061,12 +1174,16 @@ static void make_list(sprite_t *s)
 }
 
 /* ---- All of it, once a picture ---- */
+static void to_title(void) { begin(); wake(F(140), F(130)); g.demo = g.paused = 0; g.mode = TITLE; g.since = g.t; }
+static void to_demo(void) { begin(); wake(F(140), F(130)); g.demo = 1; g.since = g.t; seed += now_; }       /* Not twice the same */
 static void press(void)
 {
     u32 now = PADS & 0xFFFF;
     g.held = g.pad;
-    if (now & 0xFFF) { if (g.demo) { g.demo = 0; begin(); wake(F(140), F(130)); title(B_TITLE); now = 0; } g.idle = 0; }
-    else if (++g.idle > 1800 && !g.demo) { g.demo = 1; g.paused = 0; begin(); wake(F(140), F(130)); }
+    if (now & 0xFFF) { if (g.demo || g.mode == TITLE) { g.demo = 0; begin(); wake(F(140), F(130)); title(B_TITLE); now = 0; } g.idle = 0; }
+    else if (++g.idle > 1800 && !g.demo && g.mode != TITLE) to_title();
+    if (g.mode == TITLE && g.t - g.since >= TITLE_LASTS) to_demo();
+    else if (g.demo && !g.ride && !(OPTION(1) >> 18 & 1) && (g.t >= DEMO_LASTS || g.mode == CLEAR) && g.mode != BILL) to_title();
     g.pad = g.demo ? (g.mode == PLAYS && !g.ride ? demo_pad() : 0) : now;
     if (g.out > 0) g.pad = (g.pad & 0xFF0) | PAD_DOWN;
     if (!g.demo && g.mode == PLAYS && g.pad & ~g.held & PAD_START) g.paused ^= 1;
@@ -1076,11 +1193,21 @@ static void setup(void)
     s32 i, f; u32 n;
     for (i = 0, f = 0; f < 5; f++) { while (i < THING_N && THING[i].sort < f * FLOOR * 16) i++; sort_at[f] = i; }
     sort_at[4] = THING_N; mood = 32768u << 16 | 128u << 8 | 9u << 4;
-    begin(); g.demo = 1; wake(F(140), F(130)); ride_setup();
-    if (OPTION(1)) { const room_t *r = &ROOM[(OPTION(1) & 255) - 1]; s32 arm = (s32)(OPTION(1) >> 8 & 255); wake((r->x0 + r->x1) << 15, (r->y1 - 30) << 16); g.arm = arm ? arm : REPEATER; g.ammo = GUN[g.arm].shots; }
-    title(B_TITLE); if (OPTION(1) >> 16) { g.ride = 1; g.lids = 256; title(B_RIDE); } g.later = 1;
+    to_title(); ride_setup(); if (OPTION(1) >> 18 & 1) to_demo();
+    if (OPTION(1) & 255) g.demo = 1;                /* A room to begin in: he plays there by himself */
+    if (OPTION(1) & 255) { const room_t *r = &ROOM[(OPTION(1) & 255) - 1]; s32 arm = (s32)(OPTION(1) >> 8 & 255); wake((r->x0 + r->x1) << 15, (r->y1 - 30) << 16); g.arm = arm ? arm : REPEATER; g.ammo = GUN[g.arm].shots; }
+    title(B_TITLE); if (OPTION(1) >> 16 & 1) { g.ride = 1; g.lids = 256; title(B_RIDE); } g.later = 1;
+    if (OPTION(1) >> 19) { title(0); g.news_t = 150; }                                      /* An announcement */
+    if (OPTION(1) >> 17 & 1) { g.hits[0] = 7; g.hits[1] = 12; g.hits[2] = 3; g.heads = 9; g.lethes = g.effects = 1; g.score = 24680; charge(); }      /* A bill with all its lines */
     for (n = OPTION(0); n; n--) { press(); step(); }
     g.later = 0;
+}
+#define PILL_HIGH       1500
+static void backdrop(const u32 *of)                 /* Behind the triangles, if it isn't there yet: while the engine is off, nobody sees it change */
+{
+    static const u32 *is; u32 i;
+    if (is == of) return;
+    is = of; TE_PUT(TE_BACK_ADR, 0); for (i = 0; i < 240; i++) TE_PUT(TE_BACK_DAT, of[i]);
 }
 static void game_picture(sprite_t *s)
 {
@@ -1089,11 +1216,20 @@ static void game_picture(sprite_t *s)
 #ifndef HOST
         while (!(TE_STATE & TE_FREE)) ;             /* The set shown before is still there for a moment */
 #endif
-        ride_triangles(RIDE_OF((g.y >> 16) / FLOOR), g.ride);
-    } else eye.ride = 0;
+        backdrop(RIDE_BACK); ride_triangles(RIDE_OF((g.y >> 16) / FLOOR), g.ride);
+    } else {
+        eye.ride = 0;
+        if (g.mode == TITLE) {
+#ifndef HOST
+            while (!(TE_STATE & TE_FREE)) ;
+#endif
+            backdrop(TITLE_BACK); pill_triangles((s32)(g.t - g.since), PILL_HIGH);
+        }
+    }
     make_list(s);
 }
-static void game_show(const sprite_t *s) { TE_PUT(TE_CTRL, g.ride ? TE_CTRL_ON | TE_CTRL_DOUBLE : 0); show_list(s); }       /* Both from the next picture on */
+#define THREE           (g.ride || g.mode == TITLE)         /* The triangle engine draws */
+static void game_show(const sprite_t *s) { TE_PUT(TE_CTRL, THREE ? TE_CTRL_ON | TE_CTRL_DOUBLE : 0); show_list(s); }       /* Both from the next picture on */
 static void game_sound(void)
 {
     mood = 32768u << 16 | (g.lyssa > 0 ? 166u : g.lethe > 0 ? 84u : 128u) << 8 | (g.mode >= BILL || g.ride ? 15u : 9u) << 4 | (g.lyssa > 0) << 3 | (g.lethe > 0 ? 3u : 0u);

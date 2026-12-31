@@ -297,6 +297,25 @@ ADS = {"lethe":  ("crate", "LETHE", "FORGET WHY YOU CAME"), "lethe2": ("crate", 
        "ara":    ("rust", "ARA", "WE SEE YOU GET BETTER"), "ara2": ("rust", "WE KNOW", "ARA  YOU LEFT THE STOVE ON")}
 WARN = {"outbreak": ("NEW OUTBREAK", "PLEASE ACT SURPRISED"), "bitten": ("BITTEN", "TELL A NURSE  THEN RUN"), "wash": ("WASH HANDS", "ALL OF THEM"), "calm": ("KEEP CALM", "THE SCREAMING IS ROUTINE"), "stop": ("QUARANTINE", "YOU ARE ON THE WRONG SIDE"),
         "lock": ("LOCKDOWN", "THANK YOU FOR STAYING FOREVER"), "days": ("OUTBREAK", "NO DAYS SINCE THE LAST ONE")}
+# What the loudspeakers say, in this order: the end of the world, and how each maker's cure is the next one's illness. What is behind it all
+# isn't said, only hinted at (doc/STORY.md). Two lines of at most 36 letters each
+NEWS = (("GOOD MORNING. THE END OF THE WORLD", "IS RUNNING ON TIME."),
+        ("LETHE HELPS YOU FORGET THE PAIN.", "AND THE STAIRS. AND YOUR NAME."),
+        ("VISITORS ARE KINDLY ASKED", "NOT TO BE EATEN IN THE CORRIDORS."),
+        ("TOO FORGETFUL TO GET OUT OF BED?", "THAT IS THE LETHE. TRY LYSSA."),
+        ("THE FIRE OUTSIDE IS NOT A DRILL.", "DRILLS HAVE BEEN CANCELLED."),
+        ("LYSSA USERS MAY BITE. THIS IS NORMAL.", "ATE BURNS THE ANGER RIGHT OFF."),
+        ("THE MORGUE IS FULL. PLEASE WAIT", "TO BE CALLED BEFORE DYING."),
+        ("ON FIRE? THAT IS THE ATE.", "KER COOLS YOU DOWN. FOR GOOD."),
+        ("WILL THE OWNER OF THE BURNING CITY", "PLEASE MOVE IT."),
+        ("STILL WALKING AFTER KER?", "ARA WILL KEEP AN EYE ON YOU."),
+        ("THE CURE HAS BEEN FOUND.", "WE ARE WORKING ON A CURE FOR IT."),
+        ("CANNOT SLEEP WHILE ARA WATCHES?", "LETHE HELPS YOU FORGET."),
+        ("OUR FIVE PARTNERS THANK EACH OTHER", "FOR ANOTHER RECORD YEAR."),
+        ("THE END OF THE WORLD", "IS NOT COVERED BY YOUR PLAN."),
+        ("THE OWNERS COULD NOT BE REACHED.", "THEY ARE ABOVE THIS KIND OF THING."),
+        ("THANK YOU FOR YOUR PATIENTS.", "WE WILL TAKE MORE."))
+assert all(len(q) <= 37 for v in NEWS for q in v)
 PAPER = {"crate": ("bone", "red", "white"), "crate2": ("teal", "bone", "bone"), "toxic": ("yellow", "black", "black"), "fuel": ("red", "bone", "yellow"), "rust": ("sand", "black", "bone")}
 def poster(n):
     """On a wall, 44 dots high, as wide as its words. Large letters are twice the small ones."""

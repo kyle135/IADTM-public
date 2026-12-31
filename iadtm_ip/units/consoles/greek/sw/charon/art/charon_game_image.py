@@ -26,10 +26,11 @@ WAITS = {"ward": "", "lockers": "nn", "stairs": "", "pharmacy": "dly", "corridor
          "cells": "iiiii", "naps": "nnn", "stairs3": "", "market": "bbbaa", "director": "Dbb", "hall3": "aan", "theatre2": "dddn", "xray": "ddna", "donors": "aaanbl", "lift": "", "lift2": "", "lift3": "", "lift4": "", "one": "n", "two_": "id", "soup": "c", "throne": "b"}
 LIFTS = ("lift", "lift2", "lift3", "lift4")          # By floor. They only go up, and the stairs only down
 SHUT = ("lift4", "exit")                         # The lift at the top goes nowhere
-SAY = {"title": "ASCLEPIUS HOSPITAL", "start": "PRESS START", "pad": "PLUG IN A CONTROLLER", "paused": "PLEASE HOLD", "bill": "RESURRECTION, BASIC", "owe": "YOUR SCORE", "double": "THE NEXT ONE COSTS DOUBLE", "declined": "YOUR INSURANCE HAS BEEN DECLINED",
+SAY = {"title": "ASCLEPIUS HOSPITAL", "start": "PRESS START", "fare": "NOBODY CROSSES FOR FREE", "pad": "PLUG IN A CONTROLLER", "paused": "PLEASE HOLD", "bill": "RESURRECTION, BASIC", "owe": "YOUR SCORE", "you": "PATIENT: YOU", "again": "YOU AGAIN", "bullets": "BULLETS REMOVED", "needles": "NEEDLES REMOVED", "wounds": "WOUNDS, VARIOUS", "coat": "COAT, REPLACED", "bed": "BED, USED", "music": "WAITING ROOM MUSIC", "heads": "HEADS, POPPED", "effects": "SIDE EFFECTS, YOURS",
+       "lethe": "LETHE (YOU ASKED FOR IT)", "total": "TOTAL", "thanks": "THANK YOU FOR DYING WITH US", "loyal": "WE VALUE YOUR LOYALTY", "double": "THE NEXT ONE COSTS DOUBLE", "declined": "YOUR INSURANCE HAS BEEN DECLINED",
        "over": "GET WELL SOMEWHERE ELSE", "clear": "LEVEL 1 CLEAR", "out": "THE DOORS TO THE STREET ARE OPEN", "down": "THE BASEMENT", "one": "FLOOR ONE", "two": "FLOOR TWO", "three": "FLOOR THREE", "surgeon": "THE HEAD SURGEON", "director": "THE DIRECTOR", "breath": "HOLD YOUR BREATH", "slow": "MAY CAUSE SLOW LEGS", "shaky": "MAY CAUSE SHAKY HANDS", "demo": "DEMONSTRATION ONLY", "ride": "THIS RIDE IS BROUGHT TO YOU BY"}
 CALL = {"armour": "ARMOUR", "scatter": "SCATTER", "repeater": "REPEATER", "rocket": "ROCKET", "pump": gd.NAMES["pump"], "pop": "POP", "lethe": "LETHE", "lyssa": "LYSSA", "up": "UP", "down": "DOWN", "huh": "?", "went": "SO THAT IS WHERE IT WENT", "still": "HOLD STILL", "pinch": "SMALL PINCH", "next": "NEXT PATIENT", "salt": "NEEDS SALT",
-        "budget": "NO BUDGET", "never": "THIS NEVER HAPPENED", "synergy": "SYNERGY", "patient": "PATIENT", "asif": "AS IF", "nope": "OUT OF ORDER"}
+        "budget": "NO BUDGET", "never": "THIS NEVER HAPPENED", "synergy": "SYNERGY", "patient": "PATIENT", "asif": "AS IF", "again": "AGAIN?", "nope": "OUT OF ORDER"}
 
 images, header = [], []                         # What the game calls an image: one of A's, by its place here
 def add(*ids): images.extend(ids); return len(images) - len(ids)
@@ -59,6 +60,37 @@ def people():
     say("static const u16 BONES[3] = {" + ", ".join(str(acts("bones", a)) for a in ("run", "attack", "die")) + "}, MY_BONES[2] = {" + ", ".join(str(acts("mybones", a)) for a in ("idle", "run")) + "};")
     S = gh.Staff.SWELL; size = lambda p: (1 + 2.5 * (p / S) ** 1.4, .13 * math.sin(p * .62) * min(1, 3 * p / S)); say(f"#define SWELLS {S}"); say("static const u16 SWELL[][2] = {" + ", ".join("{%d, %d}" % (round(256 * s * (1 + q)), round(256 * s * (1 - q))) for s, q in map(size, range(S + 1))) + "};")
 
+def title():
+    """CHARON in letters of stone and gold; the O is the coin that he takes."""
+    H = "##..##"; font = {"C": (".#####", "######", *("##....",) * 3, "######", ".#####"), "H": (H, H, H, "######", H, H, H), "A": (".####.", "######", H, H, "######", H, H), "R": ("#####.", "######", H, "#####.", "####..", "##.##.", H), "N": (H, "###.##", "######", "######", "##.###", H, H)}
+    k = 10; w = 7 * k + 2; a = np.zeros((7 * k + 12, 6 * w, 4), np.uint8); cx, cy = 4 * w + 3 * k, 4 + 3.5 * k; coin = ((X := np.arange(6 * w)[None]) - cx) ** 2 / (3.2 * k) ** 2 + (np.arange(7 * k + 12)[:, None] - cy) ** 2 / (3.6 * k) ** 2; Y, X = np.mgrid[:a.shape[0], :a.shape[1]]; m = np.zeros(a.shape[:2], bool)
+    for i, c in enumerate("CHARON"):
+        if c == "O": m |= coin < 1; continue
+        for y, r in enumerate(font[c]):
+            for x, v in enumerate(r):
+                if v == "#": m[4 + y * k:4 + y * k + k, i * w + x * k:i * w + x * k + k] = True
+    edge = lambda dy, dx: m & ~np.roll(m, (dy, dx), (0, 1)); far = np.zeros_like(m)
+    for d in range(1, 7): far |= np.roll(m, (d, d // 2), (0, 1))
+    a[far] = (70, 30, 14, 255); t = np.floor(np.clip((Y - 4) / (7 * k), 0, .99) * 5)[..., None] / 4; a[m, :3] = (np.array((255, 226, 120)) * (1 - t) + np.array((214, 96, 34)) * t)[m] // 10 * 10; a[m, 3] = 255
+    for d in (1, 2): a[edge(d, 0) | edge(0, d)] = (255, 244, 190, 255); a[edge(-d, 0) | edge(0, -d)] = (150, 66, 24, 255)
+    a[(coin > .64) & (coin < .72)] = (150, 66, 24, 255)
+    for y, row in enumerate(gp.MAKERS["toxic"][3].split()):                                     # On it a skull
+        for x, v in enumerate(row):
+            if v == "#": a[round(cy) - 16 + 4 * y:round(cy) - 12 + 4 * y, round(cx) - 18 + 4 * x:round(cx) - 14 + 4 * x] = (110, 44, 20, 255)
+    return Image.fromarray(a, "RGBA")
+
+def ferry():
+    """The boat he stands in, from its side: planks, a high bow and stern, and a lamp on a hook at the bow."""
+    w, h = 196, 84; a = np.zeros((h, w, 4), np.uint8); X = np.arange(w); u = (X - 92) / 88; top = 46 - 20 * np.abs(np.clip(u, -1, 1)) ** 4; low = 74 - 22 * np.abs(np.clip(u, -1, 1)) ** 3; wood = ((44, 26, 20), (74, 44, 28), (110, 68, 38), (150, 98, 52))
+    for x in X[np.abs(u) < 1]:
+        for y in range(round(top[x]), round(low[x])):
+            f = (y - top[x]) / (low[x] - top[x]); a[y, x] = (*wood[3 if y - top[x] < 3 else 0 if int(f * 4) != int((y - 1 - top[x]) / (low[x] - top[x]) * 4) or (x + 31 * int(f * 4)) % 47 == 0 else 2 if f < .3 else 1], 255)
+    for y in range(6, 32): a[y, 176:179] = (*wood[1], 255)
+    a[4:7, 176:190] = (*wood[2], 255); a[7:10, 188:190] = (*wood[0], 255); a[10:22, 184:194] = (*wood[0], 255); a[12:20, 186:192] = (255, 226, 120, 255); a[14:18, 188:190] = (255, 244, 190, 255)
+    m = a[..., 3] > 0; e = m.copy()
+    for d in ((1, 0), (-1, 0), (0, 1), (0, -1)): e |= np.roll(m, d, (0, 1))
+    a[e & ~m] = (14, 11, 16, 255); return Image.fromarray(a, "RGBA")
+
 def effects():
     """Short things: E_<name> is the first of its images, one after the other."""
     soft, art = gs.soft, gs.art; tiny = lambda n, cs: [soft((n, i, c), 2, 2, c, ((2, 255),)) for i, c in enumerate(cs)]
@@ -71,9 +103,11 @@ def effects():
          "FIND": [soft(("find", c), 34, 21, c, ((1, 26), (.72, 52), (.42, 88))) for c in ((255, 170, 60), (80, 220, 190))], "WOOD": [soft(("wood", 0), 5, 2, (147, 114, 63), ((2, 255),))], "RAG": [soft(("rag", 0), 5, 3, (199, 162, 92), ((2, 255),))],
          "BULLET": [art("bullet", 6, (11.25 * i + 90) % 360) for i in range(32)], "THEIRS": [gs.bullet(22.5 * i) for i in range(16)], "NEEDLE": [gs.syringe(22.5 * i) for i in range(16)], "AIR": [gs.air(k) for k in range(4)], "MISSILE": [gs.missile(22.5 * i) for i in range(16)],
          "ICON": [gs.icon(k) for k in (*ARMS, "armour", "lethe", "lyssa")], "GOODS": [A.get(("solid", k), lambda k=k: gs.SOLID[k], 16, 33) for k in ("crate", "crate2", "fuel")], "ORDER": [A.get("order", gh.order, 15, 17, None, True)], "CITY": [A.get("city", gh.city, 0, 0, None, True)],
-         "FLUNG": [A.get(("flung", f, k), lambda f=f, k=k: gp.flung(f, k), 22, 22, None, True) for f in gp.FLUNG for k in range(gp.TUMBLE)], "CRACK": [gs.crack(0), gs.crack(1)],
+         "FLUNG": [A.get(("flung", f, k), lambda f=f, k=k: gp.flung(f, k), 22, 22, None, True) for f in gp.FLUNG for k in range(gp.TUMBLE)], "CRACK": [gs.crack(0), gs.crack(1)], "NAME": [A.get("charon", title, 0, 0, None, True)], "FERRY": [A.get("ferry", ferry, 0, 0, None, True)],
          "DIGIT": [gs.glyph(c, True, *gs.PALE) for c in "0123456789"], "TIMES": [gs.glyph(c, True, *gs.HOT) for c in "x12345"]}
     say("enum { " + ", ".join(f"E_{k} = {add(*v)}" for k, v in e.items()) + " };")
+    water = np.random.default_rng(9).uniform(-1, 1, 54); stops = (0, (8, 6, 16)), (150, (40, 14, 34)), (185, (96, 30, 36)), (186, (74, 40, 40)), (200, (22, 48, 46)), (240, (6, 20, 24)); say("/* Behind the title: the sky, and the river Styx */")
+    say("static const u32 TITLE_BACK[240] = {" + ", ".join("0x%02X%02X%02X" % tuple(round(max(0, float(np.interp(l, [q for q, _ in stops], [c[i] for _, c in stops])) * (1 + (.28 * water[l - 186] if l > 185 else 0)))) for i in range(3)) for l in range(240)) + "};")
     C = gs.Flung.COMES; say(f"#define FLUNG_KINDS {len(gp.FLUNG)}"); say(f"#define FLUNG_COMES {C}"); say(f"#define FLUNG_STICKS {gs.Flung.STICKS}")
     def flight(big, t): f = t / C; near = 1 / (1 / .55 + (1 / big - 1 / .55) * f); q = (near - .55) / (big - .55); return "{%d, %d, %d}" % (round(256 * near), round(256 * q), round(256 * 44 * math.sin(math.pi * f) * (1 - q)))
     say("/* What flies at the screen, by how large it gets, the last one past it: its size, how far it is, both of 256, and how high it is thrown, in 256ths of a unit */")
@@ -83,6 +117,9 @@ def effects():
     say(f"#define W_POINTS {add(*[one(lambda: gs.words(str(n), 0, 0, gs.GOLD)) for n in points])}")
     say("enum { " + ", ".join(f"W_{k.upper()} = {add(one(lambda: gs.words(v, 0, 0, gs.HOT if k == "pop" else gs.GOLD if k in gd.GUNS or k in gd.UPGRADES else gs.PALE)))}" for k, v in CALL.items()) + " };")
     say("enum { " + ", ".join(f"B_{k.upper()} = {add(one(lambda: gh.big(v, 0, 0)))}" for k, v in SAY.items()) + " };")
+    say("/* What the loudspeakers say: two lines each */"); say("static const u16 NEWS[][2] = {" + ", ".join("{%d, %d}" % tuple(add(one(lambda: gh.big(q, 0, 0))) for q in v) for v in gh.NEWS) + "};"); say(f"#define NEWS_N {len(gh.NEWS)}")
+    say("/* The bill's own digits, a comma and an x: pale, and in gold */")
+    say(f"enum {{ B_PALE = {add(*[one(lambda: gh.big(c, 0, 0)) for c in '0123456789,x'])}, B_GOLD = {add(*[one(lambda: gh.big(c, 0, 0, gs.GOLD)) for c in '0123456789,x'])}, B_TOTAL_GOLD = {add(one(lambda: gh.big('TOTAL', 0, 0, gs.GOLD)))} }};")
 
 def building(words):
     """The map: rooms, doors, what stands and hangs where, and where one can see and go."""
@@ -114,6 +151,8 @@ def building(words):
             wall = next((k for k, v in A.ids.items() if v == i))[0] in ("across", "down"); at = [r for r, (x0, y0, x1, y1, _) in gh.ROOMS.items() if x0 <= X <= x1 and y0 <= Y - 1 <= y1]
             things.append((round(16 * y), round(X * K) + A.off[i][0], round(Y * K) + A.off[i][1], add(i), "R_" + at[0].upper() if at and not wall else -1, int(wall)))
     table("thing_t", "THING", sorted(things)); table("goods_t", "GOODS", [(("crate", "crate2", "fuel").index(b["k"]), b["x"], b["y"]) for b in w.solid])
+    beds = [(t[2] + 24, t[3] - 6) for t in w.things if t[0] == "bed" and t[1] != ("body",) and not w.grid[int(t[3] - 6) // 6, int(t[2] + 24) // 6]]
+    say("/* Beside the beds that nobody is dead in: where he wakes up */"); table("bed_t", "BED", beds)
     say(f"static const u16 CITY_Y[] = {{{', '.join(str(y) for y in sorted({y0 for _, _, y0 in gh.ACROSS if any(q[2] == y0 + 12 for q in gh.WINDOWS)}))}}};")
     def bits(m): m = np.pad(m, ((0, 0), (0, -m.shape[1] % 32))); return struct.pack(f"<{m.size // 32}I", *(int(v) for v in (m.reshape(-1, 32).astype(np.uint64) << np.arange(31, -1, -1, dtype=np.uint64)).sum(1)))
     walk = w.map.copy()

@@ -2,7 +2,7 @@
 
 A top-down shooter after the end of the world. The makers of medicine ended it: their drugs made the
 ghouls, and their employees are still at work. Its name is **Charon** (the author, 2026-12-31), after the ferryman who takes nobody across without pay, like the
-hospital with its bill. No search for others who use the name has been made, and the game doesn't show it yet. All numbers here are a **proposal**, except
+hospital with its bill. No search for others who use the name has been made. The story, with its end, is in [STORY.md](STORY.md). All numbers here are a **proposal**, except
 that the laboratory is the big prize; they are in `sw/charon/art/charon_scene.py` and `charon_drops.py`, which play by these rules.
 
 ## The makers
@@ -127,7 +127,16 @@ there is no second level yet that could take it over.
 ## Playing it
 
 `make game`, `sw/charon/charon.c`. The cross walks. Y, B, A and X shoot to the left, down, right and up, two together at a slant, so he can walk one
-way and shoot another. Start holds the game, pays the bill and begins again. After 30 seconds without a button the game plays itself, as a demonstration.
+way and shoot another. Start holds the game, pays the bill and begins again.
+**The title:** CHARON, with a coin for its O, "NOBODY CROSSES FOR FREE", and he crosses the Styx in the ferry while a pill half of glass turns behind him, in 3D. After 15 seconds the game plays itself
+for a minute, as a demonstration, and then the title comes again. Any button starts the game. After 30 seconds without a button in the game the title comes back.
+
+**The hospital bill** is the full one from above, typed line by line, for what happened since the last one. Start types all of it at once; Start again pays. In the game Lyssa counts as a side effect. If he can't pay,
+the bill still comes, and his insurance is declined at its end. He wakes beside the nearest bed on that floor, in a room he has been in; if there is none, where he fell. A boss outlives the bill: before, one that
+stood close by was gone, and the doors to the street would never have opened.
+
+**The loudspeakers** say how the end of the world is coming along: [STORY.md](STORY.md#the-loudspeakers).
+
 
 **Health:** the bar at the top left, 12 points; it replaces the recording's three hits. A blow takes 2, a bullet or needle 1, a boss 5, an explosion 4. His coat still shows it: torn from 8 down, the
 hospital gown from 4 down. The other rules are those on this page. All four floors are open.
@@ -161,7 +170,7 @@ everyone but the hounds and the two bosses, who only take 2 from it. In a big cr
 Most cry out when they are hit or killed. Two effects at a time at most, besides his guns; idle talk never cuts anything off.
 
 **Not in it yet,** only in the recording: waking up and fetching his things, the pole, the flamer, side effects,
-the swaying of the drug trips (there is only their colour), large pixels when he is hit, the Head Nurse, the full bill (it has the first line only, and he wakes where he fell),
+the swaying of the drug trips (there is only their colour), large pixels when he is hit, the Head Nurse,
 the insurance card, and the discharge form.
 
 ## Level 1: Asclepius Hospital

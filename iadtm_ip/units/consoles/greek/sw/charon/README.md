@@ -5,7 +5,7 @@ Author: Kyle D. Gilsdorf
 The first game for [Greek](../../README.md): an absurd top-down shooter after the end of the world. The makers of medicine ended it, and he wakes up in
 their hospital. It is a draft. Level 1, Asclepius Hospital, can be played on the ZedBoard with a USB controller.
 
-**The design,** with its characters, points, rules and what is open: [doc/CHARON.md](doc/CHARON.md).
+**The design,** with its characters, points, rules and what is open: [doc/CHARON.md](doc/CHARON.md). **The story:** [doc/STORY.md](doc/STORY.md); it gives away the end.
 
 All commands are run in Greek's folder, `iadtm_ip/units/consoles/greek`.
 
@@ -13,6 +13,7 @@ All commands are run in Greek's folder, `iadtm_ip/units/consoles/greek`.
 | --- | --- |
 | `charon.c` | The game |
 | `charon_ride.h` | The rides in the lift, in 3D |
+| `../greek_pill.h` | The pills on the title, in 3D; `sw/pill` shows them too |
 | `charon_host.c` | The same on a PC: its rules checked, long runs, and what `greek_game_tb` compares with |
 | `charon_sound_host.c` | The recordings' sound on a PC |
 | `art/charon_game_image.py`, `charon_game_show.py` | Everything drawn in advance, and the map; a list of sprites as a picture |

@@ -177,7 +177,6 @@ static void ride_setup(void)
 {
     u32 i;
     TE_PUT(TE_CTRL, 0);
-    TE_PUT(TE_BACK_ADR, 0); for (i = 0; i < N(RIDE_BACK); i++) TE_PUT(TE_BACK_DAT, RIDE_BACK[i]);
     TE_PUT(TE_PAL_ADR, 0);  for (i = 0; i < N(RIDE_COLOR); i++) TE_PUT(TE_PAL_DAT, RIDE_COLOR[i]);
     TE_PUT(TE_TEX_NUM, 0);  for (i = 0; i < N(RIDE_TEXTURE); i++) TE_PUT(TE_TEX_DAT, RIDE_TEXTURE[i]);
 }
