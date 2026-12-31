@@ -66,7 +66,14 @@ module triangle_engine_tb;
                 end
                 else begin
                     repeat (4) @(posedge clk);
-                    while (dut.u_line.r_drawing || dut.u_line.r_show || dut.u_line.r_read || bg_valid) @(posedge clk);
+                    while (dut.u_line.r_drawing || dut.u_line.r_show || dut.u_line.r_read || bg_valid) begin
+                        @(posedge clk);
+                        n++;
+                        if (n == 2_000_000) begin
+                            $display("FAIL: line %0d doesn't end", l);
+                            $finish;
+                        end
+                    end
                     if (shown_line >= 0) check(taken == 640, "dots shown on a line", 64'(taken), 640);
                     repeat (below(4)) @(posedge clk);
                 end
@@ -77,6 +84,8 @@ module triangle_engine_tb;
 
     // ---- The program ----
     logic signed [15:0] cx [0:2047], cy [0:2047];
+    int                 uv_size = 0, uv_at = 0; // Where in the textures corners are, in 1/16 texel; size 0: anywhere
+    int                 many = 64;              // Textures that the triangles have
     function automatic logic signed [15:0] near(input int middle, input int size);
         near = 16'(middle - size / 2 + below(size + 1));
     endfunction
@@ -92,12 +101,12 @@ module triangle_engine_tb;
         endcase
         put(16'(32768 + 16 * n), {x, y});
         put(16'(32772 + 16 * n), {w, 16'd0});
-        put(16'(32776 + 16 * n), (below(4) == 0) ? 32'hFFFF_FFFF : $urandom);
+        put(16'(32776 + 16 * n), (below(4) == 0) ? 32'hFFFF_FFFF : (uv_size == 0) ? $urandom : {16'(uv_at + below(uv_size)), 16'(uv_at + below(uv_size))});
         put(16'(32780 + 16 * n), (below(3) == 0) ? {8'd0, 8'(255 * below(2)), 8'(255 * below(2)), 8'(255 * below(2))} : {8'd0, 24'($urandom)});
     endtask
     task automatic triangle(input int a, input int b, input int c, input logic [9:0] kind);
         put(16'h0030, {kind, 11'(b), 11'(a)});
-        put(16'h0034, {10'd0, 6'($urandom), 5'd0, 11'(c)});
+        put(16'h0034, {10'd0, 6'(below(many)), 5'd0, 11'(c)});
         while (below(3) == 0) @(posedge clk);
     endtask
     function automatic logic [2:0] clear();
@@ -105,7 +114,7 @@ module triangle_engine_tb;
     endfunction
     // {TEXTURE, ADD, BOTH, HOLES, PRI, CLEAR}
     function automatic logic [9:0] kind(input bit both);
-        kind = {1'(below(4) == 0), 1'(below(4) == 0), both, 1'($urandom), 3'($urandom), clear()};
+        kind = {1'(below(4) != 0), 1'(below(4) == 0), both, 1'($urandom), 3'($urandom), clear()};
     endfunction
 
     // One picture's corners and triangles
@@ -113,6 +122,20 @@ module triangle_engine_tb;
         int n, look, x, y, a, b, m;
         logic [9:0] k;
         look = below(6);
+        case (below(4))
+            0:       uv_size = 0;
+            1:       uv_size = 300;
+            2:       uv_size = 3000;
+            default: uv_size = 20000;
+        endcase
+        uv_at = below(40000);
+        many  = (below(2) == 0) ? 64 : 2;
+        // Far away, and at the textures' far end: W is so small that what is cut off it makes U and V too large
+        if (below(5) == 0) begin
+            look    = 1;
+            uv_size = 500;
+            uv_at   = 65535 - 500;
+        end
         case (style)
             // Small ones all over the place, some off the screen
             0, 1: begin
@@ -191,7 +214,8 @@ module triangle_engine_tb;
                         put(16'(32772 + 16 * (3*i + j)), {16'(20000 + 100 * i), 16'd0});
                         put(16'(32780 + 16 * (3*i + j)), {8'd0, 24'($urandom)});
                     end
-                    triangle(3*i, 3*i + 1, 3*i + 2, {1'b0, 1'(below(4) == 0), 1'b1, 1'b0, 3'($urandom), 3'(1 + below(7))});
+                    // Texels, or not: the corners of the last picture say which
+                    triangle(3*i, 3*i + 1, 3*i + 2, {1'(below(4) == 0), 1'(below(4) == 0), 1'b1, 1'b0, 3'($urandom), 3'(1 + below(7))});
                 end
             end
             // Very many
@@ -200,10 +224,25 @@ module triangle_engine_tb;
                 for (int i = 0; i < 300; i++) corner(i, near(2500 + 40 * (i / 3), 200), near(1200 + 60 * (i % 90), 200), look);
                 for (int i = 0; i < n; i++) begin
                     a = 3 * below(100);
-                    triangle(a, a + 1, a + 2, {1'b0, 1'(below(4) == 0), 1'b1, 4'($urandom), clear()});
+                    triangle(a, a + 1, a + 2, {1'(below(4) == 0), 1'(below(4) == 0), 1'b1, 4'($urandom), clear()});
                 end
             end
         endcase
+    endtask
+
+    logic [31:0] tex_base = '0;
+    int          bad_then = 0;
+    logic [31:0] pair;
+    task automatic texture(input int n);
+        logic [31:0] adr;
+        case (below(4))
+            0:       adr = $urandom;
+            1:       adr = (below(2) == 0) ? tex_base + 32'(64 * below(300)) : tex_base ^ (32'h40 << below(26));      // One bit apart: only the tag tells them from each other
+            2:       adr = 32'hFFFF_FFC0 - 32'(64 * below(20));
+            default: begin adr = $urandom; tex_base = adr; end
+        endcase
+        put(16'h0040, 32'(n));
+        put(16'h0044, {adr[31:6], 3'($urandom), 3'($urandom)});
     endtask
 
     task automatic program_();
@@ -245,13 +284,34 @@ module triangle_engine_tb;
             check(got == 32'(last_lates), "STAT_LATE", 64'(got), 64'(last_lates));
             get(16'h0064, got);
             check(got[15:0] == last_slowest, "STAT_LINE", 64'(got[15:0]), 64'(last_slowest));
+            get(16'h006C, got);
+            check(got == 32'(last_fetched), "STAT_READS", 64'(got), 64'(last_fetched));
             get(16'h0008, got);
-            want = {misused, 1'b0, overed, 1'b0, 2'b11};
+            want = {misused, bad_beats != bad_then, overed, 1'b0, 2'b11};
             check((got[5:0] & 6'b111011) == want, "IRQ_STATUS", 64'(got[5:0]), 64'(want));
             check(irq == |(got[5:0] & 6'b000010), "the interrupt", 64'(irq), 64'(got[1]));
             bus(1'b1, 16'h0008, 32'h3F, got, err);
             get(16'h0008, got);
             check(got == 0, "IRQ_STATUS cleared", 64'(got), 0);
+            bad_then = bad_beats;
+            // Other textures, some of them where others are, and another pace of the memory
+            for (int i = 0; i < 8; i++) texture(below(64));
+            // The first two, which many pictures use alone, differ in one bit of their address
+            pair = {$urandom} & ~32'h3F;
+            put(16'h0040, 0);
+            put(16'h0044, pair);
+            put(16'h0044, pair ^ (32'h40 << ((below(2) == 0) ? 25 : below(26))));
+            put(16'h0048, 32'(below(256)));
+            for (int i = 0; i < 8; i++) put(16'h004C, $urandom);
+            if (below(3) == 0) triangle_engine_fill($urandom);
+            case (below(6))
+                0:       begin latency = 0;   jitter = 0;   gaps = 0; end
+                1:       begin latency = 200; jitter = 0;   gaps = 0; end
+                2:       begin latency = 30;  jitter = 170; gaps = 3; end
+                3:       begin latency = 20;  jitter = 20;  gaps = 1; end
+                4:       begin latency = 900; jitter = 300; gaps = 0; end      // Longer than it takes to wipe a line
+                default: begin latency = 40;  jitter = 10;  gaps = 30; end
+            endcase
             // The next picture's mode, and some lines' backdrop
             put(16'h0020, (below(12) == 0) ? 32'h2 : (below(5) == 0) ? 32'h1 : 32'h3);
             put(16'h0050, 32'(below(470)));
@@ -288,6 +348,10 @@ module triangle_engine_tb;
         bus(1'b1, 16'h000C, 32'h2, got, err);
         put(16'h0050, 0);
         for (int i = 0; i < 480; i++) put(16'h0054, $urandom);
+        triangle_engine_fill(32'(seed));
+        for (int i = 0; i < 64; i++) texture(i);
+        put(16'h0048, 0);
+        for (int i = 0; i < 256; i++) put(16'h004C, (below(4) == 0) ? 32'h00FF_FFFF : $urandom);
         put(16'h0020, 32'h3);
         fork
             raster();
@@ -295,7 +359,7 @@ module triangle_engine_tb;
         join
         check(swaps == sets, "sets shown", 64'(swaps), 64'(sets));
         check(lates > 0, "lines that were late", 64'(lates), 1);
-        $display("seed %0d: %0d sets in %0d pictures, %0d planes, %0d lines drawn, %0d of them late, %0d dots shown", seed, swaps, pictures, planes, lines, lates, all_dots);
+        $display("seed %0d: %0d sets in %0d pictures, %0d planes, %0d lines drawn, %0d of them late, %0d dots shown, %0d reads, %0d beats with an error", seed, swaps, pictures, planes, lines, lates, all_dots, reads, bad_beats);
         if (errors == 0) $display("PASS: %0d checks", checks);
         else $display("FAIL: %0d of %0d checks", errors, checks);
         $finish;

@@ -10,13 +10,10 @@
 //      of sprite_engine (specification: doc/TRIANGLE_ENGINE_SPEC.md). A program writes corners and
 //      triangles into one of two sets while the other is shown.
 //
-//        registers --> setup --> find --> edges --> walk --> line --> picture
+//        registers --> setup --> find --> edges --> walk --> texture --> line --> picture
 //
 //      setup works each triangle out once, find goes through the set for each line, edges and walk give the
-//      dots, and line keeps the nearest.
-//
-//      Build step 2 of the plan: triangles of one colour or shaded, depth, and added light. A triangle with
-//      TEXTURE is drawn as if it had none; setup works out its planes already. So there is no port to memory yet.
+//      dots, texture their texels, which it reads through the AXI port, and line keeps the nearest.
 //
 //  Date:        2026-12-31
 //---------------------------------------------------------------------------------------
@@ -40,6 +37,20 @@ module triangle_engine
     output logic [31:0]    o_prdata,            // Read data
     output logic           o_pslverr,           // No register there
     output logic           o_irq,               // An enabled interrupt is pending
+    //------------------------------------------//---------------------------------------
+    // AXI read master, for textures            // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic [31:0]    o_araddr,            // Aligned to 64 bytes. One ID, up to 8 on their way
+    output logic [3:0]     o_arlen,             // Always 7: 8 beats
+    output logic [2:0]     o_arsize,            // Always 3: 8 bytes
+    output logic [1:0]     o_arburst,           // Always INCR
+    output logic           o_arvalid,
+    input  wire            i_arready,
+    input  wire  [63:0]    i_rdata,
+    input  wire  [1:0]     i_rresp,
+    input  wire            i_rlast,
+    input  wire            i_rvalid,
+    output logic           o_rready,            // Always 1
     //------------------------------------------//---------------------------------------
     // Raster, in i_clk's domain                // Descriptions
     //------------------------------------------//---------------------------------------
@@ -119,6 +130,29 @@ module triangle_engine
     wire                w_dot_add;              // It is light
     wire  [2:0]         w_dot_clear;            // Eighths of what is behind it that are seen
     wire  [2:0]         w_dot_pri;              // PRI
+    wire                w_dot_texture;          // It has a texture
+    wire                w_dot_holes;            // whose texel 0 isn't drawn
+    wire  [5:0]         w_dot_tex;              // Which
+    wire  [31:0]        w_dot_uw;               // U x W without its 4 lowest bits
+    wire  [31:0]        w_dot_vw;               // V x W, the same
+    wire  [19:0]        w_there;                // The depth at w_dot_x, a clock later
+    wire                w_table_wr;             // Write a texture
+    wire  [5:0]         w_table_num;            // Which
+    wire  [31:0]        w_table_dat;            // TEX_DAT
+    wire                w_color_wr;             // Write a colour of the palette
+    wire  [7:0]         w_color_adr;            // Which
+    wire  [23:0]        w_color_dat;            // {R, G, B}
+    wire                w_fetch;                // Pulse: a row is fetched
+    wire                w_bus_error;            // Pulse: with an error
+    wire                w_tex_ready;            // The walk may go on
+    wire                w_tex_busy;             // There are dots still to come
+    wire                w_tex_valid;            // The dots again, in their texels' colours
+    wire  [9:0]         w_tex_x;
+    wire  [19:0]        w_tex_w;
+    wire  [23:0]        w_tex_rgb;
+    wire                w_tex_add;
+    wire  [2:0]         w_tex_clear;
+    wire  [2:0]         w_tex_pri;
     wire                w_hold;                 // The line is being wiped: no dots yet
     wire                w_drawn;                // Pulse: the line has been drawn, or is late
     wire                w_late;                 // With o_drawn: it is late
@@ -128,8 +162,11 @@ module triangle_engine
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
-    // For textures: a flag's meaning, its texture, and two planes that nothing keeps yet
-    assign w_unused = &{1'b0, w_flags[11:6], w_flags[2], w_flags[0]};
+    assign w_unused = &{1'b0, i_rlast};
+    assign o_arlen   = 4'd7;
+    assign o_arsize  = 3'b011;
+    assign o_arburst = 2'b01;
+    assign o_rready  = 1'b1;
     assign o_bg_on  = w_enable;
     assign c_stop   = w_new || i_frame_go;
     assign c_count  = w_enable ? r_count : 11'd0;
@@ -190,7 +227,15 @@ module triangle_engine
         .o_back_dat         ( w_back_dat        ), // [O][24] {R, G, B}
         .i_drawn            ( w_drawn           ), // [I][1] Pulse: the drawing of a line has ended
         .i_late             ( w_late            ), // [I][1] With i_drawn: it wasn't finished
-        .i_clocks           ( w_clocks          )); // [I][16] With i_drawn: clocks it took
+        .i_clocks           ( w_clocks          ), // [I][16] With i_drawn: clocks it took
+        .o_table_wr         ( w_table_wr        ), // [O][1] Write a texture
+        .o_table_num        ( w_table_num       ), // [O][6] Which
+        .o_table_dat        ( w_table_dat       ), // [O][32] TEX_DAT
+        .o_color_wr         ( w_color_wr        ), // [O][1] Write a colour of the palette
+        .o_color_adr        ( w_color_adr       ), // [O][8] Which
+        .o_color_dat        ( w_color_dat       ), // [O][24] {R, G, B}
+        .i_fetch            ( w_fetch           ), // [I][1] Pulse: a row is fetched for a texture
+        .i_bus_error        ( w_bus_error       )); // [I][1] Pulse: a read was answered with an error
 
     triangle_engine_setup
     u_setup                                    //------------------------------------
@@ -281,21 +326,25 @@ module triangle_engine
         .i_draw_line        ( w_draw_line       ), // [I][9] Its number
         .i_front            ( w_front           ), // [I][1] The set shown
         .i_hold             ( w_hold            ), // [I][1] The line buffer isn't ready
-        .i_edge_wr          ( w_edge_wr         ), // [I][1] Write the flags
+        .i_edge_wr          ( w_edge_wr         ), // [I][1] Write what follows
         .i_pri              ( w_flags[5:3]      ), // [I][3] PRI
         .i_add              ( w_flags[1]        ), // [I][1] ADD
         .i_clear            ( w_flags[14:12]    ), // [I][3] CLEAR
+        .i_texture          ( w_flags[0]        ), // [I][1] TEXTURE
+        .i_holes            ( w_flags[2]        ), // [I][1] HOLES
+        .i_tex              ( w_flags[11:6]     ), // [I][6] TEX
         .i_plane_wr         ( w_plane_wr        ), // [I][1] Write a plane
         .i_plane            ( w_plane           ), // [I][3] Which
         .i_plane_num        ( w_setup_num       ), // [I][10] Of which triangle
         .i_at               ( w_at              ), // [I][37] Its value at dot (0, 0)
         .i_dx               ( w_dx              ), // [I][37] and steps
-        .i_dy               ( w_dy              ), // [I][37] //------------------------------------------//---------------------------------------
+        .i_dy               ( w_dy              ), // [I][37]
         .i_valid            ( w_span_valid      ), // [I][1] One is there
         .o_ready            ( w_span_ready      ), // [O][1] It is taken
         .i_num              ( w_span_num        ), // [I][10] Its number
         .i_left             ( w_span_left       ), // [I][10] Its first dot
         .i_right            ( w_span_right      ), // [I][10] Its last dot
+        .i_ready            ( w_tex_ready       ), // [I][1] They may go on
         .o_busy             ( w_walk_busy       ), // [O][1] There are more to come
         .o_valid            ( w_dot_valid       ), // [O][1] A dot
         .o_x                ( w_dot_x           ), // [O][10] Its column
@@ -303,7 +352,58 @@ module triangle_engine
         .o_rgb              ( w_dot_rgb         ), // [O][24] {R, G, B}
         .o_add              ( w_dot_add         ), // [O][1] It is light
         .o_clear            ( w_dot_clear       ), // [O][3] Eighths of what is behind it that are seen
-        .o_pri              ( w_dot_pri         )); // [O][3] PRI
+        .o_pri              ( w_dot_pri         ), // [O][3] PRI
+        .o_texture          ( w_dot_texture     ), // [O][1] It has a texture
+        .o_holes            ( w_dot_holes       ), // [O][1] whose texel 0 isn't drawn
+        .o_tex              ( w_dot_tex         ), // [O][6] Which
+        .o_uw               ( w_dot_uw          ), // [O][32] U x W without its 4 lowest bits
+        .o_vw               ( w_dot_vw          )); // [O][32] V x W, the same
+
+    triangle_engine_texture
+    u_texture                                  //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1] Clock
+        .i_rst_n            ( i_rst_n           ), // [I][1] Active-low synchronous reset
+        .i_stop             ( c_stop            ), // [I][1] The line is over, finished or not
+        .i_frame_go         ( i_frame_go        ), // [I][1] With i_stop: textures may change now
+        .o_busy             ( w_tex_busy        ), // [O][1] There are dots still to come
+        .i_table_wr         ( w_table_wr        ), // [I][1] Write a texture
+        .i_table_num        ( w_table_num       ), // [I][6] Which
+        .i_table_dat        ( w_table_dat       ), // [I][32] {address, log2 of the width less 3, of the height less 3}
+        .i_color_wr         ( w_color_wr        ), // [I][1] Write a colour
+        .i_color_adr        ( w_color_adr       ), // [I][8] Which
+        .i_color_dat        ( w_color_dat       ), // [I][24] {R, G, B}
+        .o_ready            ( w_tex_ready       ), // [O][1] The walk may go on
+        .i_valid            ( w_dot_valid       ), // [I][1] A dot
+        .i_x                ( w_dot_x           ), // [I][10] Its column
+        .i_w                ( w_dot_w           ), // [I][20] Its depth, larger is nearer
+        .i_uw               ( w_dot_uw          ), // [I][32] U x W without its 4 lowest bits, not below 0
+        .i_vw               ( w_dot_vw          ), // [I][32] V x W, the same
+        .i_rgb              ( w_dot_rgb         ), // [I][24] {R, G, B}
+        .i_add              ( w_dot_add         ), // [I][1] ADD
+        .i_clear            ( w_dot_clear       ), // [I][3] CLEAR
+        .i_pri              ( w_dot_pri         ), // [I][3] PRI
+        .i_texture          ( w_dot_texture     ), // [I][1] TEXTURE
+        .i_holes            ( w_dot_holes       ), // [I][1] HOLES
+        .i_tex              ( w_dot_tex         ), // [I][6] TEX
+        .i_there            ( w_there           ), // [I][20] A clock later: the depth in its column
+        .o_valid            ( w_tex_valid       ), // [O][1] A dot
+        .o_x                ( w_tex_x           ), // [O][10] As they came,
+        .o_w                ( w_tex_w           ), // [O][20]
+        .o_rgb              ( w_tex_rgb         ), // [O][24] but this times the texel's colour
+        .o_add              ( w_tex_add         ), // [O][1]
+        .o_clear            ( w_tex_clear       ), // [O][3]
+        .o_pri              ( w_tex_pri         ), // [O][3]
+        .o_fetch            ( w_fetch           ), // [O][1] Pulse: a row is asked for
+        .o_error            ( w_bus_error       ), // [O][1] Pulse: a read was answered with an error
+        .o_araddr           ( o_araddr          ), // [O][32] Aligned to 64 bytes: 8 beats of 8, INCR, one ID
+        .o_arvalid          ( o_arvalid         ), // [O][1]
+        .i_arready          ( i_arready         ), // [I][1]
+        .i_rdata            ( i_rdata           ), // [I][64] Always taken
+        .i_rresp            ( i_rresp           ), // [I][2]
+        .i_rvalid           ( i_rvalid          )); // [I][1]
 
     triangle_engine_line
     u_line                                     //------------------------------------
@@ -323,14 +423,16 @@ module triangle_engine
         .i_back_adr         ( w_back_adr        ), // [I][9] Line
         .i_back_dat         ( w_back_dat        ), // [I][24] {R, G, B}
         .o_hold             ( w_hold            ), // [O][1] The line is being wiped: no dots yet
-        .i_left             ( w_find_busy || w_edges_busy || w_walk_busy ), // [I][1] There are more to come
-        .i_valid            ( w_dot_valid       ), // [I][1] A dot
-        .i_x                ( w_dot_x           ), // [I][10] Its column
-        .i_w                ( w_dot_w           ), // [I][20] Its depth, larger is nearer
-        .i_rgb              ( w_dot_rgb         ), // [I][24] {R, G, B}
-        .i_add              ( w_dot_add         ), // [I][1] It is light
-        .i_clear            ( w_dot_clear       ), // [I][3] Eighths of what is behind it that are seen
-        .i_pri              ( w_dot_pri         ), // [I][3] PRI
+        .i_left             ( w_find_busy || w_edges_busy || w_walk_busy || w_tex_busy ), // [I][1] There are more to come
+        .i_look_x           ( w_dot_x           ), // [I][10] A dot that will come,
+        .o_there            ( w_there           ), // [O][20] and the depth that is there so far
+        .i_valid            ( w_tex_valid       ), // [I][1] A dot
+        .i_x                ( w_tex_x           ), // [I][10] Its column
+        .i_w                ( w_tex_w           ), // [I][20] Its depth, larger is nearer
+        .i_rgb              ( w_tex_rgb         ), // [I][24] {R, G, B}
+        .i_add              ( w_tex_add         ), // [I][1] It is light
+        .i_clear            ( w_tex_clear       ), // [I][3] Eighths of what is behind it that are seen
+        .i_pri              ( w_tex_pri         ), // [I][3] PRI
         .o_drawn            ( w_drawn           ), // [O][1] Pulse: the line has been drawn, or is late
         .o_late             ( w_late            ), // [O][1] With o_drawn: it is late
         .o_clocks           ( w_clocks          ), // [O][16] With o_drawn: clocks it took

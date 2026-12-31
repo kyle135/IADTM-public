@@ -1,5 +1,5 @@
 # Author: Kyle D. Gilsdorf
-# Triangle engine: build step 2 of 6 (../../consoles/greek/doc/GREEK_3D_PLAN.md), triangles without textures.
+# Triangle engine: build step 5 of 6 (../../consoles/greek/doc/GREEK_3D_PLAN.md).
 #   make verilator_all, make questa_all      the engine against its model, with random pictures and with scenes
 #   make model       build/triangle_engine_model
 #   make model_test  its hand cases

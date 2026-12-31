@@ -6,13 +6,14 @@
 //  File:        greek_pill_tb.sv
 //  Module:      greek_pill_tb
 //  Description:
-//      Both engines together: sw/pill/pill.c turns pills behind a figure and in front of it, from a DDR model, started by the
-//      boot ROM. What Greek shows is held against the same program on a PC and the reference models of both engines
-//      (sw/pill/pill_host.c), dot for dot. The cases have the 3D at 320 x 240 and at 640 x 480, the sprites' lines once
+//      Both engines together, from a DDR model, started by the boot ROM: sw/pill/pill.c turns pills behind a figure and in front of it, and
+//      sw/corridor/corridor.c walks along a corridor with textures, so that both engines read the DDR at the same time. What Greek shows is held against
+//      the same program on a PC and the reference models of both engines (sw/engines_host.c), dot for dot. The cases have the 3D at 320 x 240 and at 640 x 480, the sprites' lines once
 //      and twice, the pill of glass and solid, and the 3D switched off, when the sprite engine's backdrop has to be there. Also: no line of the triangle
 //      engine and no dot too late, no bus cycle to nowhere, nothing that the AXI port doesn't allow.
 //
-//      The places are those of "make pill_places": build/pill/want_<case>.rgb. +CASE=<n> does one only.
+//      The places are those of "make pill_places" and "make corridor_places": build/pill/want_<case>.rgb, and the
+//      corridor's from case 8 on. +CASE=<n> does one only.
 //
 //  Date:        2026-12-31
 //---------------------------------------------------------------------------------------
@@ -20,8 +21,9 @@
 `default_nettype none
 module greek_pill_tb;
     // The picture to begin with, and the program's options. The Makefile has them too
-    localparam int CASES = 8, PICTURES = 3;
-    int           places [CASES][2] = '{'{0, 0}, '{100, 0}, '{215, 1}, '{330, 2}, '{60, 3}, '{60, 4}, '{430, 0}, '{150, 8}};
+    localparam int PILLS = 8, CASES = PILLS + 6, PICTURES = 3;
+    int           places [CASES][2] = '{'{0, 0}, '{100, 0}, '{215, 1}, '{330, 2}, '{60, 3}, '{60, 4}, '{430, 0}, '{150, 8},
+                                    '{0, 0}, '{210, 0}, '{700, 1}, '{1100, 2}, '{460, 3}, '{900, 4}};
 
     logic         clk = 1'b0, rst_n = 1'b0;
     wire          pix_ce, hs_n, vs_n, de, underflow, fault, retire;
@@ -105,9 +107,11 @@ module greek_pill_tb;
     end : DISPLAY
 
     // The triangle engine's lines
-    int late, slowest, drawn;
-    always @(posedge clk) if (!rst_n) begin late = 0; slowest = 0; drawn = 0; end
+    int late, slowest, drawn, rows, rows_most;
+    always @(posedge clk) if (!rst_n) begin late = 0; slowest = 0; drawn = 0; rows = 0; rows_most = 0; end
     else begin
+        if (u_dut.u_triangles.i_frame_go) begin if (rows > rows_most) rows_most = rows; rows = 0; end
+        if (u_dut.u_triangles.w_fetch) rows++;
         if (u_dut.u_triangles.w_dot_valid) drawn++;
         if (u_dut.u_triangles.w_drawn) begin
             if (u_dut.u_triangles.w_late) late++;
@@ -132,15 +136,17 @@ module greek_pill_tb;
     end : TIME
 
     task automatic run(input int n);
-        int f, got;
+        int    f, got;
+        string name;
+        name = (n < PILLS) ? "pill" : "corridor";
         rst_n <= 1'b0;
         repeat (100) @(posedge clk);                            // The DDR's last answers come in
-        f = $fopen("build/pill/pill.bin", "rb");
-        if (f == 0) begin $display("SIMULATION FAIL: no build/pill/pill.bin (make pill)"); $finish; end
+        f = $fopen({"build/", name, "/", name, ".bin"}, "rb");
+        if (f == 0) begin $display("SIMULATION FAIL: no build/%s/%s.bin (make %s)", name, name, name); $finish; end
         got = $fread(u_ddr.mem, f); $fclose(f);
         for (int i = 0; i < 4; i++) begin u_ddr.mem[8 + i] = 8'(places[n][0] >> 8 * i); u_ddr.mem[12 + i] = 8'(places[n][1] >> 8 * i); end
-        f = $fopen($sformatf("build/pill/want_%0d.rgb", n), "rb");
-        if (f == 0) begin $display("SIMULATION FAIL: no build/pill/want_%0d.rgb (make pill_places)", n); $finish; end
+        f = $fopen($sformatf("build/%s/want_%0d.rgb", name, (n < PILLS) ? n : n - PILLS), "rb");
+        if (f == 0) begin $display("SIMULATION FAIL: no pictures to compare with (make %s_places)", name); $finish; end
         got = $fread(want, f); $fclose(f);
         check(got, PICTURES * 640 * 480 * 3, "bytes to compare with");
         rst_n <= 1'b1;
@@ -154,10 +160,11 @@ module greek_pill_tb;
         check(32'(underflow), 0, "no dot too late");
         check(32'(fault), 0, "no bus cycle to nowhere");
         check(late, 0, "lines that the triangle engine didn't finish");
-        check(32'(drawn > 0), 32'(places[n][1] != 4), "the triangle engine draws, or not");
+        check(32'(drawn > 0), 32'(n >= PILLS || places[n][1] != 4), "the triangle engine draws, or not");
+        check(32'(rows_most > 0), 32'(n >= PILLS), "textures are read, or not");
         check(m_errors, 0, "what the AXI port doesn't allow");
-        $display("case %0d: %0d checks so far, %0d failed; %0d pictures shown again; clocks for a picture: %0d at most, of 1680000; for a line of triangles: %0d at most, of %0d; %0d pictures until the first",
-                 n, checks, failed, again, t_most, slowest, places[n][1] % 2 ? 3200 : 6400, blank);
+        $display("case %0d: %0d checks so far, %0d failed; %0d pictures shown again; clocks for a picture: %0d at most, of 1680000; for a line of triangles: %0d at most, of %0d; %0d rows of textures a picture at most; %0d pictures until the first",
+                 n, checks, failed, again, t_most, slowest, places[n][1] % 2 ? 3200 : 6400, rows_most, blank);
     endtask
 
     initial begin : TEST

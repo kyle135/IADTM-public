@@ -28,10 +28,20 @@
     wire                bg_valid;
     wire  [23:0]        bg_rgb;
     wire  [2:0]         bg_pri;
+    wire  [31:0]        araddr;
+    wire  [3:0]         arlen;
+    wire  [2:0]         arsize;
+    wire  [1:0]         arburst;
+    wire                arvalid, rready;
+    logic               arready = 1'b0, rvalid = 1'b0, rlast = 1'b0;
+    logic [63:0]        rdata = '0;
+    logic [1:0]         rresp = '0;
     always #5 clk = !clk;
     triangle_engine dut (
         .i_clk(clk), .i_rst_n(rst_n), .i_psel(psel), .i_penable(penable), .i_pwrite(pwrite), .i_paddr(paddr), .i_pwdata(pwdata), .i_pstrb(pstrb),
         .o_pready(pready), .o_prdata(prdata), .o_pslverr(pslverr), .o_irq(irq), .i_frame_go(frame_go), .i_line_go(line_go), .i_line(line),
+        .o_araddr(araddr), .o_arlen(arlen), .o_arsize(arsize), .o_arburst(arburst), .o_arvalid(arvalid), .i_arready(arready),
+        .i_rdata(rdata), .i_rresp(rresp), .i_rlast(rlast), .i_rvalid(rvalid), .o_rready(rready),
         .o_bg_on(bg_on), .o_bg_valid(bg_valid), .i_bg_ready(bg_ready), .o_bg_rgb(bg_rgb), .o_bg_pri(bg_pri));
 
     int                 checks = 0, errors = 0;
@@ -81,10 +91,57 @@
     endtask
 
     //-----------------------------------------------------------------------------------
+    // The memory: up to eight reads on their way, each answered `latency` clocks after it was asked for and up to `jitter` more, in order
+    //-----------------------------------------------------------------------------------
+    int                 latency = 40, jitter = 0, gaps = 0;     // gaps: a beat is missing in one of so many clocks, 0 never
+    typedef struct { logic [31:0] adr; longint due; } read_t;
+    read_t              asked [$];
+    int                 beat_now = 0;
+    longint             clocks = 0;
+    int                 fetched = 0, last_fetched = 0, reads = 0, bad_beats = 0;
+    bit                 was_waiting = 1'b0;
+    logic [31:0]        was_adr = '0;
+    always @(posedge clk) if (rst_n) begin : MEMORY
+        read_t       r;
+        logic [31:0] a;
+        clocks++;
+        if (was_waiting) check(arvalid && (araddr == was_adr), "an address changed while it waited", 64'(araddr), 64'(was_adr));
+        was_waiting = arvalid && !arready;
+        was_adr     = araddr;
+        if (arvalid && arready) begin
+            check({araddr[5:0], arlen, arsize, arburst, rready} == {6'd0, 4'd7, 3'b011, 2'b01, 1'b1}, "a read's form", 64'(araddr), 0);
+            r.adr = araddr;
+            r.due = clocks + 64'(latency) + ((jitter == 0) ? 0 : 64'($urandom_range(jitter)));
+            asked.push_back(r);
+            check(asked.size() <= 8, "reads on their way", 64'(asked.size()), 8);
+            reads++;
+        end
+        arready <= (gaps == 0) || ($urandom_range(gaps) != 0);
+        rvalid  <= 1'b0;
+        if ((asked.size() != 0) && (asked[0].due <= clocks) && ((gaps == 0) || ($urandom_range(gaps) != 0))) begin
+            a      = asked[0].adr + 32'(8 * beat_now);
+            rvalid <= 1'b1;
+            rdata  <= {triangle_engine_word(a, 1), triangle_engine_word(a, 0)};
+            rresp  <= (triangle_engine_bad(a) != 0) ? 2'b10 : 2'b00;
+            rlast  <= (beat_now == 7);
+            if (triangle_engine_bad(a) != 0) bad_beats++;
+            beat_now++;
+            if (beat_now == 8) begin
+                beat_now = 0;
+                void'(asked.pop_front());
+            end
+        end
+    end : MEMORY
+
+    //-----------------------------------------------------------------------------------
     // Every plane that setup works out, and every dot that is shown, against the model
     //-----------------------------------------------------------------------------------
     int                 drawn_line = -1;        // The line being drawn, -1 none
-    int                 dots = 0;               // Its dots so far
+    int                 dots = 0;               // Its dots so far, up to the last one that has been written
+    int                 walked = 0;             // and those that the walk has given
+    int                 order [$];              // Which of them are in the texture block
+    int                 leaving [0:8];          // and in its last clocks, which none can stop in
+    int                 waits = 0;              // Clocks in which they waited there
     int                 shown_line = -1;        // The one being shown
     int                 taken = 0;              // Its dots so far
     bit                 known = 1'b0;           // What it has to be is known
@@ -121,23 +178,42 @@
         // Lines
         if (dut.w_drawn) begin
             stats_slowest = (dut.w_clocks > stats_slowest) ? dut.w_clocks : stats_slowest;
-            if (!dut.w_late) check(!dut.u_line.r1_valid && !dut.u_line.rm_valid, "a line is called finished with dots still on their way", 0, 0);
-            if (!dut.w_late) check(int'(dut.w_clocks) <= width + last_budget(), "the line took too long", 64'(dut.w_clocks), 64'(width + last_budget()));
+            if (!dut.w_late) check(!dut.u_line.r1_valid && !dut.u_line.rm_valid && (order.size() == 0), "a line is called finished with dots still on their way", 0, 0);
+            if (!dut.w_late) check(int'(dut.w_clocks) <= width + last_budget() + waits, "the line took too long", 64'(dut.w_clocks), 64'(width + last_budget() + waits));
         end
-        if (dut.u_line.r2_valid) dots++;
+        // A dot is known by its number on the line: hidden ones and those of texel 0 end on the way, all others are written
+        if (leaving[8] != 0) dots = leaving[8];
+        check((leaving[8] != 0) || !dut.u_line.r2_valid, "a dot is written that hasn't left", 0, 0);
+        for (int i = 8; i > 0; i--) leaving[i] = leaving[i-1];
+        leaving[0] = 0;
+        if (dut.u_texture.c_leave) begin
+            check(order.size() != 0, "a dot leaves that hasn't come", 0, 0);
+            if (order.size() != 0) leaving[0] = order.pop_front();
+        end
+        if (dut.u_texture.c_pass) order.push_back(walked);
+        if (dut.w_dot_valid) begin
+            walked++;
+            check(dut.u_texture.r_room != 0, "a dot comes for which there is no room", 0, 0);
+        end
+        if ((dut.u_texture.rh_valid && !dut.u_texture.c_leave) || (dut.u_texture.rk_valid && !dut.u_texture.c_go)) waits++;
+        if (dut.w_fetch) fetched++;
         if (dut.c_stop) begin
             late  = (drawn_line >= 0) && dut.u_line.r_drawing && dut.w_late;
             known = (drawn_line >= 0) && !(late && dut.w_hold);
             if (drawn_line >= 0) begin
                 lines++;
                 n = triangle_engine_line(drawn_line, late ? dots : -1);
-                check(n == dots, $sformatf("dots drawn on line %0d", drawn_line), 64'(dots), 64'(n));
+                check(n == (late ? dots : walked), $sformatf("dots drawn on line %0d", drawn_line), 64'(late ? dots : walked), 64'(n));
             end
             if (late) begin
                 lates++;
                 stats_lates++;
             end
             dots       = 0;
+            walked     = 0;
+            waits      = 0;
+            order.delete();
+            for (int i = 0; i <= 8; i++) leaving[i] = 0;
             drawn_line = dut.w_draw_go ? int'(dut.w_draw_line) : -1;
         end
         if (line_go) begin
@@ -153,6 +229,8 @@
             last_lates   = stats_lates;
             last_slowest = stats_slowest;
             stats_lates   = 0;
+            last_fetched  = fetched;
+            fetched       = 0;
             stats_slowest = '0;
             triangle_engine_frame_go(int'(dut.w_swap));
         end
@@ -160,5 +238,5 @@
     // What the line being drawn may take besides its wiping: 12 clocks and its dots for each triangle, a clock to look at
     // each of the set, and the way through
     function automatic int last_budget();
-        last_budget = triangle_engine_budget(drawn_line) + int'(dut.c_count) + 60;
+        last_budget = triangle_engine_budget(drawn_line) + int'(dut.c_count) + 80;
     endfunction

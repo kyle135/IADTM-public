@@ -11,7 +11,7 @@ What Gates 1 to 3 have. The gates to come will change it: [GREEK_GATES.md](GREEK
             |            +---- triangle_engine
             |            |           |
             |            +---- sample_engine ----------------------- left, right
-            |                        |    (reads the DDR only)
+            |                        |    (this one and the triangle engine read the DDR only)
             +------- greek_ram ------+
             |                        |
             +------- greek_ddr ------+
@@ -63,6 +63,11 @@ together, since it expects them back in order.
 The sample engine reads single beats of 64 bits, with a third ID. It goes first: 32 beats in 2,048 clocks is the most
 that it asks for, and a voice at half the output's pitch needs one in eight periods.
 
+The triangle engine reads rows of eight beats for its textures, with a fourth ID, up to eight on their way. The order is sound, sprites, triangles, SH-2. A sound or a texture outside the DDR
+sets `o_fault`, LD2 on the ZedBoard.
+
+The work RAM has its own copy of the SH-2's address register, `o_ram_adr` in `greek_bus`, since its block RAMs lie far apart.
+
 ## A program in the DDR
 
 If the DDR begins with H'47524B50 ("GRKP"), the boot ROM jumps to the address in the word after it. The program brings its own stack, vectors (it sets VBR) and
@@ -98,7 +103,8 @@ Switched on (`TE_CTRL`), the triangle engine's picture takes the place of the sp
 so a triangle with a higher one is in front of it. Switched off, as after a reset, `BACKDROP` is there as before, so programs that don't know the engine need no change.
 
 Both engines take over what is new when a picture ends. To keep them together a program waits for the sprite engine's interrupt, then hands over the next triangles and the next list
-within that picture: `sw/pill/pill.c`. Its 542 corners and up to 588 triangles that are kept take it about 1,270,000 of 1,680,000 clocks (*simulation*).
+within that picture: `sw/pill/pill.c`. Its 542 corners and up to 588 triangles that are kept take it about 1,270,000 of 1,680,000 clocks (*simulation*). `sw/corridor/corridor.c` shows textures: tables and palette written once, shapes cut at the front of the view, and
+sprites placed and scaled as if they stood in the picture; at most 519,000 clocks.
 
 The triangle engine follows the display's own lines, also when the sprites have 240 lines, shown twice each.
 

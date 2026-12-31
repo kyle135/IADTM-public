@@ -31,8 +31,8 @@ module triangle_engine_fit
     //-----------------------------------------------------------------------------------
     //  Local parameters
     //-----------------------------------------------------------------------------------
-    localparam int NI = 69;                    // Bits of the engine's inputs, less clock and reset
-    localparam int NO = 64;                    // Bits of its outputs
+    localparam int NI = 137;                    // Bits of the engine's inputs, less clock and reset
+    localparam int NO = 107;                    // Bits of its outputs
     localparam int NG = (NO + 5) / 6;           // Groups of six of those
 
     //-----------------------------------------------------------------------------------
@@ -91,6 +91,17 @@ module triangle_engine_fit
         .o_bg_on            ( w_out[63]         ), // [O][1]    Picture
         .o_bg_valid         ( w_out[35]         ), // [O][1]
         .i_bg_ready         ( r_in[68]          ), // [I][1]
+        .i_arready          ( r_in[69]          ), // [I][1]    AXI
+        .i_rdata            ( r_in[133:70]      ), // [I][64]
+        .i_rresp            ( r_in[135:134]     ), // [I][2]
+        .i_rlast            ( 1'b0              ), // [I][1]
+        .i_rvalid           ( r_in[136]         ), // [I][1]
+        .o_araddr           ( w_out[95:64]      ), // [O][32]
+        .o_arlen            ( w_out[99:96]      ), // [O][4]
+        .o_arsize           ( w_out[102:100]    ), // [O][3]
+        .o_arburst          ( w_out[104:103]    ), // [O][2]
+        .o_arvalid          ( w_out[105]        ), // [O][1]
+        .o_rready           ( w_out[106]        ), // [O][1]
         .o_bg_rgb           ( w_out[59:36]      ), // [O][24]
         .o_bg_pri           ( w_out[62:60]      )); // [O][3]
 

@@ -1,13 +1,14 @@
 /* Author: Kyle D. Gilsdorf */
-/* sw/pill/pill.c on a PC, right to the bit as on the SH-2, shown by the reference models of both engines.
+/* sw/pill/pill.c or sw/corridor/corridor.c on a PC (PROGRAM names it), right to the bit as on the SH-2, shown by the reference models of both engines.
 
-     greek_pill_host <art.bin> <file> <first picture> <options> <pictures>        640 x 480 dots of 3 bytes a picture, for greek_pill_tb */
+     greek_<program>_host <art.bin> <file> <first picture> <options> <pictures>        640 x 480 dots of 3 bytes a picture, for greek_pill_tb */
 #include <stdio.h>
 #include <stdlib.h>
 typedef unsigned int u32;
 /* The models: hvl/c_model/..._dpi.cpp of units/graphics/triangle_engine and sprite_engine */
 void triangle_engine_write(u32 adr, u32 data);
 void triangle_engine_frame_go(int ready);
+void triangle_engine_reset(void), triangle_engine_poke(u32 adr, u32 data);
 int triangle_engine_on(void), triangle_engine_width(void), triangle_engine_line(int y, int limit), triangle_engine_kept(void);
 u32 triangle_engine_dot(int x);
 void *sprite_engine_new(int max_sprites, int line_sprites, int line_width, int cache_kb, int bg_in);
@@ -23,7 +24,7 @@ static u32 host_option[2], host_se[64];
 #include "greek.h"
 #undef SE
 #define SE(offset)      host_se[(offset) / 4]
-#include "pill.c"
+#include PROGRAM
 
 int main(int argc, char **argv)
 {
@@ -33,18 +34,19 @@ int main(int argc, char **argv)
     host_option[0] = (u32)atoi(argv[3]); host_option[1] = (u32)atoi(argv[4]); options = OPTION(1);
     for (m = 0; m < 2; m++) model[m] = sprite_engine_new(256, 128, 640, 16, 1);     /* The second for the lines' second time, since something else may be behind them then */
     if (!(f = fopen(argv[1], "rb"))) return 1;
-    for (; fread(&word, 4, 1, f) == 1; at += 4) for (m = 0; m < 2; m++) sprite_engine_poke(model[m], at, word);
+    triangle_engine_reset();
+    for (; fread(&word, 4, 1, f) == 1; at += 4) { triangle_engine_poke(at, word); for (m = 0; m < 2; m++) sprite_engine_poke(model[m], at, word); }
     fclose(f);
     if (!(f = fopen(argv[2], "wb"))) return 1;
     backdrop(); screen();
     for (n = 0; n < atoi(argv[5]); n++) {
-        int twice = options & 2 ? 2 : 1, wide;
+        int twice = SE_CTRL & SE_CTRL_DOUBLE ? 2 : 1, wide;
         triangles((s32)OPTION(0) + n); sprites(list[0], (s32)OPTION(0) + n);
         if (!n) printf("%d corners, %d triangles kept\n", (int)corner, triangle_engine_kept());
         triangle_engine_frame_go(1); wide = 640 / triangle_engine_width();
         for (y = 0; y < 480; y++) { if (y % wide == 0) triangle_engine_line(y / wide, -1); for (x = 0; x < 640; x++) behind[y][x] = triangle_engine_dot(x / wide); }
         for (m = 0; m < twice; m++) {
-            for (i = 0; i < 48; i++) sprite_engine_poke(model[m], 0x03000000 + 4 * (u32)i, ((const u32 *)list[0])[i]);
+            for (i = 0; i < (int)(sizeof list[0] / 4); i++) sprite_engine_poke(model[m], 0x03000000 + 4 * (u32)i, ((const u32 *)list[0])[i]);
             sprite_engine_write(model[m], 0x20, SE_CTRL, 15); sprite_engine_write(model[m], 0x24, 0x03000000, 15);
             sprite_engine_write(model[m], 0x28, SE_SCREEN, 15); sprite_engine_write(model[m], 0x2C, SE_BACKDROP, 15);
             sprite_engine_background_on(model[m], triangle_engine_on()); sprite_engine_frame_go(model[m], -1);

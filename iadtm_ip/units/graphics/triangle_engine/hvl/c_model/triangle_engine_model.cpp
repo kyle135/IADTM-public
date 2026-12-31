@@ -66,7 +66,7 @@ std::vector<u32> Painter::line(const std::vector<Kept> &set, int y, int width, u
     std::vector<u32> line(width, back & 0xFFFFFF); std::vector<s64> depth(width, 0);
     count = Count();
     for (const Kept &s : set) {
-        int left, right; const Flags &f = s.f; const bool textured = f.texture && texel;
+        int left, right; const Flags &f = s.f; const bool textured = f.texture && texel; const Texture &im = table ? table[s.t.adr & 63] : s.t;
         if (!span(s, y, width, left, right)) continue;
         count.clocks += SETUP + right - left + 1; count.triangles++;
         if (budget && count.clocks > budget) break;         // What is left of the list isn't drawn on this line
@@ -78,7 +78,7 @@ std::vector<u32> Painter::line(const std::vector<Kept> &set, int y, int width, u
             if (textured) {
                 s64 d = affine ? 1 << 16 : std::max<s64>(1, w);
                 s64 u = std::min<s64>(65535, std::max<s64>(0, s.u(x, y)) / d) >> 4, v = std::min<s64>(65535, std::max<s64>(0, s.v(x, y)) / d) >> 4;
-                u32 place = s.t.adr + u32((v & ((1 << s.t.lh) - 1)) << s.t.lw) + u32(u & ((1 << s.t.lw) - 1)); uint8_t e = texel(place);
+                u32 place = im.adr + u32((v & ((1 << im.lh) - 1)) << im.lw) + u32(u & ((1 << im.lw) - 1)); uint8_t e = texel(place);
                 if (cache[place / 64 % CACHE] != place / 64) { cache[place / 64 % CACHE] = place / 64; count.misses++; }
                 if (!e && f.holes) continue;
                 for (int i = 0; i < 3; i++) t[i] = palette[e] >> (16 - 8 * i) & 255;
@@ -115,6 +115,10 @@ void Engine::write(u32 adr, u32 data)
         if (int(sets[1 - front].size()) == TRIANGLES) over++; else sets[1 - front].push_back(s);
         break;
     }
+    case 0x40: tex_num = data & 63; break;
+    case 0x44: table[tex_num] = {data & ~63u, int(data >> 3 & 7) + 3, int(data & 7) + 3}; tex_num = (tex_num + 1) & 63; break;
+    case 0x48: pal_adr = data & 255; break;
+    case 0x4C: painter.palette[pal_adr] = data & 0xFFFFFF; pal_adr = (pal_adr + 1) & 255; break;
     case 0x50: back_adr = data & 511; break;
     case 0x54: back[back_adr] = data & 0xFFFFFF; back_adr = (back_adr + 1) & 511; break;
     }

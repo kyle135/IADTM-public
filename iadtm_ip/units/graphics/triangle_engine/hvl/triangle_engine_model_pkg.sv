@@ -14,6 +14,9 @@
 `default_nettype none
 package triangle_engine_model_pkg;
     import "DPI-C" function void triangle_engine_reset();
+    import "DPI-C" function void triangle_engine_fill(input int unsigned seed);
+    import "DPI-C" function int unsigned triangle_engine_word(input int unsigned adr, input int upper);
+    import "DPI-C" function int triangle_engine_bad(input int unsigned adr);
     import "DPI-C" function void triangle_engine_write(input int unsigned adr, input int unsigned data);
     import "DPI-C" function void triangle_engine_frame_go(input int ready);
     import "DPI-C" function int triangle_engine_on();

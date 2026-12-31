@@ -10,7 +10,8 @@
 //      both sides, while the SH-2's side writes and reads words of the DDR at random. The bench has a
 //      copy of both memories; every beat and every word read has to be its own. The engine's side reads
 //      addresses that the SH-2 doesn't write, then all that it wrote. The sample engine's side asks for
-//      single beats, up to 32 in a row without a pause; at the end it asks outside the DDR, which is an error. An address outside the RAM and
+//      single beats, up to 32 in a row without a pause, the triangle engine's side for rows of eight, up to eight on their way;
+//      at the end each asks outside the DDR, which is an error. An address outside the RAM and
 //      the DDR has to come back with an error.
 //
 //  Date:        2026-12-30
@@ -48,6 +49,11 @@ module greek_ddr_tb;
     wire          sm_arready, sm_rvalid;
     wire  [63:0]  sm_rdata;
     wire  [1:0]   sm_rresp;
+    logic [31:0]  te_araddr = 0;
+    logic         te_arvalid = 0;
+    wire          te_arready, te_rvalid, te_rlast;
+    wire  [63:0]  te_rdata;
+    wire  [1:0]   te_rresp;
     wire          arvalid, arready, rlast, rvalid, rready, awvalid, awready, wvalid, wready, bvalid, bready;
     wire  [3:0]   arlen;
     wire  [63:0]  rdata, wdata;
@@ -63,6 +69,8 @@ module greek_ddr_tb;
         .i_se_rready ( se_rready ),
         .i_sm_araddr ( sm_araddr ), .i_sm_arvalid ( sm_arvalid ), .o_sm_arready ( sm_arready ), .o_sm_rdata ( sm_rdata ),
         .o_sm_rresp ( sm_rresp ), .o_sm_rvalid ( sm_rvalid ),
+        .i_te_araddr ( te_araddr ), .i_te_arvalid ( te_arvalid ), .o_te_arready ( te_arready ), .o_te_rdata ( te_rdata ),
+        .o_te_rresp ( te_rresp ), .o_te_rlast ( te_rlast ), .o_te_rvalid ( te_rvalid ),
         .o_ram_arvalid ( ram_arvalid ), .i_ram_arready ( ram_arready ), .i_ram_rdata ( ram_rdata ), .i_ram_rresp ( ram_rresp ),
         .i_ram_rlast ( ram_rlast ), .i_ram_rvalid ( ram_rvalid ), .o_ram_rready ( ram_rready ),
         .o_araddr ( araddr ), .o_arid ( arid ), .o_arlen ( arlen ), .o_arvalid ( arvalid ), .i_arready ( arready ),
@@ -129,6 +137,28 @@ module greek_ddr_tb;
             heard++;
         end
     end : SOUNDS
+    logic [31:0] rows [$];
+    int          row_beat, rows_back;
+    always @(posedge clk) if (rst_n && te_rvalid) begin : ROWS
+        if (rows.size() == 0) check(1, 0, "a texture's beat that nobody asked for");
+        else begin
+            automatic logic [31:0] a = rows[0] + 8 * row_beat;
+            check(te_rdata, {ddr[place(a) | 1], ddr[place(a)]}, "a texture's beat");
+            check(64'(te_rresp), 0, "its answer");
+            check(64'(te_rlast), 64'(row_beat == 7), "its last beat");
+            row_beat++;
+            if (row_beat == 8) begin row_beat = 0; void'(rows.pop_front()); rows_back++; end
+        end
+    end : ROWS
+    task automatic textures(input int n);
+        bit taken;
+        repeat (n) begin
+            while (rows.size() >= 8) @(negedge clk);
+            te_araddr = 32'h0401_0000 + 32'($urandom_range(32'h3FF)) * 64 + (($urandom_range(1) == 1) ? 32'h0200_0000 : 32'd0); te_arvalid = 1'b1;
+            do begin #1 taken = te_arready; if (taken) rows.push_back(te_araddr); @(negedge clk); end while (!taken);
+            te_arvalid = 1'b0;
+        end
+    endtask
     logic [31:0] up, up_sm;                                     // 0 or 32 MB
     int          up_word;
     task automatic hear(input int n);
@@ -188,6 +218,7 @@ module greek_ddr_tb;
                 word($urandom_range(1) == 1, $urandom_range(16383) + up_word, 4'($urandom_range(15)), $urandom);
                 if ($urandom_range(3) == 0) repeat ($urandom_range(20)) @(negedge clk);
             end
+            for (int i = 0; i < 400; i++) begin textures($urandom_range(40)); repeat ($urandom_range(400)) @(negedge clk); end
             for (int i = 0; i < 400; i++) begin hear($urandom_range(32)); repeat ($urandom_range(2000)) @(negedge clk); end
         join
         for (int i = 0; i < 4096; i++) ask(32'h0400_0000 + 32 * (i % 2048) + (i / 2048) * (1 << 25), 3);          // What the SH-2 wrote
@@ -198,11 +229,19 @@ module greek_ddr_tb;
         check(64'(m_writes > WORDS / 3), 1, "writes");
         check(64'(sounds.size()), 0, "sounds that never came back");
         check(64'(heard > 5000), 1, "sounds");
+        check(64'(rows.size()), 0, "textures that never came back");
+        check(64'(rows_back > 5000), 1, "textures");
         @(negedge clk);
         sm_araddr = 32'h0800_0000; sm_arvalid = 1'b1; sounds.push_back(32'h0800_0000);
         do begin #1 stall = sm_arready; @(negedge clk); end while (!stall);
         sm_arvalid = 1'b0; repeat (200) @(posedge clk);
         check(64'(error), 1, "a sound outside the DDR is an error");
+        rst_n = 1'b0; repeat (5) @(negedge clk); rst_n = 1'b1; repeat (5) @(negedge clk);
+        check(64'(error), 0, "no error after a reset");
+        te_araddr = 32'h0800_0000; te_arvalid = 1'b1; rows.push_back(32'h0800_0000);
+        do begin #1 stall = te_arready; @(negedge clk); end while (!stall);
+        te_arvalid = 1'b0; repeat (200) @(posedge clk);
+        check(64'(error), 1, "a texture outside the DDR is an error");
         if (failed == 0) $display("PASS: %0d checks, %0d bursts, %0d DDR reads, %0d DDR writes", checks, bursts, m_reads, m_writes);
         else             $display("SIMULATION FAIL: %0d of %0d checks", failed, checks);
         $finish;

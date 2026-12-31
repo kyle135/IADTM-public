@@ -2,7 +2,7 @@
 # Author: Kyle D. Gilsdorf
 """What sw/pill/pill.c needs: pill_data.py <out directory> writes pill_data.h, the shapes and tables, and art.bin for the DDR, the figure and its shadow.
 
-The pills are those of units/graphics/triangle_engine/scripts/triangle_engine_scenes.py, without the label, since the engine has no textures yet."""
+The pills are those of units/graphics/triangle_engine/scripts/triangle_engine_scenes.py, without the label."""
 import math, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../charon/art")); os.environ.update(LEVEL="charon_hospital", HI="2")
 import numpy as np

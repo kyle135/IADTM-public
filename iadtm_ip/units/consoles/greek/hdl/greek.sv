@@ -94,9 +94,17 @@ module greek
     wire  [3:0]      w_cyc_be;
     wire  [31:0]     w_cyc_wdat;
     wire             w_ram_ena;
+    wire  [16:2]     w_ram_adr;
     wire  [31:0]     w_ram_rdat;
     wire             w_psel, w_penable;
     wire             w_se_psel = w_psel && !w_cyc_adr[12], w_sm_psel = w_psel && w_cyc_adr[12];
+    wire  [31:0]     w_te_araddr;               // Textures
+    wire  [3:0]      w_te_arlen;
+    wire  [2:0]      w_te_arsize;
+    wire  [1:0]      w_te_arburst;
+    wire             w_te_arvalid, w_te_arready, w_te_rlast, w_te_rvalid, w_te_rready;
+    wire  [63:0]     w_te_rdata;
+    wire  [1:0]      w_te_rresp;
     wire             w_te_psel, w_te_pready, w_te_pslverr, w_te_irq;
     wire  [31:0]     w_te_prdata;
     wire             w_se_pready, w_se_pslverr, w_sm_pready, w_sm_pslverr;
@@ -131,7 +139,8 @@ module greek
     wire             w_iack, w_txd, w_sck, w_sck_oe;
     wire  [3:0]      w_iack_lvl;
     wire             w_unused = &{1'b0, w_burst, w_arsize, w_arburst, w_dot_last,
-                                  w_iack, w_iack_lvl, w_txd, w_sck, w_sck_oe, w_sm_rready};
+                                  w_iack, w_iack_lvl, w_txd, w_sck, w_sck_oe, w_sm_rready,
+                                  w_te_arlen, w_te_arsize, w_te_arburst, w_te_rready};
 
     always_ff @(posedge i_clk) begin : ENABLE
         if (!i_rst_n) begin
@@ -181,7 +190,7 @@ module greek
         .o_ready      ( w_ready     ), .o_rdat       ( w_rdat      ),
         .o_adr        ( w_cyc_adr   ), .o_we         ( w_cyc_we    ), .o_be         ( w_cyc_be   ),
         .o_wdat       ( w_cyc_wdat  ),
-        .o_ram_ena    ( w_ram_ena   ), .i_ram_rdat   ( w_ram_rdat  ),
+        .o_ram_ena    ( w_ram_ena   ), .o_ram_adr    ( w_ram_adr  ), .i_ram_rdat   ( w_ram_rdat  ),
         .o_ddr_ena    ( w_ddr_ena   ), .i_ddr_done   ( w_ddr_done  ), .i_ddr_rdat   ( w_ddr_rdat ),
         .o_psel       ( w_psel      ), .o_tri_psel   ( w_te_psel   ), .o_penable    ( w_penable   ),
         .i_pready     ( w_te_psel ? w_te_pready  : w_cyc_adr[12] ? w_sm_pready  : w_se_pready  ),
@@ -199,6 +208,9 @@ module greek
         .o_se_rlast    ( w_rlast       ), .o_se_rvalid   ( w_rvalid      ), .i_se_rready   ( w_rready      ),
         .i_sm_araddr   ( w_sm_araddr   ), .i_sm_arvalid  ( w_sm_arvalid  ), .o_sm_arready  ( w_sm_arready  ),
         .o_sm_rdata    ( w_sm_rdata    ), .o_sm_rresp    ( w_sm_rresp    ), .o_sm_rvalid   ( w_sm_rvalid   ),
+        .i_te_araddr   ( w_te_araddr   ), .i_te_arvalid  ( w_te_arvalid  ), .o_te_arready  ( w_te_arready  ),
+        .o_te_rdata    ( w_te_rdata    ), .o_te_rresp    ( w_te_rresp    ), .o_te_rlast    ( w_te_rlast    ),
+        .o_te_rvalid   ( w_te_rvalid   ),
         .o_ram_arvalid ( w_ram_arvalid ), .i_ram_arready ( w_ram_arready ), .i_ram_rdata   ( w_ram_rdata   ),
         .i_ram_rresp   ( w_ram_rresp   ), .i_ram_rlast   ( w_ram_rlast   ), .i_ram_rvalid  ( w_ram_rvalid  ),
         .o_ram_rready  ( w_ram_rready  ),
@@ -209,7 +221,7 @@ module greek
 
     greek_ram u_ram (
         .i_clk        ( i_clk       ), .i_rst_n      ( i_rst_n     ),
-        .i_ena        ( w_ram_ena   ), .i_we         ( w_cyc_we    ), .i_adr        ( w_cyc_adr[16:2] ),
+        .i_ena        ( w_ram_ena   ), .i_we         ( w_cyc_we    ), .i_adr        ( w_ram_adr   ),
         .i_be         ( w_cyc_be    ), .i_wdat       ( w_cyc_wdat  ), .o_rdat       ( w_ram_rdat ),
         .i_araddr     ( w_araddr    ), .i_arlen      ( w_arlen     ), .i_arvalid    ( w_ram_arvalid ),
         .o_arready    ( w_ram_arready ), .o_rdata    ( w_ram_rdata ), .o_rresp      ( w_ram_rresp ),
@@ -238,6 +250,10 @@ module greek
         .i_paddr      ( w_cyc_adr[15:0] ), .i_pwdata ( w_cyc_wdat  ), .i_pstrb      ( w_cyc_be   ),
         .o_pready     ( w_te_pready ), .o_prdata     ( w_te_prdata ), .o_pslverr    ( w_te_pslverr ),
         .o_irq        ( w_te_irq    ),
+        .o_araddr     ( w_te_araddr ), .o_arlen      ( w_te_arlen  ), .o_arsize     ( w_te_arsize  ),
+        .o_arburst    ( w_te_arburst ), .o_arvalid   ( w_te_arvalid ), .i_arready   ( w_te_arready ),
+        .i_rdata      ( w_te_rdata  ), .i_rresp      ( w_te_rresp  ), .i_rlast      ( w_te_rlast   ),
+        .i_rvalid     ( w_te_rvalid ), .o_rready     ( w_te_rready ),
         .i_frame_go   ( w_frame_go  ), .i_line_go    ( w_screen_go ), .i_line       ( w_screen_line ),
         .o_bg_on      ( w_bg_on     ), .o_bg_valid   ( w_bg_valid  ), .i_bg_ready   ( w_bg_ready ),
         .o_bg_rgb     ( w_bg_rgb    ), .o_bg_pri     ( w_bg_pri    ));

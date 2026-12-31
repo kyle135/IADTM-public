@@ -13,7 +13,8 @@
 #   make game_places      What greek_game_tb compares with, worked out on this PC
 #   make game_soak        The game plays itself on this PC for a long time, also with a pad that is pressed at random
 #   make pill             A pill that turns behind a figure (sw/pill): build/pill/pill.bin for the DDR; the same needs
-#   make pill_places      What greek_pill_tb compares with, drawn by the engines' models on this PC
+#   make corridor         A corridor with textures, and the staff in it (sw/corridor): build/corridor/corridor.bin for the DDR
+#   make pill_places, make corridor_places      What greek_pill_tb compares with, drawn by the engines' models on this PC
 #   make fit              Greek alone in the ZedBoard's part at 100 MHz (Vivado 2024.2); build/fit/fit.log
 SHELL                   := /bin/bash
 THIS_MAKEFILE           := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
@@ -65,22 +66,33 @@ game_soak: $(GAME_HOST)
 	for s in 0 1 2 3 4 5 6 7; do $(GAME_HOST) build/game/art.bin soak 200000 $$s & p="$$p $$!"; done; for q in $$p; do wait $$q || exit 1; done
 
 pill: build/pill/pill.bin
-build/pill/art.bin: sw/pill/pill_data.py $(GAME_ART)
-	python3 sw/pill/pill_data.py build/pill
-build/pill/pill.bin: build/pill/art.bin sw/pill/pill.c sw/greek_game_crt0.S sw/greek_game.ld sw/greek.h sw/greek_game_bin.py
-	$(SH_CROSS)gcc $(SH_FLAGS) -Isw -Ibuild/pill -T sw/greek_game.ld -o build/greek_pill.elf sw/greek_game_crt0.S sw/pill/pill.c -lgcc
-	$(SH_CROSS)objcopy -O binary -j .text build/greek_pill.elf build/greek_pill.bin
-	python3 sw/greek_game_bin.py build/greek_pill.bin build/pill/art.bin $@
-PILL_HOST   := build/greek_pill_host
-PILL_MODELS := $(filter-out %_main.cpp, $(wildcard $(addprefix $(IADTM_IP_DIRECTORY)/units/graphics/, triangle_engine/hvl/c_model/*.cpp sprite_engine/hvl/c_model/*.cpp)))
-$(PILL_HOST): sw/pill/pill_host.c sw/pill/pill.c sw/greek.h build/pill/art.bin $(PILL_MODELS)
-	gcc -O2 -Wall -Wextra -Wno-unused-function -fsanitize=undefined -fno-sanitize-recover=all -Isw -Ibuild/pill -c -o build/greek_pill_host.o $<
-	g++ -std=c++14 -O2 -fsanitize=undefined -o $@ build/greek_pill_host.o $(PILL_MODELS)
-# As in greek_pill_tb: first picture : options of sw/pill/pill.c
-PILL_PLACES := 0:0 100:0 215:1 330:2 60:3 60:4 430:0 150:8
+corridor: build/corridor/corridor.bin
+build/pill/art.bin build/corridor/art.bin: $(GAME_ART)
+	python3 sw/$(@D:build/%=%)/$(@D:build/%=%)_data.py $(@D)
+build/pill/art.bin: sw/pill/pill_data.py
+build/corridor/art.bin: sw/corridor/corridor_data.py
+build/pill/pill.bin: sw/pill/pill.c build/pill/art.bin
+build/corridor/corridor.bin: sw/corridor/corridor.c build/corridor/art.bin
+build/pill/pill.bin build/corridor/corridor.bin: sw/greek_game_crt0.S sw/greek_game.ld sw/greek.h sw/greek_game_bin.py
+	$(SH_CROSS)gcc $(SH_FLAGS) -Isw -I$(@D) -T sw/greek_game.ld -o build/greek_$(basename $(@F)).elf sw/greek_game_crt0.S sw/$(basename $(@F))/$(basename $(@F)).c -lgcc
+	$(SH_CROSS)objcopy -O binary -j .text build/greek_$(basename $(@F)).elf build/greek_$(basename $(@F)).bin
+	python3 sw/greek_game_bin.py build/greek_$(basename $(@F)).bin $(@D)/art.bin $@
+ENGINE_MODELS := $(filter-out %_main.cpp, $(wildcard $(addprefix $(IADTM_IP_DIRECTORY)/units/graphics/, triangle_engine/hvl/c_model/*.cpp sprite_engine/hvl/c_model/*.cpp)))
+build/greek_pill_host: sw/pill/pill.c build/pill/art.bin
+build/greek_corridor_host: sw/corridor/corridor.c build/corridor/art.bin
+build/greek_pill_host build/greek_corridor_host: build/greek_%_host: sw/engines_host.c sw/greek.h $(ENGINE_MODELS)
+	gcc -O2 -Wall -Wextra -Wno-unused-function -fsanitize=undefined -fno-sanitize-recover=all -DPROGRAM='"$*.c"' -Isw -Isw/$* -Ibuild/$* -c -o $@.o $<
+	g++ -std=c++14 -O2 -fsanitize=undefined -o $@ $@.o $(ENGINE_MODELS)
+# As in greek_pill_tb: first picture : options of the program
+PILL_PLACES     := 0:0 100:0 215:1 330:2 60:3 60:4 430:0 150:8
+CORRIDOR_PLACES := 0:0 210:0 700:1 1100:2 460:3 900:4
 pill_places: build/pill/places.timestamp
-build/pill/places.timestamp: $(PILL_HOST) build/pill/pill.bin
-	n=0; for p in $(PILL_PLACES); do $(PILL_HOST) build/pill/art.bin build/pill/want_$$n.rgb $${p%:*} $${p#*:} 3 || exit 1; n=$$((n + 1)); done
+corridor_places: build/corridor/places.timestamp
+build/pill/places.timestamp: build/greek_pill_host build/pill/pill.bin
+	n=0; for p in $(PILL_PLACES); do build/greek_pill_host build/pill/art.bin build/pill/want_$$n.rgb $${p%:*} $${p#*:} 3 || exit 1; n=$$((n + 1)); done
+	touch $@
+build/corridor/places.timestamp: build/greek_corridor_host build/corridor/corridor.bin
+	n=0; for p in $(CORRIDOR_PLACES); do build/greek_corridor_host build/corridor/art.bin build/corridor/want_$$n.rgb $${p%:*} $${p#*:} 3 || exit 1; n=$$((n + 1)); done
 	touch $@
 
 # The places that greek_scene_tb looks at. scene is 320 x 240, scene640 the same fight at 640 x 480
@@ -106,7 +118,7 @@ build/writes.timestamp: $(HOST) build/scene/scene.bin build/scene640/scene.bin b
 	touch $@
 sound: $(HOST) build/level1/scene.bin
 	$(HOST) build/level1/scene.bin wav build/level1_sound.wav
-.verilator.simulate.timestamp .questa.simulate.timestamp .xilinx.simulate.timestamp: build/writes.timestamp build/game/places.timestamp build/pill/places.timestamp
+.verilator.simulate.timestamp .questa.simulate.timestamp .xilinx.simulate.timestamp: build/writes.timestamp build/game/places.timestamp build/pill/places.timestamp build/corridor/places.timestamp
 
 VIVADO ?= /NAS/tools/xilinx/Vivado/2024.2/Vivado/2024.2/bin/vivado
 fit: sw/greek_demo.hex
@@ -122,4 +134,4 @@ clean:
 verilator_all: .verilator.simulate.timestamp
 xilinx_all:    .xilinx.simulate.timestamp
 questa_all:    .questa.simulate.timestamp
-.PHONY: clean sw scene scene640 level1 writes sound pill pill_places fit verilator_all xilinx_all questa_all
+.PHONY: clean sw scene scene640 level1 writes sound pill pill_places corridor corridor_places fit verilator_all xilinx_all questa_all

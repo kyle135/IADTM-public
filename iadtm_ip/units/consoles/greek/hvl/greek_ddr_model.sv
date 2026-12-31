@@ -9,7 +9,7 @@
 //      A DDR behind an AXI3 port, for simulation: 64 MB at BASE. Up to eight reads are on their way,
 //      as with the Zynq's S_AXI_HP0. A read's first beat comes LATENCY clocks after its address and up
 //      to JITTER more, one in 64 reads REFRESH more. Reads with one ID keep their order; of the IDs
-//      (0 to 2) one goes first whose time has come. Ready signals drop at random. o_errors counts what
+//      (0 to 3) one goes first whose time has come. Ready signals drop at random. o_errors counts what
 //      isn't allowed: an address outside, one that isn't a multiple of 8, a valid that is taken back.
 //
 //  Date:        2026-12-30
@@ -51,7 +51,7 @@ module greek_ddr_model #(
     localparam int BYTES = 1 << 26;
     typedef struct { int adr; int len; longint due; } read_t;
     logic [7:0]  mem [0:BYTES-1];
-    read_t       q0 [$], q1 [$], q2 [$];
+    read_t       q0 [$], q1 [$], q2 [$], q3 [$];
     read_t       now;
     bit          busy, aw, w;
     logic [1:0]  id;
@@ -84,16 +84,17 @@ module greek_ddr_model #(
             end
             r.adr = int'(i_araddr - BASE) & (BYTES - 1); r.len = int'(i_arlen);
             r.due = t + LATENCY + $urandom_range(JITTER) + ($urandom_range(63) == 0 ? REFRESH : 0);
-            case (i_arid) 2'd0: q0.push_back(r); 2'd1: q1.push_back(r); 2'd2: q2.push_back(r); default: o_errors <= o_errors + 1; endcase
+            case (i_arid) 2'd0: q0.push_back(r); 2'd1: q1.push_back(r); 2'd2: q2.push_back(r); default: q3.push_back(r); endcase
             o_reads <= o_reads + 1;
         end
-        o_arready <= (q0.size() + q1.size() + q2.size() + int'(busy) < 7) && ($urandom_range(7) != 0);
+        o_arready <= (q0.size() + q1.size() + q2.size() + q3.size() + int'(busy) < 7) && ($urandom_range(7) != 0);
         if (!o_rvalid || i_rready) begin
             o_rvalid <= 1'b0;
             if (!busy) begin
                 if      (q1.size() > 0 && q1[0].due <= t) begin now = q1.pop_front(); busy = 1; id = 1; beat = 0; end
                 else if (q2.size() > 0 && q2[0].due <= t) begin now = q2.pop_front(); busy = 1; id = 2; beat = 0; end
                 else if (q0.size() > 0 && q0[0].due <= t) begin now = q0.pop_front(); busy = 1; id = 0; beat = 0; end
+                else if (q3.size() > 0 && q3[0].due <= t) begin now = q3.pop_front(); busy = 1; id = 3; beat = 0; end
             end
             if (busy) begin
                 o_rvalid <= 1'b1;

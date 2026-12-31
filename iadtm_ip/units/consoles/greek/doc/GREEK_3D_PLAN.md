@@ -1,6 +1,6 @@
 # Greek: plan for a 3D engine
 
-Author: Kyle D. Gilsdorf. **Status (2026-12-31): T1 and T2 are confirmed, and step 1 has been agreed. So are step 2 and 1,024 triangles. The [engine](../../../graphics/triangle_engine/README.md) draws triangles without textures, and it is in Greek, behind the sprites. Step 3 is closed: the pill runs on the ZedBoard, and LD1 and LD2 stay off (reported by the author). So does step 4, with a pill half of glass.**
+Author: Kyle D. Gilsdorf. **Status (2026-12-31): T1 and T2 are confirmed, and step 1 has been agreed. So are step 2 and 1,024 triangles. The [engine](../../../graphics/triangle_engine/README.md) draws triangles with textures, and it is in Greek, behind the sprites. Step 3 is closed: the pill runs on the ZedBoard, and LD1 and LD2 stay off (reported by the author). So does step 4, with a pill half of glass. Step 5, a corridor with textures, is built and waits to be seen on the board.**
 
 A second drawing engine for Greek, beside the [sprite engine](../../../graphics/sprite_engine/README.md): it draws
 triangles in space, and its picture goes behind the sprites, or in front of them where a triangle says so. The characters stay
@@ -108,11 +108,12 @@ The ZedBoard's XC7Z020 with Greek in it (*measured*, the build of 2026-12-31), a
 | The part has | 53,200 | 140 | 220 |
 | Greek without it | 20,220 | 52 | 42 |
 | Greek with the engine, step 4 | 22,987 | 86 | 52 |
+| Greek with the engine and textures, step 5 | 25,023 | 103 | 52 |
 | 3D engine, flat and shaded | 4,000 to 6,000 | 15 to 25 | 10 to 15 |
 | More for textures | 2,500 to 4,000 | 5 to 8 | 10 to 15 |
 | **All together** | **27,000 to 30,000** | **72 to 85** | **62 to 72** |
 
-The specification has since counted the memory: **about 49 block RAMs** for 1,024 triangles, not 20 to 33, so about 101 of 140 all together.
+The specification has since counted the memory: **about 49 block RAMs** for 1,024 triangles, not 20 to 33, so about 101 of 140 all together. It came to 103.
 
 ## Steps
 
@@ -125,7 +126,7 @@ Each ends with something to look at, and each waits for the author's word before
 | 2 | The engine with flat triangles and depth, alone | Every dot is the model's, with random triangles, in Questa and Verilator. It is (2026-12-31), and shaded colours and added light are in it already; alone it meets 100 MHz with 0.70 ns to spare |
 | 3 | Into Greek, behind the sprites | A turning pill behind a sprite, on the ZedBoard: 100 MHz met, LD1 and LD2 off. It is (2026-12-31): 0.132 ns to spare, every dot right in simulation; LD1 and LD2 off as reported by the author |
 | 4 | Shaded colours; light (added) and see-through triangles | As step 2, then on the board. The first two came with step 2; see-through ones, in eighths, are built, and the pill's glass half is loaded on the ZedBoard (2026-12-31); 100 MHz met with 0.041 ns to spare. It runs there, and LD1 and LD2 stay off (reported by the author, 2026-12-31) |
-| 5 | Textures | As step 2, then a textured corridor on the board |
+| 5 | Textures | As step 2, then a textured corridor on the board. Every dot is the model's, alone and in Greek with sprites that read the DDR at the same time (2026-12-31); 100 MHz met with 0.171 ns to spare; `sw/corridor` runs on the ZedBoard, LD1 and LD2 off (reported by the author, 2026-12-31) |
 | 6 | In the game: the lift ride | The author likes it |
 | Later | A geometry unit, fog, smooth textures | Only if a scene needs it |
 
@@ -133,14 +134,14 @@ Each ends with something to look at, and each waits for the author's word before
 
 | Risk | What to do |
 | --- | --- |
-| **Timing.** Greek met 100 MHz by only 0.195 ns without the engine by 0.132 ns with it and by 0.041 ns since step 4 (*measured*), and a fuller part is harder. The slowest path then is only wire: from `greek_bus`'s address register to the work RAM's 32 block RAMs. A copy of that register beside them is the first thing to try before step 5 | Registers at the engine's edges; build the engine alone at 100 MHz in step 2, with at least 0.5 ns to spare; step 3 comes early for this reason |
+| **Timing.** Greek met 100 MHz by only 0.195 ns without the engine, by 0.132 ns with it and by 0.041 ns since step 4 (*measured*), and a fuller part is harder. The slowest path then was only wire, from `greek_bus`'s address register to the work RAM's 32 block RAMs, so that RAM has a copy of the register since step 5: 0.171 ns | Registers at the engine's edges; build the engine alone at 100 MHz in step 2, with at least 0.5 ns to spare; step 3 comes early for this reason |
 | **Too much on one line,** such as a far-away city with hundreds of tiny triangles | Mode 320 x 240; far things as a flat picture; the flag, and a count that the PC program prints beforehand |
 | **Setup takes too long** for 1,024 triangles | It has a whole picture's time, about 1,600 clocks for each |
-| **The sprite engine gets its texels later** with a third reader | The sprite engine goes first; the sound before both. The engine reads nothing before step 5, so that is when it has to be checked |
+| **The sprite engine gets its texels later** with a third reader | The sprite engine goes first; the sound before both. Checked in step 5 with 21 large sprites in front of a textured corridor: no line and no dot too late (*simulation*) |
 | **The two looks don't match:** smooth 3D behind pixel art | Large dots, few colours, no smoothing. Judged in step 1, while it is still cheap |
 
 ## Not looked into yet
 
-- How a program cuts triangles at the front of the view, and what that costs.
+- What cutting at the front of the view costs by itself. `sw/corridor` does it for up to 80 shapes of four corners, all of its work with up to 21 sprites in 519,000 clocks a picture (*measured* in simulation).
 - The tool that turns a 3D model into Greek's data. A small one in Python, with shapes made in code, is enough for the pill and the city.
 - Other boards. The ZedBoard is the only one that Greek runs on.

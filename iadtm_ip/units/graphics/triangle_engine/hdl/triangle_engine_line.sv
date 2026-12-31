@@ -13,7 +13,8 @@
 //      WIPE: before the first dot a line is filled with its backdrop, and its depth with 0, one dot a clock.
 //      DRAW: what is at the dot's place is read; a clock later the depths are compared, and both colours are weighed
 //      and added; then the sum is kept within 255, and in the fourth clock it is written. A dot of the same place comes four clocks later at least
-//      (triangle_engine_walk). A dot that is written in the clock in which the next line begins still counts.
+//      (triangle_engine_texture). A dot that is written in the clock in which the next line begins still counts.
+//      o_there is what the depth buffer has at i_look_x, a clock later, for a first look at a dot that comes.
 //      SHOW: with i_double each dot twice, and the line again when i_show_go comes without i_new. Dots of a
 //      line that haven't been taken when the next begins are dropped.
 //
@@ -46,6 +47,8 @@ module triangle_engine_line
     // Dots to draw                             // Descriptions
     //------------------------------------------//---------------------------------------
     output logic           o_hold,              // The line is being wiped: no dots yet
+    input  wire  [9:0]     i_look_x,            // A dot that will come,
+    output logic [19:0]    o_there,             // and the depth that is there so far
     input  wire            i_left,              // There are more to come
     input  wire            i_valid,             // A dot
     input  wire  [9:0]     i_x,                 // Its column
@@ -222,6 +225,11 @@ module triangle_engine_line
         .i_clk(i_clk), .i_rst_n(i_rst_n), .i_wadr(i_back_adr), .i_wena(i_back_wr), .i_wstrb('1), .i_wdat(i_back_dat),
         .i_radr(i_draw_line), .i_rena(i_draw_go), .i_rstrb('1), .i_einj_mask('0), .o_rdat(w_back));
 
+    // Twice the same, for two places a clock
+    simple_dual_port_memory #(.D(20), .B(20), .N(1024), .A(10))
+    u_look (
+        .i_clk(i_clk), .i_rst_n(i_rst_n), .i_wadr(c_wr_adr), .i_wena(r_wipe || (r2_valid && r2_draw && r2_deep)), .i_wstrb('1), .i_wdat(r_wipe ? 20'd0 : r2_w),
+        .i_radr(i_look_x), .i_rena(1'b1), .i_rstrb('1), .i_einj_mask('0), .o_rdat(o_there));
     simple_dual_port_memory #(.D(20), .B(20), .N(1024), .A(10))
     u_depth (
         .i_clk(i_clk), .i_rst_n(i_rst_n), .i_wadr(c_wr_adr), .i_wena(r_wipe || (r2_valid && r2_draw && r2_deep)), .i_wstrb('1), .i_wdat(r_wipe ? 20'd0 : r2_w),

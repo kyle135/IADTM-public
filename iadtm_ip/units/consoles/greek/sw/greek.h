@@ -25,11 +25,20 @@ typedef unsigned int u32;
 #define TE_COMMIT       0x28u               /* All of the set has been handed over */
 #define TE_TRI_A        0x30u
 #define TE_TRI_B        0x34u
+#define TE_TEX_NUM      0x40u
+#define TE_TEX_DAT      0x44u               /* TE_TEXTURE(...); then the next one */
+#define TE_PAL_ADR      0x48u
+#define TE_PAL_DAT      0x4Cu
 #define TE_BACK_ADR     0x50u
 #define TE_BACK_DAT     0x54u
 #define TE_CTRL_ON      1u                  /* 0: the sprite engine's backdrop is behind the sprites */
 #define TE_CTRL_DOUBLE  2u                  /* 320 x 240 */
+/* Of 2^w by 2^h texels of 8 bits, 8 to 1,024 each way, in the DDR at a multiple of 64 */
+#define TE_TEXTURE(adr, w, h) ((u32)(adr) | ((u32)(w) - 3u) << 3 | ((u32)(h) - 3u))
 /* TRI_A of a triangle, besides its corners */
+#define TRI_TEXTURE     (1u << 31)          /* It has one: TRI_TEX(n) in TRI_B, and word 2 of its corners */
+#define TRI_HOLES       (1u << 28)          /* Texel 0 isn't drawn */
+#define TRI_TEX(n)      ((u32)(n) << 16)
 #define TRI_ADD         (1u << 30)          /* Light: added to what is behind it */
 #define TRI_BOTH        (1u << 29)          /* Seen from both sides */
 #define TRI_PRI(n)      ((u32)(n) << 25)    /* In front of sprites with a lower one */
@@ -41,7 +50,7 @@ typedef unsigned int u32;
 #define TE_PUT(o, v)    (TE(o) = (v))
 #define TE_STATE        TE(0x24)
 #endif
-#define TE_CORNER(n, word, v) TE_PUT(0x8000u + 16u * (n) + 4u * (word), v)      /* 0 {x, y} in 1/16 dot, 1 W << 16, 3 RGB */
+#define TE_CORNER(n, word, v) TE_PUT(0x8000u + 16u * (n) + 4u * (word), v)      /* 0 {x, y} in 1/16 dot, 1 W << 16, 2 {U, V} in 1/16 texel, 3 RGB */
 
 /* The game pads, past the cache: player 1 in bits 15:0, player 2 in 31:16. 1: pressed */
 #define PADS            (*(volatile u32 *)0x22002000u)

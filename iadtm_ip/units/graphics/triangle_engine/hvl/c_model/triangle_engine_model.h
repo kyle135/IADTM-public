@@ -45,13 +45,14 @@ struct Count { s64 clocks = 0, dots = 0, triangles = 0, misses = 0; };
 // counted, or when a triangle would begin that no longer fits into so many clocks if budget isn't 0
 struct Painter {
     std::function<uint8_t(u32)> texel;                      // Texture memory; without it nothing has a texture
+    const Texture *table = nullptr;                         // If it is there, a triangle's Texture::adr is a number in it
     u32 palette[256] = {};
     std::vector<s64> cache = std::vector<s64>(CACHE, -1);
     bool affine = false;
     std::vector<u32> line(const std::vector<Kept> &set, int y, int width, u32 back, Count &count, s64 limit = -1, s64 budget = 0);
 };
 
-// The engine as a program sees it, for whole-word writes to the registers of section 7. Textures are worked out but not drawn yet
+// The engine as a program sees it, for whole-word writes to the registers of section 7
 class Engine {
 public:
     void write(u32 adr, u32 data);
@@ -64,11 +65,13 @@ public:
     int handed = 0;                                         // Triangles of the set being written
     int over = 0;                                           // Of those, how many were too many
     Count count;                                            // Of the last line
+    Engine() { painter.table = table; }
+    void memory(std::function<uint8_t(u32)> f) { painter.texel = f; }     // What a read of a texel gives
 private:
     Corner corner(u32 n) const;
     u32 corners[CORNERS][4] = {}, tri_a = 0, ctrl = 0, back_adr = 0, back[512] = {};
     std::vector<Kept> sets[2]; int front = 0; bool enabled = false, doubled = false;
-    Painter painter;
+    Painter painter; Texture table[64] = {}; u32 tex_num = 0, pal_adr = 0;
 };
 
 int cases(int &checks);                                     // The hand cases: how many failed

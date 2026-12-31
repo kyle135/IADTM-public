@@ -16,7 +16,14 @@ static std::unique_ptr<Engine> engine(new Engine);
 static std::vector<u32> shown;
 static std::vector<std::pair<u32, u32>> writes;
 
-// A picture of one of the program's lists as register writes. There are no textures yet, so a triangle that has one gets its mean colour
+// 4 MB of memory behind the 4 GB that textures may be in: the upper bits of an address are folded into it. In the upper 2 GB some reads give an error
+constexpr u32 WORDS = 1u << 19;
+static std::vector<uint64_t> memory(WORDS);
+static u32 fold(u32 adr) { return (adr >> 3 ^ (adr >> 22) * 0x1357u) & (WORDS - 1); }
+static bool bad(u32 adr) { return adr >> 31 && (adr >> 3) * 0x9E3779B1u >> 26 == 0; }
+static uint8_t texel(u32 adr) { return bad(adr) ? 0 : uint8_t(memory[fold(adr)] >> 8 * (adr & 7)); }
+
+// A picture of one of the program's lists as register writes, and its textures in the memory
 static bool scene(const char *path, int picture)
 {
     FILE *in = fopen(path, "rb"); u32 head[4]; writes.clear();
@@ -27,34 +34,39 @@ static bool scene(const char *path, int picture)
             fread(tex.data(), 1, head[3], in) != head[3]) break;
         if (picture--) continue;
         fclose(in);
+        std::fill(memory.begin(), memory.end(), 0); for (size_t i = 0; i < tex.size(); i++) memory[i / 8 % WORDS] |= uint64_t(tex[i]) << 8 * (i % 8);
         writes.push_back({0x20, 3}); writes.push_back({0x50, 0}); for (u32 b : back) writes.push_back({0x54, b});
-        std::map<std::pair<u32, u32>, u32> known; std::map<u32, u32> mean; std::vector<std::pair<u32, u32>> tris;
+        writes.push_back({0x48, 0}); for (u32 c : pal) writes.push_back({0x4C, c});
+        for (u32 i = 0; i < head[1]; i++) {
+            const u32 *c = &q[8 * i], at = 0x8000 + 16 * i; writes.push_back({at, c[0] << 16 | (c[1] & 0xFFFF)}); writes.push_back({at + 4, c[2] << 16});
+            writes.push_back({at + 8, c[6] << 16 | (c[7] & 0xFFFF)}); writes.push_back({at + 12, c[3] << 16 | c[4] << 8 | c[5]});
+        }
+        std::map<std::pair<u32, u32>, u32> known; std::vector<std::pair<u32, u32>> tris; bool fits = head[1] <= u32(CORNERS) && tex.size() <= 8 * size_t(WORDS);
         for (size_t i = 0; i < t.size(); i += 6) {
-            const u32 *a = &t[i]; u32 m = 0x808080, n[3];
+            const u32 *a = &t[i]; u32 n = 0;
             if (a[3] & 1) {
-                u32 key = a[4], size = 1u << ((a[5] & 15) + (a[5] >> 4 & 15));
-                if (!mean.count(key)) { u32 s[3] = {}; for (u32 k = 0; k < size; k++) for (int c = 0; c < 3; c++) s[c] += pal[tex[key + k]] >> (16 - 8 * c) & 255; mean[key] = s[0] / size << 16 | s[1] / size << 8 | s[2] / size; }
-                m = mean[key];
-            }
-            for (int k = 0; k < 3; k++) {
-                auto it = known.find({a[k], m});
+                auto it = known.find({a[4], a[5]});
                 if (it == known.end()) {
-                    u32 at = 0x8000 + 16 * u32(known.size()), rgb = 0; const u32 *c = &q[8 * a[k]]; it = known.insert({{a[k], m}, u32(known.size())}).first;
-                    for (int j = 0; j < 3; j++) { u32 v = c[3 + j] * (m >> (16 - 8 * j) & 255) >> 7; rgb = rgb << 8 | (v > 255 ? 255 : v); }
-                    writes.push_back({at, c[0] << 16 | (c[1] & 0xFFFF)}); writes.push_back({at + 4, c[2] << 16}); writes.push_back({at + 12, rgb});
+                    it = known.insert({{a[4], a[5]}, u32(known.size())}).first; fits = fits && a[4] % 64 == 0;
+                    writes.push_back({0x40, it->second}); writes.push_back({0x44, a[4] | ((a[5] & 15) - 3) << 3 | ((a[5] >> 4 & 15) - 3)});
                 }
-                n[k] = it->second;
+                n = it->second;
             }
-            tris.push_back({0x30, (a[3] >> 1 & 1) << 30 | (a[3] >> 2 & 1) << 29 | (a[3] >> 3 & 1) << 25 | n[1] << 11 | n[0]}); tris.push_back({0x34, n[2]});
+            tris.push_back({0x30, (a[3] & 1) << 31 | (a[3] >> 1 & 1) << 30 | (a[3] >> 2 & 1) << 29 | (a[3] >> 4 & 1) << 28 | (a[3] >> 3 & 1) << 25 | a[1] << 11 | a[0]}); tris.push_back({0x34, n << 16 | a[2]});
         }
         writes.insert(writes.end(), tris.begin(), tris.end()); writes.push_back({0x28, 1});
-        return known.size() <= size_t(CORNERS);
+        return fits && known.size() <= 64;
     }
     fclose(in); return false;
 }
 
 extern "C" {
-void triangle_engine_reset() { engine.reset(new Engine); }
+void triangle_engine_reset() { engine.reset(new Engine); engine->memory(texel); }
+// Random textures, a quarter of their texels 0
+void triangle_engine_fill(unsigned seed) { uint64_t r = seed * 2 + 1; for (auto &w : memory) { w = 0; for (int i = 0; i < 8; i++) { r = r * 6364136223846793005u + 1442695040888963407u; w = w << 8 | (r >> 62 ? r >> 40 & 255 : 0); } } }
+void triangle_engine_poke(unsigned adr, unsigned data) { uint64_t &w = memory[fold(adr)]; w = adr & 4 ? (w & 0xFFFFFFFFu) | uint64_t(data) << 32 : (w & ~0xFFFFFFFFull) | data; }
+unsigned triangle_engine_word(unsigned adr, int upper) { return u32(memory[fold(adr)] >> (upper ? 32 : 0)); }
+int triangle_engine_bad(unsigned adr) { return bad(adr); }
 void triangle_engine_write(unsigned adr, unsigned data) { engine->write(adr, data); }
 void triangle_engine_frame_go(int ready) { engine->frame_go(ready != 0); }
 int triangle_engine_on() { return engine->on(); }

@@ -17,8 +17,6 @@
 //      A write to TRI_B waits while the queue is full. The bank below gets the access only when it can be
 //      taken, and tells of it a clock later, with the data kept until then.
 //
-//      Not here yet, since there are no textures: TEX_NUM to PAL_DAT are places that do nothing.
-//
 //  Date:        2026-12-31
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -80,11 +78,22 @@ module triangle_engine_regs
     output logic [8:0]     o_back_adr,          // Line
     output logic [23:0]    o_back_dat,          // {R, G, B}
     //------------------------------------------//---------------------------------------
+    // Textures                                 // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic           o_table_wr,          // Write a texture
+    output logic [5:0]     o_table_num,         // Which
+    output logic [31:0]    o_table_dat,         // TEX_DAT
+    output logic           o_color_wr,          // Write a colour of the palette
+    output logic [7:0]     o_color_adr,         // Which
+    output logic [23:0]    o_color_dat,         // {R, G, B}
+    //------------------------------------------//---------------------------------------
     // What happened                            // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire            i_drawn,             // Pulse: the drawing of a line has ended
     input  wire            i_late,              // With i_drawn: it wasn't finished
-    input  wire  [15:0]    i_clocks             // With i_drawn: clocks it took
+    input  wire  [15:0]    i_clocks,            // With i_drawn: clocks it took
+    input  wire            i_fetch,             // Pulse: a row is fetched for a texture
+    input  wire            i_bus_error          // Pulse: a read was answered with an error
 );
 
     //-----------------------------------------------------------------------------------
@@ -99,11 +108,16 @@ module triangle_engine_regs
     localparam int COMMIT    = 2;
     localparam int TRI_A     = 4;
     localparam int TRI_B     = 5;
+    localparam int TEX_NUM   = 8;
+    localparam int TEX_DAT   = 9;
+    localparam int PAL_ADR   = 10;
+    localparam int PAL_DAT   = 11;
     localparam int BACK_ADR  = 12;
     localparam int BACK_DAT  = 13;
     localparam int STAT_SET  = 16;
     localparam int STAT_LINE = 17;
     localparam int STAT_LATE = 18;
+    localparam int STAT_READS = 19;
 
     localparam logic [11:0] ADR_TRI_B = 12'h034;
     localparam logic [31:0] ID  = 32'h5445_0001;                // "TE", version 1
@@ -135,12 +149,16 @@ module triangle_engine_regs
     logic [4:0]         r_wait;                 // How many
     logic [10:0]        r_handed;               // Triangles handed over in this set
     logic [8:0]         r_back_adr;             // BACK_ADR
+    logic [5:0]         r_tex_num;              // TEX_NUM
+    logic [7:0]         r_pal_adr;              // PAL_ADR
     logic               r_misuse;               // A corner was written while not FREE
     logic [8:0]         r_draw_line;            // The line being drawn
     logic [15:0]        r_slowest;              // This picture's counts so far
     logic [8:0]         r_busiest;
     logic [15:0]        r_lates;
-    logic [31:0]        r_stat_line;            // The last picture's
+    logic [31:0]        r_reads;
+    logic [31:0]        r_stat_reads;           // The last picture's
+    logic [31:0]        r_stat_line;
     logic [15:0]        r_stat_late;
 
     // Combinational signals
@@ -170,7 +188,7 @@ module triangle_engine_regs
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
-    assign w_unused     = &{1'b0, w_reg, w_wr, w_pready, r_wdat[31:24]};
+    assign w_unused     = &{1'b0, w_reg, w_wr, w_pready};
 
     // The bus. Above the bank's 4 KB there is nothing but the corners
     assign c_corner     = i_paddr[15];
@@ -216,8 +234,16 @@ module triangle_engine_regs
     assign o_back_adr   = r_back_adr;
     assign o_back_dat   = r_wdat[23:0];
 
+    // Textures and palette
+    assign o_table_wr   = w_wr[TEX_DAT];
+    assign o_table_num  = r_tex_num;
+    assign o_table_dat  = r_wdat;
+    assign o_color_wr   = w_wr[PAL_DAT];
+    assign o_color_adr  = r_pal_adr;
+    assign o_color_dat  = r_wdat[23:0];
+
     // Interrupts, bit 0 first: READY, FREE, LATE, OVER, BUS_ERR, MISUSE
-    assign c_event      = {r_misuse || (!r_free && (w_wr[TRI_A] || w_wr[TRI_B] || w_wr[COMMIT])), 1'b0, i_over,
+    assign c_event      = {r_misuse || (!r_free && (w_wr[TRI_A] || w_wr[TRI_B] || w_wr[COMMIT])), i_bus_error, i_over,
                            i_drawn && i_late, o_swap, c_done};
 
     always_comb begin : HARDWARE_WORDS
@@ -225,6 +251,9 @@ module triangle_engine_regs
         c_hw[STATE]     = {29'd0, i_setup_busy || (r_wait != 5'd0), r_ready, r_free};
         c_hw[TRI_A]     = r_tri_a;
         c_hw[BACK_ADR]  = 32'(r_back_adr);
+        c_hw[TEX_NUM]   = 32'(r_tex_num);
+        c_hw[PAL_ADR]   = 32'(r_pal_adr);
+        c_hw[STAT_READS] = r_stat_reads;
         c_hw[STAT_SET]  = {5'd0, i_kept, 5'd0, r_handed};
         c_hw[STAT_LINE] = r_stat_line;
         c_hw[STAT_LATE] = 32'(r_stat_late);
@@ -271,6 +300,8 @@ module triangle_engine_regs
         if (!i_rst_n) begin
             r_tri_a    <= '0;
             r_back_adr <= '0;
+            r_tex_num  <= '0;
+            r_pal_adr  <= '0;
             r_misuse   <= 1'b0;
             r_put      <= '0;
             r_take     <= '0;
@@ -281,6 +312,10 @@ module triangle_engine_regs
             if (w_wr[TRI_A] && r_free) r_tri_a <= r_wdat;
             if (w_wr[BACK_ADR]) r_back_adr <= r_wdat[8:0];
             else if (o_back_wr) r_back_adr <= r_back_adr + 9'd1;
+            if (w_wr[TEX_NUM]) r_tex_num <= r_wdat[5:0];
+            else if (o_table_wr) r_tex_num <= r_tex_num + 6'd1;
+            if (w_wr[PAL_ADR]) r_pal_adr <= r_wdat[7:0];
+            else if (o_color_wr) r_pal_adr <= r_pal_adr + 8'd1;
             if (c_push) r_put  <= r_put + 4'd1;
             if (c_pop)  r_take <= r_take + 4'd1;
             r_wait <= r_wait + 5'(c_push) - 5'(c_pop);
@@ -296,6 +331,8 @@ module triangle_engine_regs
             r_lates     <= '0;
             r_stat_line <= '0;
             r_stat_late <= '0;
+            r_reads      <= '0;
+            r_stat_reads <= '0;
         end
         else begin
             if (o_draw_go) r_draw_line <= o_draw_line;
@@ -304,7 +341,10 @@ module triangle_engine_regs
                 r_busiest <= r_draw_line;
             end
             if (i_drawn && i_late) r_lates <= r_lates + 16'd1;
+            r_reads <= r_reads + 32'(i_fetch);
             if (i_frame_go) begin
+                r_reads      <= '0;
+                r_stat_reads <= r_reads + 32'(i_fetch);
                 r_stat_line <= (i_drawn && (i_clocks > r_slowest)) ? {7'd0, r_draw_line, i_clocks} : {7'd0, r_busiest, r_slowest};
                 r_stat_late <= r_lates + 16'(i_drawn && i_late);
                 r_slowest   <= '0;

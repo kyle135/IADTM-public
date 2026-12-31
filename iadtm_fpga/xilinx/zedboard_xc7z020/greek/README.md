@@ -12,8 +12,8 @@ comes out of the headphone (black) and line-out (green) jacks. USB controllers o
 | Top level | [`hdl/greek_zedboard_top.sv`](hdl/greek_zedboard_top.sv) |
 | Constraints | [`syn/greek_zedboard.xdc`](syn/greek_zedboard.xdc) |
 | Clocks | The board's 100 MHz as it is; the SH-2 moves in every third clock (33.3 MHz). A quarter of it, 25 MHz, for the audio codec |
-| Timing | Met by 0.041 ns, hold 0.023 ns, with `XILINX_IMPL_EXPLORE=1` (2026-12-31, with the triangle engine) |
-| Resources | 22,987 LUTs (43%), 13,857 registers (13%), 86 block RAM tiles (61%), 52 DSPs (24%) |
+| Timing | Met by 0.171 ns, hold 0.022 ns, with `XILINX_IMPL_EXPLORE=1` (2026-12-31, with the triangle engine and its textures) |
+| Resources | 25,023 LUTs (47%), 15,914 registers (15%), 103 block RAM tiles (74%), 52 DSPs (24%) |
 
 ## Build and run
 
@@ -24,6 +24,7 @@ make program SCENE=../../../../iadtm_ip/units/consoles/greek/build/scene640/scen
 make program SCENE=../../../../iadtm_ip/units/consoles/greek/build/level1/scene.bin     # level 1, the hospital (make level1 there)
 make program SCENE=../../../../iadtm_ip/units/consoles/greek/build/game/game.bin        # level 1 to be played (make game there)
 make program SCENE=../../../../iadtm_ip/units/consoles/greek/build/pill/pill.bin        # the 3D: a pill behind a figure (make pill there)
+make program SCENE=../../../../iadtm_ip/units/consoles/greek/build/corridor/corridor.bin   # the 3D with textures (make corridor there)
 make sim                         # Verilator: the board's top with the demo, the switches and the buttons
 make bit PROGRAM=demo            # the first demo instead, all on chip
 ```
@@ -35,6 +36,8 @@ programmer has to be handed over by Windows first: `usbipd bind --busid <id>` on
 ## What it shows
 
 With the pill: a large one, half of glass with beads in it, tumbles behind a figure, six small ones go round both, and two searchlights sweep over them. A changes the 3D between 320 x 240 and 640 x 480, B makes the glass solid or clear, Start stops it.
+
+With the corridor: a walk along 72 m of the hospital, whose staff comes the other way. The cross (or BTNL and BTNR, to turn) walks and turns by oneself, Start goes back to being led; A changes the corridor between 320 x 240 and 640 x 480, B calls five times the staff, or sends them away.
 
 A fight of 72 seconds on a road at night, which fades out and starts again; or level 1, 9 minutes 22 seconds in a hospital. With `PROGRAM=demo`: a dark blue screen with a colour-gradient square and a red box that go left and right, a small striped sprite that goes
 up and down, and a see-through green bar that stands still in front of the red box.

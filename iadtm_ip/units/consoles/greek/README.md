@@ -33,6 +33,7 @@ make scene           # the recorded fight for the DDR; needs Python 3 with NumPy
 make level1          # level 1, the hospital, at 640 x 480; the same needs
 make game            # the game Charon, for the DDR; needs /NAS/tools/sh-elf too
 make pill            # the pill: build/pill/pill.bin for the DDR; the same needs as make game
+make corridor        # a corridor with textures: build/corridor/corridor.bin for the DDR; the same needs
 make sound           # level 1's sound as build/level1_sound.wav, as the sample engine plays it
 make sw              # builds the two programs again; needs /NAS/tools/sh-elf
 make fit             # Vivado 2024.2: size and speed on the XC7Z020
@@ -48,7 +49,7 @@ writes `/tmp/greek0.ppm` to `/tmp/greek2.ppm`.
 | `hdl/greek.sv` | The console: everything below, the SH-2, the sprite, triangle and sample engines |
 | `hdl/greek_bus.sv` | The SH-2's address map, the boot ROM, the bridge to the engines' registers |
 | `hdl/greek_ram.sv` | 128 KB of work RAM on chip, for the SH-2 and the engine at once |
-| `hdl/greek_ddr.sv` | The way to the DDR, for the SH-2 and both engines at once |
+| `hdl/greek_ddr.sv` | The way to the DDR, for the SH-2 and all three engines at once |
 | `hdl/greek_video.sv` | The 640 x 480 raster, or 240 lines shown twice |
 | `sw/greek.h` | The hardware for C programs |
 | `sw/greek_crt0.S`, `sw/greek.ld` | A program's start and memory layout |
@@ -58,7 +59,9 @@ writes `/tmp/greek0.ppm` to `/tmp/greek2.ppm`.
 | `sw/greek_game_crt0.S`, `sw/greek_game.ld`, `sw/greek_game_bin.py` | The same for a game that runs from the DDR |
 | `sw/charon/` | The first game, [Charon](sw/charon/README.md) |
 | `sw/pill/` | A pill, half of glass, that turns behind a figure, with smaller ones in front of it and behind, and two searchlights: both engines at once |
-| `hvl/greek_pill_tb.sv` | The pill's bench |
+| `sw/corridor/` | A walk along a corridor of the hospital, with textures; the staff comes towards us as sprites |
+| `sw/engines_host.c` | Runs either of the two on a PC with the engines' models |
+| `hvl/greek_pill_tb.sv` | The bench of both |
 | `hvl/greek_tb.sv` | The demo's bench |
 | `hvl/greek_scene_tb.sv`, `greek_ddr_tb.sv` | The fight from DDR, and `greek_ddr` alone, with `greek_ddr_model.sv` |
 
@@ -78,7 +81,7 @@ nothing is: 1,376,811 checks, 0 failures in Questa 2021.1 and in Verilator 5.052
 
 `greek_scene_tb` does the same for eight pictures of the fight at both sizes and twenty-six of level 1, some while it zooms, against
 `sw/charon/art/charon_scene_image.py`'s own calculation: 22,156,618 checks. `greek_ddr_tb` has random traffic for
-`greek_ddr`, all three readers, in both halves of the DDR: 324,162 checks in Questa, 322,644 in Verilator. Each write of the program to the sample engine has to be the one that the
+`greek_ddr`, all four that use it, in both halves of the DDR: 516,655 checks in Questa, 519,870 in Verilator; it finds seven of seven faults planted in the triangle engine's part. Each write of the program to the sample engine has to be the one that the
 same program makes on a PC. Both have 0 failures in both simulators (2026-12-30).
 
 `greek_tb` covers five descriptors a list with no turning, filter, windows or collisions; the sprite
@@ -86,6 +89,7 @@ engine's own benches cover those.
 
 `greek_pill_tb` compares 24 pictures of the pill with those that the reference models of the sprite and the triangle engine make of the same program on a PC (`make pill_places`): the 3D at 320 x 240 and
 640 x 480, the sprites' lines once and twice, the pill of glass and solid, and the 3D switched off. 1,230,727 checks in each of eight cases, 0 failures in Verilator 5.052 and in Questa 2021.1 (2026-12-31); it finds five of six faults planted in
-the wiring, and the sprite engine's `sprite_engine_bg_tb` the sixth.
+the wiring, and the sprite engine's `sprite_engine_bg_tb` the sixth. Six more cases, 18 pictures, are the corridor's (`make corridor_places`): both sizes, five times the staff, and looking back.
+All 14 have 0 failures in both simulators (2026-12-31).
 
 `greek_game_tb` has Greek play [Charon](sw/charon/README.md) and compares pictures and sound, dot for dot, with the same program on a PC.

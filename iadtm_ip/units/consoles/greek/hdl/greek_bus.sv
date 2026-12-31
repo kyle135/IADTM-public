@@ -58,6 +58,8 @@ module greek_bus
     // Work RAM                                 // Descriptions
     //------------------------------------------//---------------------------------------
     output logic           o_ram_ena,           // Read or write in this clock
+    (* dont_touch = "true" *)                  // Its own copy of o_adr, since its block RAMs lie far apart
+    output logic [16:2]    o_ram_adr,
     input  wire  [31:0]    i_ram_rdat,          // From the next clock on
     //------------------------------------------//---------------------------------------
     // DDR                                      // Descriptions
@@ -146,6 +148,7 @@ module greek_bus
         end
         if (i_ce) begin                         // The SH-2 holds these until o_ready
             o_adr  <= i_adr;
+            o_ram_adr <= i_adr[16:2];
             o_we   <= i_we;
             o_be   <= i_be;
             o_wdat <= i_wdat;
