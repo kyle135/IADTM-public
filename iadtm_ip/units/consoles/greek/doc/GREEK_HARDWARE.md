@@ -59,6 +59,11 @@ together, since it expects them back in order.
 The sample engine reads single beats of 64 bits, with a third ID. It goes first: 32 beats in 2,048 clocks is the most
 that it asks for, and a voice at half the output's pitch needs one in eight periods.
 
+## A program in the DDR
+
+If the DDR begins with H'47524B50 ("GRKP"), the boot ROM jumps to the address in the word after it. The program brings its own stack, vectors (it sets VBR) and
+variables: `sw/greek_game_crt0.S` and `sw/greek_game.ld`. `sw/greek_game_bin.py` turns each word round for the little-endian DDR.
+
 ## Sound
 
 One pair of samples every 2,048 clocks: 48,828 a second. `sw/greek_sound.h` runs once a picture and starts what is due.
@@ -71,7 +76,7 @@ One word at H'2002000, `PADS` in `sw/greek.h`: player 1 in bits 15:0, player 2 i
 Right, B, A, Y, X, L, R, Select, Start; bit 15 says that the pad is there. The board makes the word from whatever it has and
 synchronises it (`i_pads`). A write there sets `o_fault`.
 
-`sw/greek_scene.c` works the recording with pad 1: Start stops it and lets it go on, Left and Right go 10 seconds back and on,
+`sw/greek_game.c` is played with pad 1 ([GREEK_GAME.md](GREEK_GAME.md#playing-it)). `sw/greek_scene.c` works the recording with it: Start stops it and lets it go on, Left and Right go 10 seconds back and on,
 L and R a minute, Select goes to the beginning.
 
 ## Memory shared with the engine

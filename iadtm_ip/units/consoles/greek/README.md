@@ -21,7 +21,7 @@ works; [doc/GREEK_GATES.md](doc/GREEK_GATES.md) the gates, and what is still to 
 | **Sound** | The program plays a tune and the fight's effects. In simulation it writes what it should to the sample engine, which is right to the bit; heard by the author on the ZedBoard (2026-12-30), LD1 and LD2 off |
 | **Works** | A C program in the boot ROM makes textures, a palette and a new sprite list for each picture, and the sprites move. In simulation every pixel of three pictures is right, and the picture has been seen on the ZedBoard |
 | **Fit** | On the ZedBoard's XC7Z020: 18,449 LUTs (35%), 52 block RAM tiles (37%), 40 DSPs (18%); 100 MHz met by 0.590 ns, the SH-2 at 33.3 MHz (2026-12-30). Greek alone (`make fit`), before the DDR: 16,762 LUTs, met by 0.265 ns |
-| **Missing** | Programs from DDR, a game that follows the controllers (they only work the recording so far), games from a card |
+| **Missing** | Games from a card |
 | **Boards** | [ZedBoard](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/greek/README.md): Hardware Verified for the demo (2026-12-30) |
 
 ## Quick Start
@@ -98,3 +98,8 @@ same program makes on a PC. Both have 0 failures in both simulators (2026-12-30)
 
 `greek_tb` covers five descriptors a list with no turning, filter, windows or collisions; the sprite
 engine's own benches cover those.
+
+`make game` makes level 1 to be **played**: `sw/greek_game.c`, a program that runs from the DDR. The boot ROM (`greek_scene.c`) starts it when
+it finds one there instead of a recording. `sw/art/greek_game_image.py` draws every pose of everyone in advance and writes down the
+map. The same C runs on a PC (`sw/greek_game_host.c`), where `make game_soak` tries the rules and plays for a long time; `greek_game_tb` checks that the SH-2
+makes the same pictures and the same sound, dot for dot. [GREEK_GAME.md](doc/GREEK_GAME.md#playing-it) says which rules are in it.

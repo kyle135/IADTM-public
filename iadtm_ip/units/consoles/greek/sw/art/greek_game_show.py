@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+# Author: Kyle D. Gilsdorf
+"""What the sprite engine shows of the lists that sw/greek_game_host.c writes, worked out from its specification (sections 6 and 7).
+
+    greek_game_show.py <directory of art.bin> <lists> rgb <file>      640 x 480 dots of 3 bytes a picture, for greek_scene_tb
+    greek_game_show.py <directory of art.bin> <lists> png <file> [columns]     all of them on one sheet, half as large
+"""
+import re, sys
+import numpy as np
+from PIL import Image
+BASE, W, H, BACK = 0x04040000, 640, 480, (6, 6, 10)
+
+def show(sprites, art, pal):
+    c = np.zeros((H, W, 3), np.int64); c[:] = 0; k = np.zeros((H, W, 1), np.int64)
+    for q in sprites:
+        ctrl, _, xy, box, adr, size, row, color, a, b, _, d, u0, v0 = (int(v) for v in q[:14]); x, y, w, h = xy & 0xFFFF, xy >> 16, (box & 0xFFFF) + 1, (box >> 16) + 1
+        signed = lambda v: v - (1 << 32) if v >> 31 else v; tint = np.array([color >> 16 & 255, color >> 8 & 255, color & 255]); alpha = color >> 24
+        if ctrl >> 8 & 7 == 4: e = np.full((h, w, 3), 255, np.int64); o = np.full((h, w, 1), 256, np.int64)
+        else:
+            Y, X = np.mgrid[0:h, 0:w]; u = u0 + X * signed(a) + Y * signed(b) >> 16; v = v0 + Y * signed(d) >> 16; on = (u >= 0) & (v >= 0) & (u <= size & 0xFFFF) & (v <= size >> 16)
+            p = pal[np.where(on, art[np.clip(adr - BASE + v * row + u, 0, len(art) - 1)], 0)]; e = p[..., 1:]; o = p[..., :1] * 16
+        s = np.minimum(255 * o, (e * o * tint + 64) >> 7); C, K = c[y:y + h, x:x + w], k[y:y + h, x:x + w]; t = 256 - K
+        C[:] = np.minimum(255, C + ((s * alpha * t + 524288) >> 20))
+        if not ctrl >> 14 & 1: K[:] = K + ((o * alpha * t + 2048) >> 12)
+    return np.minimum(255, c + ((np.array(BACK) * (256 - k) + 128) >> 8)).astype(np.uint8)
+
+def main():
+    where, lists, how, out = sys.argv[1:5]; art = np.fromfile(f"{where}/art.bin", np.uint8); at, n = (int(re.search(p, open(f"{where}/greek_game_art.h").read())[1], 0) for p in (r"PALETTE \(\(const u32 \*\)(0x\w+)u", r"COLORS (\d+)"))
+    q = np.frombuffer(art[at - BASE:at - BASE + 4 * n].tobytes(), "<u4"); pal = np.zeros((256, 4), np.int64); pal[:n] = np.stack([q >> 24 & 31, q >> 16 & 255, q >> 8 & 255, q & 255], 1)
+    d = np.fromfile(lists, np.uint32); i = 0; pics = []
+    while i < len(d): m = int(d[i]); pics.append(show(d[i + 1:i + 1 + 16 * m].reshape(m, 16), art, pal)); i += 1 + 16 * m
+    if how == "rgb": open(out, "wb").write(b"".join(p.tobytes() for p in pics)); return
+    cols = int(sys.argv[5]) if len(sys.argv) > 5 else 4; sheet = Image.new("RGB", (cols * 320, (len(pics) + cols - 1) // cols * 240))
+    for j, p in enumerate(pics): sheet.paste(Image.fromarray(p).resize((320, 240), Image.BOX), (j % cols * 320, j // cols * 240))
+    sheet.save(out)
+
+if __name__ == "__main__": main()

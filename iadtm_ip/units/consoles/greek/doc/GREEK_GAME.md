@@ -78,8 +78,8 @@ types out a bill for what he really did:
 **The score is his money.** If he can pay, it goes down by the total and he wakes up in a bed near by, in a hospital gown, and
 has to fetch his things. "Thank you for dying with us." In the recording this happens twice: in the basement, in a fight, and on floor three, when his gun jams.
 
-Agreed, and not built yet: if he can't pay, his insurance has been declined and the game is over; and an insurance card,
-which is rare, covers one death, less a deductible.
+If he can't pay, his insurance has been declined and the game is over. Agreed, and not built yet: an insurance card,
+which is rare and covers one death, less a deductible.
 
 ## Weapons and upgrades
 
@@ -123,11 +123,24 @@ with each, and does not go back) and one weapon, the one in his hand, with the s
 else: the coat, so he begins the next level in the gown, armour, drugs and their side effects, and one kidney. The form is in the recording;
 there is no second level yet that could take it over.
 
+## Playing it
+
+`make game`, `sw/greek_game.c`. The cross walks. Y, B, A and X shoot to the left, down, right and up, two together at a slant, so he can walk one
+way and shoot another. Start holds the game, pays the bill and begins again. After 30 seconds without a button the game plays itself, as a demonstration.
+
+**Health:** the bar at the top left, 12 points; it replaces the recording's three hits. A blow takes 2, a bullet or needle 1, a boss 5, an explosion 4. His coat still shows it: torn from 8 down, the
+hospital gown from 4 down. The other rules are those on this page. All four floors are open; the stairs connect them (left half up, right half down). Whoever waits in a
+room comes when its door opens, and the corridors don't stay quiet for long. When the Head Surgeon and the Director are beaten, the doors to the street open, in the reception.
+
+**Not in it yet,** only in the recording: waking up and fetching his things, the lifts, the pole, the flamer and the Second Opinion with its bursting heads, side effects,
+the swaying of the drug trips (there is only their colour), large pixels when he is hit, things thrown at the screen, the X-ray, the Head Nurse, the full bill (it has the first line only, and he wakes where he fell),
+the insurance card, and the discharge form.
+
 ## Level 1: Asclepius Hospital
 
 The survivor wakes up in a hospital that has turned. It has four floors with 41 rooms, corridors, lifts and stairs, each floor larger than the screen, with walls that
 hide what is behind them and doors that open. `sw/art/greek_hospital.py` has the map and the story. So far it is a **recording** of 9
-minutes 22 seconds, like the street: nobody can play it yet.
+minutes 22 seconds, like the street; what can be played is above.
 
 Who is where: scrappers belong to the levels outside, and the ghouls are kept for later, so neither is in the hospital.
 
@@ -242,4 +255,4 @@ and the truck drive in and employees get out. All can be shot to wrecks.
 
 ## Open
 
-Playing it with a controller (the hardware reads one, [GREEK_HARDWARE.md](GREEK_HARDWARE.md)), what comes after level 1, a bonus for a wave, high scores, whether vehicles can be driven, the name.
+What comes after level 1, a bonus for a wave, high scores, whether vehicles can be driven, the name.

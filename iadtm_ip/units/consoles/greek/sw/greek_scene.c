@@ -5,6 +5,7 @@
    engine reads the list there and the textures in DDR. The recording says whether the picture has 240
    lines, each shown twice, or 480. Each picture has its own zoom, tint and slant, and
    a sprite may have a size of its own. greek_sound.h plays the sound.
+   If there is a program in DDR instead (sw/greek_game.c), it is started.
    Pad 1 works the recording: Start stops it and lets it go on, Left and Right go 10 seconds back and
    on, L and R a minute, and Select goes to the beginning. */
 #include "greek.h"
@@ -15,6 +16,7 @@ typedef long long s64;
 
 #define SCENE           ((const u32 *)0x04000000u)
 #define SCENE_MAGIC     0x47524B33u         /* "GRK3" */
+#define PROGRAM_MAGIC   0x47524B50u         /* "GRKP": a program, not a scene; the next word is where it starts */
 #define MOST            200                 /* Sprites in a list */
 enum { MAGIC, PICTURES, FIRST, IMAGES, INDEX, PALETTE, COLORS, LINES, STILL, SOUND = 16 };
 
@@ -141,7 +143,8 @@ int main(void)
 {
     const u32 *color;
     u32 n, i, paused = 0;
-    while (SCENE[MAGIC] != SCENE_MAGIC) ;   /* No scene: a black screen */
+    while (SCENE[MAGIC] != SCENE_MAGIC)     /* Nothing there: a black screen */
+        if (SCENE[MAGIC] == PROGRAM_MAGIC) ((void (*)(void))SCENE[1])();
     color = (const u32 *)SCENE[PALETTE];
     SE_PAL_ADR = 0;
     for (i = 0; i < SCENE[COLORS]; i++) SE_PAL_DAT = color[i];

@@ -2,7 +2,7 @@
 
 [Greek](../../../../iadtm_ip/units/consoles/greek/README.md), our own console, on the ZedBoard: it plays a recorded fight
 with its textures from the board's DDR, on the 12-bit VGA port. The processing system is there for its DDR only. Sound
-comes out of the headphone (black) and line-out (green) jacks. USB controllers on a PMOD-USBHOST in JC work the recording.
+comes out of the headphone (black) and line-out (green) jacks. USB controllers on a PMOD-USBHOST in JC play the game, and work a recording.
 
 | Field | Value |
 | --- | --- |
@@ -22,6 +22,7 @@ XILINX_IMPL_EXPLORE=1 make bit   # synthesis, place and route, bitstream (about 
 make program                     # set up the DDR, write the scene into it, load the bitstream: xsdb over J17 ("PROG")
 make program SCENE=../../../../iadtm_ip/units/consoles/greek/build/scene640/scene.bin   # the same fight at 640 x 480 (make scene640 there)
 make program SCENE=../../../../iadtm_ip/units/consoles/greek/build/level1/scene.bin     # level 1, the hospital (make level1 there)
+make program SCENE=../../../../iadtm_ip/units/consoles/greek/build/game/game.bin        # level 1 to be played (make game there)
 make sim                         # Verilator: the board's top with the demo, the switches and the buttons
 make bit PROGRAM=demo            # the first demo instead, all on chip
 ```
@@ -38,7 +39,7 @@ up and down, and a see-through green bar that stands still in front of the red b
 | Control or light | Meaning |
 | --- | --- |
 | BTNC | Reset |
-| USB controller (iCESugar PMOD-USBHOST in JC, either socket) | Start: stop the recording and let it go on. Left, Right: 10 seconds back, on. L, R: a minute back, on. Select: from the beginning |
+| USB controller (iCESugar PMOD-USBHOST in JC, either socket) | The game: the cross walks, Y, B, A and X shoot left, down, right and up, Start holds it. A recording: Start: stop the recording and let it go on. Left, Right: 10 seconds back, on. L, R: a minute back, on. Select: from the beginning |
 | BTNL, BTNR, SW7 | Left, Right and Start of the same pad |
 | SW6 up + BTNU / BTND | Volume ([`zedboard_volume`](../hdl/zedboard_volume.sv)), 3 dB a step, from full. The LEDs show it as a bar |
 | SW5 up + BTNU / BTND | Every second line darker, for an interlaced look ([`zedboard_scanlines`](../hdl/zedboard_scanlines.sv)), 16 steps; the timing doesn't change. The LEDs show it as a bar. With SW6 up too the buttons are the volume |
