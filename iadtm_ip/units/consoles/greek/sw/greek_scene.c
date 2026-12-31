@@ -3,7 +3,8 @@
    describes its words: textures, a palette, and for each picture what is drawn where, front first.
    For each picture this program looks up every image and writes a new sprite list into work RAM; the
    engine reads the list there and the textures in DDR. The recording says whether the picture has 240
-   lines, each shown twice, or 480. Each picture has its own zoom, tint and slant. */
+   lines, each shown twice, or 480. Each picture has its own zoom, tint and slant, and
+   a sprite may have a size of its own. */
 #include "greek.h"
 
 #define SCENE           ((const u32 *)0x04000000u)
@@ -30,6 +31,7 @@ static void make_list(sprite_t *s, u32 n)
     if (count > MOST) count = MOST;
     for (p += 4; count; count--, s++) {
         const u32 *image = images + 4 * (p[0] & 0xFFFF);
+        u32 own = p[0] & 0x80000;
         s->ctrl     = SPR_IDX8 | SPR_AFFINE | (p[0] & 0x10000 ? SPR_ADD : 0);
         s->xy       = p[1];
         s->tex_adr  = image[0];
@@ -48,6 +50,12 @@ static void make_list(sprite_t *s, u32 n)
             s->u0 = p[3];
             s->v0 = p[4];
             p += 5;
+        }
+        if (own) {                          /* A size of its own */
+            s->a = p[0];
+            s->d = p[1];
+            s->b = p[2];
+            p += 3;
         }
     }
     s->ctrl = SPR_END;

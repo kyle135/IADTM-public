@@ -14,7 +14,7 @@ writes scene.bin, which goes to H'4000000 as 32-bit little-endian words:
 
 A picture is a word {the TINT of all its sprites in 31:8, 80h a channel leaves them as they are, sprites in 7:0}, the
 zoom's two steps, A and D (half a texel for a dot and one for a line at size 1), B, which slants it, and four or five words a sprite, the front one first:
-{18 1 if U0 and V0 are both below 1 and share a word, V0 in 31:16; 17 1 for what doesn't zoom, 16 1 for added light, 15:0 image} and the engine's XY, BOX, U0 and V0.
+{19 1 if three words more follow, its own A, D and B; 18 1 if U0 and V0 are both below 1 and share a word, V0 in 31:16; 17 1 for what doesn't zoom, 16 1 for added light, 15:0 image} and the engine's XY, BOX, U0 and V0.
 
 For each <first>:<pictures> it also writes want_<first>.rgb, 640 dots x those lines of 3 bytes a picture: what
 the engine should show, worked out here from its specification (sections 6 and 7) for greek_scene_tb.
@@ -54,9 +54,11 @@ def main():
     most = max(len(s) for _, s, _ in shown); assert most <= 200, "more sprites than sw/greek_scene.c takes"
 
     data = bytearray(64)
-    def put(b): a = len(data); data.extend(b); data.extend(bytes(-len(data) % 32)); return BASE + a
+    def put(b, on=8): data.extend(bytes(-len(data) % on)); a = len(data); data.extend(b); return BASE + a        # Textures begin on 8 bytes
     def words(w): return struct.pack(f"<{len(w)}I", *[v & 0xFFFFFFFF for v in w])
-    def sprite(i, x, y, w, h, u0, v0, add, fixed): few = 0 <= u0 < 65536 and 0 <= v0 < 65536; return few << 18 | fixed << 17 | add << 16 | i, y << 16 | x, (h - 1) << 16 | w - 1, *((v0 << 16 | u0,) if few else (u0, v0))
+    def sprite(i, x, y, w, h, u0, v0, add, step, steps):
+        few = 0 <= u0 < 65536 and 0 <= v0 < 65536; own = step > 1; a, d, b = steps[step]
+        return own << 19 | few << 18 | (step == 1) << 17 | add << 16 | i, y << 16 | x, (h - 1) << 16 | w - 1, *((v0 << 16 | u0,) if few else (u0, v0)), *((a, d, b) if own else ())
     table = []
     kept = {}                                                                                 # Each only once
     for ix in index:
@@ -64,7 +66,7 @@ def main():
         assert w <= 1024 and h <= 1024, "larger than the engine's textures"
         if (t == t[0]).all(): t, row = t[:1], 0                                               # All lines the same, as in a shadow over a room: one is enough
         t = t.tobytes(); at_ = kept[t] if t in kept else kept.setdefault(t, put(t)); table += [at_, (h - 1) << 16 | w - 1, 0, row]
-    at = [put(words([int(light[0]) << 24 | int(light[1]) << 16 | int(light[2]) << 8 | len(s), *steps[0]] + [v for i, x, y, w, h, u0, v0, add, fixed in s for v in sprite(i, x, y, w, h, u0, v0, add, fixed)])) for light, s, steps in shown]
+    at = [put(on=4, b=words([int(light[0]) << 24 | int(light[1]) << 16 | int(light[2]) << 8 | len(s), *steps[0]] + [v for i, x, y, w, h, u0, v0, add, fixed in s for v in sprite(i, x, y, w, h, u0, v0, add, fixed, steps)])) for light, s, steps in shown]
     head = [0x47524B31, len(pics), 0, put(words(table)), put(words(at)), put(words([int(a) << 24 | int(r) << 16 | int(g) << 8 | int(b) for r, g, b, a in pal])), len(pal)]
     head += [H, *shown[0][2][1][:2]]; data[:40] = words(head); assert len(data) <= 32 << 20, f"{len(data)} bytes are more than Greek's 32 MB of DDR"; open(f"{out}/scene.bin", "wb").write(data)
     print(f"scene.bin: {len(data)} bytes, {len(pics)} pictures, {len(ims)} images, {len(pal)} colours, at most {most} sprites, busiest line about {worst[0]} clocks of {LINE} (picture {worst[1]}, line {worst[2]}); {over} lines in {bad} pictures have too many; left out: {gone}")

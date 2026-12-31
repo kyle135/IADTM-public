@@ -47,7 +47,9 @@ class Atlas:
 A = Atlas(); ga.make()
 picture = []                                    # The sprites of the picture that is being made
 
-def draw(i, x, y, add=0, fixed=0): picture.append((i, round(x * K) / K, round(y * K) / K, add, fixed))     # fixed: on the screen, not on the road
+def draw(i, x, y, add=0, fixed=0, grow=None):
+    """fixed: on the screen, not on the road. grow: so many times as wide and as high, from (x, y) out."""
+    picture.append((i, round(x * K) / K, round(y * K) / K, add, fixed, *([grow] if grow else [])))
 def body(n, turn, act, i, parts="both"):
     turn %= 8; d = turn if turn < 5 else 8 - turn
     return A.get((n, turn, act, i, parts), lambda: gp.frame(n, turn, act, i, parts), gp.WHO and gp.WIDE.get(n, 88) // 2, gp.FOOT[n.split(":")[0]], (n, d, act, i, parts), True)
@@ -137,6 +139,15 @@ def syringe(turn):
                 if v in c: p.putpixel((x, y + 4), c[v])
         return p.rotate(-turn, Image.NEAREST)
     return A.get(("syringe", turn), make, 6, 6)
+def jab(turn):
+    """The Head Nurse's syringe, shown twice this size: plunger, glass, liquid with a light on it, needle."""
+    def make():
+        p = Image.new("RGBA", (27, 27)); c = {"s": (178, 186, 186, 255), "g": (150, 232, 80, 255), "w": (244, 246, 240, 255), "k": (18, 14, 18, 255)}
+        for y, r in enumerate(("kkk....kk..........", "ksk...kskkkkkkkk...", "ksk...kswwwwwwwkk..", "kskkkkkswgggggwssk.", "ksssssswwgggggwsssssssssss", "kskkkkkswgggggwssk.", "ksk...ksgggggggkk..", "ksk...kskkkkkkkk...", "kkk....kk..........")):
+            for x, v in enumerate(r):
+                if v in c: p.putpixel((x, y + 9), c[v])
+        return p.rotate(-turn, Image.NEAREST)
+    return A.get(("jab", turn), make, 13, 13)
 
 class Fx:
     """Something short: ids for so many ticks each, moving."""
@@ -625,18 +636,20 @@ def run():
         if w.t % 120 == 0: print(f"{w.t:5} hero {w.hero.x:4.0f},{w.hero.y:4.0f}  alive", " ".join(f"{a.k}:{a.act}:{a.hp}" for a in w.who if a.act != "die"))
     print("attacks and explosions:", w.count, "score", w.score, "best multiplier", w.best); return out
 def on(p, view):
-    i, x, y, _, fixed = p; w, h, ox, oy = (v / K for v in (*A.ims[i].size, *A.off[i])); z, cx, cy = (1, W / 2, H / 2) if fixed or GROUND else view; x -= cx - W / 2 / z; y -= cy - H / 2 / z
+    i, x, y, _, fixed, *g = p; gx, gy = g[0] if g else (1, 1); w, h, ox, oy = (v / K * q for v, q in zip((*A.ims[i].size, *A.off[i]), (gx, gy, gx, gy))); z, cx, cy = (1, W / 2, H / 2) if fixed or GROUND else view; x -= cx - W / 2 / z; y -= cy - H / 2 / z
     return -8 < x + ox + w and x + ox < W / z + 8 and -8 < y + oy + h and y + oy < H / z + 8
 
 def place(pic, size, wide=2, tall=K):
     """Where the engine draws each sprite, the front one last, on a screen of wide * W by tall * H dots:
-    (image, x, y, width, height, u0, v0, add, fixed), cut off at the screen's edge, and the steps of U
+    (image, x, y, width, height, u0, v0, add, which steps), cut off at the screen's edge, and the steps of U
     and V for a dot, and of U for a line. All start on one grid, so that nothing shakes against the rest while it
-    zooms. A trip makes it wider or taller, and slants it round the middle line; not the score."""
+    zooms. A trip makes it wider or taller, and slants it round the middle line; not the score. Steps 0 are the
+    picture's, 1 are for what doesn't zoom, and those from 2 on belong to one sprite with a size of its own."""
     sx, sy, _, sprites, (z, cx, cy) = pic[:5]; out = []; _, _, _, qx, qy, lean = pic[5] if len(pic) > 5 else (1, 1, 1, 1, 1, 0); steps = [(a := round(65536 * K / wide / z / qx), round(65536 * K / tall / z / qy), -round(a * lean)), (round(65536 * K / wide), round(65536 * K / tall), 0)]
-    for i, x, y, add, fixed in ([(-1, -16, -16, 0, 0)] if GROUND else []) + sprites:
+    for i, x, y, add, fixed, *g in ([(-1, -16, -16, 0, 0)] if GROUND else []) + sprites:
         q = 1 if fixed else z; w, h, ox, oy = (v / K for v in (*size(i), *(A.off[i] if i >= 0 else (0, 0)))); a, d, _ = steps[fixed]
-        l, t = (x + ox, y + oy) if fixed else ((x + ox + sx - cx) * z * qx + W / 2, (y + oy + sy - cy) * z * qy + H / 2); l *= wide; t *= tall; q, r, k = (1, 1, 0) if fixed else (z * qx, z * qy, lean)
+        if g: (gx, gy), (a, d, _) = g[0], steps[0]; w, h, ox, oy = w * gx, h * gy, ox * gx, oy * gy; fixed = len(steps); a, d = round(a / gx), round(d / gy); steps.append((a, d, -round(a * lean)))
+        l, t = (x + ox, y + oy) if fixed == 1 else ((x + ox + sx - cx) * z * qx + W / 2, (y + oy + sy - cy) * z * qy + H / 2); l *= wide; t *= tall; q, r, k = (1, 1, 0) if fixed == 1 else (z * qx, z * qy, lean)
         y0, y1 = max(0, math.ceil(t - .5)), min(H * tall, math.ceil(t + h * r * tall - .5)); s0, s1 = k * (y0 + .5 - H * tall / 2), k * (y1 - .5 - H * tall / 2)
         x0, x1 = max(0, math.ceil(l + min(s0, s1) - .5)), min(wide * W, math.ceil(l + w * q * wide + max(s0, s1) - .5))
         if x0 < x1 and y0 < y1: u0 = round((x0 + .5 - s0 - l) * a); out.append((i, x0, y0, x1 - x0, y1 - y0, u0 if k else max(0, u0), max(0, round((y0 + .5 - t) * d)), add, fixed))

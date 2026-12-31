@@ -25,7 +25,7 @@ works; [doc/GREEK_GATES.md](doc/GREEK_GATES.md) the gates, and what is still to 
 ## Quick Start
 
 ```bash
-make questa_all      # three benches (about four minutes)
+make questa_all      # three benches (about 20 minutes, most of it the scenes)
 make verilator_all   # the same in Verilator (seconds, once built)
 make scene           # the recorded fight for the DDR; needs Python 3 with NumPy and Pillow
 make level1          # level 1, the hospital, at 640 x 480; the same needs
@@ -73,7 +73,7 @@ which the engine does with its steps `A` and `D`. `greek_scene_image.py` packs i
 the rest doubled and smoothed. A line then has 3,200 clocks instead of 6,400, so some smoke and glow is left out where it is busiest. They need Python 3 with NumPy and Pillow.
 
 `make level1` makes the first level, a hospital where the survivor wakes up: `greek_hospital.py` has its map and story, and the rules are
-those of the street. It is a recording too: 13,666 pictures at 640 x 480, at most 115 sprites at once. Its 30.7 million bytes nearly fill
+those of the street. It is a recording too: 14,521 pictures at 640 x 480, at most 173 sprites at once. Its 33.4 million bytes nearly fill
 Greek's 32 MB of DDR (33.5 million); the packer stores each image once, and only one line of those whose lines are all the same.
 
 ## Checks
@@ -82,8 +82,8 @@ Greek's 32 MB of DDR (33.5 million); the packer stores each image once, and only
 checks the length of lines and frames, that no dot comes too late and that no bus cycle goes where
 nothing is: 1,376,811 checks, 0 failures in Questa 2021.1 and in Verilator 5.052 (2026-12-30).
 
-`greek_scene_tb` does the same for eight pictures of the fight at both sizes and sixteen of level 1, some while it zooms, against
-`sw/art/greek_scene_image.py`'s own calculation: 14,768,720 checks. `greek_ddr_tb` has random traffic for
+`greek_scene_tb` does the same for eight pictures of the fight at both sizes and twenty of level 1, some while it zooms, against
+`sw/art/greek_scene_image.py`'s own calculation: 16,614,810 checks. `greek_ddr_tb` has random traffic for
 `greek_ddr`: 285,000 checks. Both have 0 failures in both simulators (2026-12-30).
 
 `greek_tb` covers five descriptors a list with no turning, filter, windows or collisions; the sprite

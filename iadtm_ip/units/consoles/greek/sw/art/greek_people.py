@@ -341,6 +341,7 @@ def ghoul(turn, act, t, cloth="cloth"):
     a = w * 2 - 1; f.rod((tip - 2.6, y - 2.5, 35 + n), (tip - 4, y - 7 - math.sin(a), 32.5 + n + math.sin(a)), 1.5, "bone", .8); f.rod((tip + 1.5, y - 3, 35.5 + n), (tip + 2.4, y - 7.5 - math.cos(a), 33 + n), 1.4, "bone", .7)
     return f.done()
 
+PART = None                                     # "body" leaves out the head, "head" all else
 def staff(turn, act, t, woman=True, doctor=False, hair="hair", cloth="white", style=0):
     """The hospital's own, long dead: nurses and doctors with grey-green skin, stained clothes and a head
     that hangs to one side. They drag one foot. Attack: a stab with a syringe from over the shoulder."""
@@ -360,15 +361,18 @@ def staff(turn, act, t, woman=True, doctor=False, hair="hair", cloth="white", st
         d = x * s; arm = q if x > 0 else 0
         H = mix((x * 6.6, 8.5 + 3 * d + 7 * max(arm, 0), 22 + b + 2 * d + 13 * max(0, -arm)), (x * 13, 0, 36 + b), fl); H = tuple(f.limb((x * (5.8 + big), .4, 27.6 + b), H, 7, 7.2, (x, -.4, -.5), 2.1 + big * .5, "white" if doctor else cloth, 1.8, 1.6, "white" if doctor else "ghoul")); f.ball(H, 1.8, "ghoul")
         if x > 0 and fl < .3: a = np.array(H); up = max(0, -q); f.rod(tuple(a + (0, 1, .5)), tuple(a + (0, 5, .5 + 2 * up)), 1.3, "glow"); f.rod(tuple(a + (0, 5, .5 + 2 * up)), tuple(a + (0, 9, .5 + 4 * up)), .7, "steel", lift=.2)
-    n = b + (.7 * math.sin(w - .8) if p.run else 0); tip = 1.6 + .8 * math.sin(w - .5); y = 2.2 - 1.5 * p.hit
-    f.rod((0, .6, 29 + b), (tip * .5, 1.4, 32 + n), 1.9, "ghoul"); f.ball((tip, y, 36 + n), 4.2, "ghoul", lift=.06); f.ball((tip, y - 1.4, 37.5 + n), 4.6, hair); f.ball((tip, y - 3.2, 35.6 + n), 3.9, hair)
+    if PART == "head": f = figure(turn, p, .2)
+    f.rod((0, .6, 29 + b), (0, .9, 31 + b), 1.9, "red" if PART == "body" else "ghoul")
+    if PART == "body": return f.done()
+    n = b + (.7 * math.sin(w - .8) if p.run else 0); tip = 1.6 + .8 * math.sin(w - .5); y = 2.2 - 1.5 * p.hit; back, u = (2.6, 2.4) if PART == "head" else (0, 0)                      # Alone it looks up, so that the face shows
+    f.rod((0, .6, 29 + b), (tip * .5, 1.4, 32 + n), 1.9, "ghoul"); f.ball((tip, y, 36 + n), 4.2, "ghoul", lift=.06); f.ball((tip, y - 1.4 - back, 37.5 + n - back * .4), 4.6, hair); f.ball((tip, y - 3.2 - back, 35.6 + n), 3.9, hair)
     if woman and style in (0, 2):                                                               # Long hair, in strands
         for x in (-3.4, -1.2, 1.2, 3.4): k = math.sin(w * 2 - 1 + x) if p.run else .3 * math.sin(w + x); f.rod((tip + x, y - 2.8, 36 + n), (tip + x * 1.15 + .5 * k, y - 4.6 - .7 * k, 27.5 + n + abs(x) * .4), 1.8, hair, 1.0)
         for x in (-3.8, 3.8): f.rod((tip + x, y + .6, 37 + n), (tip + x * 1.05, y + 1.6, 30.5 + n), 1.3, hair, .8)
     elif woman: f.ball((tip, y - 5.2, 39.6 + n), 2.4, hair); f.rod((tip, y - 5.6, 39 + n), (tip, y - 8 - (math.sin(w * 2) if p.run else 0), 33 + n), 1.7, hair, .8)            # A tail
     if not doctor and style != 1: f.rod((tip - 2.6, y - .6, 42 + n), (tip + 2.6, y - .6, 42 + n), 1.9, "white"); f.rod((tip - .1, y + .9, 42.6 + n), (tip + .1, y + .9, 42.6 + n), 1.0, "red")                # The cap
-    jaw = .9 + 1.4 * max(q, 0); f.rod((tip - 1.1, y + 3.4, 34 + n), (tip + 1.1, y + 3.4, 34 + n), jaw, "red")
-    for x in (-1.7, 1.7): f.ball((tip + x, y + 3.5, 37 + n), 1.05, "glow", lift=.25)
+    jaw = .9 + 1.4 * max(q, 0); f.rod((tip - 1.1, y + 3.4 + back * .15, 34 + n + u * .8), (tip + 1.1, y + 3.4 + back * .15, 34 + n + u * .8), jaw, "red")
+    for x in (-1.7, 1.7): f.ball((tip + x, y + 3.5 - back * .25, 37 + n + u), 1.05, "glow", lift=.25)
     return f.done()
 def nurse(turn, act, t): return staff(turn, act, t)
 def nurse2(turn, act, t): return staff(turn, act, t, hair="rust", cloth="teal", style=1)
@@ -536,6 +540,15 @@ WHO = {"survivor": survivor, "patient": patient, "inmate": inmate, "surgeon": su
 FOOT = {**{k: 62 for k in ("nurse", "nurse2", "nurse3", "nurse4", "doctor", "doctor2")}, "survivor": 62, "patient": 62, "inmate": 62, "surgeon": 80, "scrapper": 62, "burner": 62, "lethe": 62, "lyssa": 62, "ghoul": 62, "hound": 46, "brute": 80, "rat": 24, "hydra": 92, "hydra2": 92, "hydra1": 92}
 WIDE = {"surgeon": 112, "hound": 80, "brute": 112, "rat": 44, "hydra": 128, "hydra2": 128, "hydra1": 128}                             # And 88 for all others
 ACTS = {"idle": (8, 110), "run": (12, 45), "attack": (12, 55), "die": (14, 65)}      # Frames, and milliseconds each
+def part(n, which):
+    def f(turn, act, t):
+        global PART
+        PART = which
+        try: return WHO[n](turn, act, t)
+        finally: PART = None
+    return f
+STAFF = ("nurse", "nurse2", "nurse3", "nurse4", "doctor", "doctor2")
+PARTS = {n + q: part(n, w) for n in STAFF for q, w in (("-", "body"), ("+", "head"))}; FOOT.update({n: 62 for n in PARTS})
 def big(n): return n in ("brute", "surgeon") or n.startswith("hydra")
 def acts(n): return {**ACTS, "fire": (6, 40)} if n.startswith("survivor") else {**ACTS, "fire": (8, 45)} if n.startswith("patient") else {**ACTS, "rise": (12, 55)} if n == "hydra" else ACTS
 
@@ -545,7 +558,7 @@ def frame(n, turn, act, i, parts="both"):
     if act == "waking": key not in _kept and _kept.__setitem__(key, waking(i))
     if key not in _kept:
         c = acts(n)[act][0]; t = i / (c - 1) if act in ("die", "rise") else i / c; who, _, gun = n.partition(":")     # survivor:scatter has another gun
-        _kept[key] = WHO[who](d, act, t, parts, gun or "rifle") if who in ("survivor", "patient") else WHO[n](d, act, t)
+        _kept[key] = WHO[who](d, act, t, parts, gun or "rifle") if who in ("survivor", "patient") else (WHO.get(n) or PARTS[n])(d, act, t)
     p = _kept[key]; return p if turn < 5 else p.transpose(Image.FLIP_LEFT_RIGHT)
 
 def gif(path, ims, ms, zoom):
