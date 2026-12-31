@@ -77,7 +77,7 @@ $(PILL_HOST): sw/pill/pill_host.c sw/pill/pill.c sw/greek.h build/pill/art.bin $
 	gcc -O2 -Wall -Wextra -Wno-unused-function -fsanitize=undefined -fno-sanitize-recover=all -Isw -Ibuild/pill -c -o build/greek_pill_host.o $<
 	g++ -std=c++14 -O2 -fsanitize=undefined -o $@ build/greek_pill_host.o $(PILL_MODELS)
 # As in greek_pill_tb: first picture : options of sw/pill/pill.c
-PILL_PLACES := 0:0 100:0 215:1 330:2 60:3 60:4
+PILL_PLACES := 0:0 100:0 215:1 330:2 60:3 60:4 430:0 150:8
 pill_places: build/pill/places.timestamp
 build/pill/places.timestamp: $(PILL_HOST) build/pill/pill.bin
 	n=0; for p in $(PILL_PLACES); do $(PILL_HOST) build/pill/art.bin build/pill/want_$$n.rgb $${p%:*} $${p#*:} 3 || exit 1; n=$$((n + 1)); done

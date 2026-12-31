@@ -9,7 +9,7 @@
 //      Both engines together: sw/pill/pill.c turns pills behind a figure and in front of it, from a DDR model, started by the
 //      boot ROM. What Greek shows is held against the same program on a PC and the reference models of both engines
 //      (sw/pill/pill_host.c), dot for dot. The cases have the 3D at 320 x 240 and at 640 x 480, the sprites' lines once
-//      and twice, and the 3D switched off, when the sprite engine's backdrop has to be there. Also: no line of the triangle
+//      and twice, the pill of glass and solid, and the 3D switched off, when the sprite engine's backdrop has to be there. Also: no line of the triangle
 //      engine and no dot too late, no bus cycle to nowhere, nothing that the AXI port doesn't allow.
 //
 //      The places are those of "make pill_places": build/pill/want_<case>.rgb. +CASE=<n> does one only.
@@ -20,8 +20,8 @@
 `default_nettype none
 module greek_pill_tb;
     // The picture to begin with, and the program's options. The Makefile has them too
-    localparam int CASES = 6, PICTURES = 3;
-    int           places [CASES][2] = '{'{0, 0}, '{100, 0}, '{215, 1}, '{330, 2}, '{60, 3}, '{60, 4}};
+    localparam int CASES = 8, PICTURES = 3;
+    int           places [CASES][2] = '{'{0, 0}, '{100, 0}, '{215, 1}, '{330, 2}, '{60, 3}, '{60, 4}, '{430, 0}, '{150, 8}};
 
     logic         clk = 1'b0, rst_n = 1'b0;
     wire          pix_ce, hs_n, vs_n, de, underflow, fault, retire;
@@ -154,7 +154,7 @@ module greek_pill_tb;
         check(32'(underflow), 0, "no dot too late");
         check(32'(fault), 0, "no bus cycle to nowhere");
         check(late, 0, "lines that the triangle engine didn't finish");
-        check(32'(drawn > 0), 32'(places[n][1] < 4), "the triangle engine draws, or not");
+        check(32'(drawn > 0), 32'(places[n][1] != 4), "the triangle engine draws, or not");
         check(m_errors, 0, "what the AXI port doesn't allow");
         $display("case %0d: %0d checks so far, %0d failed; %0d pictures shown again; clocks for a picture: %0d at most, of 1680000; for a line of triangles: %0d at most, of %0d; %0d pictures until the first",
                  n, checks, failed, again, t_most, slowest, places[n][1] % 2 ? 3200 : 6400, blank);

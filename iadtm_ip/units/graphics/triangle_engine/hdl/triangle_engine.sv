@@ -93,7 +93,7 @@ module triangle_engine
     wire  [9:0]         w_setup_num;            // Its place in the set
     wire                w_edge_wr;              // Pulse: the next five are there
     wire  [95:0]        w_edge;                 // Corners {ry, rx, qy, qx, py, px}
-    wire  [11:0]        w_flags;                // {TEX, PRI, HOLES, ADD, TEXTURE}
+    wire  [14:0]        w_flags;                // {CLEAR, TEX, PRI, HOLES, ADD, TEXTURE}
     wire  [8:0]         w_y0;                   // First line
     wire  [8:0]         w_y1;                   // Last line
     wire                w_plane_wr;             // Pulse: the next four are there
@@ -117,6 +117,7 @@ module triangle_engine
     wire  [19:0]        w_dot_w;                // Its depth, larger is nearer
     wire  [23:0]        w_dot_rgb;              // {R, G, B}
     wire                w_dot_add;              // It is light
+    wire  [2:0]         w_dot_clear;            // Eighths of what is behind it that are seen
     wire  [2:0]         w_dot_pri;              // PRI
     wire                w_hold;                 // The line is being wiped: no dots yet
     wire                w_drawn;                // Pulse: the line has been drawn, or is late
@@ -213,7 +214,7 @@ module triangle_engine
         .o_num              ( w_setup_num       ), // [O][10] Its place in the set
         .o_edge_wr          ( w_edge_wr         ), // [O][1] Pulse: the next five are there
         .o_edge             ( w_edge            ), // [O][96] Corners {ry, rx, qy, qx, py, px}
-        .o_flags            ( w_flags           ), // [O][12] {TEX, PRI, HOLES, ADD, TEXTURE}
+        .o_flags            ( w_flags           ), // [O][15] {CLEAR, TEX, PRI, HOLES, ADD, TEXTURE}
         .o_y0               ( w_y0              ), // [O][9] First line
         .o_y1               ( w_y1              ), // [O][9] Last line
         .o_plane_wr         ( w_plane_wr        ), // [O][1] Pulse: the next four are there
@@ -283,6 +284,7 @@ module triangle_engine
         .i_edge_wr          ( w_edge_wr         ), // [I][1] Write the flags
         .i_pri              ( w_flags[5:3]      ), // [I][3] PRI
         .i_add              ( w_flags[1]        ), // [I][1] ADD
+        .i_clear            ( w_flags[14:12]    ), // [I][3] CLEAR
         .i_plane_wr         ( w_plane_wr        ), // [I][1] Write a plane
         .i_plane            ( w_plane           ), // [I][3] Which
         .i_plane_num        ( w_setup_num       ), // [I][10] Of which triangle
@@ -300,6 +302,7 @@ module triangle_engine
         .o_w                ( w_dot_w           ), // [O][20] Its depth, larger is nearer
         .o_rgb              ( w_dot_rgb         ), // [O][24] {R, G, B}
         .o_add              ( w_dot_add         ), // [O][1] It is light
+        .o_clear            ( w_dot_clear       ), // [O][3] Eighths of what is behind it that are seen
         .o_pri              ( w_dot_pri         )); // [O][3] PRI
 
     triangle_engine_line
@@ -326,6 +329,7 @@ module triangle_engine
         .i_w                ( w_dot_w           ), // [I][20] Its depth, larger is nearer
         .i_rgb              ( w_dot_rgb         ), // [I][24] {R, G, B}
         .i_add              ( w_dot_add         ), // [I][1] It is light
+        .i_clear            ( w_dot_clear       ), // [I][3] Eighths of what is behind it that are seen
         .i_pri              ( w_dot_pri         ), // [I][3] PRI
         .o_drawn            ( w_drawn           ), // [O][1] Pulse: the line has been drawn, or is late
         .o_late             ( w_late            ), // [O][1] With o_drawn: it is late

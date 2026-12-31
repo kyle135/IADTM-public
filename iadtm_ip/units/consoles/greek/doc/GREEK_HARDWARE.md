@@ -98,7 +98,7 @@ Switched on (`TE_CTRL`), the triangle engine's picture takes the place of the sp
 so a triangle with a higher one is in front of it. Switched off, as after a reset, `BACKDROP` is there as before, so programs that don't know the engine need no change.
 
 Both engines take over what is new when a picture ends. To keep them together a program waits for the sprite engine's interrupt, then hands over the next triangles and the next list
-within that picture: `sw/pill/pill.c`. Its 462 corners and 768 triangles, 345 of which face the viewer, take it about 1,050,000 of 1,680,000 clocks (*simulation*).
+within that picture: `sw/pill/pill.c`. Its 542 corners and up to 588 triangles that are kept take it about 1,270,000 of 1,680,000 clocks (*simulation*).
 
 The triangle engine follows the display's own lines, also when the sprites have 240 lines, shown twice each.
 

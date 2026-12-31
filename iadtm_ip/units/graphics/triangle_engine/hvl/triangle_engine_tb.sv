@@ -95,20 +95,23 @@ module triangle_engine_tb;
         put(16'(32776 + 16 * n), (below(4) == 0) ? 32'hFFFF_FFFF : $urandom);
         put(16'(32780 + 16 * n), (below(3) == 0) ? {8'd0, 8'(255 * below(2)), 8'(255 * below(2)), 8'(255 * below(2))} : {8'd0, 24'($urandom)});
     endtask
-    task automatic triangle(input int a, input int b, input int c, input logic [6:0] kind);
-        put(16'h0030, {kind, 3'd0, 11'(b), 11'(a)});
+    task automatic triangle(input int a, input int b, input int c, input logic [9:0] kind);
+        put(16'h0030, {kind, 11'(b), 11'(a)});
         put(16'h0034, {10'd0, 6'($urandom), 5'd0, 11'(c)});
         while (below(3) == 0) @(posedge clk);
     endtask
-    // {TEXTURE, ADD, BOTH, HOLES, PRI}
-    function automatic logic [6:0] kind(input bit both);
-        kind = {1'(below(4) == 0), 1'(below(4) == 0), both, 1'($urandom), 3'($urandom)};
+    function automatic logic [2:0] clear();
+        clear = (below(2) == 0) ? 3'd0 : 3'($urandom);
+    endfunction
+    // {TEXTURE, ADD, BOTH, HOLES, PRI, CLEAR}
+    function automatic logic [9:0] kind(input bit both);
+        kind = {1'(below(4) == 0), 1'(below(4) == 0), both, 1'($urandom), 3'($urandom), clear()};
     endfunction
 
     // One picture's corners and triangles
     task automatic picture(input int style);
         int n, look, x, y, a, b, m;
-        logic [6:0] k;
+        logic [9:0] k;
         look = below(6);
         case (style)
             // Small ones all over the place, some off the screen
@@ -129,7 +132,7 @@ module triangle_engine_tb;
                 x = below(3000);
                 y = below(2000);
                 k = kind(1'b0);
-                if (style == 2) k[5] = 1'b1;
+                if (style == 2) k[8] = 1'b1;
                 for (int i = 0; i < m * m; i++)
                     corner(2047 - i, 16'(((x + b * (i % m)) & ~15) + 8 * below(2) + ((style == 3) ? near(0, b / 2) : 0)),
                                      16'(((y + b * (i / m)) & ~15) + 8 * below(2) + ((style == 3) ? near(0, b / 2) : 0)), look);
@@ -174,13 +177,30 @@ module triangle_engine_tb;
                     triangle(3*i, (below(12) == 0) ? 3*i : 3*i + 1, 3*i + 2, kind(1'b1));
                 end
             end
+            // Glass and light in pairs, each a little nearer: one ends on the very dot on which the next begins, which then has to
+            // see it. Both are wide enough for the next to be ready by then, so it follows as closely as can be
+            7: begin
+                n = 60 + below(60);
+                x = 16 * (30 + below(250));
+                y = 16 * below(200);
+                for (int i = 0; i < n; i++) begin
+                    a = 16 * (12 + below(12));
+                    for (int j = 0; j < 3; j++) begin
+                        if (i % 2 == 0) put(16'(32768 + 16 * (3*i + j)), {16'((j == 0) ? x - a : x), 16'((j == 2) ? y + 2000 : y)});
+                        else            put(16'(32768 + 16 * (3*i + j)), {16'((j == 1) ? x - 16 + a : x - 16), 16'((j == 2) ? y + 2000 : y)});
+                        put(16'(32772 + 16 * (3*i + j)), {16'(20000 + 100 * i), 16'd0});
+                        put(16'(32780 + 16 * (3*i + j)), {8'd0, 24'($urandom)});
+                    end
+                    triangle(3*i, 3*i + 1, 3*i + 2, {1'b0, 1'(below(4) == 0), 1'b1, 1'b0, 3'($urandom), 3'(1 + below(7))});
+                end
+            end
             // Very many
             default: begin
                 n = 1000 + below(60);
                 for (int i = 0; i < 300; i++) corner(i, near(2500 + 40 * (i / 3), 200), near(1200 + 60 * (i % 90), 200), look);
                 for (int i = 0; i < n; i++) begin
                     a = 3 * below(100);
-                    triangle(a, a + 1, a + 2, {1'b0, 1'(below(4) == 0), 1'b1, 4'($urandom)});
+                    triangle(a, a + 1, a + 2, {1'b0, 1'(below(4) == 0), 1'b1, 4'($urandom), clear()});
                 end
             end
         endcase
@@ -192,7 +212,7 @@ module triangle_engine_tb;
         logic [5:0]  want;
         int          style;
         for (int s = 0; s < sets; s++) begin
-            style = (s % 30 == 29) ? 7 : below(7);
+            style = (s % 30 == 29) ? 8 : below(8);
             picture(style);
             repeat (2) @(posedge clk);
             get(16'h0060, got);

@@ -39,6 +39,7 @@ module triangle_engine_walk
     input  wire            i_edge_wr,           // Write the flags
     input  wire  [2:0]     i_pri,               // PRI
     input  wire            i_add,               // ADD
+    input  wire  [2:0]     i_clear,             // CLEAR
     input  wire            i_plane_wr,          // Write a plane
     input  wire  [2:0]     i_plane,             // Which
     input  wire  [9:0]     i_plane_num,         // Of which triangle
@@ -62,6 +63,7 @@ module triangle_engine_walk
     output logic [19:0]    o_w,                 // Its depth, larger is nearer
     output logic [23:0]    o_rgb,               // {R, G, B}
     output logic           o_add,               // It is light
+    output logic [2:0]     o_clear,             // Eighths of what is behind it that are seen
     output logic [2:0]     o_pri                // PRI
 );
 
@@ -91,6 +93,7 @@ module triangle_engine_walk
     logic [34:0]        r_w_dx;                 // Steps
     logic [20:0]        r_rgb_dx [0:2];
     logic               r_add;
+    logic [2:0]         r_clear;
     logic [2:0]         r_pri;
 
     // Combinational signals
@@ -103,7 +106,7 @@ module triangle_engine_walk
     // Wire / connectivity signals
     wire  [104:0]       w_depth;                // The planes' memories
     wire  [62:0]        w_color [0:2];
-    wire  [3:0]         w_flags;
+    wire  [6:0]         w_flags;
     wire                w_unused;
 
     //-----------------------------------------------------------------------------------
@@ -170,7 +173,7 @@ module triangle_engine_walk
                 r_rgb[i]    <= r_value[i+1][20:0];
                 r_rgb_dx[i] <= c_dx[i+1][20:0];
             end
-            {r_add, r_pri} <= w_flags;
+            {r_clear, r_add, r_pri} <= w_flags;
         end
         if (!i_rst_n || i_stop) begin
             r_on  <= 1'b0;
@@ -184,6 +187,7 @@ module triangle_engine_walk
         o_x     <= r_x;
         o_w     <= r_w[34] ? 20'd0 : r_w[33:14];
         o_add   <= r_add;
+        o_clear <= r_clear;
         o_pri   <= r_pri;
         for (int i = 0; i < 3; i++)
             o_rgb[8*(2-i) +: 8] <= r_rgb[i][20] ? 8'd0 : r_rgb[i][19:12];
@@ -193,9 +197,9 @@ module triangle_engine_walk
     // Module instances
     //-----------------------------------------------------------------------------------
     // Read when a triangle is taken, and held until the next
-    simple_dual_port_memory #(.D(4), .B(4), .N(2048), .A(11))
+    simple_dual_port_memory #(.D(7), .B(7), .N(2048), .A(11))
     u_flags (
-        .i_clk(i_clk), .i_rst_n(i_rst_n), .i_wadr({!i_front, i_plane_num}), .i_wena(i_edge_wr), .i_wstrb('1), .i_wdat({i_add, i_pri}),
+        .i_clk(i_clk), .i_rst_n(i_rst_n), .i_wadr({!i_front, i_plane_num}), .i_wena(i_edge_wr), .i_wstrb('1), .i_wdat({i_clear, i_add, i_pri}),
         .i_radr({i_front, i_num}), .i_rena(c_take), .i_rstrb('1), .i_einj_mask('0), .o_rdat(w_flags));
     simple_dual_port_memory #(.D(105), .B(105), .N(2048), .A(11))
     u_depth (

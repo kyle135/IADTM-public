@@ -11,8 +11,8 @@
 //      line of the engine.
 //
 //      WIPE: before the first dot a line is filled with its backdrop, and its depth with 0, one dot a clock.
-//      DRAW: what is at the dot's place is read, a clock later the depths are compared and light is added,
-//      and in the third clock it is written. A dot of the same place comes four clocks later at least
+//      DRAW: what is at the dot's place is read; a clock later the depths are compared, and both colours are weighed
+//      and added; then the sum is kept within 255, and in the fourth clock it is written. A dot of the same place comes four clocks later at least
 //      (triangle_engine_walk). A dot that is written in the clock in which the next line begins still counts.
 //      SHOW: with i_double each dot twice, and the line again when i_show_go comes without i_new. Dots of a
 //      line that haven't been taken when the next begins are dropped.
@@ -52,6 +52,7 @@ module triangle_engine_line
     input  wire  [19:0]    i_w,                 // Its depth, larger is nearer
     input  wire  [23:0]    i_rgb,               // {R, G, B}
     input  wire            i_add,               // It is light
+    input  wire  [2:0]     i_clear,             // Eighths of what is behind it that are seen
     input  wire  [2:0]     i_pri,               // PRI
     //------------------------------------------//---------------------------------------
     // What happened                            // Descriptions
@@ -83,7 +84,15 @@ module triangle_engine_line
     logic [19:0]        r1_w;
     logic [23:0]        r1_rgb;
     logic               r1_add;
+    logic [2:0]         r1_clear;
     logic [2:0]         r1_pri;
+    logic               rm_valid;               // One whose colours have been added
+    logic               rm_draw;                // As r2_
+    logic               rm_deep;
+    logic [9:0]         rm_x;
+    logic [19:0]        rm_w;
+    logic [2:0]         rm_pri;
+    logic [11:0]        rm_sum [0:2];           // In eighths
     logic               r2_valid;               // A dot that is written now,
     logic               r2_draw;                // if it isn't hidden
     logic               r2_deep;                // and its depth with it
@@ -98,6 +107,9 @@ module triangle_engine_line
     // Combinational signals
     logic               c_left;                 // The line isn't finished
     logic               c_move;                 // The dots shown move on
+    logic [3:0]         c_own;                  // Eighths of the dot's own colour,
+    logic [3:0]         c_there;                // and of what is there
+    logic [11:0]        c_sum [0:2];
     logic [26:0]        c_dot;                  // What will be at the dot's place
     logic               c_wr;                   // Write into the line
     logic [9:0]         c_wr_adr;
@@ -113,25 +125,23 @@ module triangle_engine_line
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
     assign o_hold       = r_look || r_wipe;
-    assign c_left       = o_hold || i_left || i_valid || r1_valid;
+    assign c_left       = o_hold || i_left || i_valid || r1_valid || rm_valid;
     assign o_drawn      = r_drawing && (!c_left || i_stop);
     assign o_late       = c_left;
     assign o_clocks     = r_clocks;
     assign w_under      = w_line[r_side];
     assign c_move       = !o_bg_valid || i_bg_ready;
 
-    always_comb begin : LIGHT
-        logic [8:0] s;
-        c_dot = {r1_pri, r1_rgb};
-        s     = '0;
-        if (r1_add) begin
-            c_dot[26:24] = w_under[26:24];
-            for (int i = 0; i < 3; i++) begin
-                s = 9'(r1_rgb[8*i +: 8]) + 9'(w_under[8*i +: 8]);
-                c_dot[8*i +: 8] = s[8] ? 8'hFF : s[7:0];
-            end
+    // The dot's own colour in eighths, with what is there, all of it for light; and 4 of them to round
+    always_comb begin : WEIGHTS
+        c_own   = 4'd8 - {1'b0, r1_clear};
+        c_there = r1_add ? 4'd8 : {1'b0, r1_clear};
+        for (int i = 0; i < 3; i++) begin
+            c_sum[i] = 12'(r1_rgb[8*i +: 8]) * 12'(c_own) + 12'(w_under[8*i +: 8]) * 12'(c_there) + 12'd4;
+            c_dot[8*i +: 8] = rm_sum[i][11] ? 8'hFF : rm_sum[i][10:3];
         end
-    end : LIGHT
+        c_dot[26:24] = rm_pri;
+    end : WEIGHTS
 
     assign c_wr         = r_wipe || (r2_valid && r2_draw);
     assign c_wr_adr     = r_wipe ? r_wipe_x : r2_x;
@@ -167,12 +177,20 @@ module triangle_engine_line
         r1_w     <= i_w;
         r1_rgb   <= i_rgb;
         r1_add   <= i_add;
+        r1_clear <= i_clear;
         r1_pri   <= i_pri;
-        r2_valid <= r1_valid && i_rst_n && !i_stop;
-        r2_draw  <= (r1_w > w_depth);
-        r2_deep  <= !r1_add;
-        r2_x     <= r1_x;
-        r2_w     <= r1_w;
+        rm_valid <= r1_valid && i_rst_n && !i_stop;
+        rm_draw  <= (r1_w > w_depth);
+        rm_deep  <= !r1_add && (r1_clear == 3'd0);
+        rm_x     <= r1_x;
+        rm_w     <= r1_w;
+        rm_pri   <= (r1_add || (r1_clear != 3'd0)) ? w_under[26:24] : r1_pri;
+        for (int i = 0; i < 3; i++) rm_sum[i] <= c_sum[i];
+        r2_valid <= rm_valid && i_rst_n && !i_stop;
+        r2_draw  <= rm_draw;
+        r2_deep  <= rm_deep;
+        r2_x     <= rm_x;
+        r2_w     <= rm_w;
         r2_dot   <= c_dot;
     end : DOTS
 

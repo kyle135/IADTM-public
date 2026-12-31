@@ -85,10 +85,11 @@ std::vector<u32> Painter::line(const std::vector<Kept> &set, int y, int width, u
             }
             for (int i = 0; i < 3; i++) {
                 s64 k = std::max<s64>(0, std::min<s64>(255, s.k[i](x, y) >> K_POINT)); c[i] = int(std::min<s64>(255, textured ? (k * t[i]) >> 7 : k));
-                if (f.add) c[i] = std::min(255, c[i] + int(line[x] >> (16 - 8 * i) & 255));
+                c[i] = std::min(255, (c[i] * (8 - f.clear) + int(line[x] >> (16 - 8 * i) & 255) * (f.add ? 8 : f.clear) + 4) >> 3);
             }
-            line[x] = (f.add ? line[x] & 0x7000000 : u32(f.pri) << 24) | u32(c[0]) << 16 | u32(c[1]) << 8 | u32(c[2]);
-            if (!f.add) depth[x] = w;
+            const bool stays = f.add || f.clear;            // Light and glass leave depth and PRI as they are
+            line[x] = (stays ? line[x] & 0x7000000 : u32(f.pri) << 24) | u32(c[0]) << 16 | u32(c[1]) << 8 | u32(c[2]);
+            if (!stays) depth[x] = w;
         }
     }
     return line;
@@ -108,7 +109,7 @@ void Engine::write(u32 adr, u32 data)
     case 0x20: ctrl = data; break;
     case 0x30: tri_a = data; break;
     case 0x34: {
-        Kept s; Flags f = {bool(tri_a >> 31), bool(tri_a >> 30 & 1), bool(tri_a >> 29 & 1), bool(tri_a >> 28 & 1), int(tri_a >> 25 & 7)};
+        Kept s; Flags f = {bool(tri_a >> 31), bool(tri_a >> 30 & 1), bool(tri_a >> 29 & 1), bool(tri_a >> 28 & 1), int(tri_a >> 25 & 7), int(tri_a >> 22 & 7)};
         handed++;
         if (!setup(s, f, {data >> 16 & 63, 0, 0}, corner(tri_a & 2047), corner(tri_a >> 11 & 2047), corner(data & 2047))) break;
         if (int(sets[1 - front].size()) == TRIANGLES) over++; else sets[1 - front].push_back(s);

@@ -1,7 +1,7 @@
 # Triangle engine: design specification
 
 Author: Kyle D. Gilsdorf. **Status (2026-12-31): build step 2 is done in simulation: triangles of one colour or shaded, depth and added light, in RTL that
-draws dot for dot what the [model](../hvl/c_model/triangle_engine_model.cpp) does. It is in Greek, behind the sprites (step 3). Textures and the memory port are not built.** T1 to T6 are those of the
+draws dot for dot what the [model](../hvl/c_model/triangle_engine_model.cpp) does. It is in Greek, behind the sprites (step 3), and draws see-through triangles (step 4). Textures and the memory port are not built.** T1 to T6 are those of the
 [plan](../../../consoles/greek/doc/GREEK_3D_PLAN.md); T1, T2 and E1 are confirmed (2026-12-31); E2 to E8 are built as proposed, as far as step 2 needs them.
 
 Figures marked *model* were counted by the C++ model in the scenes `pill`, `lift` and `corridor`. *Measured* means in simulation of the RTL, of Greek where it says so, or in a Vivado build. All others are *estimates*.
@@ -25,8 +25,8 @@ Figures marked *model* were counted by the C++ model in the scenes `pill`, `lift
 
 - **Triangles in space**, 320 x 240, each dot shown 2 x 2, behind or in front of the sprites of the [sprite engine](../../sprite_engine/README.md). 640 x 480 as a mode.
 - **Up to 1,024 triangles a picture** that face the viewer, from up to 2,048 corners.
-- **One colour, shaded, or textured** in perspective; added to what is behind as light; textures with holes.
-- **A depth buffer of one line**, so triangles come in any order and may cut through each other. Only added light has to come last.
+- **One colour, shaded, or textured** in perspective; see-through, or added to what is behind as light; textures with holes.
+- **A depth buffer of one line**, so triangles come in any order and may cut through each other. Only glass and added light have to come last.
 - **No frame buffer.** Each line is made just before it is shown.
 
 It doesn't turn or project anything, and it doesn't cut triangles at the front of the view: the program does. It has no smooth textures, no fog, and no smoothed edges.
@@ -41,7 +41,7 @@ It doesn't turn or project anything, and it doesn't cut triangles at the front o
 | E4 | Texture cache | **8 KB, 128 rows of 64 texels, and up to 8 reads on their way while drawing goes on** | If drawing stopped for each read, the lift ride's worst line would take 6,923 of 6,400 clocks (*model*, 40 clocks a read) |
 | E5 | Textures | **8 bits a texel, 256 colours of its own**, 8 to 1,024 texels each way, powers of two | One size keeps the cache small. The city, the hospital and the pill manage with it |
 | E6 | Corners stay in memory | **A program writes only the words that change** | Colour and texture place of a corner seldom change, so moving it is 2 words, not 4 |
-| E7 | Clear or see-through | **Added light only,** at first | See-through triangles would have to be sorted by the program |
+| E7 | Clear or see-through | **Both: added light, and see-through in eighths** (step 4, 2026-12-31) | Eighths need no multipliers of the DSP kind. The program has to hand glass over far before near; for a round body that is its far side, then its near one |
 | E8 | Emptying a line | **Each line is wiped before it is drawn:** 320 clocks, or 640 in the 640 x 480 mode | A mark for each dot instead would save them, and they are there: 320 of 6,400 |
 
 ## 3. What the program writes
@@ -71,6 +71,7 @@ or makes them of smaller pieces.
 | A | 30 | `ADD` | Added to what is there, as light. Compares depth, doesn't write it |
 | A | 29 | `BOTH` | Seen from both sides |
 | A | 28 | `HOLES` | Texel 0 isn't drawn |
+| A | 24:22 | `CLEAR` | So many eighths of what is behind it are seen, 0 to 7; 0 is solid. Compares depth, doesn't write it. With `ADD` the light is weaker by as much |
 | A | 27:25 | `PRI` | A sprite is in front if its own `PRI` is as large or larger |
 | A | 21:11, 10:0 | `P1`, `P0` | Corners |
 | B | 21:16 | `TEX` | Which of 64 textures |
@@ -132,7 +133,11 @@ planes' values `at + dx x + dy y` at that dot:
 2. **Texel:** `u` = the value of `U` x `W`, not below 0, divided by `w` (at least 1), at most 65,535, then `>> 4`. The same for `v`. Both repeat at the texture's size. The byte at
    `address + v * width + u` picks one of 256 colours. With `HOLES`, 0 ends it here.
 3. **Colour:** each of red, green and blue is the plane's value `>> 12`, kept within 0 to 255; with a texture that times the texel's `>> 7`, at most 255.
-4. **Into the line:** with `ADD`, plus what is there, at most 255; depth and `PRI` stay. Otherwise it replaces colour, depth and `PRI`.
+4. **Into the line:** each colour becomes `(own (8 - CLEAR) + there n + 4) >> 3`, at most 255; n is 8 with `ADD` and `CLEAR` without. A solid one, with neither, so replaces what is there, and depth and `PRI` with it.
+   With `ADD` or `CLEAR` depth and `PRI` stay as they are.
+
+So **glass and light come after everything solid**, and glass far before near: a solid triangle behind glass that comes later would cover it. And since their `PRI` doesn't count, neither lies over a sprite that is in front
+of what is behind them.
 
 ## 7. Registers
 
@@ -196,7 +201,7 @@ Line 0 is drawn during lines -2 and -1, which the raster already has. In the 640
 | `triangle_engine_edges` | Section 5: a divider of 10 steps in a row, which takes an edge a clock, so a triangle every 3 |
 | `triangle_engine_walk` | The planes' values at the first dot, then a dot a clock |
 | `triangle_engine_texture` | *Step 5.* Two dividers in a row, 16 steps each; then the cache, whose queue holds dots while rows are on their way |
-| `triangle_engine_line` | Steps 1, 3 and 4 of section 6. Two lines of colour and `PRI`, one shown while the other is drawn, and the depth. A dot that has just been written is used at once, not read back |
+| `triangle_engine_line` | Steps 1, 3 and 4 of section 6. Two lines of colour and `PRI`, one shown while the other is drawn, and the depth. A dot takes four clocks from being read to being written, and `triangle_engine_walk` leaves just as many between two triangles, so the next sees it |
 
 Depth is compared twice: before the texture, so that hidden dots fetch nothing, and again when the dot is drawn, which is the one that counts.
 
@@ -273,4 +278,4 @@ Build steps 2 to 6 are the plan's. Setup and the planes' memory are laid out for
 
 - How a program cuts triangles at the front of the view, and what that costs on the SH-2.
 - How long a read from the DDR takes with three engines.
-- See-through triangles (E7), and whether 640 x 480 is ever needed.
+- Whether 640 x 480 is ever needed.

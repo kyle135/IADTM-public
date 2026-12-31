@@ -121,6 +121,7 @@
         // Lines
         if (dut.w_drawn) begin
             stats_slowest = (dut.w_clocks > stats_slowest) ? dut.w_clocks : stats_slowest;
+            if (!dut.w_late) check(!dut.u_line.r1_valid && !dut.u_line.rm_valid, "a line is called finished with dots still on their way", 0, 0);
             if (!dut.w_late) check(int'(dut.w_clocks) <= width + last_budget(), "the line took too long", 64'(dut.w_clocks), 64'(width + last_budget()));
         end
         if (dut.u_line.r2_valid) dots++;

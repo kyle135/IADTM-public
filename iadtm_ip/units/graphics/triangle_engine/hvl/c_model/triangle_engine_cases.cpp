@@ -39,6 +39,12 @@ int cases(int &checks)
             Flags f = PLAIN; f.add = true; f.pri = 6; big(700, 0x010203, f); is(p.line(s, 5, 320, 0, n)[5], 0x3232425, "light"); big(650, 0xFF0000, f); is(p.line(s, 5, 320, 0, n)[5], 0x3FF2425, "light leaves depth, and ends at 255");
             big(550, 0xFFFFFF, f); is(p.line(s, 5, 320, 0, n)[5], 0x3FF2425, "light behind");
         }
+        {   // Glass: 3/8 of what is behind it are seen, rounded; it leaves depth and PRI. Light can be weaker too. What is behind a solid one isn't seen through it
+            std::vector<Kept> s; auto big = [&](int w, u32 c, bool add, int clear) { Flags f = PLAIN; f.add = add; f.clear = clear; f.pri = clear ? 6 : 3; put(s, f, at(0, 0, w, c), at(99, 0, w, c), at(0, 99, w, c)); return p.line(s, 5, 320, 0x0000FF, n)[5]; };
+            is(big(500, 0x6480C8, false, 3), 0x3F50DD, "glass over the backdrop"); is(big(500, 0x204060, false, 0), 0x3204060, "glass leaves depth");
+            is(big(400, 0xFFFFFF, false, 7), 0x3204060, "glass behind"); is(big(600, 0xFFFFFF, false, 7), 0x33C5874, "clear glass"); is(big(550, 0x100000, true, 4), 0x3445874, "half of a light");
+            is(big(560, 0xFFFFFF, true, 1), 0x3FFFFFF, "ends at 255");
+        }
         std::vector<Kept> s; put(s, PLAIN, at(0, 0, 0), at(99, 0, 0), at(0, 99, 0)); is(p.line(s, 5, 320, 7, n)[5], 7, "w = 0");
     }
     {   // Shade: from 0 to 160 over 160 dots, so at the middle of dot x it is x + 0.5; and down

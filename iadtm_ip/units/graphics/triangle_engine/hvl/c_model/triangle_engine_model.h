@@ -23,7 +23,7 @@ constexpr int W_BITS = 35, W_POINT = 18, K_BITS = 21, K_POINT = 12, T_BITS = 37,
 
 struct Corner { int32_t x, y, w, c[3], u, v; };             // x, y in 1/16 dot, u, v in 1/16 texel, c red first
 struct Texture { u32 adr; int lw, lh; };                    // Where, and the logarithms of its size
-struct Flags { bool texture, add, both, holes; int pri; };
+struct Flags { bool texture, add, both, holes; int pri; int clear = 0; };     // clear: eighths of what is behind that are seen
 
 // A quantity over the screen: its value at the middle of dot (0, 0) and its steps, of n bits each. The value outside the
 // triangle may not fit; inside it does, and so it is right there whatever was cut off on the way

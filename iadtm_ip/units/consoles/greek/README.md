@@ -57,7 +57,7 @@ writes `/tmp/greek0.ppm` to `/tmp/greek2.ppm`.
 | `sw/greek_sound.h` | Plays the tune and the effects; `sw/charon/charon_sound_host.c` runs it on a PC |
 | `sw/greek_game_crt0.S`, `sw/greek_game.ld`, `sw/greek_game_bin.py` | The same for a game that runs from the DDR |
 | `sw/charon/` | The first game, [Charon](sw/charon/README.md) |
-| `sw/pill/` | A pill that turns behind a figure, with smaller ones in front of it and behind: both engines at once |
+| `sw/pill/` | A pill, half of glass, that turns behind a figure, with smaller ones in front of it and behind, and two searchlights: both engines at once |
 | `hvl/greek_pill_tb.sv` | The pill's bench |
 | `hvl/greek_tb.sv` | The demo's bench |
 | `hvl/greek_scene_tb.sv`, `greek_ddr_tb.sv` | The fight from DDR, and `greek_ddr` alone, with `greek_ddr_model.sv` |
@@ -84,8 +84,8 @@ same program makes on a PC. Both have 0 failures in both simulators (2026-12-30)
 `greek_tb` covers five descriptors a list with no turning, filter, windows or collisions; the sprite
 engine's own benches cover those.
 
-`greek_pill_tb` compares 18 pictures of the pill with those that the reference models of the sprite and the triangle engine make of the same program on a PC (`make pill_places`): the 3D at 320 x 240 and
-640 x 480, the sprites' lines once and twice, and the 3D switched off. 1,230,727 checks in each of six cases, 0 failures in Verilator 5.052 and in Questa 2021.1 (2026-12-31); it finds five of six faults planted in
+`greek_pill_tb` compares 24 pictures of the pill with those that the reference models of the sprite and the triangle engine make of the same program on a PC (`make pill_places`): the 3D at 320 x 240 and
+640 x 480, the sprites' lines once and twice, the pill of glass and solid, and the 3D switched off. 1,230,727 checks in each of eight cases, 0 failures in Verilator 5.052 and in Questa 2021.1 (2026-12-31); it finds five of six faults planted in
 the wiring, and the sprite engine's `sprite_engine_bg_tb` the sixth.
 
 `greek_game_tb` has Greek play [Charon](sw/charon/README.md) and compares pictures and sound, dot for dot, with the same program on a PC.

@@ -29,6 +29,11 @@ typedef unsigned int u32;
 #define TE_BACK_DAT     0x54u
 #define TE_CTRL_ON      1u                  /* 0: the sprite engine's backdrop is behind the sprites */
 #define TE_CTRL_DOUBLE  2u                  /* 320 x 240 */
+/* TRI_A of a triangle, besides its corners */
+#define TRI_ADD         (1u << 30)          /* Light: added to what is behind it */
+#define TRI_BOTH        (1u << 29)          /* Seen from both sides */
+#define TRI_PRI(n)      ((u32)(n) << 25)    /* In front of sprites with a lower one */
+#define TRI_CLEAR(n)    ((u32)(n) << 22)    /* So many eighths of what is behind it are seen. Glass and light come after all that is solid, far before near */
 #define TE_FREE         1u                  /* A set can be written */
 #define TE_READY        2u                  /* One waits for the next picture */
 #ifndef TE_PUT                              /* A program on a PC has its own */
