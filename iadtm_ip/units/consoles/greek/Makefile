@@ -39,7 +39,7 @@ sw/greek_%.hex: sw/greek_%.c sw/greek_crt0.S sw/greek.h sw/greek_sound.h sw/gree
 
 # The places that greek_scene_tb looks at. scene is 320 x 240, scene640 the same fight at 640 x 480
 PLACES := 1916:2 2677:2 3303:2 4325:2
-LEVEL1_PLACES := 300:2 1190:2 3700:2 5842:2 8541:2 11800:2 13950:2 17450:2 18838:2 20680:2 22600:2 23240:2 23600:2
+LEVEL1_PLACES := 300:2 1190:2 3700:2 5842:2 8541:2 11800:2 13950:2 17450:2 18838:2 20680:2 21380:2 21600:2 22300:2 24543:2 25183:2 25543:2
 scene: build/scene/scene.bin
 scene640: build/scene640/scene.bin
 level1: build/level1/scene.bin

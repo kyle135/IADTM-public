@@ -25,7 +25,7 @@
 `default_nettype none
 module greek_scene_tb;
     localparam int PLACES = 4, PICTURES = 2;
-    int           places [PLACES] = '{1916, 2677, 3303, 4325}, level1 [13] = '{300, 1190, 3700, 5842, 8541, 11800, 13950, 17450, 18838, 20680, 22600, 23240, 23600};
+    int           places [PLACES] = '{1916, 2677, 3303, 4325}, level1 [16] = '{300, 1190, 3700, 5842, 8541, 11800, 13950, 17450, 18838, 20680, 21380, 21600, 22300, 24543, 25183, 25543};
 
     logic         clk = 1'b0, rst_n = 1'b0;
     wire          pix_ce, hs_n, vs_n, de, underflow, fault, retire;

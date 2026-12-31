@@ -381,14 +381,17 @@ class Door:
 
 class Patient(gs.Hero):
     """The survivor. Until he has found his things he is a patient."""
-    who, mode, c = "patient", "lie", 0.0
+    who, mode, c, bed, jam = "patient", "lie", 0.0, (52, 92), False
     def step(self):
         self.want_ = None
+        if self.jam: self.gun = 9                                                                # It clicks
         if self.mode == "act": super().step()
+        elif self.mode == "die": self.vx = self.vy = 0; self.safe = 2; self.lit -= 1; self.c = min(13, self.c + 1 / 5)
         else: self.vx = self.vy = 0; self.safe = 2; self.recoil = 99
     def show(self):
         if self.mode == "act": return super().show()
-        self.c > 336 and gs.draw(gs.soft(("shade", 22), 22, 11, (0, 0, 0), ((1, 70), (.8, 120))), self.x + 12 + 12 * min(1, (self.c - 336) / 66) + 2, 87)
+        if self.mode == "die": i = gs.body(self.who, self.aim, "die", int(self.c)); gs.draw(i, self.x, self.y); self.lit > 0 and gs.draw(i, self.x, self.y, 1); return
+        self.c > 336 and gs.draw(gs.soft(("shade", 22), 22, 11, (0, 0, 0), ((1, 70), (.8, 120))), self.x + 12 + 12 * min(1, (self.c - 336) / 66) + 2, self.bed[1] - 5)
         gs.draw(gs.body("patient", 0, "waking", int(self.c) // 4), self.x, self.y - 2 + (.5 if self.c < 30 and self.w.t % 150 < 75 else 0))       # He breathes
 
 class Staff(gs.Foe):
@@ -460,7 +463,7 @@ class Hospital(gs.World):
         for x0, x1, y0 in ACROSS: self.carve(x0, x1, y0, y0 + 12, True)
         for n, a, x, y in self.things:
             p = thing(n, *a); w, d = (p.width - 2) / 4, {"bed": 37, "table": 48, "curtain": 39, "desk": 18, "sofa": 20, "coffee": 17, "machine": 17, "tv": 12}.get(n, 12); n in ("drip", "lamp", "screen") or self.props.append((x - w, y - d, x + w, y))
-        self.block(); self.doors = {n: Door(self, n) for n in DOORS}; self.dark = {n: 1.0 for n in ROOMS if n not in ("ward", "reception")}; self.dark["reception"] = 1.0; self.alarm = self.hud_on = False; self.staff = 0; self.shine = set(); self.fade = 16; self.ride = None; self.streams = []; self.title = None; self.later = []; self.gone_out = False; self.stuck_lifts = set(); self.stare = None
+        self.block(); self.doors = {n: Door(self, n) for n in DOORS}; self.dark = {n: 1.0 for n in ROOMS if n not in ("ward", "reception")}; self.dark["reception"] = 1.0; self.alarm = self.hud_on = False; self.staff = 0; self.shine = set(); self.fade = 16; self.ride = None; self.streams = []; self.title = None; self.later = []; self.gone_out = False; self.stuck_lifts = set(); self.stare = None; self.bill = None; self.doom = 0; self.cost = 5000
         self.tale = self.tell(); self.drops = []
     # The walls
     def carve(self, x0, x1, y0, y1, shut): self.map[y0 // 2:y1 // 2, x0 // 2:x1 // 2] = shut; self.fields = {}; hasattr(self, "grid") and self.block()
@@ -558,6 +561,11 @@ class Hospital(gs.World):
         self.shine |= {n for n, q in ROOMS.items() if q[0] < x < q[2] and q[1] < y < q[3]}
         if door: self.doors[door].lock = False; self.block()
         self.streams.append([list(who), x, y, every, 0 if not door else 30, door])
+    def struck(self):
+        n = self.count.get("hits", 0); super().struck(); h = self.hero
+        if self.doom and self.count.get("hits", 0) > n:
+            self.doom -= 1
+            if not self.doom: h.mode, h.c, h.jam = "die", 0.0, False; self.shake = 5
     def tell(self):
         h = self.hero
         def wait(n):
@@ -574,6 +582,44 @@ class Hospital(gs.World):
             self.ride, self.fade = ad, 16; yield from wait(170); self.ride, self.fade = None, 0; h.x, h.y = x, y; self.target = (x, y); self.cx, self.cy = x, y; self.title = [name, "", 0]; self.drops = []
             for _ in range(32): self.fade += .5; yield
             self.fade = 16; yield from wait(40); self.title = None
+        def wake(x, y, first, speed, word):
+            """In the bed at (x, y): he wakes up, sits up, gets off it, and stands beside it."""
+            h.bed = x, y; h.x, h.y, h.who, h.arm, h.mode = x, y + 2, "patient", "bare", "lie"
+            for i in range(first, gp.WAKE[-1][0] + 1):
+                h.c = i
+                if i == 206: self.things = [["bed", ("thrown",), x, y] if t[2:] == [x, y] else t for t in self.things]
+                if i == 290: self.say(word, h.x + 14, h.y - 58, gs.GOLD)
+                if i % speed == 0: yield
+            h.x, h.y = x + 24, y - 6; h.mode = "act"; h.go = None; h.aim = 4
+        def dies(bullets, x, y):
+            """His gun jams, and they get him. What it costs is what he did; then he wakes up in the bed at (x, y)."""
+            h.jam, h.armour, self.doom = True, False, bullets; gs.sound(self, "clank", h.x, h.y, .6); self.say("CLICK", h.x, h.y - 48, gs.PALE)
+            for i in range(1200):
+                yield
+                if h.mode == "die": break
+                if i % 70 == 50: gs.sound(self, "clank", h.x, h.y, .6); self.say("CLICK", h.x, h.y - 48, gs.PALE)
+            assert h.mode == "die", "they can't hit him"
+            self.streams = []; h.drug = {k: 0 for k in h.drug}
+            for i in range(150):                                                                 # They come and look
+                for a in self.who: a.rest = 99
+                if i == 70: a = min(self.alive(), key=lambda a: math.hypot(a.x - h.x, a.y - h.y)); self.say("NOTHING TO SEE HERE", a.x, a.y - 50, gs.PALE)
+                self.fade = min(16, max(0, (150 - i) * .5)); yield
+            self.who, self.darts, self.shots, self.drops, self.labels = [], [], [], [], []; self.hud_on = False; self.chain = self.kills = 0
+            c = self.count; q = [("RESURRECTION, BASIC", self.cost), (f"BULLETS REMOVED   {bullets} @  200", 200 * bullets), ("BED, USED", 750), ("WAITING ROOM MUSIC", 300), (f"HEADS, POPPED   {c.get('heads', 0)} @  50", 50 * c.get("heads", 0)), ("LETHE (YOU ASKED FOR IT)", 400 * c.get("took lethe", 0))]; q = [v for v in q if v[1]]
+            total = sum(v for _, v in q); assert total <= self.score, "he can't pay"; print("the bill:", q, total, "of", self.score); self.cost *= 2
+            self.fade = 16; self.bill = []; yield from wait(40)
+            for text, n in [("ASCLEPIUS HOSPITAL", "PATIENT: YOU"), *q, ("TOTAL", total), ("YOUR SCORE", self.score)]:
+                if text == "TOTAL": yield from wait(20)
+                self.bill.append([text, n, 0])
+                while self.bill[-1][2] < len(text): self.bill[-1][2] += 2; yield; yield
+                self.bill[-1][2] = 99; gs.sound(self, "ding" if text == "TOTAL" else "clank", h.x, None, .35); yield from wait(12)
+            yield from wait(50); had = self.score
+            for i in range(1, 61): self.bill[-1][1] = self.score = self.shown_score = had - total * i // 60; i % 6 or gs.sound(self, "clank", h.x, None, .2); yield
+            gs.sound(self, "ding", h.x); yield from wait(30); self.bill.append(["THANK YOU FOR DYING WITH US", "", 0])
+            while self.bill[-1][2] < 27: self.bill[-1][2] += 2; yield; yield
+            yield from wait(170); self.bill, self.fade = None, 0; h.x, h.y = x, y + 2; self.target = (x, y); self.z, self.cx, self.cy = 2.0, x, y; self.shine.add("cells"); self.dark["cells"] = 0
+            for t in wake(x, y, 40, 2, "AGAIN?"): self.fade = min(16, self.fade + .5); yield
+            self.fade = 16; self.title = ["THE NEXT ONE COSTS DOUBLE", "", 0]; self.target = (h.x, h.y); yield from wait(110); self.title = None
         def stairs(b, to, name):
             """On foot, from the floor at b to the one at to."""
             yield from go(486, b + 214, 12, False); yield from go(486, b + 150, 9, False); self.target = (486, b + 60)
@@ -589,13 +635,8 @@ class Hospital(gs.World):
                 yield
                 if not self.alive() and not self.streams: return
         yield from wait(50); self.title = ["ASCLEPIUS HOSPITAL", "", 0, 206]; yield from wait(140); self.title = None
-        for i in range(gp.WAKE[-1][0] + 1):                                                      # He wakes up, sits up, gets off the bed
-            h.c = i
-            if i == 206: self.things = [["bed", ("thrown",), 52, 92] if t[2:] == [52, 92] else t for t in self.things]
-            if i == 290: self.say("?", h.x + 14, h.y - 58, gs.GOLD)
-            yield
-        h.x, h.y = 76, 86
-        h.mode = "act"; h.go = None; h.aim = 4; h.arm = "bare"; yield from wait(12); yield from go(82, 78, 12); h.arm = "pole"; self.things = [t for t in self.things if t[0] != "drip"]; self.say("IV STAND", h.x, h.y - 46, gs.GOLD); self.hud_on = True; yield from wait(30)
+        yield from wake(52, 92, 0, 1, "?")
+        yield from wait(12); yield from go(82, 78, 12); h.arm = "pole"; self.things = [t for t in self.things if t[0] != "drip"]; self.say("IV STAND", h.x, h.y - 46, gs.GOLD); self.hud_on = True; yield from wait(30)
         self.spawn("i", 164, 100); self.who[-1].climb(0); self.things = [t if t[2] != 164 else ["bed", ("blood",), 164, 92] for t in self.things]; yield from go(126, 124); self.spawn("n", 206, 160); yield from clear()
         yield from go(204, 164); yield from go(204, 216); self.stream(("n", "i"), 60, 240, 40); self.stream(("n",), 420, 262, 30); yield from clear()
         yield from go(374, 210); yield from go(374, 150); yield from go(372, 74, 12); yield from wait(20)              # His things
@@ -638,7 +679,11 @@ class Hospital(gs.World):
         self.doors["director"].lock = False; self.block(); yield from go(864, THREE + 226, 10); yield from go(864, THREE + 160, 10, False); self.title = ["THE DIRECTOR", "", 0]; self.shake = 5; self.stream(("S",), 960, THREE + 96, 1); self.stream(("d", "lethe", "d"), 760, THREE + 110, 70); yield from wait(150); self.title = None; yield from clear()
         yield from go(790, THREE + 130, 12); yield from go(772, THREE + 72, 10); h.aim = 0; self.stare = (800, THREE + 60, 2.0); self.blast = self.t + 130; yield from wait(150); self.say("NICE VIEW", h.x + 42, h.y - 16, gs.PALE); yield from wait(120); self.stare = None
         self.title = ["PARKING VALIDATED", "", 0]; yield from wait(120); self.title = None; yield from go(864, THREE + 160, 12); yield from go(864, THREE + 226, 10)
-        self.stream(("n", "i", "n", "i"), 486, THREE + 110, 24); yield from clear(); yield from dead("lift4", THREE, "OF COURSE"); yield from go(400, THREE + 236, 12); self.title = ["THIS NEVER HAPPENED", "", 0]; self.stream(("agent",) * 5, 272, THREE + 166, 26, "lift4"); yield from wait(130); self.title = None; yield from clear(); yield from stairs(THREE, 0, "ALL THE WAY DOWN")
+        self.stream(("n", "i", "n", "i"), 486, THREE + 110, 24); yield from clear(); yield from dead("lift4", THREE, "OF COURSE")
+        yield from go(400, THREE + 236, 12); self.title = ["THIS NEVER HAPPENED", "", 0]; self.stream(("agent",) * 5, 272, THREE + 166, 26, "lift4"); yield from wait(130); self.title = None
+        yield from dies(3, 40, THREE + 100); self.doors["cells"].lock = False; self.block(); self.things.append(["locker", (1,), 144, THREE + 56]); yield from go(144, THREE + 78, 10); yield from wait(12)
+        h.who = "survivor"; h.arm = "rifle"; h.ammo = 0; self.hud_on = True; self.things[-1][1] = (2,); self.say("MY GEAR", h.x, h.y - 48, gs.GOLD); gs.Fx([gs.soft(("ring", o), 46, 30, (255, 226, 120), ((1, o), (.7, o // 2))) for o in (90, 60, 30)], 5, h.x, h.y, add=1, front=False); yield from wait(50)
+        yield from go(128, THREE + 160, 10); yield from go(128, THREE + 236, 12); self.title = ["THIS NEVER HAPPENED EITHER", "", 0]; self.stream(("agent",) * 5, 272, THREE + 166, 26, "lift4"); yield from wait(130); self.title = None; yield from clear(); yield from stairs(THREE, 0, "ALL THE WAY DOWN")
         # Out
         self.stream(("n", "i", "d", "n"), 640, 240, 30); yield from clear(); yield from go(660, 240); yield from go(760, 246, 12, False)
         self.stream(("lethe", "lyssa", "lethe"), 980, 220, 40); self.stream(("hound", "hound"), 990, 400, 30); self.stream(("n", "n", "i", "d"), 740, 410, 40); yield from clear()
@@ -660,7 +705,7 @@ class Hospital(gs.World):
         for d in self.doors.values(): d.step()
         for n in self.dark:
             x0, y0, x1, y1, _ = ROOMS[n]; inside = x0 - 2 < h.x < x1 + 2 and y0 - 2 < h.y < y1 + (8 if n != "corridor" else 2); self.dark[n] = max(0, self.dark[n] - .06) if inside or n in self.shine or n == "lift" and self.doors["lift"].f > 0 or n == "corridor" and self.doors["ward"].f > .5 else self.dark[n]
-        self.flicker = 16 if self.t % 230 > 9 or self.alarm else (11, 15, 9)[self.t // 3 % 3]
+        self.flicker = 16 if self.t % 230 > 9 or self.alarm or self.bill is not None else (11, 15, 9)[self.t // 3 % 3]
         for i, t in enumerate(self.things):
             if t[0] == "monitor" and t[1] != (4,): t[1] = (self.t // 9 % 4,)
             if t[0] == "tv": q = self.t + 47 * i; t[1] = (6 if q % 130 < 12 else q // 130 % 6,)                # Snow between two channels
@@ -688,6 +733,13 @@ class Hospital(gs.World):
         n = self.t - self.blast
         if 0 <= n < 40: o = (200, 150, 90, 40)[n // 10]; gs.draw(gs.soft(("skyfire", o), 80 + o // 4, 60, (255, 120, 40), ((1, o // 3), (.6, o))), self.hero.x + 20, y0 - 8, 1); self.shake = max(self.shake, 3 * (n < 12))
     def show(self):
+        if self.bill is not None:
+            for i, (text, n, k) in enumerate(self.bill):
+                y = 22 if not i else 212 if text.startswith("THANK") else 166 if text == "TOTAL" else 184 if text == "YOUR SCORE" else 32 + 18 * i; c = gs.GOLD if text == "TOTAL" else gs.PALE; t = text[:k].rstrip()
+                if text == "TOTAL": gs.bar(1, 1, 280, 20, 153, gs.PALE[1])
+                t and big(t, 160 if y == 212 else 20 + 4 * len(t), y, c)
+                if k == 99 and n: n = f"{n:,}" if type(n) is int else n; [big(q, 300 - 8 * (len(n) - j) + 4, y, gs.GOLD if i else c) for j, q in enumerate(n) if q != " "] if text == "YOUR SCORE" else big(n, 300 - 4 * len(n), y, gs.GOLD if i else c)
+            return
         if self.ride:                                                                            # In the lift: a word from those who pay for it
             n = self.ride; gs.draw(gs.A.get(("ride", n), lambda: poster(n).resize((poster(n).width * 2, 88), Image.NEAREST), poster(n).width / 2, 22, None, True), 160, 112, 0, 1); gs.words("THIS RIDE IS BROUGHT TO YOU BY", 160, 72, gs.PALE, 1); return
         for i, (x, y, x1, y1) in enumerate(TILES): gs.draw(gs.A.get(("floor", i), lambda: GROUND.crop((2 * x, 2 * y, 2 * x1, 2 * y1)).convert("RGBA"), 0, 0, None, True), x, y)
@@ -696,6 +748,7 @@ class Hospital(gs.World):
         if self.hero.mode != "act": gs.draw(gs.soft("screenlight", 70, 40, (90, 230, 120), ((1, 12), (.7, 22), (.4, 34))), 84, 74, 1) if self.t // 9 % 4 < 2 else None
         super().show()
     def above(self):
+        if self.bill is not None: return
         for n, f in self.dark.items():
             if f > .05: x0, y0, x1, y1, _ = ROOMS[n]; o = 238 if f > .8 else 170 if f > .4 else 80; [gs.draw(gs.A.get(("dark", min(400, x1 - x), y1 - y0, o), lambda: Image.new("RGBA", (2 * min(400, x1 - x), 2 * (y1 - y0)), (6, 6, 10, o)), 0, 0, None, True), x, y0 - WALL) for x in range(x0, x1, 400)]
         if self.alarm:
@@ -704,12 +757,12 @@ class Hospital(gs.World):
     def hud(self): self.hud_on and super().hud()
     def mood(self):
         """The waiting room music follows him everywhere, and it is loudest in the lift. From the alarm on it falls apart, a little more each floor."""
-        d = self.hero.drug; much = lambda k: 0 if d[k] <= 0 or self.ride else max(0, min(1, (gd.UPGRADES[k] - d[k]) / 40, d[k] / 60))
-        return much("lethe"), much("lyssa"), 0 if self.ride else max(0, min(.9, (self.t - 1460) / 23000)), .95 if self.ride else .6
+        d = self.hero.drug; much = lambda k: 0 if d[k] <= 0 or self.ride or self.bill is not None else max(0, min(1, (gd.UPGRADES[k] - d[k]) / 40, d[k] / 60))
+        return much("lethe"), much("lyssa"), 0 if self.ride or self.bill is not None else max(0, min(.9, (self.t - 1460) / 23000)), .95 if self.ride or self.bill is not None else .6
     def trip(self):
         """Lethe: the colours drift, and the building sways and stretches like jelly. Lyssa: all red, and it beats like a heart."""
         d = self.hero.drug; t = self.t; out = [1, 1, 1, 1, 1, 0]
-        if self.ride: return None
+        if self.ride or self.bill is not None: return None
         def much(k): left = d[k]; return 0 if left <= 0 else min(1, (gd.UPGRADES[k] - left) / 40, left / 60)
         s = much("lethe")
         if s > 0:
@@ -725,13 +778,13 @@ def down(y0, y1, end):
     a = np.zeros((2 * (y1 - y0) + (2 * WALL if end else 0), 24, 3), np.uint8); a[:] = TOP[1]; a[:, :2] = TOP[2]; a[:, -2:] = TOP[0]
     if end: a[2 * (y1 - y0):] = wall_face(24)
     return rgba(a)
-def big(text, x, y):
+def big(text, x, y, c2=None):
     def make():
         q = Image.new("RGBA", (4 * len(text) + 1, 7))
         for i, c in enumerate(text):
-            if c != " ": q.alpha_composite(gs.small(c, *gs.PALE), (4 * i, 0))
+            if c != " ": q.alpha_composite(gs.small(c, *(c2 or gs.PALE)), (4 * i, 0))
         return q.resize((q.width * 2, q.height * 2), Image.NEAREST)
-    gs.draw(gs.A.get(("big", text), make, 4 * len(text), 7), x, y, 0, 1)
+    gs.draw(gs.A.get(("big", text, c2 or gs.PALE), make, 4 * len(text), 7), x, y, 0, 1)
 
 GROUND = floor(); TILES = [(x, y + (42 if y in (TWO, THREE) or y == 0 and x < 600 else 0), min(LW, x + 208), y + 224) for y in range(0, LH, 224) for x in range(0, LW, 208)]      # Not behind the walls with windows
 gd.GUNS["bare"] = (30, 0, 0, 0); gd.ART["bare"] = gd.ART["pole"]

@@ -46,6 +46,27 @@ trademark search.
   the multiplier by one, up to x5; the bar below the score is the time that is left. It counts for the kill that raises it.
 - **A hit ends the chain.** The survivor then blinks for a second and can't be hit.
 
+## Dying: the hospital bill
+
+There are no lives to count. When the survivor dies, the screen goes black, the waiting room music plays on, and Asclepius
+types out a bill for what he really did:
+
+| Item | Price |
+|---|---|
+| Resurrection, basic | 5,000, and twice as much each time after that |
+| Bullets removed | 200 each |
+| Bed, used | 750 |
+| Waiting room music | 300 |
+| Heads, popped | 50 each |
+| Lethe (you asked for it) | 400 each time he took it |
+
+**The score is his money.** If he can pay, it goes down by the total and he wakes up in a bed near by, in a hospital gown, and
+has to fetch his things. "Thank you for dying with us." In the recording this happens once, on floor three.
+
+Agreed, and not built yet: if he can't pay, his insurance has been declined and the game is over; and an insurance card,
+which is rare, covers one death, less a deductible. How many hits he can take is still open: in the recording his rifle jams
+and the third bullet kills him.
+
 ## Weapons and upgrades
 
 They fly out of whoever had them, lie there for 15 seconds, and blink before they go. A new weapon replaces the
@@ -71,8 +92,8 @@ The upgrades are the makers' own drugs, and what each does is what its name says
 ## Level 1: Asclepius Hospital
 
 The survivor wakes up in a hospital that has turned. It has four floors with 41 rooms, corridors, lifts and stairs, each floor larger than the screen, with walls that
-hide what is behind them and doors that open. `sw/art/greek_hospital.py` has the map and the story. So far it is a **recording** of 6
-minutes 37 seconds, like the street: nobody can play it yet.
+hide what is behind them and doors that open. `sw/art/greek_hospital.py` has the map and the story. So far it is a **recording** of 7
+minutes 9 seconds, like the street: nobody can play it yet.
 
 Who is where: scrappers belong to the levels outside, and the ghouls are kept for later, so neither is in the hospital.
 
@@ -102,12 +123,15 @@ Who is where: scrappers belong to the levels outside, and the ghouls are kept fo
 12. **Quiet rooms,** which aren't. **Marketing. The donors' lounge,** with donors in tanks.
 13. **The Director,** another Head Surgeon, has the best view of the burning city. Something large goes up there. The key card is
     good for the exit now: parking validated.
-14. This lift is out of order as well. Five men in black step out of it all the same: this never happened. He takes the stairs, all the way down.
+14. This lift is out of order as well. Five men in black step out of it all the same: this never happened. His rifle jams,
+    and they kill him. Nothing to see here.
+15. **The bill,** and then a bed in the quiet rooms. "Again?" He finds his things in the locker, and the men in black find him.
+    This never happened either. He takes the stairs, all the way down.
 
 **Floor one again**
 
-15. Reception, where the Head Nurse is on duty.
-16. **Out.** An ambulance waits outside.
+16. Reception, where the Head Nurse is on duty.
+17. **Out.** An ambulance waits outside.
 
 A room is dark until he comes in or something comes out of it.
 
@@ -177,5 +201,5 @@ and the truck drive in and employees get out. All can be shot to wrecks.
 
 ## Open
 
-Playing it with a controller, what comes after level 1, lives and health, extra lives, a bonus for a wave, high scores, whether vehicles can be driven, whether a drug has
+Playing it with a controller, what comes after level 1, how many hits he can take and how he shows them, a bonus for a wave, high scores, whether vehicles can be driven, whether a drug has
 a price, the name.

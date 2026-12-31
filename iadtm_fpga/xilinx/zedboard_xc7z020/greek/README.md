@@ -32,7 +32,7 @@ programmer has to be handed over by Windows first: `usbipd bind --busid <id>` on
 
 ## What it shows
 
-A fight of 72 seconds on a road at night, which fades out and starts again; or level 1, 6 minutes 37 seconds in a hospital. With `PROGRAM=demo`: a dark blue screen with a colour-gradient square and a red box that go left and right, a small striped sprite that goes
+A fight of 72 seconds on a road at night, which fades out and starts again; or level 1, 7 minutes 9 seconds in a hospital. With `PROGRAM=demo`: a dark blue screen with a colour-gradient square and a red box that go left and right, a small striped sprite that goes
 up and down, and a see-through green bar that stands still in front of the red box.
 
 | Control or light | Meaning |

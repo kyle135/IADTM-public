@@ -43,7 +43,7 @@ works out where each sprite is on the screen and builds each list, but the fight
 
 **Checked** (2026-12-30, Questa 2021.1 and Verilator 5.052, 0 failures). `greek_scene_tb`: 19,383,945 checks,
 every pixel of eight pictures in four places of the scene, at 320 x 240 and at 640 x 480: while it zooms, the Hydra, the busiest line at 640 x 480, and the end where it starts again.
-The same for thirteen places of level 1, the hospital, at 640 x 480: tinted, slanted and stretched, with sprites that have a size of their own, and with windows.
+The same for sixteen places of level 1, the hospital, at 640 x 480: tinted, slanted and stretched, with sprites that have a size of their own, and with windows.
 `greek_ddr_tb`: 285,000 checks with random traffic from both sides; it finds each of three faults planted in
 `greek_ddr`. The DDR model answers after 25 clocks and up to 48 more.
 
