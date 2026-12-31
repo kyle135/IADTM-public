@@ -6,12 +6,13 @@
 
 writes scene.bin, which goes to H'4000000 as 32-bit little-endian words:
 
-    0  "GRK1"       1  pictures     2  the picture to begin with
+    0  "GRK2"       1  pictures     2  the picture to begin with
     3  address of the images: 4 words each, the sprite engine's TEX_ADR and TEX_SIZE, 1 if it is shown mirrored, and TEX_ROW
     4  address of the index: the address of each picture
     5  address of the palette       6  its colours, as PAL_DAT takes them
     7  lines: 240, each shown twice, or 480
-    8  the view of what doesn't move with the picture: 7 words, as below
+    8  the view of what doesn't move with the picture: 8 words, as below
+    16  address of the sound: greek_sound.py
 
 A picture is a word {the TINT of all its sprites in 31:8, 80h a channel leaves them as they are, sprites in 7:0}, its view,
 and its sprites, the front one first. A view is A, D and B, the engine's steps, then M and N, the dots and lines that a texel
@@ -28,7 +29,7 @@ the engine should show, worked out here from its specification (sections 6 and 7
 """
 import os, struct, sys
 import numpy as np
-import greek_scene as gs
+import greek_scene as gs, greek_sound
 if os.environ.get("LEVEL"): __import__(os.environ["LEVEL"])       # Another level: it tells greek_scene what to play
 
 BASE, W, H = 0x04000000, 640, 240 * gs.K
@@ -81,7 +82,7 @@ def main():
         worst = max(worst, (int(clocks.max()), n, int(clocks.argmax()))); over += int((clocks > LINE).sum()); bad += clocks.max() > LINE
     most = max(len(s) for _, s, _ in shown); assert most <= 200, "more sprites than sw/greek_scene.c takes"
 
-    data = bytearray(64)
+    data = bytearray(96)
     def put(b, on=8): data.extend(bytes(-len(data) % on)); a = len(data); data.extend(b); return BASE + a        # Textures begin on 8 bytes
     def words(w): return struct.pack(f"<{len(w)}I", *[v & 0xFFFFFFFF for v in w])
     def sprite(i, x, y, w, h, u0, v0, add, step, X, Y, steps):
@@ -109,8 +110,8 @@ def main():
             if row and q[1] == row[-1][1] + len(row[-1][0]): where[row[-1][0], q[0]] = len(row) - 1
             row.append(q)
         at.append(put(words(out_), 4))
-    head = [0x47524B31, len(pics), 0, put(words(table)), put(words(at)), put(words([int(a) << 24 | int(r) << 16 | int(g) << 8 | int(b) for r, g, b, a in pal])), len(pal)]
-    head += [H, *shown[0][2][1]]; data[:64] = words(head); assert len(data) <= 32 << 20, f"{len(data)} bytes are more than Greek's 32 MB of DDR"; open(f"{out}/scene.bin", "wb").write(data)
+    head = [0x47524B32, len(pics), 0, put(words(table)), put(words(at)), put(words([int(a) << 24 | int(r) << 16 | int(g) << 8 | int(b) for r, g, b, a in pal])), len(pal)]
+    head += [H, *shown[0][2][1]]; head += [greek_sound.image(put, words, gs.MOODS, gs.SOUNDS)]; data[:4 * len(head)] = words(head); assert len(data) <= 32 << 20, f"{len(data)} bytes are more than Greek's 32 MB of DDR"; open(f"{out}/scene.bin", "wb").write(data)
     print(f"scene.bin: {len(data)} bytes, {len(pics)} pictures, {len(ims)} images, {len(pal)} colours, at most {most} sprites, busiest line about {worst[0]} clocks of {LINE} (picture {worst[1]}, line {worst[2]}); {over} lines in {bad} pictures have too many; left out: {gone}")
 
     def want(light, s, steps):

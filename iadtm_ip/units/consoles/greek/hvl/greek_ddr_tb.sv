@@ -9,7 +9,8 @@
 //      greek_ddr with greek_ram and a DDR model: random bursts as the sprite engine asks for them, to
 //      both sides, while the SH-2's side writes and reads words of the DDR at random. The bench has a
 //      copy of both memories; every beat and every word read has to be its own. The engine's side reads
-//      addresses that the SH-2 doesn't write, then all that it wrote. An address outside the RAM and
+//      addresses that the SH-2 doesn't write, then all that it wrote. The sample engine's side asks for
+//      single beats, up to 32 in a row without a pause; at the end it asks outside the DDR, which is an error. An address outside the RAM and
 //      the DDR has to come back with an error.
 //
 //  Date:        2026-12-30
@@ -41,7 +42,13 @@ module greek_ddr_tb;
     logic [31:0]  ram_wdat = 0;
     wire  [31:0]  ram_rdat;
     wire  [31:0]  araddr, awaddr;
-    wire          arid, arvalid, arready, rid, rlast, rvalid, rready, awvalid, awready, wvalid, wready, bvalid, bready;
+    wire  [1:0]   arid, rid;
+    logic [31:0]  sm_araddr = 0;
+    logic         sm_arvalid = 0;
+    wire          sm_arready, sm_rvalid;
+    wire  [63:0]  sm_rdata;
+    wire  [1:0]   sm_rresp;
+    wire          arvalid, arready, rlast, rvalid, rready, awvalid, awready, wvalid, wready, bvalid, bready;
     wire  [3:0]   arlen;
     wire  [63:0]  rdata, wdata;
     wire  [7:0]   wstrb;
@@ -54,6 +61,8 @@ module greek_ddr_tb;
         .i_se_araddr ( se_araddr ), .i_se_arlen ( se_arlen ), .i_se_arvalid ( se_arvalid ), .o_se_arready ( se_arready ),
         .o_se_rdata ( se_rdata ), .o_se_rresp ( se_rresp ), .o_se_rlast ( se_rlast ), .o_se_rvalid ( se_rvalid ),
         .i_se_rready ( se_rready ),
+        .i_sm_araddr ( sm_araddr ), .i_sm_arvalid ( sm_arvalid ), .o_sm_arready ( sm_arready ), .o_sm_rdata ( sm_rdata ),
+        .o_sm_rresp ( sm_rresp ), .o_sm_rvalid ( sm_rvalid ),
         .o_ram_arvalid ( ram_arvalid ), .i_ram_arready ( ram_arready ), .i_ram_rdata ( ram_rdata ), .i_ram_rresp ( ram_rresp ),
         .i_ram_rlast ( ram_rlast ), .i_ram_rvalid ( ram_rvalid ), .o_ram_rready ( ram_rready ),
         .o_araddr ( araddr ), .o_arid ( arid ), .o_arlen ( arlen ), .o_arvalid ( arvalid ), .i_arready ( arready ),
@@ -107,6 +116,26 @@ module greek_ddr_tb;
         se_rready <= !stall || ($urandom_range(3) != 0);
     end : BEATS
 
+    logic [31:0] sounds [$];
+    int          heard;
+    always @(posedge clk) if (rst_n && sm_rvalid) begin : SOUNDS
+        if (sounds.size() == 0) check(1, 0, "a sound's beat that nobody asked for");
+        else begin
+            automatic logic [31:0] a = sounds.pop_front();
+            check(sm_rdata, {ddr[a[16:2] | 15'd1], ddr[a[16:2]]}, "a sound's beat");
+            check(64'(sm_rresp), 0, "its answer");
+            heard++;
+        end
+    end : SOUNDS
+    task automatic hear(input int n);
+        bit taken;
+        repeat (n) begin
+            sm_araddr = 32'h0401_0000 + 32'($urandom_range(32'h1FFF)) * 8; sm_arvalid = 1'b1;
+            do begin #1 taken = sm_arready; if (taken) sounds.push_back(sm_araddr); @(negedge clk); end while (!taken);
+        end
+        sm_arvalid = 1'b0;
+    endtask
+
     // Everything is driven at the falling edge, where ready and done stand for the rising edge to come
     task automatic ask(input logic [31:0] a, input int len);
         burst_t b;
@@ -152,6 +181,7 @@ module greek_ddr_tb;
                 word($urandom_range(1) == 1, $urandom_range(16383), 4'($urandom_range(15)), $urandom);
                 if ($urandom_range(3) == 0) repeat ($urandom_range(20)) @(negedge clk);
             end
+            for (int i = 0; i < 400; i++) begin hear($urandom_range(32)); repeat ($urandom_range(2000)) @(negedge clk); end
         join
         for (int i = 0; i < 2048; i++) ask(32'h0400_0000 + 32 * i, 3);          // What the SH-2 wrote
         repeat (2000) @(posedge clk);
@@ -159,6 +189,13 @@ module greek_ddr_tb;
         check(64'(m_errors), 0, "what the AXI port doesn't allow");
         check(64'(error), 0, "no error from the DDR");
         check(64'(m_writes > WORDS / 3), 1, "writes");
+        check(64'(sounds.size()), 0, "sounds that never came back");
+        check(64'(heard > 5000), 1, "sounds");
+        @(negedge clk);
+        sm_araddr = 32'h0600_0000; sm_arvalid = 1'b1; sounds.push_back(32'h0600_0000);
+        do begin #1 stall = sm_arready; @(negedge clk); end while (!stall);
+        sm_arvalid = 1'b0; repeat (200) @(posedge clk);
+        check(64'(error), 1, "a sound outside the DDR is an error");
         if (failed == 0) $display("PASS: %0d checks, %0d bursts, %0d DDR reads, %0d DDR writes", checks, bursts, m_reads, m_writes);
         else             $display("SIMULATION FAIL: %0d of %0d checks", failed, checks);
         $finish;

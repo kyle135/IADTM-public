@@ -13,6 +13,8 @@
 //      starts again. The hospital: he wakes up at a window, a head swells, three drug trips (tinted, slanted,
 //      stretched), the ride in the lift, a lift out of order, the most sprites, the burning city from the
 //      third floor, the men in black, the busiest line, the Head Nurse large with her syringe, then tiny, and the end.
+//      The sound: each write of the program to the sample engine is the one that sw/greek_sound_host.c, the
+//      same program on a PC, makes too (build/<scene>/writes_<n>.txt), it isn't silent, and it is never late.
 //      Also: no dot too late, no bus cycle to nowhere, nothing that the AXI port doesn't allow.
 //
 //      +FIRST=<picture> does one place only, of +SCENE=<scene, scene640 or level1>; +PICTURE=<name> writes <name><n>.ppm.
@@ -29,17 +31,21 @@ module greek_scene_tb;
     wire          pix_ce, hs_n, vs_n, de, underflow, fault, retire;
     wire  [23:0]  rgb;
     wire  [31:0]  pc, araddr, awaddr;
-    wire          arid, arvalid, arready, rid, rlast, rvalid, rready, awvalid, awready, wvalid, wready, bvalid, bready;
+    wire  [1:0]   arid, rid;
+    wire          arvalid, arready, rlast, rvalid, rready, awvalid, awready, wvalid, wready, bvalid, bready;
     wire  [3:0]   arlen;
     wire  [63:0]  rdata, wdata;
     wire  [7:0]   wstrb;
     wire  [1:0]   rresp, bresp;
     int           m_errors, m_reads, m_writes;
+    wire signed [15:0] left, right;
+    wire          sound;
     always #5 clk = !clk;
 
     greek #( .HEX_FILE ( "sw/greek_scene.hex" ) ) u_dut (
         .i_clk ( clk ), .i_rst_n ( rst_n ),
         .o_pix_ce ( pix_ce ), .o_hs_n ( hs_n ), .o_vs_n ( vs_n ), .o_de ( de ), .o_rgb ( rgb ),
+        .o_left ( left ), .o_right ( right ), .o_sound ( sound ),
         .o_araddr ( araddr ), .o_arid ( arid ), .o_arlen ( arlen ), .o_arvalid ( arvalid ), .i_arready ( arready ),
         .i_rdata ( rdata ), .i_rid ( rid ), .i_rresp ( rresp ), .i_rlast ( rlast ), .i_rvalid ( rvalid ), .o_rready ( rready ),
         .o_awaddr ( awaddr ), .o_awvalid ( awvalid ), .i_awready ( awready ), .o_wdata ( wdata ), .o_wstrb ( wstrb ),
@@ -101,6 +107,18 @@ module greek_scene_tb;
         de_before = de;
     end : DISPLAY
 
+    int  writes, heard, log_file = 0;
+    always @(posedge clk) if (rst_n) begin : SOUND
+        int adr, dat;
+        if (u_dut.u_samples.i_psel && u_dut.u_samples.i_penable && u_dut.u_samples.o_pready && u_dut.u_samples.i_pwrite) begin
+            if ($fscanf(log_file, "%h %h", adr, dat) != 2) check(1, 0, "a write to the sample engine that the PC doesn't make");
+            check({20'd0, u_dut.u_samples.i_paddr}, adr, "where a write to the sample engine goes");
+            check(u_dut.u_samples.i_pwdata, dat, "a write to the sample engine");
+            writes++;
+        end
+        if (sound && (left != 0 || right != 0)) heard++;
+    end : SOUND
+
     task automatic run(input string scene, input int n);
         int f, got;
         first = n;
@@ -115,6 +133,10 @@ module greek_scene_tb;
         if (f == 0) begin $display("SIMULATION FAIL: no build/%s/want_%0d.rgb", scene, n); $finish; end
         got = $fread(want, f); $fclose(f);
         check(got, PICTURES * 640 * lines * 3, "bytes to compare with");
+        if (log_file != 0) $fclose(log_file);
+        log_file = $fopen($sformatf("build/%s/writes_%0d.txt", scene, n), "r");
+        if (log_file == 0) begin $display("SIMULATION FAIL: no build/%s/writes_%0d.txt (make writes)", scene, n); $finish; end
+        writes = 0; heard = 0;
         rst_n <= 1'b1;
         @(posedge clk);
         fork
@@ -125,8 +147,11 @@ module greek_scene_tb;
         check(32'(picture > PICTURES), 1, "the pictures came");
         check(32'(underflow), 0, "no dot too late");
         check(32'(fault), 0, "no bus cycle to nowhere");
+        check(32'(writes > 40), 1, "the program plays");
+        check(32'(heard > 300), 1, "and it is heard");
+        check(32'(u_dut.u_samples.r_late || u_dut.u_samples.r_error), 0, "no sample too late, no error");
         check(m_errors, 0, "what the AXI port doesn't allow");
-        $display("%s from picture %0d: %0d checks so far, %0d failed; %0d DDR reads", scene, n, checks, failed, m_reads);
+        $display("%s from picture %0d: %0d checks so far, %0d failed; %0d DDR reads, %0d writes for the sound", scene, n, checks, failed, m_reads, writes);
     endtask
 
     initial begin : TEST

@@ -5,8 +5,10 @@ What Gates 1 to 3 have. The gates to come will change it: [GREEK_GATES.md](GREEK
 ```text
  boot ROM --+
             |            APB             24-bit dots
- SH-2 ---- greek_bus ---------- sprite_engine ------- greek_video --- RGB, syncs
-            |                        |
+ SH-2 ---- greek_bus -----+---- sprite_engine ------- greek_video --- RGB, syncs
+            |            |           |
+            |            +---- sample_engine ----------------------- left, right
+            |                        |    (reads the DDR only)
             +------- greek_ram ------+
             |                        |
             +------- greek_ddr ------+
@@ -27,12 +29,13 @@ from, to and inside it have three clocks; `syn/greek_fit.tcl` tells Vivado so.
 | --- | --- | --- | --- |
 | H'0000000 | 16 KB | Boot ROM: vectors, code, constants | 3 |
 | H'2000000 | 4 KB | The sprite engine's [registers](../../../graphics/sprite_engine/doc/SPRITE_ENGINE_SPEC.md#8-registers) | 3 |
-| H'4000000 | 32 MB | DDR: textures, a scene | 10 to 20 |
+| H'2001000 | 4 KB | The sample engine's [registers](../../../audio/sample_engine/README.md#registers) | 3 |
+| H'4000000 | 32 MB | DDR: textures, sounds, a scene | 10 to 20 |
 | H'6000000 | 128 KB | Work RAM: variables, stack, sprite lists, textures | 3 |
 
 The clocks are the bus's own, without the cache. With H'20000000 added an access goes past the
 SH-2's cache; registers need that. Anywhere else reads 0, ignores writes and sets `o_fault`, and so
-do a write to the ROM and an engine register past 0x70.
+do a write to the ROM, a register of an engine that isn't there, and a narrow write to the sample engine.
 
 ## Byte order
 
@@ -51,6 +54,15 @@ is over when the DDR has answered, so the engine reads what was written.
 
 Lists stay in work RAM and textures come from DDR. The engine's bursts to the two are never out
 together, since it expects them back in order.
+
+The sample engine reads single beats of 64 bits, with a third ID. It goes first: 32 beats in 2,048 clocks is the most
+that it asks for, and a voice at half the output's pitch needs one in eight periods.
+
+## Sound
+
+One pair of samples every 2,048 clocks: 48,828 a second. `sw/greek_sound.h` runs once a picture and starts what is due.
+Voices 0 to 10 play the tune and follow the picture's mood, 11 and 12 the drums, 13 his gun, 14 and 15 all other effects.
+`sw/art/greek_sound.py` describes the data.
 
 ## Memory shared with the engine
 

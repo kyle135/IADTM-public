@@ -23,7 +23,20 @@ module greek_zedboard_tb;
     logic [13:0] want;
     always #5 clk = !clk;
     greek_zedboard_top u_dut ( .i_clk_100 ( clk ), .i_btn_c ( btn ), .o_led ( led ), .o_vga_r ( r ),
-                               .o_vga_g ( g ), .o_vga_b ( b ), .o_vga_hs ( hs ), .o_vga_vs ( vs ));
+                               .o_vga_g ( g ), .o_vga_b ( b ), .o_vga_hs ( hs ), .o_vga_vs ( vs ),
+                               .o_ac_mclk ( mclk ), .o_ac_bclk ( ), .o_ac_lrclk ( lrclk ), .o_ac_sdata ( ), .o_ac_adr0 ( ),
+                               .o_ac_adr1 ( ), .io_ac_scl ( scl ), .io_ac_sda ( sda ));
+    wire        mclk, lrclk, scl, sda;
+    pullup (scl);
+    pullup (sda);
+    int         frames, now, frame_at, mclks, mclk_at;
+    logic       lr_q = 1'b0, m_q = 1'b0;
+    always @(posedge clk) begin                 // The codec's clocks: a frame is one of Greek's pairs of samples
+        now++;
+        if (lrclk && !lr_q) begin if (frames > 1) check(now - frame_at == 2048, "clocks of a sound frame"); frame_at = now; frames++; end
+        if (mclk && !m_q) begin if (mclks > 1) check(now - mclk_at == 4, "the codec's clock"); mclk_at = now; mclks++; end
+        lr_q <= lrclk; m_q <= mclk;
+    end
     function automatic void check(input bit ok, input string what);
         checks++;
         if (!ok) begin failed++; if (failed < 20) $display("[FAIL] %s at %0t", what, $time); end
@@ -39,7 +52,8 @@ module greek_zedboard_tb;
     end
     initial begin
         wait (falls == 3);
-        check(led === 8'b1000_1000, "LEDs");
+        check((led & 8'b1100_1111) === 8'b1000_1000, "LEDs");    // No codec here, so LD4 and LD5 say what they like
+        check(frames > 1000, "sound frames");
         check(lit > 2 * 4 * 640 * 470, "a picture on the pins");
         if (failed == 0) $display("PASS: %0d checks", checks);
         else             $display("SIMULATION FAIL: %0d of %0d checks", failed, checks);

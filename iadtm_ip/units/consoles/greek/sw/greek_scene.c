@@ -4,7 +4,7 @@
    For each picture this program works out where every sprite is on the screen and writes a new list into work RAM; the
    engine reads the list there and the textures in DDR. The recording says whether the picture has 240
    lines, each shown twice, or 480. Each picture has its own zoom, tint and slant, and
-   a sprite may have a size of its own. */
+   a sprite may have a size of its own. greek_sound.h plays the sound. */
 #include "greek.h"
 
 typedef short s16;
@@ -12,9 +12,9 @@ typedef int s32;
 typedef long long s64;
 
 #define SCENE           ((const u32 *)0x04000000u)
-#define SCENE_MAGIC     0x47524B31u         /* "GRK1" */
+#define SCENE_MAGIC     0x47524B32u         /* "GRK2" */
 #define MOST            200                 /* Sprites in a list */
-enum { MAGIC, PICTURES, FIRST, IMAGES, INDEX, PALETTE, COLORS, LINES, STILL };
+enum { MAGIC, PICTURES, FIRST, IMAGES, INDEX, PALETTE, COLORS, LINES, STILL, SOUND = 16 };
 
 static sprite_t      list[2][MOST + 1];
 static volatile u32  loaded;                /* Lists that the engine has loaded */
@@ -27,6 +27,8 @@ void __attribute__((interrupt_handler)) sprites_irq(void)
 }
 
 typedef struct { s32 a, d, b, m, n, x0, y0, lean; } view_t;     /* 16 bits after the point: greek_scene_image.py */
+
+#include "greek_sound.h"
 
 static inline s32 mul(s32 x, s32 y) { return (s32)(((s64)x * y) >> 16); }
 
@@ -125,10 +127,13 @@ int main(void)
     SE_IRQ_ENABLE = SE_IRQ_LIST;
     SE_CTRL       = SE_CTRL_ON | (SCENE[LINES] == 240 ? SE_CTRL_DOUBLE : 0);
     irq_on();
+    sound_begin((const u32 *)SCENE[SOUND], n);
+    sound_picture(n);
     for (i = 1; ; i++) {
         while (loaded < i) ;                /* List i - 1 is on chip: the other one is free */
         if (++n == SCENE[PICTURES]) n = 0;
         make_list(list[i & 1], n);
         show_list(list[i & 1]);
+        sound_picture(n);
     }
 }

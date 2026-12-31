@@ -374,7 +374,7 @@ class Door:
         w = self.w; near = lambda a: self.x0 - 14 < a.x < self.x1 + 14 and abs(a.y - self.y0 - 6) < 34; self.hold -= 1
         want = self.hold > 0 or not self.lock and (near(w.hero) or any(near(a) for a in w.who if a.act != "die")); old = self.f; self.f = min(1, max(0, self.f + (.06 if want else -.04)))
         if (old > .5) != (self.f > .5): w.carve(self.x0, self.x1, self.y0, self.y0 + 12, self.f <= .5)
-        if old == 0 and self.f > 0 and self.look == "lift": gs.Fx([gs.soft(("ding", o), 60, 26, (255, 226, 120), ((1, o // 3), (.6, o))) for o in (90, 70, 50, 26)], 6, (self.x0 + self.x1) / 2, self.y0 + 16, add=1, front=False)
+        if old == 0 and self.f > 0 and self.look == "lift": gs.sound(w, "ding", (self.x0 + self.x1) / 2, self.y0); gs.Fx([gs.soft(("ding", o), 60, 26, (255, 226, 120), ((1, o // 3), (.6, o))) for o in (90, 70, 50, 26)], 6, (self.x0 + self.x1) / 2, self.y0 + 16, add=1, front=False)
     def show(self):
         n = (self.x1 - self.x0) // 2; i = gs.A.get(("panel", self.look, n), lambda: panel(self.look, 2 * n), 0, WALL + 12, None, True); k = round(n * self.f * 2) / 2
         if self.f < 1: gs.draw(i, self.x0 - k, self.y0 + 12); gs.draw(i, self.x0 + n + k, self.y0 + 12)
@@ -398,7 +398,7 @@ class Staff(gs.Foe):
         was = self.act; super().hurt(n, x, y)
         if was != "die" == self.act:
             self.w.staff += 1
-            if self.w.staff % 3 == 0: self.pop, self.turn, self.px, self.py = 0, 4, 0, 0
+            if self.w.staff % 3 == 0: self.pop, self.turn, self.px, self.py = 0, 4, 0, 0; gs.sound(self.w, "swell", self.x, self.y)
     def step(self):
         if self.pop is None: return super().step()
         self.pop += 1; self.lit -= 1
@@ -406,7 +406,7 @@ class Staff(gs.Foe):
             w = self.w; w.shake = max(w.shake, 3); w.count["heads"] = w.count.get("heads", 0) + 1; w.say("POP", self.x, self.y - 52, gs.HOT); gs.dust(self.x, self.y - 34, 9, 18, 1.5)
             for i in range(7): a = 2 * math.pi * i / 7; w.spark(self.x + 15 * math.cos(a), self.y - 34 + 13 * math.sin(a), "nurse")
             for i in range(4): w.floor.append((gs.splat(i, gs.GOO), self.x + gs.rnd.uniform(-26, 26), self.y + gs.rnd.uniform(-12, 14)))
-            self.pop, self.look = None, self.look + "-"
+            gs.sound(w, "pop", self.x, self.y); self.pop, self.look = None, self.look + "-"
     def show(self):
         if self.pop is None: return super().show()
         f = self.pop / self.SWELL; s = 1 + 2.5 * f ** 1.4; q = .13 * math.sin(self.pop * .62) * min(1, 3 * f); x = self.x + (self.pop // 2 % 2) * f; n = self.look
@@ -420,23 +420,23 @@ class Giant(gs.Foe):
     def hurt(self, n, x, y):
         if self.age < self.JERKS * self.EVERY + 30 or self.act == "die": self.lit = 2; return
         self.hp -= min(n, 6); self.lit = 2
-        if self.hp <= 0: self.w.earn(5000, self.x, self.y - 90); self.act = "die"; self.out = 1; self.c = 0.; self.w.say("PFFFFFFT", self.x, self.y - 120, gs.PALE); self.a0 = math.atan2(self.y - y, self.x - x)
+        if self.hp <= 0: self.w.earn(5000, self.x, self.y - 90); self.act = "die"; self.out = 1; self.c = 0.; gs.sound(self.w, "pfft", self.x, self.y, 1.6); self.w.say("PFFFFFFT", self.x, self.y - 120, gs.PALE); self.a0 = math.atan2(self.y - y, self.x - x)
     def step(self):
         w, h = self.w, self.w.hero; self.age += 1; n = self.age // self.EVERY; self.lit -= 1
         if self.out:                                                                             # Round the room like a balloon that is let go
             self.out += 1; f = min(1, self.out / 170); self.size = self.FULL * (1 - f) ** .8 + .35 * f; a = self.a0 + self.out * .13 + 1.6 * math.sin(self.out * .05); v = 4.2 * (1 - f)
             for k in (0, 1): x, y = self.x + v * math.cos(a) * (1 - k), self.y + v * .75 * math.sin(a) * k; ok = 730 < x < 1000 and 100 < y < 416; self.x, self.y = (x, y) if ok else (self.x, self.y); self.a0 += 0 if ok else .5
             if self.out % 5 == 0 and f < 1: gs.dust(self.x, self.y - 20 * self.size, 1, 14, .4)
-            if self.out % 40 == 20 and f < .9: w.say("PFFT", self.x, self.y - 40 * self.size, gs.PALE)
-            if self.out == 172: gs.dust(self.x, self.y, 5, 12, .7); w.say("OW", self.x, self.y - 22, gs.PALE)
+            if self.out % 40 == 20 and f < .9: gs.sound(w, "pfft", self.x, self.y); w.say("PFFT", self.x, self.y - 40 * self.size, gs.PALE)
+            if self.out == 172: gs.dust(self.x, self.y, 5, 12, .7); gs.sound(w, "ouch", self.x, self.y, .8); w.say("OW", self.x, self.y - 22, gs.PALE)
             return
         if n < self.JERKS + 1:
-            if self.age % self.EVERY == 0 and n: w.shake = max(w.shake, 1 + n * .7); gs.dust(self.x, self.y, 6 + n, 14 + n, .8 + .15 * n)
+            if self.age % self.EVERY == 0 and n: gs.sound(w, "swell", self.x, self.y, .8 + .1 * n); w.shake = max(w.shake, 1 + n * .7); gs.dust(self.x, self.y, 6 + n, 14 + n, .8 + .15 * n)
             t = (self.age % self.EVERY) / self.EVERY; k = (self.FULL - 1) / self.JERKS; self.size = 1 + k * max(0, n - 1 + min(1, 3 * t)) if n else 1.0; self.wob = .16 * math.sin(t * 15) * (1 - t) if n else 0; return
         self.size = self.FULL; self.wob = 0; old = self.c, self.act; self.words -= 1; d = math.hypot(h.x - self.x, (h.y - self.y) / SI)
         super().step()
         if self.act == "attack" and old[1] == "attack" and old[0] < 7.4 <= self.c:
-            gs.dust(self.x, self.y, 12, 30, 3.6)
+            gs.dust(self.x, self.y, 12, 30, 3.6); gs.sound(w, "stomp", self.x, self.y)
             w.shake = 8
             if d < 66: w.struck()
         if self.words <= 0:
@@ -568,6 +568,7 @@ class Hospital(gs.World):
                 yield
                 if math.hypot(h.x - x, h.y - y) < near and not (clear and (self.alive() or self.streams)): return
         def ride(ad, x, y, name):
+            gs.sound(self, "ding", h.x)
             self.target = (h.x, h.y); self.fade = 16
             for _ in range(32): self.fade = max(0, self.fade - .5); yield
             self.ride, self.fade = ad, 16; yield from wait(170); self.ride, self.fade = None, 0; h.x, h.y = x, y; self.target = (x, y); self.cx, self.cy = x, y; self.title = [name, "", 0]; self.drops = []
@@ -582,7 +583,7 @@ class Hospital(gs.World):
             self.fade = 16; yield from go(486, to + 224, 12, False); self.title = None
         def dead(lift, b, line):
             """He tries a lift. It doesn't."""
-            yield from go(272, b + 214, 10, False); h.aim = 0; self.stuck_lifts.add(lift); self.shake = 3; self.spark(272, b + 176, "steel"); self.title = ["OUT OF ORDER", "", 0]; yield from wait(50); self.say(line, h.x, h.y - 48, gs.PALE); yield from wait(60); self.title = None
+            yield from go(272, b + 214, 10, False); h.aim = 0; self.stuck_lifts.add(lift); gs.sound(self, "clank", 272, b + 176); self.shake = 3; self.spark(272, b + 176, "steel"); self.title = ["OUT OF ORDER", "", 0]; yield from wait(50); self.say(line, h.x, h.y - 48, gs.PALE); yield from wait(60); self.title = None
         def clear(most=2400):
             for _ in range(most):
                 yield
@@ -701,6 +702,10 @@ class Hospital(gs.World):
             for i, x in enumerate((90, 316, 530, 660)): o = (10, 26, 44, 26)[(self.t // 8 + i) % 4]; gs.draw(gs.soft(("alarm", o), 130, 74, (255, 40, 30), ((1, o // 3), (.7, o * 2 // 3), (.4, o))), x, 226 + FLOOR * int(self.hero.y // FLOOR), 1)
         if self.title: t = self.title[1]; t and big(t, 160, (self.title + [60])[3])
     def hud(self): self.hud_on and super().hud()
+    def mood(self):
+        """The waiting room music follows him everywhere, and it is loudest in the lift. From the alarm on it falls apart, a little more each floor."""
+        d = self.hero.drug; much = lambda k: 0 if d[k] <= 0 or self.ride else max(0, min(1, (gd.UPGRADES[k] - d[k]) / 40, d[k] / 60))
+        return much("lethe"), much("lyssa"), 0 if self.ride else max(0, min(.9, (self.t - 1460) / 23000)), .95 if self.ride else .6
     def trip(self):
         """Lethe: the colours drift, and the building sways and stretches like jelly. Lyssa: all red, and it beats like a heart."""
         d = self.hero.drug; t = self.t; out = [1, 1, 1, 1, 1, 0]

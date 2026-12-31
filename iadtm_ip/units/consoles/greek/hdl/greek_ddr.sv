@@ -6,7 +6,7 @@
 //  File:        greek_ddr.sv
 //  Module:      greek_ddr
 //  Description:
-//      The way to the DDR, for the SH-2 and the sprite engine. Both see its 32 MB at H'4000000;
+//      The way to the DDR, for the SH-2, the sprite engine and the sample engine. All see its 32 MB at H'4000000;
 //      on the AXI port they are at DDR_BASE.
 //
 //      The engine has one read port and no IDs, so its bursts have to come back in the order it
@@ -14,9 +14,12 @@
 //      other side waits until all on their way are back. The engine reads its list, then its
 //      textures, so that is rare.
 //
-//      The SH-2 reads and writes one word at a time, a burst of one beat. Its reads have ID 1 and
-//      the engine's ID 0: the two may come back in any order. The engine's go first, but it has at
-//      most eight on their way, so the SH-2 gets its turn. A write is done when its answer is
+//      The sample engine reads one beat at a time, from the DDR only: an address outside sets o_error.
+//      It asks for 32 beats in 2048 clocks at most, and goes first.
+//
+//      The SH-2 reads and writes one word at a time, a burst of one beat. The sprite engine's reads have
+//      ID 0, the SH-2's 1 and the sample engine's 2: those with different IDs may come back in any order.
+//      The sprite engine goes before the SH-2, but it has at most eight on their way, so the SH-2 gets its turn. A write is done when its answer is
 //      there, so what the SH-2 has written the engine reads.
 //
 //      The AXI port has registers both ways, but for o_rready and the ready signals that come in.
@@ -44,7 +47,7 @@ module greek_ddr
     input  wire  [31:0]    i_wdat,
     output logic           o_done,              // Pulse: it is done
     output logic [31:0]    o_rdat,              // with o_done
-    output logic           o_error,             // Stays 1: the DDR answered with an error
+    output logic           o_error,             // Stays 1: an error from the DDR, or a sound outside it
     //------------------------------------------//---------------------------------------
     // Sprite engine, AXI read                  // Descriptions
     //------------------------------------------//---------------------------------------
@@ -57,6 +60,15 @@ module greek_ddr
     output logic           o_se_rlast,
     output logic           o_se_rvalid,
     input  wire            i_se_rready,
+    //------------------------------------------//---------------------------------------
+    // Sample engine, AXI read, single beats    // Descriptions
+    //------------------------------------------//---------------------------------------
+    input  wire  [31:0]    i_sm_araddr,
+    input  wire            i_sm_arvalid,
+    output logic           o_sm_arready,
+    output logic [63:0]    o_sm_rdata,
+    output logic [1:0]     o_sm_rresp,
+    output logic           o_sm_rvalid,         // It takes them at once
     //------------------------------------------//---------------------------------------
     // greek_ram, AXI read                      // Descriptions
     //------------------------------------------//---------------------------------------
@@ -71,12 +83,12 @@ module greek_ddr
     // DDR, AXI3, 64 bits, INCR                 // Descriptions
     //------------------------------------------//---------------------------------------
     output logic [31:0]    o_araddr,
-    output logic           o_arid,              // 1: the SH-2's
+    output logic [1:0]     o_arid,              // 0: the sprite engine's, 1: the SH-2's, 2: the sample engine's
     output logic [3:0]     o_arlen,
     output logic           o_arvalid,
     input  wire            i_arready,
     input  wire  [63:0]    i_rdata,
-    input  wire            i_rid,
+    input  wire  [1:0]     i_rid,
     input  wire  [1:0]     i_rresp,
     input  wire            i_rlast,
     input  wire            i_rvalid,
@@ -99,7 +111,8 @@ module greek_ddr
     logic [3:0]      r_out;                     // How many
     logic            r_ask;                     // A read of the SH-2 waits for the address channel
     logic            r_vld;                     // A beat from the DDR is in the registers
-    logic            r_id, r_last;
+    logic [1:0]      r_id;
+    logic            r_last;
     logic [1:0]      r_resp;
     logic [63:0]     r_dat;
     wire             w_ddr   = (i_se_araddr[31:25] == 7'h02);
@@ -107,16 +120,20 @@ module greek_ddr
     wire             w_turn  = !r_out[3] && ((r_out == 4'd0) || (r_ddr == w_ddr));
     wire             w_took  = i_se_arvalid && o_se_arready;
     wire             w_back  = o_se_rvalid && i_se_rready && o_se_rlast;
-    wire             w_taken = r_vld && (r_id || i_se_rready);
-    wire             w_unused = &{1'b0, i_se_araddr[2:0]};
+    wire             w_taken = r_vld && ((r_id != 2'd0) || i_se_rready);
+    wire             w_unused = &{1'b0, i_se_araddr[2:0], i_sm_araddr[2:0]};
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
-    assign o_se_arready  = w_turn && (w_ddr ? w_free : i_ram_arready);
+    assign o_se_arready  = w_turn && (w_ddr ? (w_free && !i_sm_arvalid) : i_ram_arready);
+    assign o_sm_arready  = w_free;
+    assign o_sm_rvalid   = r_vld && (r_id == 2'd2);
+    assign o_sm_rdata    = r_dat;
+    assign o_sm_rresp    = r_resp;
     assign o_ram_arvalid = i_se_arvalid && w_turn && !w_ddr;
     assign o_ram_rready  = i_se_rready;
-    assign o_se_rvalid   = r_ddr ? (r_vld && !r_id) : i_ram_rvalid;
+    assign o_se_rvalid   = r_ddr ? (r_vld && (r_id == 2'd0)) : i_ram_rvalid;
     assign o_se_rdata    = r_ddr ? r_dat  : i_ram_rdata;
     assign o_se_rresp    = r_ddr ? r_resp : i_ram_rresp;
     assign o_se_rlast    = r_ddr ? r_last : i_ram_rlast;
@@ -138,20 +155,25 @@ module greek_ddr
             if (w_took) r_ddr <= w_ddr;
             r_out <= r_out + 4'(w_took) - 4'(w_back);
             if (i_ena && !i_we) r_ask <= 1'b1;
-            else if (w_free && !(w_took && w_ddr)) r_ask <= 1'b0;
-            if (w_free) o_arvalid <= (w_took && w_ddr) || r_ask;
+            else if (w_free && !i_sm_arvalid && !(w_took && w_ddr)) r_ask <= 1'b0;
+            if (w_free) o_arvalid <= i_sm_arvalid || (w_took && w_ddr) || r_ask;
             if (o_rready) r_vld <= i_rvalid;
         end
         if (w_free) begin
-            if (w_took && w_ddr) begin
+            if (i_sm_arvalid) begin
+                o_araddr <= {DDR_BASE[31:25], i_sm_araddr[24:3], 3'd0};
+                o_arlen  <= 4'd0;
+                o_arid   <= 2'd2;
+            end
+            else if (w_took && w_ddr) begin
                 o_araddr <= {DDR_BASE[31:25], i_se_araddr[24:3], 3'd0};
                 o_arlen  <= i_se_arlen;
-                o_arid   <= 1'b0;
+                o_arid   <= 2'd0;
             end
             else begin
                 o_araddr <= {DDR_BASE[31:25], i_adr[24:3], 3'd0};
                 o_arlen  <= 4'd0;
-                o_arid   <= 1'b1;
+                o_arid   <= 2'd1;
             end
         end
         if (o_rready) begin
@@ -186,8 +208,9 @@ module greek_ddr
             o_error <= 1'b0;
         end
         else begin
-            o_done <= (r_vld && r_id) || i_bvalid;
-            if ((r_vld && (r_resp != 2'b00)) || (i_bvalid && (i_bresp != 2'b00))) o_error <= 1'b1;
+            o_done <= (r_vld && (r_id == 2'd1)) || i_bvalid;
+            if ((r_vld && (r_resp != 2'b00)) || (i_bvalid && (i_bresp != 2'b00)) ||
+                (i_sm_arvalid && (i_sm_araddr[31:25] != 7'h02))) o_error <= 1'b1;
         end
         o_rdat <= i_adr[2] ? r_dat[63:32] : r_dat[31:0];
     end : ANSWER

@@ -145,6 +145,12 @@ def bullet(turn):
         return p.rotate(-turn, Image.NEAREST)
     return A.get(("bullet", turn), make, 6, 6)
 
+SOUNDS, MOODS = [], []                          # For greek_sound.py: (picture, name, loudness, left to right), and what the music is like
+def sound(w, name, x, y=None, loud=1.0):
+    """Something is heard, unless it is far outside the picture. It draws no random numbers, so the fight stays the same."""
+    z, cx, cy = w.view(); dx, dy = (x - cx) * z / (W / 2), 0 if y is None else (y - cy) * z / (H / 2)
+    if abs(dx) < 1.6 and abs(dy) < 1.6: SOUNDS.append((len(MOODS), name, loud / max(1, abs(dx), abs(dy)) ** 2, max(-1, min(1, dx * .7))))
+
 class Fx:
     """Something short: ids for so many ticks each, moving."""
     all = []
@@ -190,6 +196,7 @@ class World:
     def story(self): pass
     def front(self): return []                                         # More to draw between the people: (y, function)
     def above(self): pass
+    def mood(self): return 0, 0, 0, .6                                 # What the music is like: Lethe, Lyssa, how far all has fallen apart, loudness
     def trip(self): return None                                        # What a drug does to the picture: (red, green, blue, wider, taller, slant)
     def __init__(self):
         self.t = 0; self.shake = 0.0; self.who, self.shots, self.floor, self.solid = [], [], [], []
@@ -212,7 +219,7 @@ class World:
         if self.hero.safe > 0: return
         self.hero.safe, self.hero.lit = 60, 4
         if self.hero.armour: self.hero.armour = False; self.say("ARMOUR", self.hero.x, self.hero.y - 44, PALE); self.count["saved"] = self.count.get("saved", 0) + 1; return
-        self.kills = self.chain = 0; self.count["hits"] = self.count.get("hits", 0) + 1
+        sound(self, "ouch", self.hero.x); self.kills = self.chain = 0; self.count["hits"] = self.count.get("hits", 0) + 1
     def say(self, text, x, y, c): self.labels.append([text, x, y, 0, c])
     def leave(self, who, x, y):
         """What a foe, a crate or a vehicle leaves behind."""
@@ -247,7 +254,7 @@ class World:
 
     def boom(self, x, y, big=False):
         self.count["big boom" if big else "boom"] = self.count.get("big boom" if big else "boom", 0) + 1; self.count.setdefault("at", []).append(self.t)
-        n = 5 if big else 1
+        n = 5 if big else 1; sound(self, "blast", x, y, 1.2 if big else 1)
         for i in range(n):
             a = 2.4 * i; d = 0 if not i else 20; Fx([art(f"boom{k}", 64 if not i or not big else 48) for k in range(6)], 5, x + d * math.cos(a), y - 12 + d * .7 * math.sin(a), 0, -.15, wait=i * 4)
         glow = [soft(("blast", o), 190, 130, (255, 150, 50), ((1, o // 3), (.7, o * 2 // 3), (.4, o))) for o in (90, 72, 48, 27)]; Fx(glow, 6, x, y, add=1, front=False)
@@ -431,7 +438,7 @@ class Hero:
     def __init__(self, w, x, y): self.w, self.x, self.y, self.go, self.hold, self.phase, self.aim, self.turned, self.gun, self.recoil, self.vx, self.vy, self.idle, self.want = w, x, y, 2, 0, 0.0, 2, 0, 0, 99, 0, 0, 0, None; self.arm, self.ammo, self.drug, self.armour = "rifle", 0, {"lyssa": 0, "lethe": 0}, False
     PATH = ((0, 128, 150), (170, 172, 176), (290, 120, 128), (400, 150, 196), (520, 200, 160), (610, 150, 118), (720, 110, 186), (820, 190, 196), (930, 120, 130), (1060, 90, 170), (1200, 150, 200), (1330, 200, 176), (1450, 140, 124), (1570, 90, 176), (1700, 190, 190))
     def take(self, k):
-        self.w.count["took " + k] = self.w.count.get("took " + k, 0) + 1; self.w.say(k.upper(), self.x, self.y - 46, GOLD); Fx([soft(("ring", o), 46, 30, (255, 226, 120), ((1, o), (.7, o // 2))) for o in (90, 60, 30)], 4, self.x, self.y, add=1, front=False)
+        sound(self.w, "take", self.x); self.w.count["took " + k] = self.w.count.get("took " + k, 0) + 1; self.w.say(k.upper(), self.x, self.y - 46, GOLD); Fx([soft(("ring", o), 46, 30, (255, 226, 120), ((1, o), (.7, o // 2))) for o in (90, 60, 30)], 4, self.x, self.y, add=1, front=False)
         if k in gd.GUNS: self.arm, self.ammo, self.gun = k, gd.GUNS[k][1], 8
         elif k == "armour": self.armour = True
         else: self.drug[k] = gd.UPGRADES[k]
@@ -475,7 +482,7 @@ class Hero:
             t = math.atan2(target[1] - Y, target[0] - X) + rnd.uniform(-.03, .03) * (3 if self.arm in ("repeater", "flamer") else 1); v = {"flamer": 2.6, "rocket": 2.6}.get(self.arm, 5.2)
             if self.arm == "pole": w.swing(self)
             for q in () if self.arm == "pole" else ((-.26, -.13, 0, .13, .26) if self.arm == "scatter" else (0,)): w.shots.append([X, Y, v * math.cos(t + q), v * math.sin(t + q), far // v if self.arm != "rocket" else 90, target[2], self.arm, set(), 0])
-            self.gun = gd.GUNS[self.arm][0] // (2 if self.drug["lyssa"] > 0 else 1); self.recoil = 0; w.count[self.arm] = w.count.get(self.arm, 0) + 1; fired = self.arm
+            self.gun = gd.GUNS[self.arm][0] // (2 if self.drug["lyssa"] > 0 else 1); self.recoil = 0; w.count[self.arm] = w.count.get(self.arm, 0) + 1; fired = self.arm; sound(w, "swing" if fired == "pole" else fired, self.x)
             if self.ammo: self.ammo -= 1; self.arm = self.arm if self.ammo else "rifle"
             g = round(math.degrees(t) / 22.5) * 22.5 + 90; q = math.radians(g - 90); z = 20 if fired == "scatter" else 14; fired in ("flamer", "pole") or Fx([art("flash0", z, g % 360), art("flash1", z, g % 360)], 2, X + 6 * math.cos(q), Y + 6 * math.sin(q), add=1)
             fired == "pole" or Fx([soft(("lamp", o), 84, 52, (255, 170, 80), ((1, o // 3), (.65, o * 2 // 3), (.35, o))) for o in (48, 24)], 2, X, self.y - my * SI, add=1, front=False)
@@ -530,10 +537,10 @@ class Foe:
                 if rnd.random() < .35: Fx([soft(("lamp", o), 84, 52, (255, 170, 80), ((1, o // 3), (.65, o * 2 // 3), (.35, o))) for o in (48, 24)], 4, X + 26 * math.cos(t), Y + 20 + 26 * math.sin(t), add=1, front=False)
             if self.k in ("lethe", "lyssa", "agent") and (old < 5 <= self.c or old < 8 <= self.c):
                 a = self.turn * math.pi / 4; s, c = math.sin(a), math.cos(a); X, Y = self.x + 4 * c + 17 * s, self.y - (17 * c - 4 * s) * SI - 26 * CO
-                t = math.atan2(h.y - 16 - Y, h.x - X) + rnd.uniform(-.12, .12); v = 3.4 if self.k == "agent" else 2.3; w.darts.append([X, Y, v * math.cos(t), v * math.sin(t), *([2] if self.k == "agent" else [])]); dust(X, Y, 1, 10, .3)
+                t = math.atan2(h.y - 16 - Y, h.x - X) + rnd.uniform(-.12, .12); v = 3.4 if self.k == "agent" else 2.3; w.darts.append([X, Y, v * math.cos(t), v * math.sin(t), *([2] if self.k == "agent" else [])]); dust(X, Y, 1, 10, .3); sound(w, "pistol" if self.k == "agent" else "dart", X, Y)
             if self.k in ("ghoul", "scrapper", "hound", "rat", "nurse", "doctor") and old < 7.5 <= self.c and d < self.reach * .8 or self.k == "burner" and int(old) != int(self.c) and self.c > 6 and d < 62: w.struck()
             if self.k == "brute" and old < 7.4 <= self.c:
-                a = self.turn * math.pi / 4; X, Y = self.x + 26 * math.sin(a), self.y - 26 * SI * math.cos(a); dust(X, Y, 14, 26, 2.2); w.shake = 6; [w.struck()] if math.hypot(h.x - X, (h.y - Y) / SI) < 30 else None; w.floor.append((A.get("crater", crater, 24, 15), X, Y))
+                a = self.turn * math.pi / 4; X, Y = self.x + 26 * math.sin(a), self.y - 26 * SI * math.cos(a); dust(X, Y, 14, 26, 2.2); sound(w, "stomp", X, Y, .8); w.shake = 6; [w.struck()] if math.hypot(h.x - X, (h.y - Y) / SI) < 30 else None; w.floor.append((A.get("crater", crater, 24, 15), X, Y))
             if self.c >= (24 if self.k == "burner" else 12): self.act, self.c, self.rest = "run", 0.0, 40
             return
         blind = not w.sees(self.x, self.y, h.x, h.y)
@@ -541,7 +548,7 @@ class Foe:
         g = way(dx, dy); self.rest -= 1; self.turned -= 1
         if g != self.turn and self.turned <= 0: self.turn = (self.turn + (1 if (g - self.turn) % 8 <= 4 else -1)) % 8; self.turned = 5
         if d < self.reach and self.rest <= 0 and not calm and not blind and g == self.turn and 6 < self.x < w.lw - 6:
-            self.act, self.c = "attack", 0.0; w.count[self.k] = w.count.get(self.k, 0) + 1; self.lx, self.ly = dx / d * 2.1, dy / d * 2.1; a = self.turn * math.pi / 4; self.ang = math.atan2(dy, dx); return
+            self.k in ("ghoul", "nurse", "doctor", "brute", "hound") and sound(w, "bark" if self.k == "hound" else "groan", self.x, self.y); self.act, self.c = "attack", 0.0; w.count[self.k] = w.count.get(self.k, 0) + 1; self.lx, self.ly = dx / d * 2.1, dy / d * 2.1; a = self.turn * math.pi / 4; self.ang = math.atan2(dy, dx); return
         if d < 17 and not blind: self.vx = self.vy = 0; return
         sx = sy = 0
         for a in w.who:
@@ -625,9 +632,9 @@ LEVEL, GROUND = World, True                      # What run() plays; whether gro
 def run():
     """Pictures: (shake x, shake y, light 0 to 16, sprites)."""
     global picture
-    w = LEVEL(); out = []; end = None
+    w = LEVEL(); out = []; end = None; SOUNDS.clear(); MOODS.clear()
     while end is None or w.t < end:
-        w.step(); a = w.t * 2.4; w.sx, w.sy = round(w.shake * math.cos(a)), round(w.shake * .7 * math.sin(a * 1.3)); picture = []; w.show(); assert w.t < 40000, "the fight does not end"
+        w.step(); MOODS.append(w.mood()); a = w.t * 2.4; w.sx, w.sy = round(w.shake * math.cos(a)), round(w.shake * .7 * math.sin(a * 1.3)); picture = []; w.show(); assert w.t < 40000, "the fight does not end"
         if end is None and w.over(): end = w.t + 40
         light = min(w.flicker, w.t // 2, 16 if end is None else (end - w.t) // 2); trip = w.trip(); out.append((w.sx, w.sy, light, [p for p in picture if on(p, w.view() if trip is None else (w.view()[0] * .8, *w.view()[1:]))], w.view(), *([trip] if trip else [])))
         if w.t % 120 == 0: print(f"{w.t:5} hero {w.hero.x:4.0f},{w.hero.y:4.0f}  alive", " ".join(f"{a.k}:{a.act}:{a.hp}" for a in w.who if a.act != "die"))

@@ -33,7 +33,7 @@ module greek_tb;
         .i_clk       ( clk       ), .i_rst_n ( rst_n ),
         .o_pix_ce    ( pix_ce    ), .o_hs_n  ( hs_n  ), .o_vs_n ( vs_n ), .o_de ( de ), .o_rgb ( rgb ),
         .o_araddr ( ), .o_arid ( ), .o_arlen ( ), .o_arvalid ( ddr_ar ), .i_arready ( 1'b0 ), .i_rdata ( 64'd0 ),    // No DDR
-        .i_rid ( 1'b0 ), .i_rresp ( 2'b00 ), .i_rlast ( 1'b0 ), .i_rvalid ( 1'b0 ), .o_rready ( ), .o_awaddr ( ),
+        .i_rid ( 2'd0 ), .i_rresp ( 2'b00 ), .i_rlast ( 1'b0 ), .i_rvalid ( 1'b0 ), .o_rready ( ), .o_awaddr ( ),
         .o_awvalid ( ddr_aw ), .i_awready ( 1'b0 ), .o_wdata ( ), .o_wstrb ( ), .o_wvalid ( ), .i_wready ( 1'b0 ),
         .i_bresp ( 2'b00 ), .i_bvalid ( 1'b0 ), .o_bready ( ),
         .o_underflow ( underflow ), .o_fault ( fault ), .o_pc   ( pc   ), .o_retire ( retire ));

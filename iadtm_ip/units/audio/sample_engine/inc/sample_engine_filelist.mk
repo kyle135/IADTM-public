@@ -1,0 +1,4 @@
+# Author: Kyle D. Gilsdorf
+SAMPLE_ENGINE_FILELIST  := $(word $(words $(MAKEFILE_LIST)),$(MAKEFILE_LIST))
+SAMPLE_ENGINE_DIRECTORY := $(abspath $(dir $(SAMPLE_ENGINE_FILELIST))/..)
+ALL_VERILOG_HDL_FILES += $(SAMPLE_ENGINE_DIRECTORY)/hdl/sample_engine.sv

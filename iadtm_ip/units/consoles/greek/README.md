@@ -6,7 +6,8 @@
 A console of our own, not a copy of an existing one: an SH-2
 ([`hit_sh2`](../../cpu/hit_sh2/README.md)) and our
 [sprite engine](../../graphics/sprite_engine/README.md), which draws up to 256 scaled, turned and
-see-through sprites at 640 x 480. "Greek" is a working name: it has not been checked against
+see-through sprites at 640 x 480, and our [sample engine](../../audio/sample_engine/README.md), which
+plays 16 sounds at once in stereo. "Greek" is a working name: it has not been checked against
 trademarks or other consoles.
 
 **Documents:** [doc/GREEK_HARDWARE.md](doc/GREEK_HARDWARE.md) has the address map and how the RTL
@@ -17,9 +18,10 @@ works; [doc/GREEK_GATES.md](doc/GREEK_GATES.md) the gates, and what is still to 
 | | |
 | --- | --- |
 | **DDR** | Plays a recorded fight with textures from DDR: right to the pixel in simulation, and seen on the ZedBoard (2026-12-30) |
+| **Sound** | The program plays a tune and the fight's effects. In simulation it writes what it should to the sample engine, which is right to the bit; heard by the author on the ZedBoard (2026-12-30), LD1 and LD2 off |
 | **Works** | A C program in the boot ROM makes textures, a palette and a new sprite list for each picture, and the sprites move. In simulation every pixel of three pictures is right, and the picture has been seen on the ZedBoard |
-| **Fit** | On the ZedBoard's XC7Z020: 16,684 LUTs (31%), 52 block RAM tiles (37%), 37 DSPs (17%); 100 MHz met by 0.493 ns, the SH-2 at 33.3 MHz (2026-12-30). Greek alone (`make fit`), before the DDR: 16,762 LUTs, met by 0.265 ns |
-| **Missing** | Programs from DDR, sound, controllers, games from a card |
+| **Fit** | On the ZedBoard's XC7Z020: 18,449 LUTs (35%), 52 block RAM tiles (37%), 40 DSPs (18%); 100 MHz met by 0.590 ns, the SH-2 at 33.3 MHz (2026-12-30). Greek alone (`make fit`), before the DDR: 16,762 LUTs, met by 0.265 ns |
+| **Missing** | Programs from DDR, controllers, games from a card |
 | **Boards** | [ZedBoard](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/greek/README.md): Hardware Verified for the demo (2026-12-30) |
 
 ## Quick Start
@@ -29,6 +31,7 @@ make questa_all      # three benches (about 20 minutes, most of it the scenes)
 make verilator_all   # the same in Verilator (seconds, once built)
 make scene           # the recorded fight for the DDR; needs Python 3 with NumPy and Pillow
 make level1          # level 1, the hospital, at 640 x 480; the same needs
+make sound           # level 1's sound as build/level1_sound.wav, as the sample engine plays it
 make sw              # builds the two programs again; needs /NAS/tools/sh-elf
 make fit             # Vivado 2024.2: size and speed on the XC7Z020
 ```
@@ -40,15 +43,16 @@ writes `/tmp/greek0.ppm` to `/tmp/greek2.ppm`.
 
 | File | What it is |
 | --- | --- |
-| `hdl/greek.sv` | The console: everything below, the SH-2 and the sprite engine |
-| `hdl/greek_bus.sv` | The SH-2's address map, the boot ROM, the bridge to the engine's registers |
+| `hdl/greek.sv` | The console: everything below, the SH-2, the sprite engine and the sample engine |
+| `hdl/greek_bus.sv` | The SH-2's address map, the boot ROM, the bridge to both engines' registers |
 | `hdl/greek_ram.sv` | 128 KB of work RAM on chip, for the SH-2 and the engine at once |
-| `hdl/greek_ddr.sv` | The way to the DDR, for the SH-2 and the engine at once |
+| `hdl/greek_ddr.sv` | The way to the DDR, for the SH-2 and both engines at once |
 | `hdl/greek_video.sv` | The 640 x 480 raster, or 240 lines shown twice |
 | `sw/greek.h` | The hardware for C programs |
 | `sw/greek_crt0.S`, `sw/greek.ld` | A program's start and memory layout |
 | `sw/greek_demo.c`, `.hex` | The demo, and its committed image |
 | `sw/greek_scene.c`, `.hex` | Plays the recorded fight from DDR |
+| `sw/greek_sound.h` | Plays the tune and the effects; `sw/greek_sound_host.c` runs it on a PC |
 | `sw/art/*.py` | Art for the first game, below |
 | `hvl/greek_tb.sv` | The demo's bench |
 | `hvl/greek_scene_tb.sv`, `greek_ddr_tb.sv` | The fight from DDR, and `greek_ddr` alone, with `greek_ddr_model.sv` |
@@ -73,10 +77,13 @@ which the engine does with its steps `A` and `D`. `greek_scene_image.py` packs i
 the rest doubled and smoothed. A line then has 3,200 clocks instead of 6,400, so some smoke and glow is left out where it is busiest. They need Python 3 with NumPy and Pillow.
 
 `make level1` makes the first level, a hospital where the survivor wakes up: `greek_hospital.py` has its map and story, and the rules are
-those of the street. It is a recording too: 23,601 pictures at 640 x 480, at most 158 sprites at once, in 28.2 million of the 33.5 million
+those of the street. It is a recording too: 23,601 pictures at 640 x 480, at most 158 sprites at once, in 31.1 million of the 33.5 million
 bytes of Greek's DDR. The recording says where each sprite is in the world, and the SH-2 works out the zoom, the slant and what the screen's
 edge leaves of it, as a game would. The packer stores each image once, an image and its mirror image once, and a run of sprites that was
 there before only as a pointer to it.
+
+`greek_sound.py` makes all instruments and effects from arithmetic (2.8 MB as samples) and has the tune. Each picture says how much the
+music is bent; the SH-2 plays the notes itself, once a picture.
 
 ## Checks
 
@@ -85,8 +92,9 @@ checks the length of lines and frames, that no dot comes too late and that no bu
 nothing is: 1,376,811 checks, 0 failures in Questa 2021.1 and in Verilator 5.052 (2026-12-30).
 
 `greek_scene_tb` does the same for eight pictures of the fight at both sizes and twenty-six of level 1, some while it zooms, against
-`sw/art/greek_scene_image.py`'s own calculation: 19,383,945 checks. `greek_ddr_tb` has random traffic for
-`greek_ddr`: 285,000 checks. Both have 0 failures in both simulators (2026-12-30).
+`sw/art/greek_scene_image.py`'s own calculation: 19,386,998 checks. `greek_ddr_tb` has random traffic for
+`greek_ddr`, all three readers: 298,000 checks. Each write of the program to the sample engine has to be the one that the
+same program makes on a PC. Both have 0 failures in both simulators (2026-12-30).
 
 `greek_tb` covers five descriptors a list with no turning, filter, windows or collisions; the sprite
 engine's own benches cover those.

@@ -5,6 +5,8 @@
 #   make scene640         The same at 640 x 480 in build/scene640
 #   make level1           Level 1, the hospital, at 640 x 480 in build/level1
 #                         (all three with Python 3, NumPy and Pillow)
+#   make writes           What the player writes to the sample engine at those places, worked out on this PC
+#   make sound            Level 1's sound as build/level1_sound.wav, as the sample engine plays it
 #   make sw               Builds sw/greek_demo.c and sw/greek_scene.c into their .hex again (needs
 #                         sh-elf). The hex files are committed, so the benches need no toolchain
 #   make fit              Greek alone in the ZedBoard's part at 100 MHz (Vivado 2024.2); build/fit/fit.log
@@ -29,7 +31,7 @@ SH_CROSS ?= /NAS/tools/sh-elf/bin/sh-elf-
 SH_FLAGS := -m2 -mb -O2 -Wall -Wextra -ffreestanding -fno-tree-loop-distribute-patterns -nostdlib \
             -Wl,-e,_start -Wl,--no-warn-rwx-segments
 sw: sw/greek_demo.hex sw/greek_scene.hex
-sw/greek_%.hex: sw/greek_%.c sw/greek_crt0.S sw/greek.h sw/greek.ld sw/greek_hex.py
+sw/greek_%.hex: sw/greek_%.c sw/greek_crt0.S sw/greek.h sw/greek_sound.h sw/greek.ld sw/greek_hex.py
 	@mkdir -p build
 	$(SH_CROSS)gcc $(SH_FLAGS) -T sw/greek.ld -o build/greek_$*.elf sw/greek_crt0.S sw/greek_$*.c -lgcc
 	$(SH_CROSS)objcopy -O binary -j .text build/greek_$*.elf build/greek_$*.bin
@@ -47,7 +49,18 @@ build/scene640/scene.bin: $(wildcard sw/art/*.py)
 	HI=2 python3 sw/art/greek_scene_image.py build/scene640 $(PLACES)
 build/level1/scene.bin: $(wildcard sw/art/*.py)
 	LEVEL=greek_hospital HI=2 python3 sw/art/greek_scene_image.py build/level1 $(LEVEL1_PLACES)
-.verilator.simulate.timestamp .questa.simulate.timestamp .xilinx.simulate.timestamp: build/scene/scene.bin build/scene640/scene.bin build/level1/scene.bin
+HOST := build/greek_sound_host
+$(HOST): sw/greek_sound_host.c sw/greek_sound.h
+	@mkdir -p build
+	gcc -O2 -Wall -Wextra -o $@ $<
+writes: build/writes.timestamp
+build/writes.timestamp: $(HOST) build/scene/scene.bin build/scene640/scene.bin build/level1/scene.bin
+	for p in $(PLACES:%:2=%); do for s in scene scene640; do $(HOST) build/$$s/scene.bin writes build/$$s/writes_$$p.txt $$p 8 || exit 1; done; done
+	for p in $(LEVEL1_PLACES:%:2=%); do $(HOST) build/level1/scene.bin writes build/level1/writes_$$p.txt $$p 8 || exit 1; done
+	touch $@
+sound: $(HOST) build/level1/scene.bin
+	$(HOST) build/level1/scene.bin wav build/level1_sound.wav
+.verilator.simulate.timestamp .questa.simulate.timestamp .xilinx.simulate.timestamp: build/writes.timestamp
 
 VIVADO ?= /NAS/tools/xilinx/Vivado/2024.2/Vivado/2024.2/bin/vivado
 fit: sw/greek_demo.hex
@@ -63,4 +76,4 @@ clean:
 verilator_all: .verilator.simulate.timestamp
 xilinx_all:    .xilinx.simulate.timestamp
 questa_all:    .questa.simulate.timestamp
-.PHONY: clean sw scene scene640 level1 fit verilator_all xilinx_all questa_all
+.PHONY: clean sw scene scene640 level1 writes sound fit verilator_all xilinx_all questa_all

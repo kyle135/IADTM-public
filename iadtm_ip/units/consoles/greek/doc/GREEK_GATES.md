@@ -9,7 +9,7 @@ later gates are a **proposal**; their order and content are the author's to deci
 | 2 | First board, still without DDR: the ZedBoard | Timing is met and the demo is seen on a display | Criteria met 2026-12-30 |
 | 3 | DDR for lists, textures and programs | The demo runs from DDR with real textures and no dot is late under load | Textures and a recorded scene come from DDR in simulation and on the ZedBoard (seen 2026-12-30, LD1 and LD2 off). Open: lists are still in work RAM, programs in the boot ROM |
 | 4 | Controllers | A program follows the pads | Proposed |
-| 5 | Sound | A program plays music and effects | Proposed |
+| 5 | Sound | A program plays music and effects | Criteria met 2026-12-30: right in simulation, and heard on the ZedBoard |
 | 6 | Programs from a card | A game starts from the card | Proposed |
 
 ## Gate 1
@@ -66,7 +66,7 @@ The same for thirteen places of level 1, the hospital, at 640 x 480: tinted, sla
 | --- | --- |
 | Next board | The sprite engine's specification names the QMTECH XC7K325T, which our Vivado 2024.2 has no device files for |
 | Number of SH-2s | One so far. `hit_sh2` can also be a slave, as in the 32X and Saturn |
-| Sound | Kyle chose a new sample engine, the sound twin of the sprite engine (2026-12-30); not built yet. The hospital gets waiting-room music that goes wrong |
+| Sound | Kyle chose a new sample engine, the sound twin of the sprite engine (2026-12-30): [sample_engine](../../../audio/sample_engine/README.md). The hospital gets waiting-room music that goes wrong |
 | Byte order of textures | Words, as Gate 1 has it, or bytes: [Byte order](GREEK_HARDWARE.md#byte-order) |
 | Where games come from | SD card is likely, as in the other consoles |
 | Theme and games | A top-down shooter after the end of the world; its art and its [rules](GREEK_GAME.md) are a draft |

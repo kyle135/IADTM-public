@@ -111,6 +111,15 @@ Who is where: scrappers belong to the levels outside, and the ghouls are kept fo
 
 A room is dark until he comes in or something comes out of it.
 
+## Sound
+
+The hospital has waiting room music, "Someone Will Be With You Shortly", a bossa nova that begins again every minute and
+doesn't care what goes on. It is loudest in the lift. From the alarm on it falls apart, a little more on each floor: notes
+are out of tune or missing. On Lethe it sags and wobbles, on Lyssa it is faster and higher and the drums take over.
+
+Effects: his weapons, explosions, syringes and pistols, groans, hounds, the Head Surgeon's and the Head Nurse's feet, a swelling head and its POP,
+PFFT, a find, a hit, the lift's ding, and the clank of one that is out of order. All are made from arithmetic, like the instruments; no recordings.
+
 ## Windows
 
 Rooms at the back of the first, second and third floor have windows. The wall's image has holes there; behind it is one strip of
@@ -169,4 +178,4 @@ and the truck drive in and employees get out. All can be shot to wrecks.
 ## Open
 
 Playing it with a controller, what comes after level 1, lives and health, extra lives, a bonus for a wave, high scores, whether vehicles can be driven, whether a drug has
-a price, sound, the name.
+a price, the name.
