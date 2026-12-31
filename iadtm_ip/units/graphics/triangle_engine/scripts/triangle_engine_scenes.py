@@ -25,13 +25,14 @@ class Texture:
         self.data += np.array(place, np.uint8)[inv.reshape(-1)].tobytes(); return at, h.bit_length() - 1 << 4 | w.bit_length() - 1
 
 class List:
+    wide = 2000                                       # Where shapes are cut, in dots from the middle; with the middle at 160 only up to 1,887 fit
     def __init__(self, tex, back): self.tex, self.back, self.known, self.tris, self.mid, self.level = tex, back, {}, [], W / 2, H / 2; self.look((0, 0, 0))
     def look(self, eye, yaw=0.0, pitch=0.0):
         a, b, c, d = math.cos(yaw), math.sin(yaw), math.cos(pitch), math.sin(pitch); self.eye = np.array(eye, float); self.m = np.array([[1, 0, 0], [0, c, -d], [0, d, c]]) @ np.array([[a, 0, -b], [0, 1, 0], [b, 0, a]])
     def poly(self, points, colors, uv=None, image=None, flags=0):
-        """A flat shape of 3 corners or more, clockwise as seen; what is nearer than NEAR or more than 2,000 dots away from the middle is cut off."""
+        """A flat shape of 3 corners or more, clockwise as seen; what is nearer than NEAR or more than `wide` dots away from the middle is cut off."""
         p = np.c_[(np.asarray(points, float) - self.eye) @ self.m.T, np.broadcast_to(colors, (len(points), 3)), np.zeros((len(points), 2)) if uv is None else uv]; out = []
-        for side in ((0, 0, 1, -NEAR), (F, 0, 2000, 0), (-F, 0, 2000, 0), (0, F, 2000, 0), (0, -F, 2000, 0)):
+        for side in ((0, 0, 1, -NEAR), (F, 0, self.wide, 0), (-F, 0, self.wide, 0), (0, F, self.wide, 0), (0, -F, self.wide, 0)):
             e = p[:, :3] @ side[:3] + side[3]; out = list(p) if (e >= 0).all() else []
             if not out:
                 for a, b, k, m in zip(p, np.roll(p, -1, 0), e, np.roll(e, -1)):

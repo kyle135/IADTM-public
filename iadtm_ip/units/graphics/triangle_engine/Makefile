@@ -4,6 +4,7 @@
 #   make model       build/triangle_engine_model
 #   make model_test  its hand cases
 #   make pictures    build/pictures/<scene>.gif and .png; SCENES="pill lift" for some of them
+#   make geometry_test, make road_pictures   the geometry unit's model (doc/GEOMETRY_UNIT_SPEC.md, no RTL yet): its cases, and a road
 #   make rtl_pictures  the engine itself draws some of the scenes, to build/pictures/<scene>_<picture>_rtl.bmp
 #   make vivado_project  a Vivado project of the engine alone, for its timing at 100 MHz
 SHELL                   := /bin/bash
@@ -28,12 +29,19 @@ C_FILES           := $(sort $(ALL_C_FILES))
 
 SCENES ?= pill lift corridor affine
 MODEL  := build/triangle_engine_model
+GEOMETRY := build/triangle_engine_geometry
+$(MODEL):    MODEL_PARTS := model cases main
+$(GEOMETRY): MODEL_PARTS := model geometry cutter geometry_cases geometry_main
 model: $(MODEL)
-$(MODEL): $(wildcard hvl/c_model/*.cpp hvl/c_model/*.h)
+$(MODEL) $(GEOMETRY): $(wildcard hvl/c_model/*.cpp hvl/c_model/*.h)
 	@mkdir -p $(@D)
-	$(CXX) -std=c++17 -O2 -Wall -Wextra -o $@ $(addprefix hvl/c_model/triangle_engine_,model.cpp cases.cpp main.cpp)
+	$(CXX) -std=c++17 -O2 -Wall -Wextra -o $@ $(patsubst %,hvl/c_model/triangle_engine_%.cpp,$(MODEL_PARTS))
 model_test: $(MODEL)
 	./$(MODEL) test
+geometry_test: $(GEOMETRY)
+	./$(GEOMETRY) test
+road_pictures: $(GEOMETRY) $(MODEL)
+	python3 scripts/triangle_engine_road.py $(GEOMETRY) $(MODEL) build/pictures
 pictures: $(MODEL)
 	python3 scripts/triangle_engine_scenes.py $(MODEL) build/pictures $(SCENES)
 # The scenes' lists, which the scene bench reads
@@ -56,4 +64,4 @@ clean:
 	-rm -rf build obj_dir_* *.log *.timestamp xsim.dir *.jou *.pb *.wdb
 verilator_all: .verilator.simulate.timestamp
 questa_all:    .questa.simulate.timestamp
-.PHONY: model model_test pictures rtl_pictures vivado_project clean verilator_all questa_all
+.PHONY: model model_test geometry_test road_pictures pictures rtl_pictures vivado_project clean verilator_all questa_all
