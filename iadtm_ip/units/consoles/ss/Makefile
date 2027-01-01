@@ -62,14 +62,15 @@ SH2_TRACE_LENGTH    ?= 2000
 SH2_TRACE_WAIT_MAX  ?= 3
 SH2_TRACE_CE_GAP    ?= 3
 SH2_TRACE_FAST      ?= 0
+SH2_TRACE_DMAC      ?= 1
 SH_CROSS            ?= /NAS/tools/sh-elf/bin/sh-elf-
 PYTHON              ?= python3
 
 sh2_trace_build:
-	$(VERILATOR) --binary --sv --timing --top-module $(SH2_TRACE_TB) -GSH1=0 -GFAST=$(SH2_TRACE_FAST) \
+	$(VERILATOR) --binary --sv --timing --top-module $(SH2_TRACE_TB) -GSH1=0 -GFAST=$(SH2_TRACE_FAST) -GDMAC=$(SH2_TRACE_DMAC) \
 	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
 	    --Mdir $(SH2_TRACE_DIR) -o V$(SH2_TRACE_TB) $(SH2_TRACE_SOURCES)
-	$(VERILATOR) --binary --sv --timing --top-module $(SH2_TRACE_TB) -GSH1=1 -GFAST=$(SH2_TRACE_FAST) \
+	$(VERILATOR) --binary --sv --timing --top-module $(SH2_TRACE_TB) -GSH1=1 -GFAST=$(SH2_TRACE_FAST) -GDMAC=$(SH2_TRACE_DMAC) \
 	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
 	    --Mdir $(SH2_TRACE_SH1_DIR) -o V$(SH2_TRACE_TB) $(SH2_TRACE_SOURCES)
 
@@ -77,6 +78,11 @@ sh2_trace_build:
 # cycle counts, which are the manual's only with FAST = 0.
 sh2_trace_fast:
 	$(MAKE) sh2_trace SH2_TRACE_FAST=1 SH2_TRACE_DIR=$(SH2_TRACE_DIR)_fast SH2_TRACE_SH1_DIR=$(SH2_TRACE_SH1_DIR)_fast
+
+# As Greek has it: FAST = 1 and no DMA controller. no_dmac.S takes the place of dmac.S.
+sh2_trace_greek:
+	$(MAKE) sh2_trace SH2_TRACE_FAST=1 SH2_TRACE_DMAC=0 SH2_TRACE_DIR=$(SH2_TRACE_DIR)_greek SH2_TRACE_SH1_DIR=$(SH2_TRACE_SH1_DIR)_greek \
+	    SH2_TRACE_TESTS="$(filter-out dmac,$(SH2_TRACE_TESTS)) no_dmac"
 
 sh2_trace: sh2_trace_build
 	$(PYTHON) $(SS_DIRECTORY)/sw/tools/run_sh2_trace.py \
@@ -578,7 +584,7 @@ vdp1_scenes:
 	for n in 1 2 3; do grep -hE 'FAIL|check' $(VDP1_OBJ)/run$$n.log; \
 	    grep -h '^PASS' $(VDP1_OBJ)/run$$n.log || rc=1; done; exit $$rc
 
-.PHONY: help sim disc_test cdblock_test snd_cpu snd_irq scsp_samples scsp_tone vdp1_ref vdp1_scenes vdp2_ref vdp2_scenes top_lint ss_dual bios_check bios_pad cdb_probe cdb_probe_screen scu_probe ss_smpc ss_devregs scu_dma vdp2_frames vdp2b_frames vdp1_frames vdp1b_frames scu_dsp_ref scu_dsp_trace sh2_trace_build sh2_trace sh2_trace_fast sh2_trace_ce sh2_timing sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
+.PHONY: help sim disc_test cdblock_test snd_cpu snd_irq scsp_samples scsp_tone vdp1_ref vdp1_scenes vdp2_ref vdp2_scenes top_lint ss_dual bios_check bios_pad cdb_probe cdb_probe_screen scu_probe ss_smpc ss_devregs scu_dma vdp2_frames vdp2b_frames vdp1_frames vdp1b_frames scu_dsp_ref scu_dsp_trace sh2_trace_build sh2_trace sh2_trace_fast sh2_trace_greek sh2_trace_ce sh2_timing sh2_fit sh2_pair_fit sh2_board_rom sh2_board_sim sh2_board_bit sh2_board_program verilator_compile_for_simulation verilator_all questa_all clean
 
 # Gate 3 step 6: the CD block probe (sw/cdb_probe), run on the user's Saturn. cdb_probe
 # builds cdb_probe.bin for H'0600_4000 with sh-elf GCC; cdb_probe_screen checks its
@@ -626,6 +632,7 @@ help:
 	@echo "  sim                  - top_lint, sh2_trace, then verilator_all"
 	@echo "  sh2_trace            - Gate 1: hit_sh2 against sw/tools/sh2_ref.py (needs sh-elf GCC)"
 	@echo "  sh2_trace_fast       - the same with hit_sh2's FAST = 1, as Greek has it"
+	@echo "  sh2_trace_greek      - the same with FAST = 1 and DMAC = 0, as Greek has it"
 	@echo "  sh2_trace_ce         - Gate 2: sh2_trace with idle clocks between i_ce pulses"
 	@echo "  sh2_timing           - Gate 1: hit_sh2's cycle counts against sw/tools/sh2_timing.py"
 	@echo "  sh2_fit              - Gate 1: hit_sh2 alone, Vivado out of context, XC7Z020"

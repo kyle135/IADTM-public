@@ -173,7 +173,7 @@ module greek
     //-----------------------------------------------------------------------------------
     // Module instances
     //-----------------------------------------------------------------------------------
-    hit_sh2 #( .MASTER ( 1'b1 ), .FAST ( 1'b1 ) ) u_sh2 (
+    hit_sh2 #( .MASTER ( 1'b1 ), .FAST ( 1'b1 ), .DMAC ( 1'b0 ) ) u_sh2 (
         .i_clk        ( i_clk       ), .i_ce         ( r_ce        ), .i_rst_n      ( r_sh2_rst_n),
         .o_bus_req    ( w_req       ), .o_bus_adr    ( w_adr       ), .o_bus_we     ( w_we       ),
         .o_bus_be     ( w_be        ), .o_bus_wdat   ( w_wdat      ), .o_bus_burst  ( w_burst    ),

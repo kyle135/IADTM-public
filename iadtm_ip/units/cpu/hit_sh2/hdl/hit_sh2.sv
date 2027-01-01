@@ -52,7 +52,8 @@ module hit_sh2
     parameter bit         MASTER = 1'b1,        // Reset as master (MD5 pin): 1 master
     parameter bit         SH1    = 1'b0,        // 1: SH-1 instruction set and timing
     parameter bit         SCI    = 1'b0,        // 1: the serial port (hit_sh2_sci); 0: its registers only
-    parameter bit         FAST   = 1'b0         // 1: shorter paths, not quite the SH7604's states (hit_sh2_core)
+    parameter bit         FAST   = 1'b0,        // 1: shorter paths, not quite the SH7604's states (hit_sh2_core)
+    parameter bit         DMAC   = 1'b1         // 0: no DMA controller; its registers read 0 and ignore writes
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -323,39 +324,49 @@ module hit_sh2
     //-----------------------------------------------------------------------------------
     // DMA controller
     //-----------------------------------------------------------------------------------
-    hit_sh2_dmac u_dmac (
-        .i_clk          ( i_clk         ),
-        .i_ce           ( i_ce          ),
-        .i_rst_n        ( i_rst_n       ),
-        .i_pb_req       ( pb_req        ),
-        .i_pb_adr       ( pb_adr        ),
-        .i_pb_we        ( pb_we         ),
-        .i_pb_be        ( pb_be         ),
-        .i_pb_wdat      ( pb_wdat       ),
-        .o_pb_rdat      ( dmac_rdat     ),
-        .o_req          ( dm_req        ),
-        .o_adr          ( dm_adr        ),
-        .o_onc          ( dm_onc        ),
-        .o_we           ( dm_we         ),
-        .o_be           ( dm_be         ),
-        .o_wdat         ( dm_wdat       ),
-        .o_own          ( dm_own        ),
-        .o_yield        ( dm_yield      ),
-        .i_ready        ( dm_ready      ),
-        .i_rdat         ( dm_rdat       ),
-        .i_dreq         ( i_dreq        ),
-        .i_sci_rxi      ( sci_rxi       ),
-        .i_sci_txi      ( sci_txi       ),
-        .i_nmi_ev       ( nmi_ev        ),
-        .o_dei          ( dei           ),
-        .o_dmae         ( dmae          ),
-        .o_busy         ( dm_busy       ),
-        .o_trd          ( trd           ),
-        .o_trd_ch       ( trd_ch        ),
-        .o_trd_adr      ( trd_adr       ),
-        .o_trd_sz       ( trd_sz        ),
-        .o_trd_val      ( trd_val       )
-    );
+    if (DMAC) begin : g_dmac
+        hit_sh2_dmac u_dmac (
+            .i_clk          ( i_clk         ),
+            .i_ce           ( i_ce          ),
+            .i_rst_n        ( i_rst_n       ),
+            .i_pb_req       ( pb_req        ),
+            .i_pb_adr       ( pb_adr        ),
+            .i_pb_we        ( pb_we         ),
+            .i_pb_be        ( pb_be         ),
+            .i_pb_wdat      ( pb_wdat       ),
+            .o_pb_rdat      ( dmac_rdat     ),
+            .o_req          ( dm_req        ),
+            .o_adr          ( dm_adr        ),
+            .o_onc          ( dm_onc        ),
+            .o_we           ( dm_we         ),
+            .o_be           ( dm_be         ),
+            .o_wdat         ( dm_wdat       ),
+            .o_own          ( dm_own        ),
+            .o_yield        ( dm_yield      ),
+            .i_ready        ( dm_ready      ),
+            .i_rdat         ( dm_rdat       ),
+            .i_dreq         ( i_dreq        ),
+            .i_sci_rxi      ( sci_rxi       ),
+            .i_sci_txi      ( sci_txi       ),
+            .i_nmi_ev       ( nmi_ev        ),
+            .o_dei          ( dei           ),
+            .o_dmae         ( dmae          ),
+            .o_busy         ( dm_busy       ),
+            .o_trd          ( trd           ),
+            .o_trd_ch       ( trd_ch        ),
+            .o_trd_adr      ( trd_adr       ),
+            .o_trd_sz       ( trd_sz        ),
+            .o_trd_val      ( trd_val       )
+        );
+    end else begin : g_no_dmac
+        assign dmac_rdat = 32'h0;
+        assign {dm_req, dm_onc, dm_we, dm_own, dm_yield, dmae, dm_busy, trd, trd_ch} = 9'h0;
+        assign {dm_adr, dm_wdat, trd_adr, trd_val} = 128'h0;
+        assign dm_be  = 4'h0;
+        assign dei    = 2'b00;
+        assign trd_sz = 2'd0;
+        wire unused_dmac = &{1'b0, i_dreq, nmi_ev, dm_ready, dm_rdat};
+    end
 
     //-----------------------------------------------------------------------------------
     // Interrupt controller

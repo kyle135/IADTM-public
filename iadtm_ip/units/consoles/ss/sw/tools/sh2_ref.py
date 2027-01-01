@@ -1335,6 +1335,7 @@ class SH2:
         self.intc["icr"] = ICR_NMIL
         self.mod = _module_reset()
         self.cache = Cache()             # its arrays survive reset; CCR does not
+        self.no_dmac = False             # hit_sh2's DMAC = 0: its registers read 0
         self.dma_ae_owed = 0             # DMA address errors not yet taken (vector 10)
         self.v_replay = None             # the RTL's V records (replay_volatile)
         self.v_pos = 0
@@ -1441,6 +1442,8 @@ class SH2:
         if 0xFFFFFF40 <= addr <= 0xFFFFFF7B:                     # UBC stub: 16, 32
             return self._ubc(addr, size)
         d = m["dmac"]
+        if self.no_dmac and (DMAC_BASE <= addr < DMAC_BASE + 0x20 or addr == DMAOR or addr in DRCR):
+            return 0
         if DMAC_BASE <= addr < DMAC_BASE + 0x20 or addr == DMAOR:
             if size != 4:
                 self._size_error(addr, size, "the DMAC (longwords)")
@@ -1539,6 +1542,8 @@ class SH2:
             self._ubc(addr, size, value & M32)
             return True
         d = m["dmac"]
+        if self.no_dmac and (DMAC_BASE <= addr < DMAC_BASE + 0x20 or addr == DMAOR or addr in DRCR):
+            return True                                          # ignored
         if DMAC_BASE <= addr < DMAC_BASE + 0x20 or addr == DMAOR:
             if size != 4:
                 self._size_error(addr, size, "the DMAC (longwords)")
@@ -2401,6 +2406,7 @@ def main(argv=None):
                      help="physical memory BASE:SIZE (repeatable; default 0:0x100000)")
     run.add_argument("--trace", required=True, help="trace file to write")
     run.add_argument("--sh1", action="store_true", help="SH-1 instruction set")
+    run.add_argument("--no-dmac", action="store_true", help="hit_sh2's DMAC = 0: no DMA controller")
     run.add_argument("--max-steps", type=int, default=1_000_000)
     run.add_argument("--rtl-trace", help="replay the interrupts this RTL trace takes")
     run.add_argument("--irl", type=_irl, action="append", default=[],
@@ -2433,6 +2439,7 @@ def main(argv=None):
     with open(args.image, "rb") as f:
         mem.load(args.load, f.read())
     cpu = SH2(mem, sh1=args.sh1)
+    cpu.no_dmac = args.no_dmac
     cpu.irl_schedule = {step: (level, vector) for step, level, vector in args.irl}
     cpu.nmi_schedule = set(args.nmi)
     cpu.nmi_pin_schedule = dict(args.nmi_pin)

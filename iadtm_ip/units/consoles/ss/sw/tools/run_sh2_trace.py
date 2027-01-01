@@ -122,7 +122,9 @@ def run_one(job, args):
     if sh1:
         ref_cmd.append("--sh1")
     for arg in extra:                       # the bench's NMI pin goes low and stays low
-        if arg.startswith("+NMI_AT="):
+        if arg == "+NO_DMAC":               # for the model alone; the RTL is built so
+            ref_cmd.append("--no-dmac")
+        elif arg.startswith("+NMI_AT="):
             ref_cmd += ["--nmi-pin", f"{int(arg.split('=', 1)[1])}:0"]
         elif arg == "+NMI_LOW":             # low from reset: a manual reset
             ref_cmd += ["--nmi-pin", "0:0"]
