@@ -23,13 +23,14 @@
 `default_nettype none
 module greek_game_tb;
     // Pictures to play unseen first, the room to begin in (0: as the game does; 256 times a gun; 65536 for a ride in its lift, 131072 for the hospital bill, 524288 for an announcement, 1048576 for the river, 2097152 the Ker, 4194304 the fare, 8388608 left standing), the pad, and pictures to look at. The Makefile has them too
-    localparam int CASES = 52, PICTURES = 4;
+    localparam int CASES = 56, PICTURES = 4;
     int           places [CASES][3] = '{'{0, 0, 0}, '{60, 9, 0}, '{40, 10, 0}, '{50, 26, 0}, '{40, 38, 0}, '{30, 0, 32'h8028}, '{70, 1053, 0}, '{50, 40, 0}, '{114, 1034, 0}, '{60, 42, 0}, '{90, 2, 0},
-                                    '{60, 65548, 0}, '{190, 65538, 0}, '{250, 65559, 0}, '{309, 65559, 0}, '{0, 65538, 0}, '{330, 131073, 0}, '{700, 0, 0}, '{60, 524289, 0},
+                                    '{60, 65548, 0}, '{190, 65538, 0}, '{250, 65548, 0}, '{309, 65548, 0}, '{0, 65538, 0}, '{330, 131073, 0}, '{700, 0, 0}, '{8, 524289, 0},
                                     '{60, 15, 0}, '{34, 10, 0}, '{46, 773, 0}, '{200, 1048577, 0}, '{330, 1048577, 32'h8080}, '{640, 1048577, 0},
                                     '{90, 2097152, 1}, '{330, 4194304, 0}, '{108, 8388609, 0}, '{80, 536870922, 0}, '{100, 16777216, 0}, '{260, 83886080, 0}, '{200, 150994944, 0}, '{200, 1291845632, 0}, '{170, 1291860992, 0}, '{130, 1291846656, 0}, '{420, 1048832, 0}, '{330, 1069824, 0}, '{300, 1089792, 0}, '{330, 1091328, 32'h8080},
                                     '{130, 318767104, 1}, '{115, 318767104, 5}, '{170, 285212672, 9}, '{120, 822083584, 1}, '{50, 0, 32'h8002}, '{60, 0, 32'h8100},
-                                    '{110, 32'h80000000, 0}, '{240, 32'h8c000000, 0}, '{250, 32'h8a000000, 0}, '{245, 32'h82000000, 0}, '{240, 32'h86001f00, 0}, '{70, 32'h8e003f00, 0}, '{130, 32'h94000000, 1}};    // From the 30th: the road, its boss, the river after it, and the road close to the houses, where most of what is behind them is seen; the last on Lethe; then the title with another choice, L on the title, held; and the makers' building, from its dock to its lift, with machines running and stopped, and with the gun
+                                    '{110, 32'h80000000, 0}, '{240, 32'h8c000000, 0}, '{250, 32'h8a000000, 0}, '{245, 32'h82000000, 0}, '{240, 32'h86001f00, 0}, '{70, 32'h8e003f00, 0}, '{130, 32'h94000000, 1},
+                                    '{120, 13, 0}, '{100, 32'h08000000, 0}, '{420, 32'h08000000, 0}, '{60, 285212672, 32'hC002}};    // From the 30th: the road, its boss, the river after it, and the road close to the houses, where most of what is behind them is seen; the last on Lethe; then the title with another choice, L on the title, held; and the makers' building, from its dock to its lift, with machines running and stopped, and with the gun; then the basement, the walkway twice, and the right stick
 
     logic         clk = 1'b0, rst_n = 1'b0;
     wire          pix_ce, hs_n, vs_n, de, underflow, fault, retire;
@@ -55,7 +56,7 @@ module greek_game_tb;
         .i_rdata ( rdata ), .i_rid ( rid ), .i_rresp ( rresp ), .i_rlast ( rlast ), .i_rvalid ( rvalid ), .o_rready ( rready ),
         .o_awaddr ( awaddr ), .o_awvalid ( awvalid ), .i_awready ( awready ), .o_wdata ( wdata ), .o_wstrb ( wstrb ),
         .o_wvalid ( wvalid ), .i_wready ( wready ), .i_bresp ( bresp ), .i_bvalid ( bvalid ), .o_bready ( bready ),
-        .o_underflow ( underflow ), .o_fault ( fault ), .o_pc ( pc ), .o_retire ( retire ), .i_pads ( pads ), .i_sticks ( 32'd0 ));
+        .o_underflow ( underflow ), .o_fault ( fault ), .o_pc ( pc ), .o_retire ( retire ), .i_pads ( pads ), .i_sticks ( 32'h9D63_0000 ));
     greek_ddr_model u_ddr (
         .i_clk ( clk ), .i_araddr ( araddr ), .i_arid ( arid ), .i_arlen ( arlen ), .i_arvalid ( arvalid ), .o_arready ( arready ),
         .o_rdata ( rdata ), .o_rid ( rid ), .o_rresp ( rresp ), .o_rlast ( rlast ), .o_rvalid ( rvalid ), .i_rready ( rready ),
@@ -180,13 +181,13 @@ module greek_game_tb;
         @(posedge clk);
         fork
             wait (shown == PICTURES - 1);
-            repeat (150_000_000) @(posedge clk);
+            repeat (180_000_000) @(posedge clk);
         join_any
         disable fork;
         check(shown, PICTURES - 1, "the pictures came");
         check(32'(underflow), 0, "no dot too late");
         check(32'(fault), 0, "no bus cycle to nowhere");
-        check(32'(writes > 40), 1, "the program plays");
+        check(32'(writes > ((places[n][1] == 0) || (places[n][1] == 32'h08000000) ? 12 : 40)), 1, "the program plays");    // The title's music and the walkway's wind are one loop on two voices
         check(32'(u_dut.u_samples.r_late || u_dut.u_samples.r_error), 0, "no sample too late, no error");
         check(late, 0, "lines that the triangle engine didn't finish");
         check(32'(rides > 0), 32'(places[n][1][16] || places[n][1][20] || places[n][1][24] || (places[n][1] == 0 && places[n][2][7:4] == 0)), "the triangle engine shows, or not");    // From the title X, Y, A and B start the hospital, which has no triangles

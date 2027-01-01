@@ -23,7 +23,7 @@ static struct {
     u32 events, end, many;                          /* The tune's events and eighths, and the effects */
     u32 at, next, effect, random;                   /* Eighths, 16 bits after the point */
     u32 step[TUNED], off[TUNED], bend;              /* What a voice plays without the mood, and when it ends */
-    unsigned char turn[8];
+    unsigned char turn[8], taken;                   /* taken: somebody speaks on voice 12, and the drums have only 11 */
 } snd;
 
 static const unsigned char part_voice[8] = { 0, 1, 5, 9, 11, 11, 11, 11 }, part_voices[8] = { 1, 4, 4, 2, 2, 2, 2, 2 };
@@ -57,7 +57,7 @@ static void sound_begin(const u32 *s, u32 picture)
     u32 i;
     snd.instruments = AT(s[0]); snd.score = AT(s[1]); snd.moods = AT(s[4]); snd.effects = AT(s[5]);
     snd.events = s[2]; snd.end = s[3] << 16; snd.many = s[6];
-    snd.at = snd.next = snd.effect = snd.bend = 0; snd.random = 1;
+    snd.at = snd.next = snd.effect = snd.bend = 0; snd.taken = 0; snd.random = 1;
     for (i = 0; i < 8; i++) snd.turn[i] = 0;
     for (i = 0; i < TUNED; i++) snd.step[i] = snd.off[i] = 0;
     while (snd.effect < snd.many && snd.effects[3 * snd.effect] >> 8 < picture) snd.effect++;
@@ -92,6 +92,7 @@ static void sound_picture(u32 n)
         if ((e[0] >> 16) << 16 > snd.at) break;
         snd.next++;
         v = part_voice[part] + (snd.turn[part >= SHAKER ? SHAKER : part]++ & (part_voices[part] - 1));
+        if (snd.taken && v == 12) v = 11;
         if (part == GUITAR || part == AIR) {        /* What falls apart is out of tune, or isn't there */
             u32 r = snd.random = snd.random * 1664525u + 1013904223u;
             if ((r >> 24 & 63) < rot) continue;

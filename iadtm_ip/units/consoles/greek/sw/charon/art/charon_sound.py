@@ -180,19 +180,20 @@ def flush():
 def chime():
     """Before an announcement: three soft notes, down."""
     t = t_(2.0); return sum(np.where(t >= d, (np.sin(p := 2 * np.pi * hz(m) * (t - d)) + .3 * np.sin(2 * p) + .12 * np.sin(4 * p)) * np.exp(-3.2 * np.maximum(0, t - d)), 0) for m, d in ((76, 0), (72, .38), (67, .76)))
-def speaker(seed, n, base):
-    """An announcement: calm, friendly, and nobody could say what it was. A small loudspeaker in a long corridor."""
-    x = voice(n * .17, *syllables(n, .17, base, np.random.default_rng(seed)), .05); return np.tanh(2.2 * norm(low(x, 3000) - low(x, 520))) * .7
-def news(): return speaker(21, 13, 205)
-def news2(): return speaker(22, 11, 190)
 VOICES = {"moan": (moan, .22, .26), "moan2": (moan2, .22, .24), "moan3": (moan3, .22, .3), "hurt": (hurt, .12, .32), "cry": (cry, .2, .36), "cry2": (cry2, .2, .4), "mask": (mask, .1, .26), "mumble": (mumble, .15, .27), "radio": (radio, .06, .2),
           "growl": (growl, .12, .32), "yelp": (yelp, .15, .3), "roar": (roar, .25, .6), "flush": (flush, .3, .4),
-          "chime": (chime, .3, .34), "news": (news, .4, .3), "news2": (news2, .4, .3)}
+          "chime": (chime, .3, .34)}
 CHATTER = ("moan", "moan2", "moan3", "mask", "mumble", "radio", "growl")          # Never cuts anything off
 
 # ---- What scene.bin gets -------------------------------------------------------------------------------
 PARTS = {"bass": 0, "guitar": 1, "pad": 2, "vibes": 3, "flute": 3, "shaker": 4, "kick": 5, "rim": 6, "brush": 7}
 LOUD = 27000                                            # Of 32768, as recorded: some room for much at once
+def wind():
+    """A loop: what blows round the walkway, and the rain. At half of RATE, for there is little above it."""
+    r = np.random.default_rng(21); n = int(5.2 * RATE / 2); f = np.fft.rfftfreq(n, 2 / RATE); k = lambda: np.fft.rfft(r.standard_normal(n)); t = np.arange(n) / n * 2 * np.pi      # All of whole periods: it has no seam
+    band = lambda f0, w: np.fft.irfft(k() * np.exp(-((f - f0) / w) ** 2), n); one = lambda x: x / x.std()
+    gust = .55 + .3 * np.sin(t + 1) + .15 * np.sin(3 * t); x = one(np.fft.irfft(k() / (1 + (f / 170) ** 2), n)) * gust + .34 * one(band(430, 46)) * gust ** 2 + .2 * one(band(640, 40)) * (.5 + .5 * np.sin(2 * t)) ** 2 + .07 * one(np.fft.irfft(k() * (f > 1800), n))
+    return norm(x, .85)
 def loud(v, pan): return round(v * min(1, 1 - pan) * LOUD) << 16 | round(v * min(1, 1 + pan) * LOUD)
 def samples(x): return (np.clip(x, -1, 1) * 32767).round().astype("<i2").tobytes()
 def moods(raw):
@@ -220,5 +221,5 @@ def image(put, words, raw, effects, more={}, first={}):
     print(f"sound: {len(fx) // 3} effects, {lost} more found no voice")
     return put(words([put(words(table)), put(words(out)), len(out) // 3, end, put(words(list(moods(raw)))), put(words(fx)), len(fx) // 3]))
 GUNS = ("rifle", "scatter", "repeater", "flamer", "rocket", "swing")
-MATTERS = {"blast": 3, "horn": 3, "beep": 2, "pop": 3, "pfft": 3, "stomp": 3, "ding": 3, "clank": 3, "take": 2, "swell": 2, "ouch": 2, "chime": 3, "news": 2, "news2": 2}        # All others 1
+MATTERS = {"blast": 3, "horn": 3, "beep": 2, "pop": 3, "pfft": 3, "stomp": 3, "ding": 3, "clank": 3, "take": 2, "swell": 2, "ouch": 2, "chime": 3}        # All others 1
 BOOM = 20                                               # The instrument that the kick becomes on Lyssa

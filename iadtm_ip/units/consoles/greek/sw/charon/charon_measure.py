@@ -3,7 +3,7 @@
 """What Charon's measuring version (make measure) wrote down: charon_measure.py <head> <records> [<list file> <place>]
        charon_measure.py <head> <records> walk <file>     the look along the houses as a table
 
-<head> is the DDR's 8 words from H'77FFFE0 on, <records> 16 words a record from H'7800000 on, little-endian (make measure_board on the
+<head> is the DDR's 8 words from H'7BFFFE0 on, <records> 16 words a record from H'7C00000 on, little-endian (make measure_board on the
 ZedBoard). Each place was played twice in the same way, with the 3D and without it, and each picture was shown twice, so the
 busiest line of the same sprites is known with the memory to themselves, with the SH-2 at work, with the triangle engine,
 and with both. With a list file of greek_game_host the sprites that were loaded are held against those of the program on the PC."""
@@ -19,9 +19,9 @@ def words(path): d = open(path, "rb").read(); return struct.unpack(f"<{len(d) //
 head, w = words(sys.argv[1]), words(sys.argv[2])
 if head[0] != 0x43484D32: sys.exit("the program hasn't written anything")
 count, tour = head[1], head[2]
-rec = [w[16 * i:16 * i + 16] for i in range(min(count, len(w) // 16, 0x20000))]
+rec = [w[16 * i:16 * i + 16] for i in range(min(count, len(w) // 16, 0x10000))]
 if not tour: print("the tour isn't over yet"); tour = count
-if count > 0x20000: sys.exit("the ring has gone round: the tour is overwritten")
+if count > 0x10000: sys.exit("the ring has gone round: the tour is overwritten")
 clocks, lost, sprites = (lambda r: r[0] & 0xFFFF), (lambda r: r[1]), (lambda r: r[2] & 0xFFFF)
 bad = 0
 

@@ -75,7 +75,7 @@ def shapes():
     number = [tex.add(q) for q in (b, *number)]; cellar, earth = (tex.add(q) for q in deep())
     dim = lambda z, c: np.array(c) * max(.28, 1 - z / 75) + np.array((70, 22, 8)) * min(1, max(0, z) / 60)             # Far away is smoke
     def paid(name):                                                             # A maker's poster as a texture, and how much of it is one
-        p = np.asarray(gh.poster(name))[..., :3]; h, w = p.shape[:2]; q = np.zeros((64, 128 if w <= 128 else 256, 3), np.uint8); q[:h, :w] = p; return tex.add(q), w, h
+        p = np.asarray(gh.few_colors(name, 18)); h, w = p.shape[:2]; q = np.zeros((64, 128 if w <= 128 else 256, 3), np.uint8); q[:h, :w] = p; return tex.add(q), w, h
     def board(name, x, y, z, wide, bright=150):                                 # It faces the hospital; x and y are its middle
         im, w, h = paid(name); x0, x1, y0, y1 = x - wide / 2, x + wide / 2, y - wide * h / w / 2, y + wide * h / w / 2; s.poly([(x0, y1, z), (x1, y1, z), (x1, y0, z), (x0, y0, z)], (bright, bright, bright), [(0, 0), (w, 0), (w, h), (0, h)], im); return x0, x1, y0, y1
     xs = sorted({*range(-42, 43, 14), PIT}); zs = sorted({*range(-10, 61, 14), NEAR_, WZ})                             # The street, but for the pit

@@ -45,6 +45,7 @@ static void hurt_afloat(s32 by, s32 what)
     g.safe = 45; g.lit = 4; g.shake = max_(g.shake, F(2));
     if (g.armour) { g.armour = 0; says(W_ARMOUR, F(160), F(120)); return; }
     g.hits[what]++; heard(S_OUCH, g.cx, g.cy); g.kills = g.chain = 0; g.health -= by; river_puff(E_BLOOD, 3, 5, styx.x >> 8, styx.z + HE_STANDS, 330, 5, F(1), 0);
+    if (g.health <= 0 && watch) g.health = 1;
     if (g.health <= 0) { g.health = 0; river.sinks = 1; g.phase = 0; g.shake = F(5); }
 }
 static afloat_t *put_in(u32 does, u32 kind, u32 look, s32 x, s32 z)

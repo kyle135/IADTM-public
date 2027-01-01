@@ -58,8 +58,12 @@ The five makers that are already on every crate and wall, each with the next one
 
 ## The loudspeakers
 
-In the game: a chime, a voice that nobody can understand, and what it says in two lines on the screen. The first comes after ten seconds, then
-one about every half minute, always in this order, and only when fewer than six enemies are about. The words are `NEWS` in `art/charon_hospital.py`.
+In the game: a chime, a woman or a man reads it out through a loudspeaker in a corridor, and it is in two lines on the screen. The first comes after ten seconds, then
+one about every half minute, always in this order, and only when fewer than six enemies are about. The music steps back for it. Words, voices and how the recordings were made are in
+`art/charon_voice.py`; the recordings are in `art/voice`. The voices are Piper's, and the screams are real ones (all from sources that allow it, named in that file).
+
+Most are read to their end. **Somebody screams** before the end of 3 and 17, and the microphone falls down. In 16 **the tape runs down**. In 13 a man **taps the microphone**, asks it whether it is on, and begs for help;
+then he says what he is paid for. A joke is told once: when all have been read and it begins again, these four are left out.
 
 1. Good morning. The end of the world is running on time.
 2. Lethe helps you forget the pain. And the stairs. And your name.
@@ -73,7 +77,8 @@ one about every half minute, always in this order, and only when fewer than six 
 10. Still walking after Ker? Ara will keep an eye on you.
 11. The cure has been found. We are working on a cure for it.
 12. Cannot sleep while Ara watches? Lethe helps you forget.
-13. Our five partners thank each other for another record year.
-14. The end of the world is not covered by your plan.
-15. The owners could not be reached. They are above this kind of thing.
-16. Thank you for your patients. We will take more.
+13. Is this on? Hello? Is this thing on? Oh, thank God. Please, if anyone can hear me, they are in the break room! They ate the coffee machine! They ate Kevin! I have a family! A dental plan! Please, please, send somebody! Thank you for choosing Asclepius.
+14. Our five partners thank each other for another record year.
+15. The end of the world is not covered by your plan.
+16. The owners could not be reached. They are above this kind of thing.
+17. Thank you for your patients. We will take more.

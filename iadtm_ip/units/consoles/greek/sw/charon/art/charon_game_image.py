@@ -6,8 +6,8 @@
 
 The drawings, the map and the sounds are those of the recording (charon_scene.py, charon_hospital.py, charon_sound.py);
 sw/charon/charon.c has the rules. art.bin is made of 32-bit words: the images first, 4 words each {address; height - 1, width - 1;
-1 if the engine turns it round, 1 if it is stored in blocks, the bytes of a row (of blocks); where its corner is from its anchor, y and x}, then what they and the header point to.
-What the game turns by an angle is stored in blocks of 8 x 4 texels, or reading it would take the engine too long. The palette has a set of 256 colours
+1 if the engine turns it round, 1 if it is stored in blocks, 1 if it has no palette, the bytes of a row (of blocks); where its corner is from its anchor, y and x}, then what they and the header point to.
+The hospital's furniture and signs (pictures/) have no palette but 32,768 colours, in two bytes a texel. What the game turns by an angle is stored in blocks of 8 x 4 texels, or reading it would take the engine too long. The palette has a set of 256 colours
 for each of DYES and one before them: the same colours, but for the maker's own on an employee, and the white of the suit, so one drawing serves all makers.
 All positions are in texels, two to a unit of the map. Images of one act follow each other: all of its pictures for direction 0, then 1, to 7.
 """
@@ -16,7 +16,7 @@ os.environ.update(LEVEL="charon_hospital", HI="2")
 import numpy as np
 from PIL import Image
 os.environ["CHARON_GAME"] = "1"                   # The hospital as it is in the game
-import charon_scene as gs, charon_hospital as gh, charon_people as gp, charon_drops as gd, charon_sound, charon_ride, charon_road, charon_lab, charon_backdrop, charon_works
+import charon_scene as gs, charon_hospital as gh, charon_people as gp, charon_drops as gd, charon_sound, charon_ride, charon_road, charon_lab, charon_backdrop, charon_works, charon_walkway_image, charon_voice, charon_metal, charon_light
 from charon_salesman import GUNS
 from charon_scene_image import fewer
 
@@ -24,14 +24,14 @@ BASE, A = 0x04040000, gs.A
 HERO, ARMS = gp.SELLER, ("rifle", "scatter", "repeater", "rocket", "pump")
 FOES = ("nurse", "nurse2", "nurse3", "nurse4", "doctor", "doctor2", "inmate", "cook", "cook2", "agent", "suit", "suit2", "lethe", "lyssa", "hound", "surgeon", "director")
 # Who waits in a room: n nurse, d doctor, i inmate, c cook, a man in black, b business, l, y, e, k and r the people of Lethe, Lyssa, Ate, Ker and Ara, h hound, S surgeon, D director
-WAITS = {"ward": "", "lockers": "nn", "stairs": "", "pharmacy": "dly", "corridor": "nn", "lounge": "nnd", "morgue": "iiii", "theatre": "ddnS", "reception": "nnnaa", "kennel": "hhhh", "trials": "iiid", "stairs0": "", "lab": "lekrd", "board": "bbbba",
-         "hall": "iih", "burner": "iih", "showers": "iiii", "store": "aah", "vault": "aaaa", "icu": "nnndd", "nursery": "", "stairs2": "", "billing": "bbbb", "waiting": "nniii", "hall2": "nnd", "canteen": "ccnn", "kitchen": "ccccc", "gifts": "nnbb",
+WAITS = {"ward": "", "lockers": "nn", "stairs": "", "pharmacy": "dly", "corridor": "nn", "lounge": "nnd", "morgue": "iiii", "theatre": "ddnS", "reception": "nnnaa", "kennel": "hh", "trials": "", "stairs0": "", "lab": "le", "board": "bb",
+         "hall": "i", "burner": "ii", "showers": "i", "store": "a", "vault": "aa", "icu": "nnndd", "nursery": "", "stairs2": "", "billing": "bbbb", "waiting": "nniii", "hall2": "nnd", "canteen": "ccnn", "kitchen": "ccccc", "gifts": "nnbb",
          "cells": "iiiii", "naps": "nnn", "stairs3": "", "market": "bbbaa", "director": "Dbb", "hall3": "aan", "theatre2": "dddn", "xray": "ddna", "donors": "aaanbk", "lift": "", "lift2": "", "lift3": "", "lift4": "", "one": "n", "two_": "id", "soup": "c", "throne": "b"}
 LIFTS = ("lift", "lift2", "lift3", "lift4")          # By floor. They only go up, and the stairs only down
-SHUT = ("lift4", "exit")                         # The lift at the top goes nowhere
+SHUT = ("lift3", "lift4", "exit")                         # The lift at the top goes nowhere
 SAY = {"title": "ASCLEPIUS HOSPITAL", "start": "PRESS START", "styx": "THE RIVER STYX", "fare": "NOBODY CROSSES FOR FREE", "pad": "PLUG IN A CONTROLLER", "paused": "PLEASE HOLD", "bill": "RESURRECTION, BASIC", "owe": "YOUR SCORE", "you": "PATIENT: YOU", "again": "YOU AGAIN", "bullets": "BULLETS REMOVED", "needles": "NEEDLES REMOVED", "wounds": "WOUNDS, VARIOUS", "coat": "SHIRT, REPLACED", "bed": "BED, USED", "music": "WAITING ROOM MUSIC", "heads": "HEADS, POPPED", "effects": "SIDE EFFECTS, YOURS",
        "lethe": "LETHE (YOU ASKED FOR IT)", "total": "TOTAL", "thanks": "THANK YOU FOR DYING WITH US", "loyal": "WE VALUE YOUR LOYALTY", "double": "THE NEXT ONE COSTS DOUBLE", "declined": "YOUR INSURANCE HAS BEEN DECLINED",
-       "over": "GET WELL SOMEWHERE ELSE", "clear2": "LEVEL 2 CLEAR", "road": "THE ROAD", "hospital": "THE HOSPITAL", "burning": "THE BURNING RIVER", "works": "ONE OVERHEAD WAY", "halt": "STOP THE LINE", "halted": "THE LINE HAS STOPPED", "here": "THE LIFT IS HERE", "clear3": "FLOORS ONE AND TWO CLEAR", "six": "THE OWNERS ARE ON SIX", "help": "THE ARMY IS HERE TO HELP", "witness": "BYSTANDERS, YOURS", "lab": "THE LAB MAKES HOUSE CALLS", "reverse": "THIS VEHICLE IS REVERSING", "save": "SAVE THE SAMPLES", "plan": "THE OUTBREAK IS ON SCHEDULE", "plan2": "AND UNDER BUDGET", "plan3": "PAGE 9: THE OTHER PLANETS", "clear": "LEVEL 1 CLEAR", "out": "THE DOORS TO THE STREET ARE OPEN", "down": "THE BASEMENT", "one": "FLOOR ONE", "two": "FLOOR TWO", "three": "FLOOR THREE", "surgeon": "THE HEAD SURGEON", "director": "THE DIRECTOR", "breath": "HOLD YOUR BREATH", "slow": "MAY CAUSE SLOW LEGS", "shaky": "MAY CAUSE SHAKY HANDS", "demo": "DEMONSTRATION ONLY", "ker1": "ONE PILL A LIFETIME", "ker2": "MAY CAUSE A RIVER", "ker3": "THIS IS YOUR SECOND", "styx2": "THE STYX IS ON FIRE", "shared": "THE LANTERN IS NEEDED ELSEWHERE", "surcharge": "RETURN CUSTOMER FEE", "jacket2": "LIFE JACKET, FLAMMABLE", "lantern2": "LANTERN, PART TIME", "ferry": "THE FERRY", "crossing": "ONE CROSSING", "lantern": "LANTERN, SHARED", "jacket": "LIFE JACKET, SOLD OUT", "refund": "NO REFUNDS. NO RETURNS.", "later": "ADDED TO YOUR NEXT BILL", "next": "WATCH YOUR STEP", "unpaid": "FERRY, UNPAID", "ride": "THIS RIDE IS BROUGHT TO YOU BY"}
+       "over": "GET WELL SOMEWHERE ELSE", "clear2": "LEVEL 2 CLEAR", "road": "THE ROAD", "hospital": "THE HOSPITAL", "burning": "BURNING RIVER", "works": "ONE OVERHEAD WAY", "watch": "WATCH", "key": "THE HEAD SURGEON HAS THE KEY", "sign": "THE DIRECTOR HAS TO SIGN FIRST", "lobby": "THE WAY OUT", "halt": "STOP THE LINE", "halted": "THE LINE HAS STOPPED", "here": "THE LIFT IS HERE", "clear3": "FLOORS ONE AND TWO CLEAR", "six": "THE OWNERS ARE ON SIX", "help": "THE ARMY IS HERE TO HELP", "witness": "BYSTANDERS, YOURS", "lab": "THE LAB MAKES HOUSE CALLS", "reverse": "THIS VEHICLE IS REVERSING", "save": "SAVE THE SAMPLES", "plan": "THE OUTBREAK IS ON SCHEDULE", "plan2": "AND UNDER BUDGET", "plan3": "PAGE 9: THE OTHER PLANETS", "clear": "LEVEL 1 CLEAR", "out": "THE DOORS TO THE STREET ARE OPEN", "down": "THE BASEMENT", "one": "FLOOR ONE", "two": "FLOOR TWO", "three": "FLOOR THREE", "surgeon": "THE HEAD SURGEON", "director": "THE DIRECTOR", "breath": "HOLD YOUR BREATH", "slow": "MAY CAUSE SLOW LEGS", "shaky": "MAY CAUSE SHAKY HANDS", "demo": "DEMONSTRATION ONLY", "ker1": "ONE PILL A LIFETIME", "ker2": "MAY CAUSE A RIVER", "ker3": "THIS IS YOUR SECOND", "styx2": "THE STYX IS ON FIRE", "shared": "THE LANTERN IS NEEDED ELSEWHERE", "surcharge": "RETURN CUSTOMER FEE", "jacket2": "LIFE JACKET, FLAMMABLE", "lantern2": "LANTERN, PART TIME", "ferry": "THE FERRY", "crossing": "ONE CROSSING", "lantern": "LANTERN, SHARED", "jacket": "LIFE JACKET, SOLD OUT", "refund": "NO REFUNDS. NO RETURNS.", "later": "ADDED TO YOUR NEXT BILL", "next": "WATCH YOUR STEP", "unpaid": "FERRY, UNPAID", "ride": "THIS RIDE IS BROUGHT TO YOU BY"}
 CALL = {"ker": "KER", "armour": "ARMOUR", "scatter": "SCATTER", "repeater": "REPEATER", "rocket": "ROCKET", "pump": gd.NAMES["pump"], "pop": "POP", "lethe": "LETHE", "lyssa": "LYSSA", "up": "UP", "down": "DOWN", "huh": "?", "went": "SO THAT IS WHERE IT WENT", "still": "HOLD STILL", "pinch": "SMALL PINCH", "next": "NEXT PATIENT", "salt": "NEEDS SALT",
         "budget": "NO BUDGET", "never": "THIS NEVER HAPPENED", "synergy": "SYNERGY", "patient": "PATIENT", "asif": "AS IF", "again": "AGAIN?", "nope": "OUT OF ORDER", "doctor": "ASK YOUR DOCTOR", "curfew": "CURFEW", "mine": "MINE", "oops": "NOT COVERED"}
 
@@ -44,9 +44,13 @@ RUNS = 1792                                    # The road is one more floor of t
 images, header = [], []                         # What the game calls an image: one of A's, by its place here
 WORKS = RUNS + 448                             # And so is the makers' building
 on_road = set()                                # Those with the road's own colours
+on_walkway = set()                             # And with the walkway's
+on_light = set()                               # And with those of the hospital's floors and walls, which have light on them
 on_works = set()                               # And with the building's
 of_staff, of_hero = set(), set()               # And with the staff's, and his
+spoken = []                                     # What the loudspeakers say, as samples
 dyed = set()                                   # Those that are drawn in the colours of more than one maker
+deep = set()                                   # Those without a palette
 turned = set()                                 # Those of A's that the game turns
 def add(*ids): images.extend(ids); return len(images) - len(ids)
 def say(line): header.append(line)
@@ -117,6 +121,10 @@ def ferry():
     for d in ((1, 0), (-1, 0), (0, 1), (0, -1)): e |= np.roll(m, d, (0, 1))
     a[e & ~m] = (14, 11, 16, 255); return Image.fromarray(a, "RGBA")
 
+def gloom():
+    """The dark round him in the basement: nothing is drawn beyond it. As black as the screen is behind all sprites, and its 16 steps are mixed."""
+    Y, X = np.mgrid[:480, :480] + .5; d = np.hypot(X - 240, Y - 240) / 239; t = np.clip((d - .22) / .76, 0, 1); a = .22 + .78 * (t * t * (3 - 2 * t)); grain = np.array(((0, 8, 2, 10), (12, 4, 14, 6), (3, 11, 1, 9), (15, 7, 13, 5))) / 16 + 1 / 32
+    a = np.minimum(16, np.floor(a * 16 + np.tile(grain, (120, 120)))); q = np.zeros((480, 480, 4), np.uint8); q[..., :3] = (6, 6, 10); q[..., 3] = np.round(a * 255 / 16); return Image.fromarray(q, "RGBA")
 def effects():
     """Short things: E_<name> is the first of its images, one after the other."""
     soft, art = gs.soft, gs.art; tiny = lambda n, cs: [soft((n, i, c), 2, 2, c, ((2, 255),)) for i, c in enumerate(cs)]
@@ -128,7 +136,7 @@ def effects():
          "RING": [soft(("ring", o), 46, 30, (255, 226, 120), ((1, o), (.7, o // 2))) for o in (90, 60, 30)], **{f"SHADE{w}": [soft(("shade", w), w, w // 2, (0, 0, 0), ((1, 70), (.8, 120)))] for w in (22, 30, 46)},
          "FIND": [soft(("find", c), 34, 21, c, ((1, 26), (.72, 52), (.42, 88))) for c in ((255, 170, 60), (80, 220, 190))], "WOOD": [soft(("wood", 0), 5, 2, (147, 114, 63), ((2, 255),))], "RAG": [soft(("rag", 0), 5, 3, (242, 196, 48), ((2, 255),))],
          "BULLET": [art("bullet", 6, (11.25 * i + 90) % 360) for i in range(32)], "THEIRS": [gs.bullet(22.5 * i) for i in range(16)], "NEEDLE": [gs.syringe(22.5 * i) for i in range(16)], "AIR": [gs.air(k) for k in range(4)], "MISSILE": [gs.missile(22.5 * i) for i in range(16)],
-         "ICON": [gs.icon(k) for k in (*ARMS, "armour", "lethe", "lyssa", "ker")], "GOODS": [A.get(("solid", k), lambda k=k: gs.SOLID[k], 16, 33) for k in ("crate", "crate2", "fuel")], "ORDER": [A.get("order", gh.order, 15, 17, None, True)], "CITY": [A.get("city", gh.city, 0, 0, None, True)],
+         "ICON": [gs.icon(k) for k in (*ARMS, "armour", "lethe", "lyssa", "ker")], "GOODS": [A.get(("solid", k), lambda k=k: gs.SOLID[k], 16, 33) for k in ("crate", "crate2", "fuel")], "GLOOM": [A.get("gloom", gloom, 120, 120, None, True)], "BED": [A.get(("thing", "bed", "empty", "clean"), lambda: gh.thing("bed", "empty", "clean"), 13.5, 57.5, None, True)], "ORDER": [A.get("order", gh.order, 15, 17, None, True)], "CITY": [A.get("city", gh.city, 0, 0, None, True)],
          "FLUNG": [A.get(("flung", f, k), lambda f=f, k=k: gp.flung(f, k), 22, 22, None, True) for f in gp.FLUNG for k in range(gp.TUMBLE)], "CRACK": [gs.crack(0), gs.crack(1)], "NAME": [A.get("charon", title, 0, 0, None, True)], "FERRY": [A.get("ferry", ferry, 0, 0, None, True)],
          "DIGIT": [gs.glyph(c, True, *gs.PALE) for c in "0123456789"], "TIMES": [gs.glyph(c, True, *gs.HOT) for c in "x12345"]}
     say("enum { " + ", ".join(f"E_{k} = {add(*v)}" for k, v in e.items()) + " };"); turned.update(i for k in TURNS for i in e[k])
@@ -143,7 +151,14 @@ def effects():
     say(f"#define W_POINTS {add(*[one(lambda: gs.words(str(n), 0, 0, gs.GOLD)) for n in points])}")
     say("enum { " + ", ".join(f"W_{k.upper()} = {add(one(lambda: gs.words(v, 0, 0, gs.HOT if k == "pop" else gs.GOLD if k in gd.GUNS or k in gd.UPGRADES else gs.PALE)))}" for k, v in CALL.items()) + " };")
     say("enum { " + ", ".join(f"B_{k.upper()} = {add(one(lambda: gh.big(v, 0, 0)))}" for k, v in SAY.items()) + " };")
-    say("/* What the loudspeakers say: two lines each */"); say("static const u16 NEWS[][2] = {" + ", ".join("{%d, %d}" % tuple(add(one(lambda: gh.big(q, 0, 0))) for q in v) for v in gh.NEWS) + "};"); say(f"#define NEWS_N {len(gh.NEWS)}")
+    say("/* What the loudspeakers say: two lines at a time (0: none), and how many pictures after the voice begins each comes */")
+    page, news, k = [], [], 0
+    for i in range(len(charon_voice.SAID)):
+        x, when = charon_voice.read(i); n = len(page)
+        for q in charon_voice.pages(i):
+            assert len(q) < 3 and all(len(v) <= 37 for v in q); id_ = [add(one(lambda: gh.big(v, 0, 0))) for v in q] + [0]; at = [round(when[k + m] * charon_sound.PIC) if k + m < len(when) else 0 for m in (0, 1)]; page.append((*id_[:2], *at)); k += 2
+        k = 0; spoken.append(x); news.append((n, len(page) - n, round(len(x) / charon_voice.RATE * charon_sound.PIC), charon_voice.SAID[i][1] != "c"))
+    say("static const struct { u16 text[2], at[2]; } PAGE[] = { " + ", ".join("{ { %d, %d }, { %d, %d } }" % q for q in page) + " };"); say("static const struct { u16 page, pages, lasts, joke; } NEWS[] = { " + ", ".join("{ %d, %d, %d, %d }" % q for q in news) + " };"); say(f"#define NEWS_N {len(news)}")
     say("/* The bill's own digits, a comma and an x: pale, and in gold */")
     say(f"enum {{ B_PALE = {add(*[one(lambda: gh.big(c, 0, 0)) for c in '0123456789,x'])}, B_GOLD = {add(*[one(lambda: gh.big(c, 0, 0, gs.GOLD)) for c in '0123456789,x'])}, B_TOTAL_GOLD = {add(one(lambda: gh.big('TOTAL', 0, 0, gs.GOLD)))} }};")
 
@@ -182,6 +197,12 @@ def works():
     flames = [A.ims[A.ids["flame", k]] for k in range(6)]; say(f"#define E_BURNS {[one(('flame', k), im, 13, 34) for k, im in enumerate(flames)][0]}")
     return [(k, x, WORKS + y) for k, x, y in ((0, 60, 205), (2, 160, 190), (1, 240, 318), (2, 270, 200), (0, 930, 300))] + [(k, w.LOWER[0] // K + 40 + 90 * n, WORKS + w.LOWER[1] // K + 20) for n, k in enumerate((0, 2, 1, 2, 0, 2))]
 
+def walkway():
+    """The walkway's pictures, in the order in which they are drawn: glass, then what holds it."""
+    P = charon_walkway_image.pictures(); order = sorted((n for n in P if n not in ("city", "cloud", "rain")), key=lambda n: (("pane", "roof", "rail", "deck", "post", "left", "right").index(n.rstrip("0123456789")), n))
+    def one(n): i = A.get(("walkway", n), lambda: P[n][0], 0, 0, None, True); on_walkway.add(i); return add(i)
+    say(f"enum {{ E_WALKWAY = {[one(n) for n in order][0]}, WALKWAY_N = {len(order)}, " + ", ".join(f"E_SPAN_{n.upper()} = {one(n)}" for n in ("city", "cloud", "rain")) + " };"); say("static const s16 WALKWAY_AT[][2] = { " + ", ".join(f"{{ {P[n][1]}, {P[n][2]} }}" for n in order) + " };")
+    say("enum { " + ", ".join(f"{n}_X = {x}" for n, (x, _) in zip(("BRIDGE_DOOR", "CAME", "LOBBY"), gh.WAYS)) + " };")
 def building(words):
     """The map: rooms, doors, what stands and hangs where, and where one can see and go."""
     w = gh.Hospital(); rooms = list(gh.ROOMS); K = gs.K
@@ -189,15 +210,16 @@ def building(words):
     table("room_t", "ROOM", [(*gh.ROOMS[r][:4], f'"{WAITS[r]}"') for r in rooms] + [(0, RUNS, gh.LW, RUNS + charon_road.H // gs.K, '""'), (0, WORKS, gh.LW, WORKS + charon_works.H // gs.K, '""')]); more, goods, solid = road(); say(f"#define WORKS_GOODS {len(w.solid) + len(goods) + 5}          /* From here on they lie on the lower belt */"); goods = goods + works()
     half = {}
     def panel(n):
-        d = w.doors[n]; d.f = 0.0; k = d.look, d.x1 - d.x0
-        if k not in half: half[k] = add(caught(d.show)[0][0])
+        d = w.doors[n]; d.f = 0.0; k = n                    # Its left leaf; the right one comes next
+        if k not in half: half[k] = add(*[q[0] for q in caught(d.show)])
         return half[k]
     inside = lambda n: "R_" + n.upper() if n in rooms else -1
     table("door_t", "DOOR", [(d.x0, d.x1, d.y0, panel(n), inside(n), int(n in SHUT)) for n, d in w.doors.items()]); say(f"#define DOOR_EXIT {list(w.doors).index('exit')}"); say(f"static const u8 LIFT_DOOR[4] = {{{', '.join(str(list(w.doors).index(n)) for n in LIFTS)}}};")
     # The floor of each room, without what the wall below it hides; and what is seen of it in the openings of that wall
-    tiles = []
+    tiles = []; lit = charon_light.ground(); shone = {}
+    def shine(i, a): on_light.add(i); shone[i] = a; return i
     def tile(x0, y0, x1, y1, room):
-        for x in range(x0, x1, 400): b = min(x1, x + 400); tiles.append((K * x, K * y0, add(A.get(("ground", x, y0, b, y1), lambda: gh.GROUND.crop((K * x, K * y0, K * b, K * y1)).convert("RGBA"), 0, 0, None, True)), room))
+        for x in range(x0, x1, 400): b = min(x1, x + 400); a = lit[K * y0:K * y1, K * x:K * b]; tiles.append((K * x, K * y0, add(shine(A.get(("ground", x, y0, b, y1), lambda: Image.new("RGBA", a.shape[1::-1]), 0, 0, None, True), np.dstack([a, np.full(a.shape[:2], 255, np.float32)]))), room))
     for r in rooms: x0, y0, x1, y1, _ = gh.ROOMS[r]; tile(x0, y0, x1, y1 - gh.WALL, "R_" + r.upper())
     for n, d in w.doors.items(): tile(d.x0, d.y0 - gh.WALL, d.x1, d.y0 + 12, -1)
     for b in range(0, gh.LH, gh.FLOOR): tile(460, b + 182 - gh.WALL, 512, b + 194, -1)
@@ -210,8 +232,12 @@ def building(words):
         if any(A.ids.get("city") == s[0] for s in q): continue
         for i, X, Y, light, _ in q:
             wall = next((k for k, v in A.ids.items() if v == i))[0] in ("across", "down"); at = [r for r, (x0, y0, x1, y1, _) in gh.ROOMS.items() if x0 <= X <= x1 and y0 <= Y - 1 <= y1]
-            things.append((round(16 * y), round(X * K) + A.off[i][0], round(Y * K) + A.off[i][1], add(i), "R_" + at[0].upper() if at and not wall else -1, int(wall)))
-    table("thing_t", "THING", sorted(things + more)); table("goods_t", "GOODS", [(("crate", "crate2", "fuel").index(b["k"]), b["x"], b["y"]) for b in w.solid] + goods)
+            px, py = round(X * K) + A.off[i][0], round(Y * K) + A.off[i][1]; key = next(k for k, v in A.ids.items() if v == i)
+            if wall: shine(i, charon_light.wall(A.ims[i], px, py, y, key[0] == "across"))
+            things.append((round(16 * y), px, py, add(i), "R_" + at[0].upper() if at and not wall else -1, int(wall), 0x808080 if wall or key[0] not in ("thing", "poster", "plate") else charon_light.tint(X, Y + (2 if key[0] == "thing" else 8), key[1] in charon_light.GLOWS)))
+    for i, im in charon_light.finish(shone).items(): A.ims[i] = im
+    say(f"enum {{ LIGHT_CELL = {charon_light.CELL}, LIGHT_W = {gh.LW // charon_light.CELL} }};"); words["SHINES"] = struct.pack(f"<{gh.LW // charon_light.CELL * (gh.LH // charon_light.CELL)}I", *charon_light.table())
+    table("thing_t", "THING", sorted(things + [(*q, 0x808080) for q in more])); table("goods_t", "GOODS", [(("crate", "crate2", "fuel").index(b["k"]), b["x"], b["y"]) for b in w.solid] + goods)
     beds = [(t[2] + 24, t[3] - 6) for t in w.things if t[0] == "bed" and t[1] != ("body",) and not w.grid[int(t[3] - 6) // 6, int(t[2] + 24) // 6]]
     say("/* Beside the beds that nobody is dead in: where he wakes up */"); table("bed_t", "BED", beds)
     say(f"static const u16 CITY_Y[] = {{{', '.join(str(y) for y in sorted({y0 for _, _, y0 in gh.ACROSS if any(q[2] == y0 + 12 for q in gh.WINDOWS)}))}}};")
@@ -230,16 +256,18 @@ def building(words):
     words["SIGHT"], words["WALK"], words["GRID"] = bits(sight), bits(go), bits(grid)
 
 def main():
-    out = sys.argv[1]; os.makedirs(out, exist_ok=True); extra = {}; people(out); effects(); building(extra)
+    out = sys.argv[1]; os.makedirs(out, exist_ok=True); extra = {}; people(out); effects(); building(extra); walkway()
     q = [round(65536 * math.sin(2 * math.pi * i / 256)) for i in range(256)]; say("static const s32 SINE[256] = {" + ", ".join(map(str, q)) + "};"); say("static const unsigned char ARC[65] = {" + ", ".join(str(round(math.atan(i / 64) * 128 / math.pi)) for i in range(65)) + "};")
     for k, i in A.ids.items():                     # Lethe's people are on the road as well, where the staff's colours aren't
         n = k if isinstance(k, str) else k[1] if k[0] == "head" else k[0]; n = str(n).split(":")[0].rstrip("+-")
         if n in HERO or n in ("seller2",): of_hero.add(i)
         elif n == "lyssa": dyed.add(i)
         elif n in FOES and n != "lethe": of_staff.add(i)
-    ids = sorted(set(images)); dots = {}; street = {}; plant = {}; staff = {}; his = {}; found = {}; ours = set()
-    group = lambda i: street if i in on_road else plant if i in on_works else staff if i in of_staff else his if i in of_hero else dots
+    deep.update(i for k, i in A.ids.items() if k == "order" or k[0] in ("thing", "poster", "plate", "leaf")); deep.intersection_update(images); assert not deep & (on_road | on_works | of_staff | of_hero | dyed | turned)
+    ids = sorted(set(images)); dots = {}; street = {}; shades_ = {}; plant = {}; air = {}; staff = {}; his = {}; found = {}; ours = set()
+    group = lambda i: street if i in on_road else shades_ if i in on_light else plant if i in on_works else air if i in on_walkway else staff if i in of_staff else his if i in of_hero else dots
     for i in ids:
+        if i in deep: continue
         a = np.asarray(A.ims[i]).astype(np.int64); o = (a[..., 3] * 16 + 127) // 255; key = np.where(o > 0, a[..., 0] << 24 | a[..., 1] << 16 | a[..., 2] << 8 | o, 0); u, inv, n = np.unique(key, return_inverse=True, return_counts=True); found[i] = u.tolist(), inv, key.shape
         for k, m in zip(u.tolist(), n.tolist()):
             if k: d = group(i); d[k] = d.get(k, 0) + m
@@ -249,15 +277,19 @@ def main():
         for k in sorted(dots):
             if now[k] not in c: c[now[k]] = next(free)
         return now, c
-    (now, colors), (now2, colors2), (now5, colors5) = few(dots), few(street), few(plant)
+    (now, colors), (now2, colors2), (now5, colors5), (now6, colors6) = few(dots), few(street), few(plant), few(air)
     # The makers' people take few of the colours: the staff's are in Ate's bank and his in Ker's, where those people have nothing
-    taken = {colors[now[k]] for k in ours}; free = [i for i in range(1, 256) if i not in taken]; print(f"{len(free)} colours for the staff, and for him"); (now3, colors3), (now4, colors4) = few(staff, free), few(his, free)
+    taken = {colors[now[k]] for k in ours}; free = [i for i in range(1, 256) if i not in taken]; print(f"{len(free)} colours for the staff, and for him"); (now3, colors3), (now4, colors4), (now7, colors7) = few(staff, free), few(his, free), few(shades_, free)
     assert not of_staff & dyed and not of_hero & dyed and not on_road & dyed and not on_works & (dyed | on_road | of_staff | of_hero)
-    lot = lambda i: (now2, colors2, 16) if i in on_road else (now5, colors5, 48) if i in on_works else (now3, colors3, 16) if i in of_staff else (now4, colors4, 32) if i in of_hero else (now, colors, 0)
+    lot = lambda i: (now2, colors2, 16) if i in on_road else (now7, colors7, 48) if i in on_light else (now5, colors5, 48) if i in on_works else (now6, colors6, 48) if i in on_walkway else (now3, colors3, 16) if i in of_staff else (now4, colors4, 32) if i in of_hero else (now, colors, 0)
     data = bytearray(16 * len(images)); kept = {}; blocks = {}; where = {}
     def put(b, on=8): data.extend(bytes(-len(data) % on)); a = len(data); data.extend(b); return BASE + a
     def words(w): return struct.pack(f"<{len(w)}I", *[v & 0xFFFFFFFF for v in w])
+    grain = np.array(((0, 8, 2, 10), (12, 4, 14, 6), (3, 11, 1, 9), (15, 7, 13, 5))) / 16 - .5       # Or 32 shades of each colour would show as steps
     for i in ids:
+        if i in deep:
+            a = np.asarray(A.ims[i]).astype(float); h, w = a.shape[:2]; c = np.clip(np.round(a[..., :3] * 31 / 255 + np.tile(grain, (h // 4 + 1, w // 4 + 1))[:h, :w, None] * .8), 0, 31).astype(np.uint16); t = np.zeros((h, (w + 3) // 4 * 4), "<u2")
+            t[:, :w] = np.where(a[..., 3] > 127, 1 << 15 | c[..., 0] << 10 | c[..., 1] << 5 | c[..., 2], 0); t = t.tobytes(); ox, oy = A.off[i]; where[i] = kept[t] if t in kept else kept.setdefault(t, put(t)), h - 1 << 16 | w - 1, 1 << 29 | (w + 3) // 4 * 8, (oy & 0xFFFF) << 16 | ox & 0xFFFF; continue
         u, inv, (h, w) = found[i]; t = np.zeros((h, (w + 7) // 8 * 8), np.uint8); to, own, bank = lot(i); t[:, :w] = np.array([own[to[k]] if k else 0 for k in u])[inv].reshape(h, w); row = t.shape[1]; assert w <= 1024 and h <= 1024
         if i in turned:
             t = np.pad(t, ((0, -h % 4), (0, 0))).reshape(-1, 4, row // 8, 8).swapaxes(1, 2).tobytes(); at = blocks[t] if t in blocks else blocks.setdefault(t, put(t, 32))
@@ -278,19 +310,24 @@ def main():
         elif high > 60 and np.abs(white - q).max(1).min() < 14: k = sum(int(v * w / 255) << n for n, v, w in zip((16, 8, 0), q, seen))
         return c & 0xFF000000 | k
     pal += [dye(c, *to) for to in DYES.values() for c in pal[:256]]; assert len(pal) <= 1024; assert len(turns) >= 4, "Lyssa's colours aren't all there"; print(f"{len(turns)} shades of teal are dyed")
-    for own, bank in ((colors3, 256), (colors4, 512)):
+    for own, bank in ((colors3, 256), (colors4, 512), (colors7, 768)):
         for k, i in own.items():
             if k: pal[bank + i] = (k & 255) << 24 | k >> 8
     say("/* Banks of the palette, of 16 colours, for employees in the colours of */"); say("enum { " + ", ".join(f"DYE_{k.upper()} = {16 * (i + 1)}" for i, k in enumerate(DYES)) + " };")
     q = [(int(k & 255) << 24) | int(k >> 8) for k in colors2]; q += [0] * (256 - len(q)); say(f"/* The road's own colours: they take the place of Ate's people, who aren't there */"); say("#define DYE_ROAD DYE_ATE"); say(f"#define ROAD_PALETTE ((const u32 *)0x{put(words(q)):08X}u)")
     q = [(int(k & 255) << 24) | int(k >> 8) for k in colors5]; q += [0] * (256 - len(q)); say("/* And the makers' building's, in place of Ara's people */"); say("#define DYE_WORKS DYE_ARA"); say(f"#define WORKS_PALETTE ((const u32 *)0x{put(words(q)):08X}u)")
+    q = [(int(k & 255) << 24) | int(k >> 8) for k in colors6]; q += [0] * (256 - len(q)); say("#define DYE_WALKWAY DYE_ARA"); say(f"#define WALKWAY_PALETTE ((const u32 *)0x{put(words(q)):08X}u)")
     say(f"#define PALETTE ((const u32 *)0x{put(words(pal)):08X}u)"); say(f"#define COLORS {len(pal)}")
     all_ = {**charon_sound.ROAD, **charon_sound.EFFECTS, **charon_sound.VOICES}; first = sum(len(q) for q in charon_sound.instruments().values())
     say(f"#define SOUND ((const u32 *)0x{charon_sound.image(put, words, [(0, 0, 0, .6)], [], charon_sound.VOICES, charon_sound.ROAD):08X}u)"); say("enum { " + ", ".join(f"S_{k.upper()} = {first + i}" for i, k in enumerate(all_)) + " };")
+    left, right = charon_metal.loop(); assert charon_metal.RATE == charon_sound.RATE
+    say("/* The title's music, a loop: its left and its right side */"); say(f"static const u32 METAL[2] = {{ 0x{put(charon_sound.samples(left)):08X}u, 0x{put(charon_sound.samples(right)):08X}u }};"); say(f"#define METAL_LONG {len(left)}"); say(f"#define METAL_LOUD {round(.6 * charon_sound.LOUD)}")
+    wind = charon_sound.wind(); say(f"static const u32 WIND[2] = {{ 0x{put(charon_sound.samples(wind)):08X}u, {len(wind)} }};"); say(f"#define WIND_LOUD {round(.5 * charon_sound.LOUD)}")
+    say("/* And the recorded voice: where, and how many samples, and the engine's step for it */"); say("static const u32 SPOKEN[][2] = { " + ", ".join("{ 0x%08Xu, %d }" % (put(charon_sound.samples(x * .9)), len(x)) for x in spoken) + " };"); say(f"#define SPOKEN_STEP {round(65536 * charon_voice.RATE / charon_sound.FS)}"); say(f"#define SPOKEN_LOUD {round(.62 * charon_sound.LOUD)}")
     say("/* How loud each is; and how much it matters: 0 cuts nothing off, and the more it matters the less cuts it off */")
     say("static const u16 LOUD[] = {" + ", ".join(str(round(v[2] * charon_sound.LOUD)) for v in all_.values()) + "};"); say("static const u8 MATTERS[] = {" + ", ".join(str(0 if k in charon_sound.CHATTER else charon_sound.MATTERS.get(k, 1)) for k in all_) + "};")
     say(f"#define SOUND_STEP {round(65536 * charon_sound.RATE / charon_sound.FS)}"); say(f"#define SOUND_PICTURE {round(charon_sound.RATE / charon_sound.PIC)}"); say(f"#define S_FIRST {first}")
     open(f"{out}/charon_art.h", "w").write("/* Made by sw/charon/art/charon_game_image.py: don't change it */\n" + "\n".join(header) + "\n"); open(f"{out}/art.bin", "wb").write(data)
-    print(f"art.bin: {len(data)} bytes, {len(images)} images of which {len(kept) + len(blocks)} differ, {len(colors)} colours in {len(pal) // 256} sets"); assert len(data) + BASE <= 0x08000000, "more than Greek's DDR"
+    print(f"{len(deep)} pictures without a palette"); print(f"art.bin: {len(data)} bytes, {len(images)} images of which {len(kept) + len(blocks)} differ, {len(colors)} colours in {len(pal) // 256} sets"); assert len(data) + BASE <= 0x08000000, "more than Greek's DDR"
 
 if __name__ == "__main__": main()

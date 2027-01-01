@@ -88,8 +88,8 @@ budget_board:
 	$(XSDB) $(ZED_ROOT)/tcl/ps7_read_ddr.tcl $(BUILD_DIR)/budget_board.bin 0x10080000 6468 $(HW_SERVER)
 	python3 $(CORE)/sw/budget/budget_scenes.py check $(BUILD_DIR)/budget_board.bin
 
-# What it writes: 8 words at H'77FFFE0 of the SH-2, the third of them 0 until the tour is over; then 16 words a record from H'7800000 on
-MEASURE_HEAD = $(XSDB) $(ZED_ROOT)/tcl/ps7_read_ddr.tcl $(BUILD_DIR)/measure_head.bin 0x137FFFE0 8 $(HW_SERVER) > $(BUILD_DIR)/measure_read.log
+# What it writes: 8 words at H'7BFFFE0 of the SH-2, the third of them 0 until the tour is over; then 16 words a record from H'7C00000 on
+MEASURE_HEAD = $(XSDB) $(ZED_ROOT)/tcl/ps7_read_ddr.tcl $(BUILD_DIR)/measure_head.bin 0x13BFFFE0 8 $(HW_SERVER) > $(BUILD_DIR)/measure_read.log
 measure_board:
 	$(MAKE) --no-print-directory -C $(CORE) measure
 	mkdir -p $(BUILD_DIR)
@@ -98,8 +98,8 @@ measure_board:
 	$(MAKE) --no-print-directory measure_read
 measure_read:
 	$(MEASURE_HEAD)
-	n=$$(od -An -tu4 -j4 -N4 $(BUILD_DIR)/measure_head.bin | tr -d ' '); [ "$$n" -gt 0 ] && [ "$$n" -le 131072 ] && \
-	    $(XSDB) $(ZED_ROOT)/tcl/ps7_read_ddr.tcl $(BUILD_DIR)/measure_records.bin 0x13800000 $$((16 * n)) $(HW_SERVER) >> $(BUILD_DIR)/measure_read.log
+	n=$$(od -An -tu4 -j4 -N4 $(BUILD_DIR)/measure_head.bin | tr -d ' '); [ "$$n" -gt 0 ] && [ "$$n" -le 65536 ] && \
+	    $(XSDB) $(ZED_ROOT)/tcl/ps7_read_ddr.tcl $(BUILD_DIR)/measure_records.bin 0x13C00000 $$((16 * n)) $(HW_SERVER) >> $(BUILD_DIR)/measure_read.log
 	python3 $(CORE)/sw/charon/charon_measure.py $(BUILD_DIR)/measure_head.bin $(BUILD_DIR)/measure_records.bin
 
 sim:

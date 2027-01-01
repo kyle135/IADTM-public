@@ -10,9 +10,9 @@
 #undef OPTION
 #define OPTION(n)       (NOW(0x04000008u)[n])
 #define TOUR            NOW(0x04000010u)            /* In the program's header, 0 when it is loaded: which place, and how many pictures of each (0: as PLACE has it) */
-#define RECORDS         0x20000u                    /* Of 16 words, in a ring: the last 8 MB of the DDR */
-#define RESULT          NOW(0x077FFFE0u)            /* MEASURE_IS, how many records came so far, how many of them are the tour's (0: it is still on) */
-#define RECORD          NOW(0x07800000u)
+#define RECORDS         0x10000u                    /* Of 16 words, in a ring: the last 4 MB of the DDR */
+#define RESULT          NOW(0x07BFFFE0u)            /* MEASURE_IS, how many records came so far, how many of them are the tour's (0: it is still on) */
+#define RECORD          NOW(0x07C00000u)
 #define MEASURE_IS      0x43484D32u
 #define SE_STAT_LIST    SE(0x60)
 #define SE_STAT_LINE    SE(0x64)

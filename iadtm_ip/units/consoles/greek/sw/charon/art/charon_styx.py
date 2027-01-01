@@ -30,7 +30,7 @@ def textures(tex):
     out = {"water": tex.add(w), "brick": tex.add(b)}
     a = np.full((64, 128, 3), (192, 184, 160), np.uint8); a[:3] = a[-3:] = a[:, :3] = a[:, -3:] = (48, 40, 40); gh.letters(a, 16, 8, "DELIVERIES", (120, 24, 24), 2)      # Where all five of them live
     gh.letters(a, 24, 27, "ALL FIVE", (48, 40, 40), 2); gh.letters(a, 32, 48, "ONE OVERHEAD WAY", (48, 40, 40), 1); out["street"] = tex.add(a)
-    for n in ("lethe", "lyssa2", "ate2", "ker2", "ara"): p = np.asarray(gh.poster(n).convert("RGB").resize((128, 64), Image.NEAREST)) // 24 * 24; out[n] = tex.add(p.astype(np.uint8))
+    for n in ("lethe", "lyssa2", "ate2", "ker2", "ara"): p = np.asarray(gh.few_colors(n, 24, (128, 64))); out[n] = tex.add(p.astype(np.uint8))
     return out
 
 def boat(l, x, y, z, roll):

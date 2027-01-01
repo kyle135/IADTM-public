@@ -19,8 +19,11 @@ def show(sprites, art, pal):
         if ctrl >> 8 & 7 == 4: e = np.full((h, w, 3), 255, np.int64); o = np.full((h, w, 1), 256, np.int64)
         else:
             Y, X = np.mgrid[0:h, 0:w]; u = u0 + X * signed(a) + Y * signed(b) >> 16; v = v0 + X * signed(c_) + Y * signed(d) >> 16; on = (u >= 0) & (v >= 0) & (u <= size & 0xFFFF) & (v <= size >> 16)
-            at = (v >> 2) * row + (u >> 3) * 32 + (v & 3) * 8 + (u & 7) if ctrl >> 11 & 1 else v * row + u; ix = np.where(on, art[np.clip(adr - BASE + at, 0, len(art) - 1)], 0)
-            p = pal[np.where(ix, bank * 16 + ix & 1023, 0)]; e = p[..., 1:]; o = p[..., :1] * 16
+            if ctrl >> 8 & 7 == 2:                  # Without a palette
+                assert not ctrl >> 11 & 1; at = np.clip(adr - BASE + v * row + 2 * u, 0, len(art) - 2); ix = np.where(on, art[at] + 256 * art[at + 1].astype(np.int64), 0); e = np.stack([ix >> n & 31 for n in (10, 5, 0)], -1); e = e << 3 | e >> 2; o = (ix >> 15)[..., None] * 256
+            else:
+                at = (v >> 2) * row + (u >> 3) * 32 + (v & 3) * 8 + (u & 7) if ctrl >> 11 & 1 else v * row + u; ix = np.where(on, art[np.clip(adr - BASE + at, 0, len(art) - 1)], 0)
+                p = pal[np.where(ix, bank * 16 + ix & 1023, 0)]; e = p[..., 1:]; o = p[..., :1] * 16
         s = np.minimum(255 * o, (16 * (e * o * (8 - mix) + o * tint * mix) if mix else e * o * tint) + 64 >> 7); C, K = c[y:y + h, x:x + w], k[y:y + h, x:x + w]; t = 256 - K
         C[:] = np.minimum(255, C + ((s * alpha * t + 524288) >> 20))
         if not ctrl >> 14 & 1: K[:] = K + ((o * alpha * t + 2048) >> 12)

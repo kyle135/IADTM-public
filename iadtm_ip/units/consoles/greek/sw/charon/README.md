@@ -22,7 +22,10 @@ All commands are run in Greek's folder, `iadtm_ip/units/consoles/greek`.
 | `../greek_pill.h` | The pills on the title, in 3D; `sw/pill` shows them too |
 | `charon_host.c` | The same on a PC: its rules checked, long runs, and what `greek_game_tb` compares with |
 | `charon_sound_host.c` | The recordings' sound on a PC |
+| `art/charon_furniture.py`, `charon_signs.py`, `art/pictures` | The hospital's furniture and signs: how they are drawn, and the pictures, which the build only reads. `art/pictures/labs` is for a later level |
 | `art/charon_game_image.py`, `charon_game_show.py` | Everything drawn in advance, and the map; a list of sprites as a picture |
+| `art/charon_voice.py`, `art/voice` | What the loudspeakers say: the words, the recordings, and how they are made |
+| `art/charon_metal.py` | The title's music |
 | `art/charon_hospital.py`, `charon_scene.py` | Level 1, and the fight in the street with the rules of both |
 | `art/charon_ride.py` | The rides: the hospital's front, the burning city, the lift, as textures and tables of flat shapes |
 | `art/charon_road.py`, `charon_street.py` | The road: its layout, and the materials it is made of |

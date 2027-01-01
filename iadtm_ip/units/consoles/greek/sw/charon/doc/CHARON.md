@@ -131,11 +131,12 @@ there is no second level yet that could take it over.
 ## Playing it
 
 `make game`, `sw/charon/charon.c`. The cross walks. Y, B, A and X shoot to the left, down, right and up, two together at a slant, so he can walk one
-way and shoot another. Start holds the game, pays the bill and begins again.
+way and shoot another. On a controller with two sticks the left one walks and the right one shoots to where it points, eight ways; it does
+nothing on the title. Start holds the game, pays the bill and begins again.
 **The title:** CHARON, with a coin for its O, "NOBODY CROSSES FOR FREE", and he crosses the Styx in the ferry while a pill half of glass turns behind him, in 3D. Under the boat it offers five places to begin:
-THE HOSPITAL, THE RIVER STYX, THE ROAD, THE BURNING RIVER and ONE OVERHEAD WAY. The cross moves the choice (left and right step through all five, so the board's BTNL and BTNR do too), and Start or any other button begins there. It
+THE HOSPITAL, THE RIVER STYX, THE ROAD, BURNING RIVER and ONE OVERHEAD WAY. The cross moves the choice (left and right step through all five, so the board's BTNL and BTNR do too), and Start or any other button begins there. It
 remembers what was played last. After 15 seconds without a button the game plays itself for a minute, as a demonstration, and then the title comes again, with the hospital chosen; a button in the demonstration
-brings the title back at once. Start can be held down for as long as one likes: the game doesn't go on hold by it. After 30 seconds without a button in the game the title comes back.
+brings the title back at once. The title has music of its own, metal that is out of tune with two screams in it (`art/charon_metal.py`, a first version): a loop of 33 seconds on two voices, and the hospital's begins when it is left. Start can be held down for as long as one likes: the game doesn't go on hold by it. After 30 seconds without a button in the game the title comes back.
 
 **The hospital bill** is the full one from above, typed line by line, for what happened since the last one. Start types all of it at once; Start again pays. In the game Lyssa counts as a side effect. If he can't pay,
 the bill still comes, and his insurance is declined at its end. He wakes beside the nearest bed on that floor, in a room he has been in; if there is none, where he fell. A boss outlives the bill: before, one that
@@ -163,7 +164,7 @@ Played by a program that aims and steers, 12 crossings cost 1 to 11 of his 12 he
 
 **The fare:** 2,000 from his score, on a receipt: ONE CROSSING, LANTERN, SHARED, and LIFE JACKET, SOLD OUT. Without the money he crosses all the same, and it is on his next bill. The second crossing costs twice as much.
 
-**The second crossing, after the road.** ONE PILL A LIFETIME, says the Ker at the end of the road; THIS IS YOUR SECOND. *THE BURNING RIVER on the title goes straight to it, and so does L.* THE STYX IS ON FIRE: the water glows,
+**The second crossing, after the road.** ONE PILL A LIFETIME, says the Ker at the end of the road; THIS IS YOUR SECOND. *BURNING RIVER on the title goes straight to it, and so does L.* THE STYX IS ON FIRE: the water glows,
 fires burn on both banks, and between the makers' posters hangs the address where all five deliver, ONE OVERHEAD WAY. It takes 100 seconds. Those in the water are from the road:
 
 | In the water | What it does | Hits | Points |
@@ -190,12 +191,21 @@ hospital gown from 4 down. The other rules are those on this page. All four floo
 **The salesman** has something to say. When he has stood for five seconds with nobody near he turns to us and shoots finger guns, right, left and both: "ASK YOUR
 DOCTOR". He also says it with every twelfth whom he kills. He is drawn for all eight directions, since his case and his bracelet are on one side only.
 
+## The dark basement
+
+A new game begins in an old patient's room in the basement, tidy, because nothing has found it yet. An empty bed stands in front of the door. It has wheels: he walks against it and it rolls aside, to where he walks, or, pushed
+from behind, away from him. Until then the door stays shut, so nobody comes in.
+
+There is almost no light down there. All of the basement is only seen in a pool of light round him, 480 dots wide, and nothing beyond it is drawn at all, which makes these the cheapest pictures of the hospital. What gives
+light shines through the dark: shots, and the eyes of those who are awake. Fewer wait in the rooms than upstairs, and in the corridor there is never more than one or two. From there the lift goes up to the first floor.
+The demonstration still begins on the first floor.
+
 **Lifts only go up, stairs only go down,** one floor at a time:
 
 | Floor | Lift | Stairs |
 | --- | --- | --- |
-| Three | Out of order: it brings him here and breaks | Down to two |
-| Two | Up to three | Down to one |
+| Three, in the other building | Out of order | Down to the reception, once the Director is beaten |
+| Two | Out of order: it brings him here and breaks | Down to one |
 | One | Up to two | Down to the basement |
 | Basement | Up to one | Out of order |
 
@@ -307,7 +317,7 @@ Who is where: scrappers belong to the levels outside, and the ghouls are kept fo
 **The basement,** by lift; Lethe brings him the ride
 
 7. The makers try their medicines here: hounds out of the kennel, patients out of the trial ward and the showers,
-   burners, the laboratory with people in tanks, employees out of the store, who meet the men in black ("Whose basement is this"), the board of directors.
+   burners, the laboratory with its oxygen and its refrigerators of blood, somebody asleep on a table, employees out of the store, who meet the men in black ("Whose basement is this"), the board of directors.
 8. **The vault.** Patient Zero is two Head Surgeons. Behind them is the key card. It is valid on floor three only.
 9. The lift is out of order now. He takes the stairs.
 
@@ -315,12 +325,12 @@ Who is where: scrappers belong to the levels outside, and the ghouls are kept fo
 
 10. An audit: the men in black again. **Billing.** Your bill is ready. **The waiting room.** Now serving everybody.
 11. **The nursery.** Please do not wake them. Eight cribs, made up and empty, and a mobile of pills that turns above each. Nobody. Nothing jumps out.
-    **The canteen.** Soup of the day is you: the cooks, round a pot with a hand in it. Then rats. This lift works, to his surprise; Lyssa brings him the ride.
+    **The canteen.** Soup of the day is you: the cooks, round a pot that so far has only soup in it. Then rats. This lift works, to his surprise; Lyssa brings him the ride.
 
 **Floor three**
 
 12. **Quiet rooms,** which aren't. **The X-ray room:** hold your breath. While the X-ray is on, whoever is in the room is bones. In
-    him is a duck, so that is where it went; in a man in black is a smaller man in black. **Marketing,** where the men in black attempt a hostile takeover. **The donors' lounge,** with donors in tanks.
+    him is a duck, so that is where it went; in a man in black is a smaller man in black. **Marketing,** where the men in black attempt a hostile takeover. **The donors' lounge,** with refrigerators full of what they gave.
 13. **The Director** has the best view of the burning city. Something large goes up there. The key card is
     good for the exit now: parking validated.
 14. This lift is out of order as well. Five men in black step out of it all the same: this never happened. His rifle jams,
@@ -366,6 +376,31 @@ and slide down.
 
 In the game the sprite engine also turns them, a little in each picture, between the eight poses that are drawn. A crate's splinters and the rags of his coat turn as well.
 What is turned is stored in blocks (`TURNS` in `charon_game_image.py`), since the engine would wait too long for texels in rows.
+
+## Furniture and signs
+
+In the game all furniture of the hospital and all its signs are pictures of their own, in `art/pictures`, as large as the drawings of the recording and in the same places. `art/charon_furniture.py` makes them: solid things with rounded
+edges, lit from the upper left, out of materials that are worn: rust where the paint has chipped, folds, cracks, grime, blood. `art/charon_signs.py` prints the signs, each maker in a style of its own, and ages them.
+Most are made of more colours than a set of the palette has, so they have none: 32,768 colours, two bytes a texel. The palette's first set is then for floors, walls and effects alone.
+
+A hospital has nobody in vats. Those who were there, and the pot with what is left of several people, are kept in `art/pictures/labs` for a level in a laboratory. In the hospital people lie on operating tables.
+
+**The basement and the first floor are clean:** nothing has found them yet. The same scripts draw each thing there without rust, cracks and blood (`..._clean.png`), and on the walls are only the makers' advertisements and the
+hospital's own advice: DRINK WATER (WE CHECKED IT ONCE), WALK MORE (RUN IF ASKED), SLEEP IS FREE (UNTIL NOON), ASK YOUR DOCTOR (THEN ASK ANOTHER). Warnings of the outbreak begin above. Only the reception, which
+stands for the way out, is worn.
+
+## The walkway
+
+The hospital has two buildings. From the second floor a lit door, THE BRIDGE, leads out onto a walkway high above the street; the Head Surgeon has its key. At its other end is the third floor, and that building's stairs go down to the
+reception and the street, which can't be reached from the first floor any more.
+
+It is 1,600 dots long, about ten seconds. Nobody is on it, nothing is said and no joke is made: it is there to show how large the damage is. Glass and roof are whole where he comes out and mostly gone where he goes in. Clouds, rain, and a wind that blows against him; the
+muzak is silent. `charon_walkway.h` has its rules, `art/charon_walkway.py` makes its pictures, which have a set of the palette of their own in place of Ara's people. **The city behind it is a flat stand-in** until the triangle engine draws it.
+
+## To watch
+
+WATCH on the title plays the whole game by itself, from the basement to the end of what there is of level 3, with the demonstration's pilot. He is hit but can't die. Any button leads back to the title. `greek_game_host <art.bin> watch <seed>` does the same on a PC and
+says how long each part took.
 
 ## Advertising and warnings
 
