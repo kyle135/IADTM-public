@@ -14,13 +14,14 @@ def show(sprites, art, pal):
     c = np.zeros((H, W, 3), np.int64); c[:] = 0; k = np.zeros((H, W, 1), np.int64)
     for q in sprites:
         ctrl, _, xy, box, adr, size, row, color, a, b, c_, d, u0, v0 = (int(v) for v in q[:14]); bank = row >> 16 & 63; row &= 0xFFFF; x, y, w, h = xy & 0xFFFF, xy >> 16, (box & 0xFFFF) + 1, (box >> 16) + 1
-        signed = lambda v: v - (1 << 32) if v >> 31 else v; u0, v0 = signed(u0), signed(v0); tint = np.array([color >> 16 & 255, color >> 8 & 255, color & 255]); alpha = color >> 24
+        signed = lambda v: v - (1 << 32) if v >> 31 else v; u0, v0 = signed(u0), signed(v0); tint = np.array([color >> 16 & 255, color >> 8 & 255, color & 255]); alpha = color >> 24 & 31; mix = color >> 29; mix = 8 if mix == 7 else mix
+        assert not box >> 31, "a sprite that follows the line table: only the engine's model knows that"
         if ctrl >> 8 & 7 == 4: e = np.full((h, w, 3), 255, np.int64); o = np.full((h, w, 1), 256, np.int64)
         else:
             Y, X = np.mgrid[0:h, 0:w]; u = u0 + X * signed(a) + Y * signed(b) >> 16; v = v0 + X * signed(c_) + Y * signed(d) >> 16; on = (u >= 0) & (v >= 0) & (u <= size & 0xFFFF) & (v <= size >> 16)
             at = (v >> 2) * row + (u >> 3) * 32 + (v & 3) * 8 + (u & 7) if ctrl >> 11 & 1 else v * row + u; ix = np.where(on, art[np.clip(adr - BASE + at, 0, len(art) - 1)], 0)
             p = pal[np.where(ix, bank * 16 + ix & 1023, 0)]; e = p[..., 1:]; o = p[..., :1] * 16
-        s = np.minimum(255 * o, (e * o * tint + 64) >> 7); C, K = c[y:y + h, x:x + w], k[y:y + h, x:x + w]; t = 256 - K
+        s = np.minimum(255 * o, (16 * (e * o * (8 - mix) + o * tint * mix) if mix else e * o * tint) + 64 >> 7); C, K = c[y:y + h, x:x + w], k[y:y + h, x:x + w]; t = 256 - K
         C[:] = np.minimum(255, C + ((s * alpha * t + 524288) >> 20))
         if not ctrl >> 14 & 1: K[:] = K + ((o * alpha * t + 2048) >> 12)
     return np.minimum(255, c + ((np.array(BACK) * (256 - k) + 128) >> 8)).astype(np.uint8)

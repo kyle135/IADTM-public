@@ -7,6 +7,9 @@ typedef unsigned int u32;
 
 /* The sprite engine's registers, past the cache */
 #define SE(offset)      (*(volatile u32 *)(0x22000000u + (offset)))
+#ifndef SE_PUT                              /* A program on a PC has its own */
+#define SE_PUT(o, v)    (SE(o) = (v))
+#endif
 #define SE_IRQ_STATUS   SE(0x08)
 #define SE_IRQ_ENABLE   SE(0x0C)
 #define SE_CTRL         SE(0x20)

@@ -27,7 +27,7 @@ typedef struct { u8 kind; s16 x, y; } goods_t;
 #include "charon_art.h"
 #ifndef HOST
 #define IMAGES          ((const u32 *)0x04040000u)
-#define OPTION(n)       (((const u32 *)0x04000000u)[2 + (n)])  /* For the benches: pictures to play unseen first, the room to begin in, and 256 times a gun for it; and 65536 for a ride from there, which has to be in a lift */
+#define OPTION(n)       (((const u32 *)0x04000000u)[2 + (n)])  /* For the benches: pictures to play unseen first, the room to begin in, and 256 times a gun for it; and 65536 for a ride from there, which has to be in a lift; and 2^29 for Lethe */
 #endif
 #include "greek_sound.h"
 
@@ -932,7 +932,7 @@ static void step(void)
 }
 
 /* ---- What is seen: first all of it from the back to the front, then a list from the front to the back ---- */
-enum { STILL = 1, LIGHT = 2, SOLID = 4, MUST = 8, SIZED = 16, TOP = 32, TURN = 64 };       /* TOP: in front of the triangle engine's picture, all of it */
+enum { STILL = 1, LIGHT = 2, SOLID = 4, MUST = 8, SIZED = 16, TOP = 32, TURN = 64, HIT = 128 };       /* TOP: in front of the triangle engine's picture, all of it. HIT: all but white */
 typedef struct { s16 x, y; u16 image, w, h; u8 how, alpha, dye, angle; u32 tint; s16 ax, ay, foot; } cmd_t;      /* A corner in texels; w and h for SOLID; and for SIZED how large, 256 is as it is. What has a TURN goes by angle round its anchor, ax and ay, and only w says how large it is; foot: the dot below which nothing of it is seen, 0 for none */
 static cmd_t cmd[330];
 static s32   cmds;
@@ -1013,10 +1013,11 @@ static void him(void)
     if (g.mode == FALLS) { draw((u32)(HERO_DIES + g.aim * 14 + i), g.x, g.y, how); return; }
     if (g.safe > 0 && g.safe / 4 % 2 && g.lit <= 0) return;
     if (beamed(g.x, g.y)) { draw((u32)(g.go < 0 ? MY_BONES[0] + g.aim * 8 + (g.stand / 7 & 7) : MY_BONES[1] + g.aim * 12 + i), g.x, g.y, how); return; }
+    if (g.lit > 0) how |= HIT;
     if (g.asks >= ASKS_AFTER) {
         s32 t = g.asks - ASKS_AFTER, k = 0;
         while (t >= ASK_TICKS[k]) t -= ASK_TICKS[k++];
-        draw((u32)(HERO_ASKS[coat] + k), g.x, g.y, how); if (g.lit > 0) draw((u32)(HERO_ASKS[coat] + k), g.x, g.y, LIGHT);
+        draw((u32)(HERO_ASKS[coat] + k), g.x, g.y, how);
         return;
     }
     if (g.go < 0) legs = (u32)(HERO_LEGS[coat][0] + g.aim * 8 + (g.stand / 7 & 7));
@@ -1025,7 +1026,6 @@ static void him(void)
     else if (g.go >= 0) top = (u32)(HERO_TOP[coat][g.arm][1] + g.aim * 12 + i);
     else top = (u32)(HERO_TOP[coat][g.arm][0] + g.aim * 8 + (g.stand / 7 & 7));
     draw(legs, g.x, g.y, how); draw(top, g.x, g.y, how);
-    if (g.lit > 0) draw(top, g.x, g.y, LIGHT);
 }
 static void number(u32 n, s32 x, s32 y)
 {
@@ -1087,7 +1087,7 @@ static void scene(void)
                 dye = a->dye;
                 if (a->pop) { s32 x = a->x + (a->pop & 2 ? a->pop * F(1) / SWELLS : 0); draw(image, x, a->y, MUST); draw_sized(FOE_POP[a->look][0], x, a->y - F(20), MUST, SWELL[a->pop][0], SWELL[a->pop][1]); dye = 0; break; }
                 if (small(a)) { draw_sized(image, a->x, a->y, MUST, 115, 115); dye = 0; break; }
-                draw(image, a->x, a->y, MUST); if (a->lit > 0) draw(image, a->x, a->y, LIGHT);
+                draw(image, a->x, a->y, MUST | (a->lit > 0 ? HIT : 0));
                 dye = 0;
                 if (g.lethe > 0 && a->act != DIE) draw(W_HUH, a->x, a->y - F(48), 0);
                 break; }
@@ -1187,12 +1187,24 @@ static void screen(void)                            /* Black, with words */
 static u16 band[BANDS];
 static s32 fits(s32 y, s32 h, s32 cost) { s32 i, e = (y + h - 1) >> 3; for (i = y >> 3; i <= e; i++) if (band[i] + cost > LINE_MOST) return 0; return 1; }
 static void takes(s32 y, s32 h, s32 cost) { s32 i, e = (y + h - 1) >> 3; for (i = y >> 3; i <= e; i++) band[i] = (u16)(band[i] + cost); }
+/* On Lethe the building sways, and all that is in it: each line of the screen goes to the side by its own number of dots, at most SWAY */
+#define SWAY            6
+#define SWAY_FULL       48                          /* Pictures until it does so fully, and until it has stopped */
+static s32 sway;
+static void waves(void)                             /* For the list that has just been loaded, before its first line is looked for */
+{
+    s32 y;
+    if (!sway) return;
+    SE_PUT(0x74, 0);
+    for (y = 0; y < 480; y++) SE_PUT(0x78, (u32)(sway * (3 * si(y + (s32)g.t * 2) + si(3 * y - (s32)g.t * 3)) >> 21));
+}
 typedef struct { s16 x, y, w, h; s32 l, t; } box_t;
 static box_t box[N(cmd)];
 static void place(s32 i, s32 x0, s32 y0)            /* Where it is on the screen; w is 0 if it isn't */
 {
     cmd_t *c = &cmd[i]; box_t *b = &box[i]; u32 size = c->how & SOLID ? (u32)(c->h - 1) << 16 | (c->w - 1u) : IMAGES[4 * c->image + 1];
     s32 z = c->how & STILL ? F(1) : g.z, l = c->x * z, t = c->y * z, zx = z, zy = z, r, e, x, y, shut = c->how & TOP ? 0 : 320 * g.lids >> 8;      /* What the lift's doors hide isn't drawn */
+    if (sway && !(c->how & STILL)) shut = -SWAY;    /* So that no edge of it comes into the picture */
     if (!(c->how & STILL)) { l += x0; t += y0; }
     if (c->how & SIZED) { zx = (z >> 8) * c->w; zy = (z >> 8) * c->h; }
     if (c->how & TURN) {                            /* l and t: its anchor. The box is as large as what its corners need */
@@ -1213,12 +1225,12 @@ static s32 clocks(s32 i)                            /* That it takes of a line, 
 static void dark(s32 n) { if (n > 0) block_(0, 0, 640, 480, 0x000000, (u32)(min_(256, n) >> 4), STILL | MUST); }       /* n of 256 */
 static void on_the_styx(void)                       /* He stands in the boat, his back to us */
 {
-    corner_t c = styx_at(0, 31, 520); s32 x, y, coat = max_(0, min_(2, 2 - (g.health - 1) / 4)), i = (s32)g.t / 7 & 7; u32 top;
+    corner_t c = styx_at(0, 31, 520); s32 x, y, coat = max_(0, min_(2, 2 - (g.health - 1) / 4)), i = (s32)g.t / 7 & 7; u32 top, hit = g.lit > 0 ? HIT : 0;
     styx_spot(&c, &x, &y); river_draw(0);
     if (river.sinks) draw_sized((u32)(HERO_DIES + min_(13, river.sinks / 5)), x, y, STILL | MUST, HE_IS, HE_IS);
     else if (g.safe <= 0 || g.safe / 4 % 2 == 0 || g.lit > 0) {
         top = (u32)(g.recoil < 12 ? HERO_TOP[coat][g.arm][2] + g.aim * 6 + g.recoil / 2 : HERO_TOP[coat][g.arm][0] + g.aim * 8 + i);
-        draw_sized((u32)(HERO_LEGS[coat][0] + g.aim * 8 + i), x, y, STILL | MUST, HE_IS, HE_IS); draw_sized(top, x, y, STILL | MUST, HE_IS, HE_IS); if (g.lit > 0) draw_sized(top, x, y, STILL | LIGHT, HE_IS, HE_IS);
+        draw_sized((u32)(HERO_LEGS[coat][0] + g.aim * 8 + i), x, y, STILL | MUST | hit, HE_IS, HE_IS); draw_sized(top, x, y, STILL | MUST | hit, HE_IS, HE_IS);
     }
     river_draw(1);
     for (i = 0; i < FXS; i++) if (fx[i].on && fx[i].t >= 0) draw((u32)(fx[i].image + fx[i].t / fx[i].ticks), fx[i].x, fx[i].y, STILL | (fx[i].light ? LIGHT : 0));
@@ -1240,6 +1252,7 @@ static void make_list(sprite_t *s)
         if (g.ker > 74) words(B_KER2, 160, 112);
     }
     if (g.lids) lids();
+    if (g.mode >= BILL || g.ride || g.lids) sway = 0; else sway = g.lethe > 0 ? min_(SWAY_FULL, sway + 1) : max_(0, sway - 1);
     cx += mul(g.shake, co((s32)g.t * 98)); cy += mul(g.shake, si((s32)g.t * 127));
     x0 = F(320) - 2 * mul(cx, g.z); y0 = F(240) - 2 * mul(cy, g.z);
     step_ = 0x40000000 / (g.z >> 2);                                                     /* Texels a dot */
@@ -1258,18 +1271,19 @@ static void make_list(sprite_t *s)
         if (!b->w) continue;
         if (c->how & MUST) must--;
         else { if (n + must >= MOST || !fits(b->y, b->h, clocks(i))) { g.dropped++; continue; } takes(b->y, b->h, clocks(i)); }
-        s->xy = XY(b->x, b->y); s->box = SIZE(b->w, b->h); s->color = COLOR(c->alpha, c->tint);
+        s->xy = XY(b->x, b->y); s->box = SIZE(b->w, b->h); s->color = c->how & HIT ? MIX(6) | COLOR(c->alpha, 0xFFFFFF) : COLOR(c->alpha, c->tint);
         if (c->how & SOLID) { s->ctrl = SPR_SOLID | (c->how & TOP ? SPR_PRI(2) : 0); s->tex_size = s->box; s->tex_adr = 0; s->tex_row = 0; s->u0 = s->v0 = 0; }
         else {
             image = &IMAGES[4 * c->image]; a = d = c->how & STILL ? F(1) : step_;
             if (c->how & SIZED) { s32 z = (c->how & STILL ? F(1) : g.z) >> 8; a = 0x40000000 / (z * c->w >> 2); d = 0x40000000 / (z * c->h >> 2); }
             s->ctrl = SPR_IDX8 | SPR_AFFINE | (c->how & LIGHT ? SPR_ADD : 0) | (image[2] >> 30 & 1 ? SPR_BLOCK : 0); s->tex_adr = image[0]; s->tex_size = image[1]; s->tex_row = ROW(image[2] & 0xFFFF, c->dye);
-            s->u0 = (u32)mul((b->x << 16) + 32768 - b->l, a); s->v0 = (u32)mul((b->y << 16) + 32768 - b->t, d); s->a = (u32)a; s->d = (u32)d; s->b = s->c = 0;
+            s->u0 = (u32)mul(b->x * 65536 + 32768 - b->l, a); s->v0 = (u32)mul((b->y << 16) + 32768 - b->t, d); s->a = (u32)a; s->d = (u32)d; s->b = s->c = 0;
             if (c->how & TURN) {
-                s32 p = mul(a, co(c->angle)), q = mul(a, si(c->angle)), x = (b->x << 16) + 32768 - b->l, y = (b->y << 16) + 32768 - b->t;
+                s32 p = mul(a, co(c->angle)), q = mul(a, si(c->angle)), x = b->x * 65536 + 32768 - b->l, y = (b->y << 16) + 32768 - b->t;
                 s->a = s->d = (u32)p; s->b = (u32)q; s->c = (u32)-q; s->u0 = (u32)(mul(x, p) + mul(y, q) - (s16)image[3] * F(1)); s->v0 = (u32)(mul(y, p) - mul(x, q) - ((s32)image[3] >> 16) * F(1));
             } else if (image[2] >> 31) { s->u0 = (((image[1] & 0xFFFF) + 1) << 16) - 1 - s->u0; s->a = (u32)-a; }
         }
+        if (sway && !(c->how & STILL)) s->box |= BOX_WAVE;
         s++; n++;
     }
     if (must > 0) g.dropped += 1000;
@@ -1305,6 +1319,7 @@ static void setup(void)
     if (OPTION(1) >> 23 & 1) { g.demo = 0; g.asks = ASKS_AFTER - 20; g.health = 8; title(0); }  /* Left standing, in a torn shirt */
     if (OPTION(1) >> 22 & 1) { g.demo = 0; to_styx(); g.score = 12000; fare(); }                 /* At the fare */
     if (OPTION(1) >> 20 & 1) { g.demo = 0; to_styx(); }                                          /* On the Styx */
+    if (OPTION(1) >> 29 & 1) g.lethe = LETHE_LASTS;                                              /* On Lethe */
     if (OPTION(1) >> 19 & 1) { title(0); g.news_t = 150; }                                      /* An announcement */
     if (OPTION(1) >> 17 & 1) { g.hits[0] = 7; g.hits[1] = 12; g.hits[2] = 3; g.heads = 9; g.lethes = g.effects = 1; g.score = 24680; charge(); }      /* A bill with all its lines */
     for (n = OPTION(0); n; n--) { press(); step(); view(); }
@@ -1364,6 +1379,7 @@ int main(void)
     irq_on();
     for (;;) {
         while (loaded == seen) ;                    /* The list that was shown last is on chip: the other one is free */
+        waves();
         if (g.paused) sound_stop(); else game_sound();
         which ^= 1;
         game_picture(list[which]);

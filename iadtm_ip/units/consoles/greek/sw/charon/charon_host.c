@@ -30,13 +30,15 @@ void sprite_engine_poke(void *h, u32 adr, u32 data), sprite_engine_frame_go(void
 void sprite_engine_background_on(void *h, int on), sprite_engine_background(void *h, int x, int y, u32 rgb, int pri);
 u32 sprite_engine_shown(void *h, int x);
 static int host_draws;
+static void *host_sprites;
+#define SE_PUT(o, v)    sprite_engine_write(host_sprites, o, v, 15)
 #define TE_PUT(o, v)    do { if (host_draws) triangle_engine_write(o, v); } while (0)
 #include "charon.c"
 static int drawn(const u32 *art, long size, const char *name, int n)
 {
     static unsigned char dots[480][640][3]; void *m = sprite_engine_new(256, 128, 640, 16, 1); FILE *f = fopen(name, "wb"); long i; int x, y, k, most = 0; u32 corners = 0, lost = 0;
     if (!f) return 1;
-    triangle_engine_reset(); host_draws = 1; ride_setup();
+    host_sprites = m; triangle_engine_reset(); host_draws = 1; ride_setup();
     for (i = 0; i < size / 4; i++) sprite_engine_poke(m, 0x04040000u + 4 * (u32)i, art[i]);
     for (k = 0; k < (int)N(RIDE_TEXTURE); k++) {    /* Only these: the triangle engine's model has 4 MB, and what lies further on would come to lie over them */
         u32 at = RIDE_TEXTURE[k] & ~63u, bytes = 64u << (RIDE_TEXTURE[k] >> 3 & 7) << (RIDE_TEXTURE[k] & 7);
@@ -49,7 +51,7 @@ static int drawn(const u32 *art, long size, const char *name, int n)
         if (THREE) { k = triangle_engine_kept(); if (k > most) most = k; if (eye.corner > corners) corners = eye.corner; lost += eye.lost; }
         triangle_engine_frame_go(THREE);
         for (i = 0; i < (long)(sizeof list[0] / 4); i++) sprite_engine_poke(m, 0x03000000 + 4 * (u32)i, ((const u32 *)list[0])[i]);
-        sprite_engine_background_on(m, triangle_engine_on()); sprite_engine_frame_go(m, -1);
+        waves(); sprite_engine_background_on(m, triangle_engine_on()); sprite_engine_frame_go(m, -1);
         for (y = -2; y < 480; y++) {
             if (y >= 0 && triangle_engine_on()) { if (y % 2 == 0) triangle_engine_line(y / 2, -1); for (x = 0; x < 640; x++) { u32 d = triangle_engine_dot(x / 2); sprite_engine_background(m, x, y, d & 0xFFFFFF, (int)(d >> 24)); } }
             sprite_engine_line_go(m, y);
@@ -246,7 +248,7 @@ int main(int c, char **a)
             if (g.dropped >= d + 1000) over++;
             {                                       /* A clock a dot, or the time to read its texels, and 12 a sprite: as charon_scene_image.py. What is turned waits for texels more often */
                 static s32 clocks[481]; u32 q; memset(clocks, 0, sizeof clocks);
-                for (q = 0; q < k; q++) { s32 w = ((s32)(list[0][q].box & 0xFFFF) + 1) * (list[0][q].ctrl & SPR_BLOCK ? 11 : 8) / 8, y = (s32)(list[0][q].xy >> 16), h = (s32)(list[0][q].box >> 16) + 1; clocks[y] += w + 12; clocks[y + h] -= w + 12; }
+                for (q = 0; q < k; q++) { s32 w = ((s32)(list[0][q].box & 0xFFFF) + 1) * (list[0][q].ctrl & SPR_BLOCK ? 11 : 8) / 8, y = (s32)(list[0][q].xy >> 16), h = (s32)(list[0][q].box >> 16 & 1023) + 1; clocks[y] += w + 12; clocks[y + h] -= w + 12; }
                 for (j = 1; j < 480; j++) clocks[j] += clocks[j - 1];
                 for (j = 0; j < 480; j++) { if (clocks[j] > line) { line = clocks[j]; line_at = i; } late += clocks[j] > 3200; }
             }

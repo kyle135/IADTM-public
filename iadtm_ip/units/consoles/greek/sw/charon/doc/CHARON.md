@@ -199,7 +199,7 @@ everyone but the hounds and the two bosses, who only take 2 from it. In a big cr
 Most cry out when they are hit or killed. Two effects at a time at most, besides his guns; idle talk never cuts anything off.
 
 **Not in it yet,** only in the recording: waking up and fetching his things, the pole, the flamer, side effects,
-the swaying of the drug trips (there is only their colour), large pixels when he is hit, the Head Nurse,
+the stretching of the drug trips (there are their colours, and Lethe's swaying), large pixels when he is hit, the Head Nurse,
 the insurance card, and the discharge form.
 
 ## Level 1: Asclepius Hospital
@@ -300,7 +300,7 @@ the outbreak are yellow and no help. All words are in `ADS` and `WARN` in `charo
 
 A drug changes the picture as long as it lasts, and not the score:
 
-- **Lethe:** the colours drift, and the building sways and stretches like jelly. He says "I had a hat" and the like.
+- **Lethe:** the colours drift, and the building sways and stretches like jelly. In the game too: each line of the screen goes up to six dots to the side, by the sprite engine's line table, and all in the building goes with it; it takes most of a second to begin and to stop. He says "I had a hat" and the like.
 - **Lyssa:** all is red and beats like a heart. He growls.
 - Both at once do both. Level 1 has five crates of each.
 
