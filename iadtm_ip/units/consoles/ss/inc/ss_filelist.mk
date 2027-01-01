@@ -15,6 +15,7 @@ SS_TOPS := \
 	ss \
 	ss_b16 \
 	ss_backup \
+	ss_cart \
 	ss_cbus \
 	ss_cdblock \
 	ss_ddr \
@@ -95,6 +96,7 @@ ALL_VERILOG_HDL_FILES += \
 	$(SS_HDL_DIRECTORY)/ss_b16.sv \
 	$(SS_HDL_DIRECTORY)/ss_ddr.sv \
 	$(SS_HDL_DIRECTORY)/ss_backup.sv \
+	$(SS_HDL_DIRECTORY)/ss_cart.sv \
 	$(SS_HDL_DIRECTORY)/ss_ddr_arb.sv \
 	$(SS_HDL_DIRECTORY)/ss_scu_dsp.sv \
 	$(SS_HDL_DIRECTORY)/ss_scu.sv \
@@ -135,6 +137,7 @@ ALL_VERILOG_HVL_FILES += \
 	$(SS_HVL_DIRECTORY)/ss_cbus_tb.sv \
 	$(SS_HVL_DIRECTORY)/ss_b16_tb.sv \
 	$(SS_HVL_DIRECTORY)/ss_backup_tb.sv \
+	$(SS_HVL_DIRECTORY)/ss_cart_tb.sv \
 	$(SS_HVL_DIRECTORY)/ss_cdblock_tb.sv \
 	$(SS_HVL_DIRECTORY)/ss_axi_ddr_model.sv \
 	$(SS_HVL_DIRECTORY)/ss_v1mem_model.sv \

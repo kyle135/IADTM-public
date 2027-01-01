@@ -26,6 +26,9 @@
 //        +TEST=cd    the CD block asked by the SH-2 (Gate 10 step 5, sw/cpu/cd.S) with the disc
 //                    +DISC (the image itself): the TOC, 4 sectors played and moved by the SCU's
 //                    DMA as in the image, a sector put and got back
+//        +TEST=cart  the RAM cartridge (Gate 12, sw/cpu/cart.S) chosen by the image (CART=4M):
+//                    the test passes with that ID; likewise the area; then started over JTAG with bits 13:12 = 1,
+//                    the 1 MB cartridge, and without them, none
 //      All: the I2S has 64 bits a frame and 1298 clocks, no error at the memory port.
 //      +PPM=<file> writes the frame that goes to DVI.
 //  Date:        2026-12-27
@@ -335,6 +338,24 @@ module ss_qk7_tb;
         $display("done at %0t", $time);
     endtask
 
+    task automatic cart();
+        automatic logic [31:0] id [3] = '{32'h5C, 32'h5A, 32'hFF};
+        for (int n = 0; n < 3; n++) begin
+            if (n > 0) begin                    // The last start's results away, then bit 9's start
+                force dut.w_remote = n == 1 ? 64'h9300 : 64'h300;
+                wait (!dut.r_go);
+                #2us;
+                dut.u_mem.u_ddr3_mig.mem[24'(28'h220_010C >> 4)] = '0;
+                force dut.w_remote = n == 1 ? 64'h9200 : 64'h200;
+            end
+            wait (dut.r_go);
+            check("the area", dut.u_core.u_ss.u_smpc.i_area == (n == 0 ? 4'd1 : n == 1 ? 4'd2 : 4'd4));
+            while (wh(28'h10C) == 0) #10us;
+            check($sformatf("cartridge %0d", n), wh(28'h10C) == 1 && wh(28'h110) == id[n],
+                  $sformatf("STAT_M %h, ID %h, at %h read %h, due %h", wh(28'h10C), wh(28'h110), wh(28'h114), wh(28'h118), wh(28'h11C)));
+        end
+    endtask
+
     string test = "dual";
     initial if ($test$plusargs("PROGRESS")) forever begin
         #500us $display("%0t: go %b, M %h, STAT_M %h, start %0d, blocks read %0d %0d written %0d, saves %0d pend %b busy %b", $time,
@@ -346,7 +367,7 @@ module ss_qk7_tb;
         writable = (test == "backup");
         #1us;
         check("D2 is out while the console waits", d2_n);
-        if (test == "vdp2") vdp2(); else if (test == "backup") backup(); else if (test == "cd") cd(); else dual();
+        if (test == "vdp2") vdp2(); else if (test == "backup") backup(); else if (test == "cd") cd(); else if (test == "cart") cart(); else dual();
         check("64 bit clocks and 1298 clocks an I2S frame", lck_n > 20 && bck_frame == 64 && lck_clks == 1298,
               $sformatf("%0d frames, %0d, %0d", lck_n, bck_frame, lck_clks));
         if (test == "vdp2") check("no disc behind this image", dut.w_cd_status[31:24] == 8'd7, $sformatf("%h", dut.w_cd_status));

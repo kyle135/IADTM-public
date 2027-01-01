@@ -111,7 +111,7 @@ module ss_dual_tb;
         .o_cdb_rd_take(), .o_cdb_wr_valid(), .o_cdb_wr_data(), .i_cdb_wr_ready(1'b1),
         .o_pix_ce(pix_ce), .o_r(r), .o_g(g), .o_b(b), .o_hs(hs), .o_vs(vs), .o_de(de),
         .o_smp_ce(smp_ce), .o_snd_l(snd_l), .o_snd_r(snd_r),
-        .i_pad1(16'h0), .i_pad2(16'h0), .i_reset_btn(1'b0),
+        .i_pad1(16'h0), .i_pad2(16'h0), .i_reset_btn(1'b0), .i_area(4'h4),
         .o_m_pc(m_pc), .o_s_pc(s_pc), .o_bus_owner(owner));
 
     ss_v1mem_model u_v1mem (

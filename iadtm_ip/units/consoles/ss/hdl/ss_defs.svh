@@ -33,4 +33,6 @@ localparam logic [4:0] SS_RGN_VDP2_CRAM = 5'd17; // 0x5F0_0000-0x5F7_FFFF, 4 KB 
 localparam logic [4:0] SS_RGN_VDP2_REG  = 5'd18; // 0x5F8_0000-0x5FB_FFFF, registers
 localparam logic [4:0] SS_RGN_SCU       = 5'd19; // 0x5FE_0000-0x5FE_FFFF, SCU registers
 localparam logic [4:0] SS_RGN_WRAMH     = 5'd20; // 0x600_0000-0x7FF_FFFF, 1 MB mirrored
+// Not from ss_map: ss_cart's RAM, four regions of 1 MB, for ss_ddr
+localparam logic [4:0] SS_RGN_CART      = 5'd21; // to 5'd24
 /* verilator lint_on UNUSEDPARAM */

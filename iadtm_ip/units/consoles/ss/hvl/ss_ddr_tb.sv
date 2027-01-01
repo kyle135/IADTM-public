@@ -15,7 +15,7 @@
 //
 //      Named checks:
 //        ddr_read    every read returns the reference's four bytes (BIOS, WRAM-L,
-//                    WRAM-H, backup RAM); other regions read 0
+//                    WRAM-H, backup RAM, the cartridge's four regions); other regions read 0
 //        ddr_layout  at the end, every byte of each memory in the model equals the
 //                    reference at the region's base + offset
 //        ddr_bios    BIOS writes change nothing and answer
@@ -89,7 +89,7 @@ module ss_ddr_tb;
     assign rdata = m_rdata; assign rlast = m_rlast; assign rresp = m_rresp;
     assign rid = m_rid; assign bid = m_bid; assign bresp = m_bresp;
 
-    ss_axi_ddr_model #(.BASE(BASE), .BYTES(4 << 20), .RLAT(6), .RGAP(1), .WLAT(4)) u_mem (
+    ss_axi_ddr_model #(.BASE(BASE), .BYTES(10 << 20), .RLAT(6), .RGAP(1), .WLAT(4)) u_mem (
         .i_clk(clk), .i_rst_n(rst_n),
         .i_araddr(araddr), .i_arid(arid), .i_arlen(arlen), .i_arsize(arsize),
         .i_arburst(arburst), .i_arvalid(arvalid && !dead), .o_arready(m_arready),
@@ -112,6 +112,8 @@ module ss_ddr_tb;
     logic [7:0] ref_wl   [1024 * 1024];
     logic [7:0] ref_wh   [1024 * 1024];
     logic [7:0] ref_bk   [64 * 1024];
+    logic [7:0] ref_ct   [4096 * 1024];          // SS_RGN_CART + 0-3
+    function automatic bit is_cart(input logic [4:0] g); return g >= SS_RGN_CART && g <= SS_RGN_CART + 5'd3; endfunction
 
     function automatic logic [31:0] f_base(input logic [4:0] g);
         case (g)
@@ -119,7 +121,7 @@ module ss_ddr_tb;
             SS_RGN_WRAML:  return BASE + 32'h10_0000;
             SS_RGN_WRAMH:  return BASE + 32'h20_0000;
             SS_RGN_BACKUP: return BASE + 32'h30_0000;
-            default:       return 32'hFFFF_FFFF;
+            default:       return is_cart(g) ? BASE + 32'h60_0000 + (32'(g - SS_RGN_CART) << 20) : 32'hFFFF_FFFF;
         endcase
     endfunction
 
@@ -129,7 +131,7 @@ module ss_ddr_tb;
             SS_RGN_WRAML:  return ref_wl[o];
             SS_RGN_WRAMH:  return ref_wh[o];
             SS_RGN_BACKUP: return ref_bk[o[15:0]];
-            default:       return 8'h00;
+            default:       return is_cart(g) ? ref_ct[{2'(g - SS_RGN_CART), o}] : 8'h00;
         endcase
     endfunction
 
@@ -138,7 +140,7 @@ module ss_ddr_tb;
             SS_RGN_WRAML:  ref_wl[o] = d;
             SS_RGN_WRAMH:  ref_wh[o] = d;
             SS_RGN_BACKUP: ref_bk[o[15:0]] = d;
-            default: ;
+            default: if (is_cart(g)) ref_ct[{2'(g - SS_RGN_CART), o}] = d;
         endcase
     endtask
 
@@ -178,6 +180,7 @@ module ss_ddr_tb;
             1: return SS_RGN_WRAML;
             2: return SS_RGN_WRAMH;
             3: return SS_RGN_BACKUP;
+            5, 6, 7, 8: return SS_RGN_CART + 5'(k - 5);
             default: return SS_RGN_SMPC;
         endcase
     endfunction
@@ -209,7 +212,9 @@ module ss_ddr_tb;
         for (int k = 0; k < 512 * 1024; k++) ref_bios[k] = 8'($urandom);
         for (int k = 0; k < 1024 * 1024; k++) begin ref_wl[k] = 8'($urandom); ref_wh[k] = 8'($urandom); end
         for (int k = 0; k < 64 * 1024; k++) ref_bk[k] = 8'($urandom);
+        for (int k = 0; k < 4096 * 1024; k++) ref_ct[k] = 8'($urandom);
         // the model starts with the same contents
+        for (int k = 0; k < 4096 * 1024; k++) u_mem.mem[32'h60_0000 + k] = ref_ct[k];
         for (int k = 0; k < 512 * 1024; k++) u_mem.mem[k] = ref_bios[k];
         for (int k = 0; k < 1024 * 1024; k++) begin
             u_mem.mem[32'h10_0000 + k] = ref_wl[k];
@@ -221,12 +226,12 @@ module ss_ddr_tb;
         rst_n <= 1'b1;
 
         for (int n = 0; n < n_cycles; n++) begin
-            g = f_rgn($urandom_range(0, 9) == 0 ? 4 : $urandom_range(0, 3));
+            g = f_rgn($urandom_range(0, 8));
             o = f_ofs(g);
             unique case ($urandom_range(0, 3))
                 0: begin                                        // write
                     // the line buffer empties on a write that reaches the DDR
-                    if (g == SS_RGN_WRAML || g == SS_RGN_WRAMH || g == SS_RGN_BACKUP)
+                    if (g == SS_RGN_WRAML || g == SS_RGN_WRAMH || g == SS_RGN_BACKUP || is_cart(g))
                         last_fill = '1;
                     do b = 4'($urandom); while (b == 4'd0);
                     d = $urandom;
@@ -274,6 +279,8 @@ module ss_ddr_tb;
         end
         for (int k = 0; k < 64 * 1024; k++)
             if (u_mem.mem[32'h30_0000 + k] !== ref_bk[k]) begin fail($sformatf("ddr_layout: backup %04x", k)); break; end
+        for (int k = 0; k < 4096 * 1024; k++)
+            if (u_mem.mem[32'h60_0000 + k] !== ref_ct[k]) begin fail($sformatf("ddr_layout: cartridge %06x", k)); break; end
 
         // ddr_axi
         $display("check ddr_axi: %0d reads (%0d fills), %0d writes, %0d protocol, %0d out of range",

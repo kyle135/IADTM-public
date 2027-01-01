@@ -60,7 +60,7 @@ Unmapped space is `SS_RGN_NONE`: it answers at once, reads 0 and drops writes.
 | Backup RAM | `0x018_0000`-`0x01F_FFFF` | 64 KB (32 KB on odd bytes) | A15-A0 |
 | WRAM-L | `0x020_0000`-`0x03F_FFFF` | 1 MB | A19-A0 |
 | MINIT / SINIT | `0x100_0000`-`0x17F_FFFF` / `0x180_0000`-`0x1FF_FFFF` | — | — |
-| A-bus CS0 / CS1 / dummy | `0x200_0000`-`0x3FF_FFFF` / `0x400_0000`-`0x4FF_FFFF` / `0x500_0000`-`0x57F_FFFF` | none / none / — | A24-A0 / A23-A0 / — |
+| A-bus CS0 / CS1 / dummy | `0x200_0000`-`0x3FF_FFFF` / `0x400_0000`-`0x4FF_FFFF` / `0x500_0000`-`0x57F_FFFF` | none / none / none | A24-A0 / A23-A0 / A22-A0 |
 | A-bus CS2 (CD block) | `0x580_0000`-`0x58F_FFFF` | 1 MB | A19-A0 |
 | Sound RAM / SCSP | `0x5A0_0000`-`0x5AF_FFFF` / `0x5B0_0000`-`0x5BF_FFFF` | 512 KB / 4 KB | A18-A0 / A11-A0 |
 | VDP1 VRAM / FB / registers | `0x5C0_0000` / `0x5C8_0000` / `0x5D0_0000` (512 KB windows) | 512 KB / 256 KB / 32 B | A18-A0 / A17-A0 / A4-A0 |

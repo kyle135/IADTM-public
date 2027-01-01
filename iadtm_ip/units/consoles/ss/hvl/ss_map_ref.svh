@@ -37,8 +37,8 @@ function automatic ss_ref_win_t ref_win(input int unsigned a);
     w = '{0, 0, 1, SS_RGN_NONE};
     foreach (t[i])
         if (a >= t[i][0] && a <= t[i][1]) begin
-            // MINIT, SINIT and the dummy area carry no offset
-            if (t[i][2] == SS_RGN_MINIT || t[i][2] == SS_RGN_SINIT || t[i][2] == SS_RGN_DUMMY)
+            // MINIT and SINIT carry no offset
+            if (t[i][2] == SS_RGN_MINIT || t[i][2] == SS_RGN_SINIT)
                 w = '{t[i][0], t[i][1], 1, 5'(t[i][2])};
             else
                 w = '{t[i][0], t[i][1], t[i][1] - t[i][0] + 1, 5'(t[i][2])};

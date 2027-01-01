@@ -5,6 +5,9 @@
 #
 #   make sd_card [SS_BIOS=<path>] build/ss_sd.img, the card image: the BIOS, loaded at each
 #                                start (dd it raw to the card)
+#                                CART=1M or 4M: with that expansion RAM cartridge in the slot;
+#                                AREA=J, T or U (the default): Japan, Asia NTSC, North America,
+#                                to go with the BIOS
 #   make load [SS_BIOS=<path>]   the same files over JTAG into the running image's DDR3, and
 #                                start it without the card
 #   make read                    the SH-2s' PCs, the status and the test's result words
@@ -24,6 +27,7 @@
 #                                chord), round and round
 #   SS_TEST=cd                   the CD block asked by the SH-2 (sw/cpu/cd.S, Saturn Gate 10 steps 5, 6);
 #                                needs DISC=<our test disc>
+#   SS_TEST=cart                 the expansion RAM cartridge (sw/cpu/cart.S, Gate 12), with CART= (sim too)
 #   SS_TEST=scu_probe            the SCU probe (sw/scu_probe) in WRAM-H, started by
 #                                sw/cpu/wramh_boot.S; sim decodes its log
 #   make sim                     Verilator: ss_qk7_core with a modelled DDR running the
@@ -145,14 +149,27 @@ DISC_FILE  := $(if $(DISC),$(DISC),$(BUILD_DIR)/no_disc.bin)
 $(BUILD_DIR)/no_disc.bin:
 	mkdir -p $(BUILD_DIR)
 	head -c 512 /dev/zero > $@
+# CART=1M or 4M: the expansion RAM cartridge (Gate 12); AREA=J, T or U: the SMPC's area code. Two
+# bytes that the image's top looks for; without the two no file
+CART       ?=
+CART_KIND  := $(if $(filter 1M,$(CART)),1,$(if $(filter 4M,$(CART)),2,$(if $(CART),$(error CART is 1M or 4M),0)))
+AREA       ?=
+AREA_CODE  := $(if $(filter J,$(AREA)),1,$(if $(filter T,$(AREA)),2,$(if $(filter-out U,$(AREA)),$(error AREA is J, T or U),4)))
+SLOT_ADR   := 0x02310000
+SLOT_FILE  := $(if $(CART)$(AREA),$(BUILD_DIR)/slot_$(CART_KIND)$(AREA_CODE).bin)
+$(BUILD_DIR)/slot_%.bin:
+	mkdir -p $(BUILD_DIR)
+	printf '\$(CART_KIND)\$(AREA_CODE)' > $@
+# The same over JTAG: bit 9, a start without the card, 13:12 and 15:14
+START_WORD := $(shell printf '0x%x' $$((0x200 | $(CART_KIND) << 12 | $(AREA_CODE) % 4 << 14)))
 SAVE_FILE  := $(if $(filter none,$(SAVE)),,$(if $(SAVE),$(SAVE),$(SAVE_BLANK)))
 $(SAVE_BLANK):
 	mkdir -p $(BUILD_DIR)
 	head -c 32768 /dev/zero > $@
-sd_card: $(IMAGE_DEPS) $(SAVE_FILE) $(if $(DISC),,$(DISC_FILE))
+sd_card: $(IMAGE_DEPS) $(SAVE_FILE) $(SLOT_FILE) $(if $(DISC),,$(DISC_FILE))
 	mkdir -p $(BUILD_DIR)
 	@[ -z "$(SAVE_FILE)" ] || [ "$$(stat -c %s "$(SAVE_FILE)")" = 32768 ] || { echo "$(SAVE_FILE): not 32768 bytes"; exit 1; }
-	$(PYTHON) $(ZED_ROOT)/sw/zedboard_sd_image.py $(SD_IMAGE) SATURN $(IMAGES) $(if $(SAVE_FILE),"$(SAVE_FILE)@$(SAVE_ADR)") --after "$(DISC_FILE)"
+	$(PYTHON) $(ZED_ROOT)/sw/zedboard_sd_image.py $(SD_IMAGE) SATURN $(IMAGES) $(if $(SLOT_FILE),$(SLOT_FILE)@$(SLOT_ADR)) $(if $(SAVE_FILE),"$(SAVE_FILE)@$(SAVE_ADR)") --after "$(DISC_FILE)"
 	@[ -z "$(SAVE_FILE)" ] || { n=$$(( ($$(stat -c %s $(SD_IMAGE)) - $$(stat -c %s "$(DISC_FILE)")) / 512 - 64 )); \
 		echo "Backup RAM: 64 blocks from block $$n. Off the card: sudo dd if=/dev/sdX of=backup.bin bs=512 skip=$$n count=64"; }
 
@@ -160,7 +177,7 @@ sd_card: $(IMAGE_DEPS) $(SAVE_FILE) $(if $(DISC),,$(DISC_FILE))
 load: $(IMAGE_DEPS)
 	$(MAKE) --no-print-directory -C $(BOARD_ROOT) gpio IMAGE=ss VALUE=0x300
 	$(MAKE) --no-print-directory -C $(BOARD_ROOT) load IMAGE=ss FILES="$(patsubst "%",%,$(IMAGES))"
-	$(MAKE) --no-print-directory -C $(BOARD_ROOT) gpio IMAGE=ss VALUE=0x200
+	$(MAKE) --no-print-directory -C $(BOARD_ROOT) gpio IMAGE=ss VALUE=$(START_WORD)
 
 read:
 	mkdir -p $(BUILD_DIR)
@@ -175,7 +192,7 @@ SS_DDR_RLAT   ?= 14
 SS_DDR_RGAP   ?= 1
 SS_DDR_WLAT   ?= 8
 SS_DDR_JITTER ?= 0
-SIM_EXTRA     ?= $(if $(filter scu_probe,$(SS_TEST)),+TIMEOUT=2000000000,)
+SIM_EXTRA     ?= $(if $(filter scu_probe,$(SS_TEST)),+TIMEOUT=2000000000,)$(if $(filter cart,$(SS_TEST)),+CART=$(CART_KIND),)
 DDR_ARGS       = +DDR_RLAT=$(SS_DDR_RLAT) +DDR_RGAP=$(SS_DDR_RGAP) +DDR_WLAT=$(SS_DDR_WLAT)
 SIM_DIR    := $(BUILD_DIR)/sim
 SIM_BIN    := $(SIM_DIR)/obj_dir/Vss_qk7_core_tb
@@ -342,10 +359,11 @@ top_sim: $(TOP_BIN) $(CARD_SIM)/card.img
 	$(MAKE) -s --no-print-directory sd_card SS_BIOS= SS_TEST=dual SAVE=none DISC=$(CARD_SIM)/disc.img SD_IMAGE=$(TOP_SIM)/dual.img
 	$(MAKE) -s --no-print-directory sd_card SS_BIOS= SS_TEST=vdp2 SAVE=none DISC= SD_IMAGE=$(TOP_SIM)/vdp2.img
 	$(MAKE) -s --no-print-directory sd_card SS_BIOS= SS_TEST=cd SAVE=none DISC=$(CARD_SIM)/disc.img SD_IMAGE=$(TOP_SIM)/cd.img
-	@cd $(TOP_SIM); for t in dual vdp2 cd; do ./obj_dir/Vss_qk7_tb +TEST=$$t +SD_IMAGE=$$t.img \
+	$(MAKE) -s --no-print-directory sd_card SS_BIOS= SS_TEST=cart SAVE=none DISC= CART=4M AREA=J SD_IMAGE=$(TOP_SIM)/cart.img
+	@cd $(TOP_SIM); for t in dual vdp2 cd cart; do ./obj_dir/Vss_qk7_tb +TEST=$$t +SD_IMAGE=$$t.img \
 		+DISC=$(CARD_SIM)/disc.img +CRC=$(VDP2_CRC) +PPM=top_$$t.ppm > top_$$t.log 2>&1 & done; wait; \
-		grep -hE '^(PASS|FAIL|\[FAIL\])' top_dual.log top_vdp2.log top_cd.log; \
-		grep -q '^PASS' top_dual.log && grep -q '^PASS' top_vdp2.log && grep -q '^PASS' top_cd.log
+		grep -hE '^(PASS|FAIL|\[FAIL\])' top_dual.log top_vdp2.log top_cd.log top_cart.log; \
+		grep -q '^PASS' top_dual.log && grep -q '^PASS' top_vdp2.log && grep -q '^PASS' top_cd.log && grep -q '^PASS' top_cart.log
 
 VGA_SIM := $(BUILD_DIR)/vga_sim
 vga_sim:

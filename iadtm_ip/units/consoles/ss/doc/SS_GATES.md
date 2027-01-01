@@ -349,6 +349,8 @@ each cart type is detected by the BIOS and passes a test program of our own.
 **Closes when** every listed disc and cart passes, each result recorded in the README's
 compatibility table.
 
+**State.** [`SS_GATE12.md`](SS_GATE12.md): the RAM cartridges and the choice of the console's area work in simulation (2027-01-01).
+
 <a id="gate-13"></a>
 
 ## Gate 13: Timing accuracy

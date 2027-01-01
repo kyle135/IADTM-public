@@ -36,7 +36,6 @@
 module ss
 #(  parameter int          SMPC_HZ          = 4_000_000, // SMPC clocks per RTC second
     parameter int          SMPC_LONG_CLOCKS = 400_000,   // SYSRES and CKCHG (100 ms)
-    parameter logic [3:0]  SMPC_AREA        = 4'h4,      // INTBACK's area code
     parameter int          CD_PERIOD        = 66_667,    // CD status report (16.7 ms)
     parameter int          CD_CMD_CLOCKS    = 200,       // CD command time (50 us)
     parameter bit          CD_FIRMWARE      = 1'b0,      // The board's CD block (ss_cdblock's
@@ -145,6 +144,7 @@ module ss
                                                 // Y, Z, L; [0] connected. 1 = pressed
     input  wire  [15:0]   i_pad2,               // Port 2, the same
     input  wire           i_reset_btn,          // Console reset button
+    input  wire  [3:0]    i_area,               // INTBACK's area code (ss_smpc)
     //------------------------------------------//---------------------------------------
     // Debug                                    // Descriptions
     //------------------------------------------//---------------------------------------
@@ -385,7 +385,7 @@ module ss
     //-----------------------------------------------------------------------------------
     // SMPC
     //-----------------------------------------------------------------------------------
-    ss_smpc #(.SMPC_HZ(SMPC_HZ), .LONG_CLOCKS(SMPC_LONG_CLOCKS), .AREA(SMPC_AREA)) u_smpc
+    ss_smpc #(.SMPC_HZ(SMPC_HZ), .LONG_CLOCKS(SMPC_LONG_CLOCKS)) u_smpc
     (   .i_clk       ( i_clk       ),
         .i_ce        ( i_ce_smpc   ),
         .i_rst_n     ( i_rst_n     ),
@@ -407,7 +407,7 @@ module ss
         .i_vblank_in ( w_vblank_in ),
         .i_pad1      ( i_pad1      ),
         .i_pad2      ( i_pad2      ),
-        .i_reset_btn ( i_reset_btn ));
+        .i_reset_btn ( i_reset_btn ), .i_area ( i_area ));
 
     //-----------------------------------------------------------------------------------
     // SCU

@@ -55,7 +55,7 @@ module ss_map
         end else if (in_win(i_adr, 27'h400_0000, 27'h4FF_FFFF)) begin // A-bus CS1, 16 MB
             o_rgn = SS_RGN_CS1;       o_ofs = 25'(i_adr[23:0]);
         end else if (in_win(i_adr, 27'h500_0000, 27'h57F_FFFF)) begin // A-bus dummy, 8 MB
-            o_rgn = SS_RGN_DUMMY;
+            o_rgn = SS_RGN_DUMMY;     o_ofs = 25'(i_adr[22:0]);
         end else if (in_win(i_adr, 27'h580_0000, 27'h58F_FFFF)) begin // A-bus CS2, 1 MB
             o_rgn = SS_RGN_CS2;       o_ofs = 25'(i_adr[19:0]);
         end else if (in_win(i_adr, 27'h5A0_0000, 27'h5A7_FFFF)) begin // Sound RAM, 512 KB

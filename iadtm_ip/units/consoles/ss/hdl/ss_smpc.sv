@@ -48,7 +48,7 @@
 //      LONG is the manual's "100 ms + alpha" (LONG_CLOCKS; a bench shortens it).
 //
 //      INTBACK's status (manual section 2.4): OREG0 = STE, RESD; OREG1-7 = the RTC;
-//      OREG8 = 0 (no cartridge code); OREG9 = AREA; OREG10 = DOTSEL, 1, 1, MSHNMI (0),
+//      OREG8 = 0 (no cartridge code); OREG9 = i_area; OREG10 = DOTSEL, 1, 1, MSHNMI (0),
 //      1, SYSRES (0), SNDRES (1 = the 68000 runs); OREG11 = CDRES (1 = the CD is on);
 //      OREG12-15 = SMEM1-4. An INTBACK without IREG0 bit 0 changes no OREG but OREG31.
 //
@@ -79,8 +79,7 @@
 `default_nettype none
 module ss_smpc
 #(  parameter int          SMPC_HZ     = 4_000_000, // i_ce per RTC second
-    parameter int          LONG_CLOCKS = 400_000,   // SYSRES and CKCHG (100 ms)
-    parameter logic [3:0]  AREA        = 4'h4       // OREG9: H'4 North America
+    parameter int          LONG_CLOCKS = 400_000    // SYSRES and CKCHG (100 ms)
 )
 (   //------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
@@ -117,7 +116,9 @@ module ss_smpc
                                                 // Down, Up, Start, A, C, B; [7:3] R, X, Y,
                                                 // Z, L; [0] connected. 1 = pressed
     input  wire  [15:0]   i_pad2,               // Port 2, the same
-    input  wire           i_reset_btn           // Console reset button, 1 = pressed
+    input  wire           i_reset_btn,          // Console reset button, 1 = pressed
+    input  wire  [3:0]    i_area                // OREG9: 1 Japan, 2 Asia NTSC, 4 North America,
+                                                // H'C Europe (PAL)
 );
     localparam int T_SHORT   = 120;             // 30 us at 4 MHz
     localparam int T_40US    = 160;
@@ -348,7 +349,7 @@ module ss_smpc
                             r_oreg[6]  <= r_rtc.min;
                             r_oreg[7]  <= r_rtc.sec;
                             r_oreg[8]  <= 8'h00;
-                            r_oreg[9]  <= {4'h0, AREA};
+                            r_oreg[9]  <= {4'h0, i_area};
                             r_oreg[10] <= {1'b0, r_clk352, 2'b11, 1'b0, 1'b1, 1'b0, r_snd_on};
                             r_oreg[11] <= {1'b0, r_cd_on, 6'd0};
                             for (int n = 0; n < 4; n++) r_oreg[12 + n] <= r_smem[n];

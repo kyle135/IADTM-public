@@ -28,6 +28,9 @@
 //                   data bytes as the SMPC manual's table 3.10 lays them out (pressed =
 //                   0), for the buttons that the Mega Drive layout (doc/SS_GATE9.md,
 //                   decision 1) gives, written out here by name
+//        core_cart   with +TEST=cart the BIOS is sw/cpu/cart.S (Saturn Gate 12) and +CART=0, 1, 2
+//                   the slot: it passes (WRAM-H H'10C = 1) with that cartridge's ID at H'110,
+//                   and the DDR holds the RAM's bytes at +6 MB + the Saturn's address
 //        core_tone   with +TEST=tone the BIOS is sw/cpu/snd_pcm.S with sw/snd/snd_tone.s
 //                   attached (SS_TEST=tone, Gate 7 step 6): after its STAT_M (WRAM-H H'10C) = 1, 1.2 million
 //                   clocks of o_snd_l / o_snd_r are a tone (500 changes or more, peak
@@ -58,7 +61,7 @@ module ss_qk7_core_tb;
 
     logic clk = 1'b0, rst_n = 1'b0;
     logic [11:0] usb_p1 = '0, usb_p2 = '0;
-    logic [1:0]  usb_on = '0;
+    logic [1:0]  usb_on = '0, cart_kind = '0;
     always #(1.0e9 / FAB_HZ / 2.0) clk = !clk;
 
     logic [31:0] araddr, awaddr;
@@ -136,7 +139,7 @@ module ss_qk7_core_tb;
 
     ss_qk7_core dut (
         .i_clk(clk), .i_rst_n(rst_n), .i_reset_btn(1'b0),
-        .i_usb_p1(usb_p1), .i_usb_p2(usb_p2), .i_usb_on(usb_on),
+        .i_usb_p1(usb_p1), .i_usb_p2(usb_p2), .i_usb_on(usb_on), .i_cart_kind(cart_kind), .i_area(4'h4),
         .i_bk_adr('0), .i_bk_we(1'b0), .i_bk_wdat('0), .o_bk_rdat(), .o_bk_dirty(), .i_bk_clean(1'b0),
         .o_cdb_on(), .o_cdb_cmd(), .o_cdb_cr(), .i_cdb_set(1'b0), .i_cdb_resp(1'b0), .i_cdb_peri(1'b0),
         .i_cdb_cr(64'd0), .i_cdb_hirq(16'd0), .i_cdb_rd_more(1'b0), .i_cdb_rd_valid(1'b0), .i_cdb_rd_data(16'd0),
@@ -196,7 +199,7 @@ module ss_qk7_core_tb;
         .i_wvalid(h2_wvalid), .o_wready(h2_wready),
         .o_bid(h2_bid), .o_bresp(h2_bresp), .o_bvalid(h2_bvalid), .i_bready(h2_bready));
 
-    ss_axi_ddr_model #(.BASE(BASE), .BYTES(6 << 20)) u_mem (
+    ss_axi_ddr_model #(.BASE(BASE), .BYTES(10 << 20)) u_mem (
         .i_clk(clk), .i_rst_n(rst_n),
         .i_araddr(araddr), .i_arid(arid), .i_arlen(arlen), .i_arsize(arsize),
         .i_arburst(arburst), .i_arvalid(arvalid), .o_arready(arready),
@@ -311,6 +314,7 @@ module ss_qk7_core_tb;
         void'($value$plusargs("WRAMH=%s", wramh));
         void'($value$plusargs("TIMEOUT=%d", timeout));
         void'($value$plusargs("TEST=%s", test));
+        void'($value$plusargs("CART=%d", cart_kind));
         #1;                                     // after the model clears its memory
         if (bios == "") $fatal(1, "ss_qk7_core_tb: +BIOS=<file> is needed");
         load(bios, 0);
@@ -391,6 +395,23 @@ module ss_qk7_core_tb;
                      wh_rd(I_SCU_STAT), clocks, changes, peak, lr_diff);
             if (wh_rd(I_SCU_STAT) != 1 || changes < 500 || peak < 4000 || lr_diff != 0 ||
                 u_smem.n_writes == 0 || u_smem.n_reads == 0) fail("core_tone");
+        end else if (test == "cart") begin
+            automatic logic [31:0] id = cart_kind == 2'd1 ? 32'h5A : cart_kind == 2'd2 ? 32'h5C : 32'hFF;
+            automatic int ofs [4] = '{0, 32'h10_0000, 32'h20_0000, 32'h3F_FFFC};
+            while (wh_rd(I_SCU_STAT) == 0 && clocks < timeout) begin
+                @(posedge clk);
+                clocks++;
+            end
+            $display("check core_cart: cartridge %0d, STAT_M %08x, ID %02x after %0d clocks; address %08x read %08x due %08x",
+                     cart_kind, wh_rd(I_SCU_STAT), wh_rd(I_SCU_PHASE), clocks, wh_rd(I_SCU_PHASE + 1),
+                     wh_rd(I_SCU_PHASE + 2), wh_rd(I_SCU_PHASE + 3));
+            if (wh_rd(I_SCU_STAT) != 1 || wh_rd(I_SCU_PHASE) != id) fail("core_cart");
+            for (int k = 0; k < 4; k++) begin   // the walk's values, where they are due
+                automatic int a = 32'h60_0000 + ofs[k];
+                automatic logic [31:0] got = {u_mem.mem[a], u_mem.mem[a + 1], u_mem.mem[a + 2], u_mem.mem[a + 3]};
+                automatic logic [31:0] due = (cart_kind == 2'd2 || (cart_kind == 2'd1 && !k[0])) ? 32'h5A17_C3E8 + ofs[k] : '0;
+                if (got != due) fail($sformatf("core_cart: DDR +%h has %h, due %h", a, got, due));
+            end
         end else if (test == "scu") begin
             while (wh_rd(I_SCU_STAT) == 0 && clocks < timeout) begin
                 @(posedge clk);

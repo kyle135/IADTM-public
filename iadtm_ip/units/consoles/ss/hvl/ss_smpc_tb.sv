@@ -67,13 +67,13 @@ module ss_smpc_tb;
     logic       pad_irq;
     logic [15:0] pad1 = '0, pad2 = '0;
 
-    ss_smpc #(.SMPC_HZ(HZ), .LONG_CLOCKS(LONG), .AREA(4'hC)) dut (
+    ss_smpc #(.SMPC_HZ(HZ), .LONG_CLOCKS(LONG)) dut (
         .i_clk(clk), .i_ce(ce), .i_rst_n(rst_n),
         .i_req(req), .i_ofs(ofs), .i_we(we), .i_wdat(wdat), .o_ready(ready), .o_rdat(rdat),
         .o_slave_on(slave_on), .o_snd_on(snd_on), .o_cd_on(cd_on), .o_clk352(clk352),
         .o_sys_reset(sys_reset), .o_dev_reset(dev_reset), .o_nmi(nmi), .o_irq(irq),
         .o_pad_irq(pad_irq), .i_vblank_in(vblank_in), .i_pad1(pad1), .i_pad2(pad2),
-        .i_reset_btn(btn));
+        .i_reset_btn(btn), .i_area(4'hC));
 
     int errors = 0;
     task automatic fail(input string s);
@@ -376,7 +376,7 @@ module ss_smpc_tb;
         if (slave_on || snd_on || !cd_on || clk352 || sys_reset || dev_reset || nmi || irq)
             fail("smpc_outputs: power-on state");
 
-        // The cold-reset time, read soon after reset (STE 0, RESD 1, OREG9 = AREA)
+        // The cold-reset time, read soon after reset (STE 0, RESD 1, OREG9 = i_area)
         intback_status();
         for (int k = 0; k < 16; k++) rd(o_oreg(k), o[k]);
         if (o[0] != 8'h40) fail($sformatf("smpc_intback: OREG0 %02x, want 40", o[0]));

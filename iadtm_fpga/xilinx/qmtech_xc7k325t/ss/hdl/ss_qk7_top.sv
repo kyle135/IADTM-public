@@ -29,6 +29,11 @@
 //      Without a card for it the console waits. JTAG can take the card's place (make load):
 //      bit 9 below, then nothing is read and the DDR3 is taken as it is.
 //
+//      The cartridge (Gate 12, ss_cart) and the console's area are the card's too, an image file
+//      of two bytes at 0231_0000h: 1 for the 1 MB expansion RAM, 2 for 4 MB, 0 for none; then
+//      the SMPC's area code, 1 Japan, 2 Asia NTSC, 4 North America. Without the file the slot
+//      is empty and the area North America. Over JTAG: bits 15:12 below, read at the start.
+//
 //      Backup RAM is kept on the card: its 32 KB are the image's file at 0230_0000h, which goes
 //      into block RAM, and is written back 0.6 s after the console's last write, or before SW2
 //      reads the card again (zedboard_sd_save). A console started over JTAG saves nothing.
@@ -43,7 +48,8 @@
 //      nothing to start or after an error of the card or the DDR3. D7 changes every 32 frames.
 //      Over JTAG: make gpio. Written, 1:0 choose what is read (the RESULTS block below), 2 the CD block, 8
 //      stops the console and holds it in reset, 9 starts it without the card, 10 puts a pad
-//      in port 1, 27:16 press its buttons (Start Select R L X Y A B Right Left Down Up).
+//      in port 1, with bit 9 13:12 choose the cartridge and 15:14 the
+//      area (0 North America, 1 Japan, 2 Asia NTSC), 27:16 press its buttons (Start Select R L X Y A B Right Left Down Up).
 //  Date:        2026-12-27
 //---------------------------------------------------------------------------------------
 `default_nettype none
@@ -192,6 +198,23 @@ module ss_qk7_top
     end : START
 
     //-----------------------------------------------------------------------------------
+    // The cartridge and the area: the bytes the loader writes at SLOT_ADR, or JTAG's choice
+    //-----------------------------------------------------------------------------------
+    localparam logic [31:0] SLOT_ADR = 32'h0231_0000;
+    logic [1:0]           r_cart;
+    logic [3:0]           r_area;
+    always_ff @(posedge w_clk) begin : SLOT
+        if (!r_run) begin r_cart <= 2'd0; r_area <= 4'h4; end
+        else if (w_ld_we) begin
+            if (w_ld_wadr == SLOT_ADR)         r_cart <= w_ld_wdat[1:0];
+            if (w_ld_wadr == SLOT_ADR + 32'd1) r_area <= w_ld_wdat[3:0];
+        end else if (r_no_card && !r_go) begin
+            r_cart <= w_remote[13:12];
+            r_area <= w_remote[15:14] == 2'd0 ? 4'h4 : {2'b00, w_remote[15:14]};
+        end
+    end : SLOT
+
+    //-----------------------------------------------------------------------------------
     // The controllers: {Start, Select, R, L, X, Y, A, B, Right, Left, Down, Up}
     //-----------------------------------------------------------------------------------
     wire  [11:0]          w_usb_p1, w_usb_p2;
@@ -247,6 +270,7 @@ module ss_qk7_top
     ss_qk7_core #(.CD_FIRMWARE(1'b1)) u_core (
         .i_clk ( w_clk ), .i_rst_n ( r_go ), .i_reset_btn ( w_sw3 && w_usb_p1[11] ),
         .i_usb_p1 ( w_p1 ), .i_usb_p2 ( w_usb_p2 ),
+        .i_cart_kind ( r_cart ), .i_area ( r_area ),
         .i_usb_on ( {w_usb_two, (|w_usb_present) || w_remote[10]} ),
         .i_bk_adr ( w_bk_adr ), .i_bk_we ( w_bk_we ), .i_bk_wdat ( w_bk_wdat ), .o_bk_rdat ( w_bk_rdat ),
         .o_bk_dirty ( w_bk_dirty ), .i_bk_clean ( w_bk_clean ),
@@ -583,7 +607,7 @@ module ss_qk7_top
     end : RESULTS
     assign {o_led_d7_n, o_led_d3_n, o_led_d2_n} = ~r_led;
 
-    wire                  w_unused_ok = &{1'b0, w_owner, w_remote[63:28], w_remote[15:11], w_remote[7:3], m2_wid};
+    wire                  w_unused_ok = &{1'b0, w_owner, w_remote[63:28], w_remote[11], w_remote[7:3], m2_wid};
 
 endmodule : ss_qk7_top
 `default_nettype wire

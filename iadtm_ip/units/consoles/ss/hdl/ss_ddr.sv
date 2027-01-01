@@ -19,7 +19,9 @@
 //        sound    SND_BASE     512 KB   sound RAM (SS_RGN_SNDRAM, from ss_ddr_arb)
 //        VDP1     VDP1_BASE    1 MB     VRAM, then both framebuffers (SS_RGN_VDP1_VRAM,
 //                                       from ss_ddr_arb, as ss_vdp1's o_mem_adr)
-//      Any other region answers at once and reads 0. The last two never come from ss's
+//        cart     CART_BASE    4 MB     the RAM cartridge (SS_RGN_CART, four regions of
+//                                       1 MB, from ss_cart)
+//      Any other region answers at once and reads 0. Sound, VDP1 and cart never come from ss's
 //      C-bus port (ss_map sends them to the B-bus); ss_ddr_arb puts the 16-bit memory
 //      ports of ss_scsp and ss_vdp1 on them.
 //
@@ -49,6 +51,7 @@ module ss_ddr
     parameter logic [31:0] BACKUP_BASE = 32'h0230_0000,
     parameter logic [31:0] SND_BASE    = 32'h0240_0000,
     parameter logic [31:0] VDP1_BASE   = 32'h0250_0000,
+    parameter logic [31:0] CART_BASE   = 32'h0260_0000,
     parameter int          TIMEOUT     = 1 << 16        // clocks without a handshake
 )
 (   //------------------------------------------//---------------------------------------
@@ -133,6 +136,8 @@ module ss_ddr
             SS_RGN_BACKUP: w_addr = BACKUP_BASE + {16'd0, i_ofs[15:0]};
             SS_RGN_SNDRAM: w_addr = SND_BASE    + {13'd0, i_ofs[18:0]};
             SS_RGN_VDP1_VRAM: w_addr = VDP1_BASE + {12'd0, i_ofs[19:0]};
+            SS_RGN_CART, SS_RGN_CART + 5'd1, SS_RGN_CART + 5'd2, SS_RGN_CART + 5'd3:
+                           w_addr = CART_BASE + {10'd0, 2'(i_rgn - SS_RGN_CART), i_ofs[19:0]};
             default:       w_mem  = 1'b0;
         endcase
     end

@@ -32,7 +32,7 @@
 //      +5 MB (1 MB). ss_ddr has the C-bus (through ss_ddr_arb); VDP1 has an AXI master
 //      of its own, ss_v1_axi (o_h1_*, for port 1; Gate 6 step 2), and so has sound
 //      RAM, ss_smem_axi with its cache (o_h2_*, for port 2; Gate 7 step 6). The
-//      cartridge port reads H'FFFF_FFFF (no cartridge); the CD block's processor and sector
+//      cartridge is ss_cart (Gate 12), its RAM at +6 MB (4 MB); the CD block's processor and sector
 //      buffer are outside (o_cdb_*, i_cdb_*). The SCSP's samples leave as o_snd_l / o_snd_r
 //      (the top sends them to the DAC).
 //
@@ -72,6 +72,8 @@ module ss_qk7_core
     //------------------------------------------//---------------------------------------
     input  wire  [11:0]   i_usb_p1,             // Player 1's controller (zedboard_usb_pad)
     input  wire  [11:0]   i_usb_p2,             // Player 2's
+    input  wire  [3:0]    i_area,               // The console's area: 1 Japan, 2 Asia NTSC, 4 North America
+    input  wire  [1:0]    i_cart_kind,          // The cartridge: 0 none, 1 RAM 1 MB, 2 RAM 4 MB
     input  wire  [1:0]    i_usb_on,             // A controller for port 1, port 2
     input  wire           i_reset_btn,          // The console's reset button
     output logic          o_ddr_err,            // Either AXI master: error or timeout
@@ -282,7 +284,13 @@ module ss_qk7_core
     logic [4:0]  cart_rgn;
     logic [24:0] cart_ofs;
     logic [3:0]  cart_be;
-    logic [31:0] cart_wdat;
+    logic [31:0] cart_wdat, cart_rdat;
+    logic        cart_ready;
+    logic        m_req, m_we;                   // ss_cart's RAM, in the DDR
+    logic [4:0]  m_rgn;
+    logic [19:0] m_ofs;
+    logic [3:0]  m_be;
+    logic [31:0] m_wdat;
     logic [18:0] s_adr;
     logic [1:0]  s_be;
     logic [15:0] s_wdat;
@@ -323,7 +331,7 @@ module ss_qk7_core
         .o_cmem_burst(cmem_burst), .i_cmem_ready(cmem_ready), .i_cmem_rdat(cmem_rdat),
         .o_cart_req(cart_req), .o_cart_rgn(cart_rgn), .o_cart_ofs(cart_ofs),
         .o_cart_we(cart_we), .o_cart_be(cart_be), .o_cart_wdat(cart_wdat),
-        .i_cart_ready(cart_req), .i_cart_rdat(32'hFFFF_FFFF),
+        .i_cart_ready(cart_ready), .i_cart_rdat(cart_rdat),
         .o_v1mem_req(v1_req), .o_v1mem_we(v1_we), .o_v1mem_adr(v1_adr),
         .o_v1mem_len(v1_len), .o_v1mem_wdat(v1_wdat), .o_v1mem_wstrb(v1_wstrb),
         .i_v1mem_gnt(v1_gnt), .i_v1mem_rvalid(v1_rvalid), .i_v1mem_rlast(v1_rlast),
@@ -338,7 +346,7 @@ module ss_qk7_core
         .i_cdb_wr_ready(i_cdb_wr_ready),
         .o_pix_ce(pix_ce), .o_r(r), .o_g(g), .o_b(b), .o_hs(hs), .o_vs(vs), .o_de(de),
         .o_smp_ce(o_smp_ce), .o_snd_l(o_snd_l), .o_snd_r(o_snd_r),
-        .i_pad1(r_pad1), .i_pad2(r_pad2), .i_reset_btn(i_reset_btn),
+        .i_pad1(r_pad1), .i_pad2(r_pad2), .i_reset_btn(i_reset_btn), .i_area(i_area),
         .o_m_pc(o_m_pc), .o_s_pc(o_s_pc), .o_bus_owner(o_bus_owner));
 
     //-----------------------------------------------------------------------------------
@@ -388,7 +396,7 @@ module ss_qk7_core
     wire         w_bk = (cmem_rgn == SS_RGN_BACKUP);
     wire         w_bk_ready, w_ddr_ready;
     wire  [31:0] w_bk_rdat, w_ddr_rdat;
-    assign cmem_ready = w_bk ? w_bk_ready : w_ddr_ready;
+    assign cmem_ready = w_bk ? w_bk_ready : w_ddr_ready && !m_req;
     assign cmem_rdat  = w_bk ? w_bk_rdat  : w_ddr_rdat;
     ss_backup u_backup (
         .i_clk(i_clk), .i_rst_n(i_rst_n), .i_req(cmem_req && w_bk), .i_ofs(cmem_ofs[15:2]),
@@ -396,10 +404,19 @@ module ss_qk7_core
         .i_b_adr(i_bk_adr), .i_b_we(i_bk_we), .i_b_wdat(i_bk_wdat), .o_b_rdat(o_bk_rdat),
         .o_dirty(o_bk_dirty), .i_clean(i_bk_clean));
 
+    // The cartridge: its cycles hold the C-bus, so its RAM takes the C-bus's turn on the DDR
+    ss_cart u_cart (
+        .i_clk(i_clk), .i_rst_n(i_rst_n), .i_kind(i_cart_kind),
+        .i_req(cart_req), .i_rgn(cart_rgn), .i_ofs(cart_ofs), .i_we(cart_we), .i_be(cart_be),
+        .i_wdat(cart_wdat), .o_ready(cart_ready), .o_rdat(cart_rdat),
+        .o_m_req(m_req), .o_m_rgn(m_rgn), .o_m_ofs(m_ofs), .o_m_we(m_we), .o_m_be(m_be),
+        .o_m_wdat(m_wdat), .i_m_ready(w_ddr_ready), .i_m_rdat(w_ddr_rdat));
+
     ss_ddr_arb u_arb (
         .i_clk(i_clk), .i_rst_n(i_rst_n),
-        .i_c_req(cmem_req && !w_bk), .i_c_rgn(cmem_rgn), .i_c_ofs(cmem_ofs), .i_c_we(cmem_we),
-        .i_c_be(cmem_be), .i_c_wdat(cmem_wdat), .i_c_burst(cmem_burst),
+        .i_c_req((cmem_req && !w_bk) || m_req), .i_c_rgn(m_req ? m_rgn : cmem_rgn),
+        .i_c_ofs(m_req ? m_ofs : cmem_ofs), .i_c_we(m_req ? m_we : cmem_we),
+        .i_c_be(m_req ? m_be : cmem_be), .i_c_wdat(m_req ? m_wdat : cmem_wdat), .i_c_burst(cmem_burst && !m_req),
         .o_c_ready(w_ddr_ready), .o_c_rdat(w_ddr_rdat),
         .i_s_req(1'b0), .i_s_adr('0), .i_s_we(1'b0), .i_s_be('0),       // on HP2
         .i_s_wdat('0), .o_s_ready(), .o_s_rdat(),
@@ -410,7 +427,7 @@ module ss_qk7_core
 
     ss_ddr #(.BIOS_BASE(BASE), .WRAML_BASE(BASE + 32'h10_0000),
              .WRAMH_BASE(BASE + 32'h20_0000), .BACKUP_BASE(BASE + 32'h30_0000),
-             .SND_BASE(BASE + 32'h40_0000), .VDP1_BASE(BASE + 32'h50_0000)) u_ddr (
+             .SND_BASE(BASE + 32'h40_0000), .VDP1_BASE(BASE + 32'h50_0000), .CART_BASE(BASE + 32'h60_0000)) u_ddr (
         .i_clk(i_clk), .i_rst_n(i_rst_n), .o_err(ddr_err),
         .i_req(d_req), .i_rgn(d_rgn), .i_ofs(d_ofs), .i_we(d_we),
         .i_be(d_be), .i_wdat(d_wdat), .i_burst(d_burst), .o_ready(d_ready),
@@ -455,6 +472,5 @@ module ss_qk7_core
 
     assign o_ddr_err = ddr_err || v1_err || s_err;
 
-    wire unused = &{1'b0, cart_rgn, cart_ofs, cart_we, cart_be, cart_wdat};
 endmodule
 `default_nettype wire

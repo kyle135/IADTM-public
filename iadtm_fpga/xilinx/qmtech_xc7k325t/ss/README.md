@@ -29,9 +29,12 @@ make load SS_BIOS=<bios>        # the same over JTAG into the running image, no 
 make read                       # the SH-2s' PCs, the status, the clock's rate, the test's results
 ```
 
-Without `SS_BIOS` the "BIOS" is a test program, `SS_TEST=dual` (default), `scu`, `devregs`, `vdp1`, `vdp2`, `vdp1b`, `vdp2b` (Gate 8), `pad` or
+Without `SS_BIOS` the "BIOS" is a test program, `SS_TEST=dual` (default), `scu`, `devregs`, `vdp1`, `vdp2`, `vdp1b`, `vdp2b` (Gate 8), `pad`, `cart` or
 `tone`: the [Makefile](Makefile)'s header says what each does. `make read SS_TEST=...` knows their results. A BIOS is the
 user's own and is never stored in the repository; `build/` is not committed.
+
+`CART=1M` or `CART=4M` puts an expansion RAM cartridge in the slot, and `AREA=J`, `T` or `U` (the default) makes it a console for Japan,
+Asia NTSC or North America, to go with the BIOS; both for `sd_card` and `load` ([Gate 12](../../../../iadtm_ip/units/consoles/ss/doc/SS_GATE12.md)).
 
 ## Connections
 
