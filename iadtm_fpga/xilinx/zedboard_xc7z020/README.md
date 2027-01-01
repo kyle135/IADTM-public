@@ -263,7 +263,7 @@ starts if it is not running; set `HW_SERVER=host:port` for a remote one), finds 
 The load is volatile. The consoles that use the PS DDR can also start from a card in the
 ZedBoard's own SD slot, with no PC: `make boot` in their directories makes the `BOOT.BIN`
 (see [`boot/`](boot/README.md); the PS1 has started this way on the board).
-A game can also go into the DDR over Ethernet, in about two seconds: [`net/`](net/README.md), so far started over JTAG by hand.
+A game can also go into the DDR over Ethernet, in about two seconds: [`net/`](net/README.md), `make send` in [`greek/`](greek/README.md).
 
 ## Revision History
 

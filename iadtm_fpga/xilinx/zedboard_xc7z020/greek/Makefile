@@ -8,6 +8,7 @@
 #   make send       the scene over Ethernet, in about two seconds (../net): Greek is held in reset meanwhile, keeps its bitstream and
 #                   starts again. If the loader isn't running on the board's ARM, make loader comes first
 #   make loader     resets the board and starts the loader and the bitstream over J17; Greek waits in reset. About 20 s
+#   make reset_check   Greek's DDR test over Ethernet, TIMES times (100) while it runs: does a reset in the middle of a write do harm? After make loader
 #   make budget_board   the sprite engine's own count of its clocks, in 101 scenes of its clock budget, held against
 #                   the budget: loads sw/budget, waits for a minute and reads the results back. BIT=<file> for another bitstream
 #   make measure_board  Charon as it measures how much the SH-2 and the triangle engine slow the sprites: loads it, waits for the end
@@ -63,7 +64,7 @@ SOURCES    := $(sort $(ALL_VERILOG_HDL_FILES)) $(addprefix $(ZED_ROOT)/hdl/, zed
               $(addprefix $(IP_ROOT)/units/peripheral/pmod/iCESugar_usbhost/hdl/, usbh_phy.sv usbh_xact.sv usbh_hid_host.sv) $(BOARD_ROOT)/hdl/$(TOP).sv
 INCLUDES   := $(BUILD_DIR) $(sort $(ALL_VERILOG_INCLUDE))
 
-.PHONY: bit program send loader budget_board measure_board measure_read sim clean FORCE
+.PHONY: bit program send loader reset_check budget_board measure_board measure_read sim clean FORCE
 
 $(BUILD_DIR)/greek_zedboard_hex.svh: $(HEX) FORCE
 	mkdir -p $(RUN_DIR)
@@ -91,6 +92,11 @@ send: $(SCENE)
 loader:
 	$(MAKE) --no-print-directory -C $(ZED_ROOT)/net
 	$(XSDB) $(ZED_ROOT)/tcl/ps7_net.tcl $(ZED_ROOT)/net/build/ps7_net.elf $(PS7_INIT) $(HW_SERVER) $(BIT)
+
+TIMES      ?= 100
+reset_check:
+	$(MAKE) --no-print-directory -C $(CORE) ddrtest
+	$(XSDB) $(ZED_ROOT)/tcl/ps7_net_resets.tcl $(CORE)/build/ddrtest/ddrtest.bin $(TIMES) $(BOARD) $(HW_SERVER)
 
 # 4 words, then 2 for each of 101 scenes' 32 pictures
 budget_board:

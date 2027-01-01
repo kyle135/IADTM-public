@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | **On the board (2027-01-01):** 64 MB arrive right in 1.1 to 2.4 s, and a game of 60 MB was loaded with it. Resetting Greek in the middle of play hasn't been tried yet. `FEAT-119`, [plan](../../../../iadtm_ip/units/consoles/greek/doc/GREEK_ETHERNET_PLAN.md) |
+| Status | **On the board (2027-01-01):** 64 MB arrive right in 1.1 to 2.4 s, and a game of 60 MB was loaded with it. Loading while Greek runs was tried 1,000 times without harm. `FEAT-119`, [plan](../../../../iadtm_ip/units/consoles/greek/doc/GREEK_ETHERNET_PLAN.md) |
 | Needs | The ARM GCC that Vivado brings, Python 3; QEMU for `make qemu` |
 
 A small program on the Zynq's own processor (CPU 0) takes files from the PC over the board's Ethernet port and writes them into the PS DDR.
@@ -61,4 +61,5 @@ the last word is a number that goes up. A new `BEGIN` takes over from a PC that 
   busy with simulations; the fastest of all runs had 93 MB/s. The check takes 0.5 s. The port counted no damaged frames. Of 572,400 packets 33 were sent again, 4 of them for a missing
   sum; where the others were lost isn't known. Then Greek's 9.37 bitstream over JTAG and a game of 60,295,708 bytes over Ethernet: 1.9 s with check and start.
 
-**Not tried yet:** sending while a game plays, which resets Greek in the middle of its reads and writes.
+- `make reset_check TIMES=1000` in [`../greek`](../greek/Makefile), 2027-01-01: a program that writes to the DDR without a pause was loaded 1,000 times while it ran, in 12 minutes.
+  Every word it read back was right each time.

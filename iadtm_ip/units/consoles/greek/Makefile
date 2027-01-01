@@ -16,6 +16,7 @@
 #   make pill             A pill that turns behind a figure (sw/pill): build/pill/pill.bin for the DDR; the same needs
 #   make corridor         A corridor with textures, and the staff in it (sw/corridor): build/corridor/corridor.bin for the DDR
 #   make salesman         The hero of Charon on show (sw/charon/salesman.c), from all sides: build/salesman/salesman.bin for the DDR
+#   make ddrtest          Writes to the DDR without a pause and checks it, for loads that reset Greek in the middle (sw/ddrtest): build/ddrtest/ddrtest.bin
 #   make budget           The scenes of the sprite engine's clock budget, which count their own clocks (sw/budget): build/budget/budget.bin for the DDR
 #   make pill_places, make corridor_places, make salesman_places      What greek_pill_tb compares with, drawn by the engines' models on this PC
 #   make fit              Greek alone in the ZedBoard's part at 100 MHz (Vivado 2024.2); build/fit/fit.log
@@ -29,10 +30,10 @@ TOP_NAME   := greek
 VERILATOR_USE_UVM := 0
 include $(IADTM_IP_DIRECTORY)/inc/tools.mk
 include $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk
-TOPS              := greek greek_bus greek_ddr greek_scene greek_game greek_pill
+TOPS              := greek greek_bus greek_ddr greek_scene greek_game greek_pill greek_ddrtest
 VERILOG_INCLUDE   := $(sort $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(sort $(ALL_VERILOG_HDL_FILES))
-VERILOG_HVL_FILES := $(addprefix $(GREEK_DIRECTORY)/hvl/, greek_ddr_model.sv greek_tb.sv greek_bus_tb.sv greek_ddr_tb.sv greek_scene_tb.sv greek_game_tb.sv greek_pill_tb.sv)
+VERILOG_HVL_FILES := $(addprefix $(GREEK_DIRECTORY)/hvl/, greek_ddr_model.sv greek_tb.sv greek_bus_tb.sv greek_ddr_tb.sv greek_scene_tb.sv greek_game_tb.sv greek_pill_tb.sv greek_ddrtest_tb.sv)
 C_INCLUDE         :=
 C_FILES           :=
 
@@ -86,6 +87,11 @@ pill: build/pill/pill.bin
 corridor: build/corridor/corridor.bin
 salesman: build/salesman/salesman.bin
 budget: build/budget/budget.bin
+ddrtest: build/ddrtest/ddrtest.bin
+build/ddrtest/art.bin:
+	@mkdir -p $(@D)
+	python3 -c 'import random, sys; sys.stdout.buffer.write(random.Random(1).randbytes(16384))' > $@
+build/ddrtest/ddrtest.bin: sw/ddrtest/ddrtest.c build/ddrtest/art.bin
 build/budget/art.bin: sw/budget/budget_scenes.py ../../graphics/sprite_engine/scripts/sprite_engine_budget.py
 	python3 $< art $(@D)
 build/budget/budget.bin: sw/budget/budget.c build/budget/art.bin
@@ -98,7 +104,7 @@ build/pill/art.bin: sw/pill/pill_data.py
 build/corridor/art.bin: sw/corridor/corridor_data.py
 build/pill/pill.bin: sw/pill/pill.c sw/greek_pill.h build/pill/art.bin
 build/corridor/corridor.bin: sw/corridor/corridor.c build/corridor/art.bin
-build/pill/pill.bin build/corridor/corridor.bin build/salesman/salesman.bin build/budget/budget.bin: sw/greek_game_crt0.S sw/greek_game.ld sw/greek.h sw/greek_game_bin.py
+build/pill/pill.bin build/corridor/corridor.bin build/salesman/salesman.bin build/budget/budget.bin build/ddrtest/ddrtest.bin: sw/greek_game_crt0.S sw/greek_game.ld sw/greek.h sw/greek_game_bin.py
 	$(SH_CROSS)gcc $(SH_FLAGS) -Isw -I$(@D) -T sw/greek_game.ld -o build/greek_$(basename $(@F)).elf sw/greek_game_crt0.S $(filter %/$(basename $(@F)).c, $^) -lgcc
 	$(SH_CROSS)objcopy -O binary -j .text -j .fast build/greek_$(basename $(@F)).elf build/greek_$(basename $(@F)).bin
 	python3 sw/greek_game_bin.py build/greek_$(basename $(@F)).bin $(@D)/art.bin $@
@@ -148,7 +154,7 @@ build/writes.timestamp: $(HOST) build/scene/scene.bin build/scene640/scene.bin b
 	touch $@
 sound: $(HOST) build/level1/scene.bin
 	$(HOST) build/level1/scene.bin wav build/level1_sound.wav
-.verilator.simulate.timestamp .questa.simulate.timestamp .xilinx.simulate.timestamp: build/writes.timestamp build/game/places.timestamp build/pill/places.timestamp build/corridor/places.timestamp build/salesman/places.timestamp
+.verilator.simulate.timestamp .questa.simulate.timestamp .xilinx.simulate.timestamp: build/writes.timestamp build/game/places.timestamp build/pill/places.timestamp build/corridor/places.timestamp build/salesman/places.timestamp build/ddrtest/ddrtest.bin
 
 VIVADO ?= /NAS/tools/xilinx/Vivado/2024.2/Vivado/2024.2/bin/vivado
 fit: sw/greek_demo.hex
@@ -164,4 +170,4 @@ clean:
 verilator_all: .verilator.simulate.timestamp
 xilinx_all:    .xilinx.simulate.timestamp
 questa_all:    .questa.simulate.timestamp
-.PHONY: clean measure sw scene scene640 level1 writes sound pill pill_places corridor corridor_places fit verilator_all xilinx_all questa_all
+.PHONY: clean ddrtest measure sw scene scene640 level1 writes sound pill pill_places corridor corridor_places fit verilator_all xilinx_all questa_all
