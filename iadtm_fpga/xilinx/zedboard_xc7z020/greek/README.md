@@ -26,6 +26,8 @@ make program SCENE=../../../../iadtm_ip/units/consoles/greek/build/game/game.bin
 make program SCENE=../../../../iadtm_ip/units/consoles/greek/build/pill/pill.bin        # the 3D: a pill behind a figure (make pill there)
 make program SCENE=../../../../iadtm_ip/units/consoles/greek/build/corridor/corridor.bin   # the 3D with textures (make corridor there)
 make program SCENE=../../../../iadtm_ip/units/consoles/greek/build/salesman/salesman.bin   # the hero of Charon on show (make salesman there)
+make measure_board               # how much the SH-2 and the 3D slow the sprites in Charon (about six minutes); then it can be played, and
+make measure_read                # tells what it has counted by then. The game has to be loaded again after it
 make budget_board                # the sprite engine's own count of its clocks against its budget (about four minutes); the game has to be loaded again after it
 make sim                         # Verilator: the board's top with the demo, the switches and the buttons
 make bit PROGRAM=demo            # the first demo instead, all on chip

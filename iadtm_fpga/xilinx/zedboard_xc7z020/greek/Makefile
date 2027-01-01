@@ -7,6 +7,9 @@
 #                   ("PROG") USB-JTAG port (xsdb)
 #   make budget_board   the sprite engine's own count of its clocks, in 101 scenes of its clock budget, held against
 #                   the budget: loads sw/budget, waits for a minute and reads the results back. BIT=<file> for another bitstream
+#   make measure_board  Charon as it measures how much the SH-2 and the triangle engine slow the sprites: loads it, waits for the end
+#                   of its tour through the fullest places and says what came out. After that it can be played, and is measured too:
+#   make measure_read   what it has measured by now. BIT=<file> as above
 #   make sim        Verilator: the board's top for two pictures of the demo, which needs no DDR
 #
 # The console is iadtm_ip/units/consoles/greek. PROGRAM=scene (as it is) plays the recorded fight
@@ -44,7 +47,7 @@ SOURCES    := $(sort $(ALL_VERILOG_HDL_FILES)) $(addprefix $(ZED_ROOT)/hdl/, zed
               $(addprefix $(IP_ROOT)/units/peripheral/pmod/iCESugar_usbhost/hdl/, usbh_phy.sv usbh_xact.sv usbh_hid_host.sv) $(BOARD_ROOT)/hdl/$(TOP).sv
 INCLUDES   := $(BUILD_DIR) $(sort $(ALL_VERILOG_INCLUDE))
 
-.PHONY: bit program budget_board sim clean FORCE
+.PHONY: bit program budget_board measure_board measure_read sim clean FORCE
 
 $(BUILD_DIR)/greek_zedboard_hex.svh: $(HEX) FORCE
 	mkdir -p $(RUN_DIR)
@@ -71,6 +74,20 @@ budget_board:
 	mkdir -p $(BUILD_DIR)
 	$(XSDB) $(ZED_ROOT)/tcl/ps7_read_ddr.tcl $(BUILD_DIR)/budget_board.bin 0x10080000 6468 $(HW_SERVER)
 	python3 $(CORE)/sw/budget/budget_scenes.py check $(BUILD_DIR)/budget_board.bin
+
+# What it writes: 8 words at H'6FFFFE0 of the SH-2, the third of them 0 until the tour is over; then 16 words a record from H'7000000 on
+MEASURE_HEAD = $(XSDB) $(ZED_ROOT)/tcl/ps7_read_ddr.tcl $(BUILD_DIR)/measure_head.bin 0x12FFFFE0 8 $(HW_SERVER) > $(BUILD_DIR)/measure_read.log
+measure_board:
+	$(MAKE) --no-print-directory -C $(CORE) measure
+	mkdir -p $(BUILD_DIR)
+	$(XSDB) $(ZED_ROOT)/tcl/ps7_program.tcl $(BIT) $(PS7_INIT) $(HW_SERVER) $(CORE)/build/measure/measure.bin@0x10000000
+	for n in $$(seq 20); do sleep 15; $(MEASURE_HEAD) || exit 1; [ "$$(od -An -tu4 -j8 -N4 $(BUILD_DIR)/measure_head.bin | tr -d ' ')" = 0 ] || break; done
+	$(MAKE) --no-print-directory measure_read
+measure_read:
+	$(MEASURE_HEAD)
+	n=$$(od -An -tu4 -j4 -N4 $(BUILD_DIR)/measure_head.bin | tr -d ' '); [ "$$n" -gt 0 ] && [ "$$n" -le 262144 ] && \
+	    $(XSDB) $(ZED_ROOT)/tcl/ps7_read_ddr.tcl $(BUILD_DIR)/measure_records.bin 0x13000000 $$((16 * n)) $(HW_SERVER) >> $(BUILD_DIR)/measure_read.log
+	python3 $(CORE)/sw/charon/charon_measure.py $(BUILD_DIR)/measure_head.bin $(BUILD_DIR)/measure_records.bin
 
 sim:
 	mkdir -p $(BUILD_DIR)/sim

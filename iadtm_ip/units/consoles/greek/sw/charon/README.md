@@ -16,6 +16,7 @@ All commands are run in Greek's folder, `iadtm_ip/units/consoles/greek`.
 | `charon_styx.h` | The river Styx and the ferry, in 3D |
 | `charon_waders.h` | Who and what is in the river, and shooting from the boat |
 | `charon_road.h` | Level 2, the road: who comes, bystanders, houses, bridge and rain |
+| `charon_measure.h`, `charon_measure.py` | The measuring version, `make measure`: a tour through six of the fullest places, and along the road's houses, that writes down what both engines count, with the 3D and without it, with the SH-2 at work and at rest; and what it says. After the tour it is the game, and goes on counting |
 | `charon_backdrop.h` | What is behind the road, in 3D: the first house, the gap beside it, the train, the city |
 | `salesman.c` | The hero on show, from all sides |
 | `../greek_pill.h` | The pills on the title, in 3D; `sw/pill` shows them too |

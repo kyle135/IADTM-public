@@ -47,6 +47,11 @@ static sprite_t     list[2][MOST + 1];
 static volatile u32 loaded;
 void __attribute__((interrupt_handler)) game_irq(void) { SE_IRQ_STATUS = SE_IRQ_LIST; (void)SE_IRQ_STATUS; loaded++; }
 #endif
+#ifdef MEASURE
+#include "charon_measure.h"                         /* What the engines count, written down: make measure */
+#else
+#define NO_3D           0
+#endif
 
 #define BEAM_EVERY      110                         /* The X-ray comes on in jerks */
 #define BEAM_ON         66
@@ -1421,7 +1426,16 @@ static void backdrop(const u32 *of)                 /* Behind the triangles, if 
     back_is = of; TE_PUT(TE_BACK_ADR, 0); for (i = 0; i < 240; i++) TE_PUT(TE_BACK_DAT, of[i]);
 }
 #define ON_STREET       (ON_ROAD && g.mode < BILL)
-static u32 three(void) { return g.ride || g.mode == TITLE || g.mode == CROSSES ? 1 : ON_STREET ? 2 : 0; }        /* What the triangle engine has to draw: nothing, something of 320 x 240, or what is behind the road */
+static u32 three(void) { return NO_3D ? 0 : g.ride || g.mode == TITLE || g.mode == CROSSES ? 1 : ON_STREET ? 2 : 0; }        /* What the triangle engine has to draw: nothing, something of 320 x 240, or what is behind the road */
+#ifdef MEASURE
+static void measure_camera(void) { measure.next.x = (u32)view_x; measure.next.y = (u32)view_y; measure.next.z = (u32)g.z; measure.next.now = now_; measure.next.shake = (u32)g.shake; measure.next.t = g.t; }
+#define WALKS           (ON_TOUR && TOUR[0] >> 1 == LOOKS_ALONG)
+static void measure_walk(void)                      /* 3 units further in each picture: view() stops it at the street's ends, and at its top */
+{
+    u32 k = measure.pictures;
+    g.z = k < 280 ? F(1) : F(1.5); g.cx = U(100 + 3 * (s32)(k % 280)); g.cy = U(ROAD_Y); g.shake = 0; g.safe = 9;
+}
+#endif
 static void game_picture(sprite_t *s)
 {
     static u32 drew; u32 what;
@@ -1438,6 +1452,9 @@ static void game_picture(sprite_t *s)
     else if (g.ride) { backdrop(RIDE_BACK); ride_triangles(RIDE_OF((g.y >> 16) / FLOOR), g.ride); }
     else if (g.mode == CROSSES) { backdrop(STYX_BACK); styx_triangles(); }
     else if (g.mode == TITLE) { backdrop(TITLE_BACK); pill_triangles((s32)(g.t - g.since), PILL_HIGH); }
+#ifdef MEASURE
+    else if (what && WALKS) { measure_walk(); view(); tinted(); behind_triangles(colors); }
+#endif
     else if (what) { view(); tinted(); behind_triangles(colors); }
     drew = what && !behind.off;
     make_list(s);
@@ -1456,6 +1473,9 @@ static void game_sound(void)
 int main(void)
 {
     u32 i, which = 0, seen;
+#ifdef MEASURE
+    measure_begin();
+#endif
     SE_CTRL = 0; SE_PAL_ADR = 0;
     for (i = 0; i < COLORS; i++) SE_PAL_DAT = PALETTE[i];
     SE_SCREEN = SIZE(640, 480); SE_BACKDROP = 0;
@@ -1465,10 +1485,20 @@ int main(void)
     irq_on();
     for (;;) {
         while (loaded == seen) ;                    /* The list that was shown last is on chip: the other one is free */
+#ifdef MEASURE
+        if (measure.pictures) measure_note(ON_TOUR);
+        measure.shown = measure.next;
+        if (ON_TOUR && measure.pictures > (TOUR[1] ? TOUR[1] : PLACE[TOUR[0] >> 1].pictures)) measure_next(list[which ^ 1]);
+        measure.pictures++; measure.seed = seed; measure.mode = g.mode; measure.three = THREE_HOW;
+#endif
         behind_colors(); waves();
         if (g.paused) sound_stop(); else game_sound();
         which ^= 1;
         game_picture(list[which]);
+#ifdef MEASURE
+        measure_camera();
+        if (ON_TOUR) { picture_ends(); measure_note(0); measure.shown = measure.next; }
+#endif
         seen = loaded;
         game_show(list[which]);
     }

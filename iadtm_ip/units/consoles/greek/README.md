@@ -32,6 +32,7 @@ make verilator_all   # the same in Verilator (seconds, once built)
 make scene           # the recorded fight for the DDR; needs Python 3 with NumPy and Pillow
 make level1          # level 1, the hospital, at 640 x 480; the same needs
 make game            # the game Charon, for the DDR; needs /NAS/tools/sh-elf too
+make measure         # Charon as it measures how busy the engines are: build/measure/measure.bin for the DDR; the same needs
 make pill            # the pill: build/pill/pill.bin for the DDR; the same needs as make game
 make corridor        # a corridor with textures: build/corridor/corridor.bin for the DDR; the same needs
 make salesman        # the hero of Charon on show: build/salesman/salesman.bin for the DDR; the same needs

@@ -10,6 +10,7 @@
 #   make sw               Builds sw/greek_demo.c and sw/greek_scene.c into their .hex again (needs
 #                         sh-elf). The hex files are committed, so the benches need no toolchain
 #   make game             Charon (sw/charon), to be played: build/game/game.bin for the DDR (sh-elf, Python 3, NumPy, Pillow)
+#   make measure          Charon as it measures how busy the engines are (sw/charon/charon_measure.h): build/measure/measure.bin for the DDR
 #   make game_places      What greek_game_tb compares with, worked out on this PC
 #   make game_soak        The game plays itself on this PC for a long time, also with a pad that is pressed at random
 #   make pill             A pill that turns behind a figure (sw/pill): build/pill/pill.bin for the DDR; the same needs
@@ -49,10 +50,16 @@ game: build/game/game.bin
 GAME_ART := $(filter-out sw/charon/art/charon_game_show.py sw/charon/art/charon_salesman_image.py, $(wildcard sw/charon/art/*.py))
 build/game/art.bin: $(GAME_ART) ../../graphics/triangle_engine/scripts/triangle_engine_scenes.py
 	python3 sw/charon/art/charon_game_image.py build/game
-build/game/game.bin: build/game/art.bin build/pill/art.bin sw/greek_pill.h sw/charon/charon.c sw/charon/charon_ride.h sw/charon/charon_styx.h sw/charon/charon_waders.h sw/charon/charon_road.h sw/charon/charon_backdrop.h sw/charon/charon_lab.h sw/greek_game_crt0.S sw/greek_game.ld sw/greek.h sw/greek_sound.h sw/greek_game_bin.py
-	$(SH_CROSS)gcc $(SH_FLAGS) -Wno-unused-function -Isw -Ibuild/game -Ibuild/pill -T sw/greek_game.ld -o build/greek_game.elf sw/greek_game_crt0.S sw/charon/charon.c -lgcc
-	$(SH_CROSS)objcopy -O binary -j .text build/greek_game.elf build/greek_game.bin
-	python3 sw/greek_game_bin.py build/greek_game.bin build/game/art.bin $@
+measure: build/measure/measure.bin
+build/game/game.bin build/measure/measure.bin: build/game/art.bin build/pill/art.bin sw/greek_pill.h sw/charon/charon.c sw/charon/charon_ride.h sw/charon/charon_styx.h sw/charon/charon_waders.h sw/charon/charon_road.h sw/charon/charon_backdrop.h sw/charon/charon_lab.h sw/greek_game_crt0.S sw/greek_game.ld sw/greek.h sw/greek_sound.h sw/greek_game_bin.py
+	@mkdir -p $(@D)
+	$(SH_CROSS)gcc $(SH_FLAGS) -Wno-unused-function $(MEASURES) -Isw -Ibuild/game -Ibuild/pill -T sw/greek_game.ld -o build/greek_$(basename $(@F)).elf sw/greek_game_crt0.S sw/charon/charon.c -lgcc
+	$(SH_CROSS)objcopy -O binary -j .text build/greek_$(basename $(@F)).elf build/greek_$(basename $(@F)).bin
+	$(FITS)
+	python3 sw/greek_game_bin.py build/greek_$(basename $(@F)).bin build/game/art.bin $@
+build/measure/measure.bin: MEASURES := -DMEASURE
+build/measure/measure.bin: FITS := test $$(stat -c %s build/game/art.bin) -le 50069472    # What it writes begins at H'6FFFFE0
+build/measure/measure.bin: sw/charon/charon_measure.h
 GAME_HOST := build/greek_game_host
 ENGINE_MODELS := $(filter-out %_main.cpp, $(wildcard $(addprefix $(IADTM_IP_DIRECTORY)/units/graphics/, triangle_engine/hvl/c_model/*.cpp sprite_engine/hvl/c_model/*.cpp)))
 $(GAME_HOST): $(ENGINE_MODELS) sw/charon/charon_ride.h sw/charon/charon_styx.h sw/charon/charon_waders.h sw/charon/charon_road.h sw/charon/charon_backdrop.h sw/charon/charon_lab.h sw/greek_pill.h build/pill/art.bin
@@ -154,4 +161,4 @@ clean:
 verilator_all: .verilator.simulate.timestamp
 xilinx_all:    .xilinx.simulate.timestamp
 questa_all:    .questa.simulate.timestamp
-.PHONY: clean sw scene scene640 level1 writes sound pill pill_places corridor corridor_places fit verilator_all xilinx_all questa_all
+.PHONY: clean measure sw scene scene640 level1 writes sound pill pill_places corridor corridor_places fit verilator_all xilinx_all questa_all
