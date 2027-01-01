@@ -1,6 +1,6 @@
 ! Author: Kyle D. Gilsdorf
 ! The start of a program in DDR: what the boot ROM looks for, two options for the benches (charon.c), its own
-! vectors, since those in the ROM belong to the player of recordings, then the stack, variables that are 0, and main
+! vectors, since those in the ROM belong to the player of recordings, then the stack, the code for the work RAM, variables that are 0, and main
     .section .header, "a"
     .long   0x47524B50, _start, 0, 0
 
@@ -19,6 +19,16 @@ _vectors:
     .global _start
 _start:
     mov.l   1f, r15
+    mov.l   8f, r1                          ! .fast, the code that runs from the work RAM
+    mov.l   9f, r2
+    mov.l   10f, r3
+11: cmp/hs  r2, r1
+    bt      12f
+    mov.l   @r3+, r0
+    mov.l   r0, @r1
+    bra     11b
+    add     #4, r1
+12:
     mov.l   2f, r1                          ! .bss
     mov.l   3f, r2
     mov     #0, r0
@@ -41,3 +51,6 @@ _unexpected:
 3:  .long   _bss_end
 6:  .long   _main
 7:  .long   _vectors
+8:  .long   _fast_start
+9:  .long   _fast_end
+10: .long   _fast_from

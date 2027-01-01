@@ -53,8 +53,8 @@ build/game/art.bin: $(GAME_ART) ../../graphics/triangle_engine/scripts/triangle_
 measure: build/measure/measure.bin
 build/game/game.bin build/measure/measure.bin: build/game/art.bin build/pill/art.bin sw/greek_pill.h sw/charon/charon.c sw/charon/charon_ride.h sw/charon/charon_styx.h sw/charon/charon_waders.h sw/charon/charon_road.h sw/charon/charon_works.h sw/charon/charon_backdrop.h sw/charon/charon_lab.h sw/greek_game_crt0.S sw/greek_game.ld sw/greek.h sw/greek_sound.h sw/greek_game_bin.py
 	@mkdir -p $(@D)
-	$(SH_CROSS)gcc $(SH_FLAGS) -Wno-unused-function $(MEASURES) -Isw -Ibuild/game -Ibuild/pill -T sw/greek_game.ld -o build/greek_$(basename $(@F)).elf sw/greek_game_crt0.S sw/charon/charon.c -lgcc
-	$(SH_CROSS)objcopy -O binary -j .text build/greek_$(basename $(@F)).elf build/greek_$(basename $(@F)).bin
+	$(SH_CROSS)gcc $(SH_FLAGS) -ffunction-sections -fdata-sections -Wno-unused-function $(MEASURES) -Isw -Ibuild/game -Ibuild/pill -T sw/greek_game.ld -o build/greek_$(basename $(@F)).elf sw/greek_game_crt0.S sw/charon/charon.c -lgcc
+	$(SH_CROSS)objcopy -O binary -j .text -j .fast build/greek_$(basename $(@F)).elf build/greek_$(basename $(@F)).bin
 	$(FITS)
 	python3 sw/greek_game_bin.py build/greek_$(basename $(@F)).bin build/game/art.bin $@
 build/measure/measure.bin: MEASURES := -DMEASURE
@@ -98,7 +98,7 @@ build/pill/pill.bin: sw/pill/pill.c sw/greek_pill.h build/pill/art.bin
 build/corridor/corridor.bin: sw/corridor/corridor.c build/corridor/art.bin
 build/pill/pill.bin build/corridor/corridor.bin build/salesman/salesman.bin build/budget/budget.bin: sw/greek_game_crt0.S sw/greek_game.ld sw/greek.h sw/greek_game_bin.py
 	$(SH_CROSS)gcc $(SH_FLAGS) -Isw -I$(@D) -T sw/greek_game.ld -o build/greek_$(basename $(@F)).elf sw/greek_game_crt0.S $(filter %/$(basename $(@F)).c, $^) -lgcc
-	$(SH_CROSS)objcopy -O binary -j .text build/greek_$(basename $(@F)).elf build/greek_$(basename $(@F)).bin
+	$(SH_CROSS)objcopy -O binary -j .text -j .fast build/greek_$(basename $(@F)).elf build/greek_$(basename $(@F)).bin
 	python3 sw/greek_game_bin.py build/greek_$(basename $(@F)).bin $(@D)/art.bin $@
 build/greek_pill_host: sw/pill/pill.c sw/greek_pill.h build/pill/art.bin
 build/greek_corridor_host: sw/corridor/corridor.c build/corridor/art.bin
