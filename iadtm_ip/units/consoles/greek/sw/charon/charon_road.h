@@ -28,7 +28,7 @@ static void comes(s32 who, s32 side)                 /* From where nobody looks 
     s32 k, x = view_x + side * F(182), y;
     if (x < F(14) || x > ROAD_X - F(18)) x = view_x - side * F(182);
     for (k = 0; k < 30; k++) {
-        y = U(ROAD_Y + 180 + below(136));
+        y = U((ON_WORKS ? WORKS_Y + 196 : ROAD_Y + 180) + below(ON_WORKS ? 76 : 136));
         if (!blocked(cell(x), cell(y))) { come(who, x, y); return; }
     }
 }

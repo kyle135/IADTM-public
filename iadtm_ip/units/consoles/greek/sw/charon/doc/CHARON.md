@@ -132,8 +132,8 @@ there is no second level yet that could take it over.
 
 `make game`, `sw/charon/charon.c`. The cross walks. Y, B, A and X shoot to the left, down, right and up, two together at a slant, so he can walk one
 way and shoot another. Start holds the game, pays the bill and begins again.
-**The title:** CHARON, with a coin for its O, "NOBODY CROSSES FOR FREE", and he crosses the Styx in the ferry while a pill half of glass turns behind him, in 3D. Under the boat it offers four places to begin:
-THE HOSPITAL, THE RIVER STYX, THE ROAD and THE BURNING RIVER. The cross moves the choice (left and right step through all four, so the board's BTNL and BTNR do too), and Start or any other button begins there. It
+**The title:** CHARON, with a coin for its O, "NOBODY CROSSES FOR FREE", and he crosses the Styx in the ferry while a pill half of glass turns behind him, in 3D. Under the boat it offers five places to begin:
+THE HOSPITAL, THE RIVER STYX, THE ROAD, THE BURNING RIVER and ONE OVERHEAD WAY. The cross moves the choice (left and right step through all five, so the board's BTNL and BTNR do too), and Start or any other button begins there. It
 remembers what was played last. After 15 seconds without a button the game plays itself for a minute, as a demonstration, and then the title comes again, with the hospital chosen; a button in the demonstration
 brings the title back at once. Start can be held down for as long as one likes: the game doesn't go on hold by it. After 30 seconds without a button in the game the title comes back.
 
@@ -179,7 +179,7 @@ fires burn on both banks, and between the makers' posters hangs the address wher
 After 42 seconds THE LANTERN IS NEEDED ELSEWHERE, for 13 seconds: then only what burns gives light. The Second Opinion does nothing special here, for it is only for the hospital's staff. Played by a program that aims and
 steers, 24 crossings cost 2 to 14 of his 12 health (Lethe gives some back); in 60 it fell in 2; one that does nothing falls twice and can't pay.
 
-**The second fare:** 4,000: ONE CROSSING, RETURN CUSTOMER FEE, LANTERN, PART TIME, and LIFE JACKET, FLAMMABLE. After it comes LEVEL 2 CLEAR, and for now the beginning again.
+**The second fare:** 4,000: ONE CROSSING, RETURN CUSTOMER FEE, LANTERN, PART TIME, and LIFE JACKET, FLAMMABLE. After it comes LEVEL 2 CLEAR, and then ONE OVERHEAD WAY.
 
 **The loudspeakers** say how the end of the world is coming along: [STORY.md](STORY.md#the-loudspeakers).
 
@@ -237,7 +237,7 @@ clothes, the Surgeon's saw and stitches, the hound's ribs.
 From the far bank he comes out on a street in the rain (`charon_road.h`). *THE ROAD on the title goes straight there, and so does R.* It is the beginning of the end: some places are
 open and lit, some are shut, one house burns. Behind the roofs trains pass, some with fire in their windows. A bridge crosses the street, and is seen through
 while somebody is under it. He keeps his score, his debt and the gun in his hand. Level 2 is clear when he is at the far end and nobody is left; after
-that, for now, the game begins again.
+that come the second crossing and level 3.
 
 **What is behind him is in space** (`charon_backdrop.h`, shapes from `art/charon_backdrop.py`), drawn by the triangle engine at 640 x 480 while the fight stays 2D. So far that is the first of five blocks: the
 pharmacy with its roof and sides, the gap beside it, and along the whole street the railway with its train and the city. The camera goes along with the 2D one. At the depth of the fronts a dot of
@@ -268,6 +268,24 @@ with nobody in it. Its bar is at the top right. It takes 170 hits:
 4. It blows up, 5,000 points, and leaves a rocket launcher, armour and a Lyssa. Its business plan is read out: THE OUTBREAK IS ON SCHEDULE. AND UNDER BUDGET. PAGE 9: THE OTHER PLANETS.
 
 A barrel that explodes beside it takes 18. When it is gone, and everybody else, a Ker lies at the end of the road. `greek_game_host art.bin boss 24` has the demonstration fight it 24 times: 23 won, about half a minute each.
+
+## Level 3: One Overhead Way
+
+The address where all five makers deliver (`charon_works.h`, drawn by `art/charon_works.py`): one building for all of them. *ONE OVERHEAD WAY on the title goes straight there.* So far there is its ground floor, in one
+long hall. He keeps his gun and its shots, his score and his debt.
+
+**The dock.** The boat leaves him where the trucks unload. Business people, men in black and the staff of Lethe and Lyssa come in seven shifts, as the road's waves do. With the fourth comes STOP THE LINE.
+
+**The line.** Five machines stand along the wall, one for each maker, in the order of the loop in [STORY.md](STORY.md): what one puts into people is the next one's illness. Two belts run past them. The upper one goes to the right
+with the bottles, the lower one to the left with deliveries, and whatever stands or lies on a belt goes along: he, they, the dead and what they drop. Deliveries that were shot come again.
+
+- A machine that runs sends out people of its maker when he is near. Ara's makes none: she has others watch.
+- A machine stops after 26 hits of a rifle, 500 points. Lights at the top right show which ones still run. Out of Lethe's and Ker's comes one of the inmates.
+- With all five stopped the belts slow down and stand still, THE LINE HAS STOPPED, and a last shift comes: four business people and a man in black.
+- When nobody is left THE LIFT IS HERE. He gets in: FLOORS ONE AND TWO CLEAR, 5,000 points, THE OWNERS ARE ON SIX, and for now the game begins again. The floors above, with marketing first, aren't there yet.
+
+`greek_game_host art.bin works 12` lets the demonstration play it twelve times, each on one life. It got through in 2 of 12, and in most of the others it stopped three or four machines.
+How hard it is for a person is open.
 
 ## Level 1: Asclepius Hospital
 

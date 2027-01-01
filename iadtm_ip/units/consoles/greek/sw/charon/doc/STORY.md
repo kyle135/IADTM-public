@@ -52,6 +52,7 @@ The five makers that are already on every crate and wall, each with the next one
 | The road | The makers' trucks deliver to each other. Nobody else is left to buy | All five have the same address on their trucks |
 | The second crossing | All five deliver to one address, ONE OVERHEAD WAY, and he takes his second Ker of a lifetime | How one can take it twice |
 | The laboratory on wheels | The outbreak is in the business plan | The plan has a column for another planet |
+| One Overhead Way | All five makers are in one building, on one line, each beside the one whose customers it makes | The lift's display ends at 3, and the building doesn't |
 | Near the end | Who the owners are | |
 | Space | The bill, this time for them | |
 

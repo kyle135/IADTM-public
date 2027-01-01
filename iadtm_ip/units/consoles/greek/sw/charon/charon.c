@@ -161,11 +161,13 @@ static s32     bills;
 static s16     door[DOOR_N];                        /* 0 shut to 256 open */
 static s16     fade[ROOM_N];                        /* 0 light to 256 dark */
 static u32     marks, fxs;                 /* How many there were */
-static s32     sort_at[6];              /* Where each floor's things begin in THING */
+static s32     sort_at[7];              /* Where each floor's things begin in THING */
 
 static s32     view_x, view_y;                      /* The middle of the screen, where it stays inside the building */
 
-#define ON_ROAD         (g.y >= U(ROAD_Y))          /* Level 2: charon_road.h */
+#define ON_ROAD         (g.y >= U(ROAD_Y) && g.y < U(WORKS_Y))         /* Level 2: charon_road.h */
+#define ON_WORKS        (g.y >= U(WORKS_Y))         /* Level 3: charon_works.h */
+#define LINE_FROM       (UPPER_X - 20)
 #define LIT(r)          (g.lit_rooms[(r) >> 5] >> ((r) & 31) & 1)
 
 /* ---- Sounds and short things ---- */
@@ -189,6 +191,13 @@ static void heard(u32 what, s32 x, s32 y)
 }
 static s32  lab_shot(s32 x, s32 y, s32 harm);              /* charon_lab.h: the boss of the road */
 static void lab_bar(void);
+static s32  works_shot(s32 x, s32 y, s32 harm);            /* charon_works.h: the machines of level 3 */
+static void works_bar(void);
+static void works_begin(void);
+static void works_ends(void);
+static void works_back(void);
+static void shift(void);
+static u32  works_demo(u32 up, u32 down, u32 left, u32 right, u32 at_up);
 static void lab_draw(void);
 static s32  lab_alive(void);
 static void lab_takes(s32 n, s32 x, s32 y);
@@ -728,7 +737,7 @@ static void fly(shot_t *s)
     for (i = 0; i < GOODS_N && !hit; i++) if (crate[i].hp > 0 && abs_(s->x - (crate[i].x << 16)) < F(10) && abs_(s->y - ((crate[i].y - 12) << 16)) < F(11)) {
         g.busy_by = s->side; smash(&crate[i], harm); g.busy_by = 0; spark(s->x, s->y, E_STEEL); hit = 1;
     }
-    if (!hit && !s->side && lab_shot(s->x, s->y, harm)) { spark(s->x, s->y, E_STEEL); hit = 1; }
+    if (!hit && !s->side && (lab_shot(s->x, s->y, harm) || works_shot(s->x, s->y, harm))) { spark(s->x, s->y, E_STEEL); hit = 1; }
     if (!hit && wall(SIGHT, s->x, s->y + F(16))) { hit = 1; s->x -= 2 * s->vx; s->y -= 2 * s->vy; if (!rocket && !s->side) spark(s->x, s->y, E_STEEL); }
     if (hit && rocket) burst(s->x, s->y + F(12), 0);
     if (hit || s->left < 0) s->on = 0;
@@ -760,6 +769,7 @@ static u32 demo_pad(void)
         return out;
     }
     if (q && best < F(130) && q->kind != BRUTE) return out;
+    if (ON_WORKS && (d = (s32)works_demo(PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT, PAD_X)) != 0) return out | (u32)d;
     if (ON_ROAD && lab_alive()) return lab_demo(PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT, PAD_Y, PAD_A, PAD_X, PAD_B);
     for (i = 0, best = F(160); i < (s32)N(drop); i++) if (drop[i].on && drop[i].t > 26 && (d = far(drop[i].x - g.x, drop[i].y - g.y)) < best && field_at(drop[i].x, drop[i].y) >= 0) { best = d; g.goal_x = drop[i].x; g.goal_y = drop[i].y; g.goal_t = 60; }
     if (g.t % 64 == 0) {                            /* Behind something that the way there doesn't know: to somewhere else for a while */
@@ -774,8 +784,8 @@ static u32 demo_pad(void)
             x = (ROOM[i].x0 + ROOM[i].x1) << 15; y = (ROOM[i].y1 - 34) << 16; d = far(x - g.x, y - g.y);
             if (d < best && field_at(x, y) >= 0) { best = d; r = i; g.goal_x = x; g.goal_y = y; }
         }
-        if (f == 4) for (i = 0; i < 9; i++) {       /* Along the road */
-            g.goal_x = min_(F(1015), g.x + F(90)); g.goal_y = U(ROAD_Y + 200); g.goal_y += U(below(110)); if (!blocked(cell(g.goal_x), cell(g.goal_y))) break;
+        if (f >= 4) for (i = 0; i < 9; i++) {       /* Along the road */
+            g.goal_x = min_(F(1015), g.x + F(90)); g.goal_y = U(f * FLOOR + 200); g.goal_y += U(below(110)); if (!blocked(cell(g.goal_x), cell(g.goal_y))) break;
         } else if (r < 0) {                         /* All seen here: up to what he hasn't, or down; and out when both bosses are gone */
             s32 up = ABOVE[f] >= 0 && !(g.beaten == 3 && f != 1) && (f == 1 || (f == 0 ? LIT(R_HALL) : !LIT(R_HALL3)));
             if (f == 0 && g.beaten == 3) { g.goal_x = F(878); g.goal_y = F(60); } else { g.goal_x = up ? F(272) : F(486); g.goal_y = U(f * FLOOR + (up ? 162 : 80)); }
@@ -798,7 +808,7 @@ static void paid_up(void) { g.witness = g.hits[0] = g.hits[1] = g.hits[2] = g.he
 static void begin(void)
 {
     s32 i; u32 score_kept = 0;
-    road_ends();
+    road_ends(); works_ends();
     for (i = 0; i < FOES; i++) foe[i].on = 0;
     for (i = 0; i < (s32)N(shot); i++) shot[i].on = 0;
     for (i = 0; i < FXS; i++) fx[i].on = 0;
@@ -822,7 +832,7 @@ static void wake(s32 x, s32 y)
 }
 static void view(void)
 {
-    s32 floor_ = (g.y >> 16) / FLOOR, half_w = 10485760 / (g.z >> 8) << 8, half_h = 7864320 / (g.z >> 8) << 8, high = floor_ == 4 ? ROAD_HIGH : FLOOR;        /* Half of what is seen, in units */
+    s32 floor_ = (g.y >> 16) / FLOOR, half_w = 10485760 / (g.z >> 8) << 8, half_h = 7864320 / (g.z >> 8) << 8, high = floor_ >= 4 ? ROAD_HIGH : FLOOR;        /* Half of what is seen, in units */
     view_x = max_(half_w, min_(F(1040) - half_w, g.cx)); view_y = max_(U(floor_ * FLOOR) + half_h, min_(U(floor_ * FLOOR + high) - half_h, g.cy));
 }
 static void camera(void)
@@ -839,7 +849,7 @@ static void camera(void)
         gx = ((x0 >> 2) + (x1 >> 2)) + (g.x >> 1); gy = (y0 >> 2) + (y1 >> 2) + (g.y >> 1) - F(6);
         if (g.near > 12) goal = w < 228 || (g.z > F(1.4) && w < 246) ? F(1.5) : F(1.25);
     } else g.near = 0;
-    if (ON_ROAD) { gy -= F(34); goal = min_(goal, F(1.25)); }       /* The houses and the trains are above him */
+    if (ON_ROAD || ON_WORKS) { gy -= ON_WORKS ? F(52) : F(34); goal = min_(goal, F(1.25)); }       /* The houses and the trains are above him */
     if (ON_ROAD && lab_alive()) { goal = min_(goal, F(1)); gx = lab_look(gx); }
     if (g.mode == FALLS) goal = F(1.5);
     dz = (goal - g.z) / 14; g.z += max_(-F(.012), min_(F(.016), dz)); if (abs_(goal - g.z) < F(.003)) g.z = goal;
@@ -941,14 +951,14 @@ static void step(void)
     if (g.mode == BILL || g.mode == OVER || g.mode == FARE) { billing(); return; }
     if (g.mode == CLEAR) {
         u32 on = g.pad & ~g.held & PAD_START || (g.demo && g.t - g.since > 240);
-        if (g.t - g.since > 60 && on) { if (g.way) { begin(); wake(F(140), F(130)); title(B_TITLE); } else road_begin(); }     /* After the river the road, and the river again; what comes after that isn't there yet */
+        if (g.t - g.since > 60 && on) { if (g.way == 2) { begin(); wake(F(140), F(130)); title(B_TITLE); } else if (g.way == 1) works_begin(); else road_begin(); }     /* After the river the road, and after the next the makers' building; what is upstairs there isn't there yet */
         return;
     }
     i = g.ride ? g.ride > RIDE_LASTS - 18 : g.mode == PLAYS && g.lift > LIFT_WAITS - 18; g.lids = max_(0, min_(256, g.lids + (i ? 16 : -16)));
     if (g.ride) { ride(); return; }
     if (g.out > 0 && ((g.y >> 16) % FLOOR > 195 || g.mode != PLAYS)) g.out = 0;
     if (g.out > 0) g.out--;
-    for (i = 0; i < DOOR_N && !ON_ROAD; i++) {
+    for (i = 0; i < DOOR_N && floor_ < 4; i++) {
         const door_t *d = &DOOR[i]; s32 was = door[i], k, x0 = (d->x0 - 14) << 16, x1 = (d->x1 + 14) << 16, y = (d->y0 + 6) << 16, want;
         if (d->y0 / FLOOR != floor_ && !was) continue;
         want = g.x > x0 && g.x < x1 && abs_(g.y - y) < F(34);
@@ -961,7 +971,7 @@ static void step(void)
     }
     if (g.t % 8 == 0) light(room_at(g.x, g.y));
     for (i = 0; i < ROOM_N; i++) if (LIT(i) && fade[i] > 0) fade[i] = (s16)max_(0, fade[i] - 12);
-    if (g.mode == PLAYS) { walk_him(); if (!ON_ROAD) stairs(); }
+    if (g.mode == PLAYS) { walk_him(); if (floor_ < 4) stairs(); }
     else { g.lit--; g.phase = min_(F(13), g.phase + F(.2)); if (g.t - g.since > 110) { charge(); g.since = g.t; } }
     if (room_at(g.x, g.y) != R_XRAY) g.beam = 0;
     else {
@@ -971,7 +981,7 @@ static void step(void)
     }
     field_more(220);
     for (i = 0; i < FOES; i++) if (foe[i].on && ((foe[i].y >> 16) / FLOOR == floor_)) act(&foe[i], i);
-    if (ON_ROAD) street(); else { more(); news(); }
+    if (ON_WORKS) shift(); else if (ON_ROAD) street(); else { more(); news(); }
     chat();
     for (i = 0; i < (s32)N(shot); i++) if (shot[i].on) fly(&shot[i]);
     if (--g.chain <= 0) g.kills = 0;
@@ -1094,7 +1104,7 @@ static void hud(void)
     words(W_PATIENT, 24, 7); bar(8, 15, 98, 9, g.health, HEALTH, g.health > 8 ? 0x2C7038 : g.health > 4 ? 0x785018 : 0x781A14); number(g.shown, sx, sy);
     if (g.chain > 0) { if (times() > 1) { draw_at(E_TIMES, u, 2 * sy, STILL | MUST); draw_at((u32)(E_TIMES + times()), u + 14, 2 * sy, STILL | MUST); } bar(sx, sy + 11, 44, 4, g.chain, 150, 0x784F17); }
     words((u32)(E_ICON + g.arm), 18, 225); if (g.ammo) bar(6, 233, 24, 4, g.ammo, GUN[g.arm].shots, 0x784F17);
-    lab_bar();
+    lab_bar(); works_bar();
     if (g.lyssa > 0) { words(E_ICON + LYSSA, x, 221); bar(x - 9, 233, 18, 4, g.lyssa, LYSSA_LASTS, 0x784F17); x -= 24; }
     if (g.lethe > 0) { words(E_ICON + LETHE, x, 221); bar(x - 9, 233, 18, 4, g.lethe, LETHE_LASTS, 0x784F17); x -= 24; }
     if (g.armour) words(E_ICON + ARMOUR, x, 224);
@@ -1110,6 +1120,7 @@ static void scene(void)
     static order_t o[90]; s32 i, k, n = 0, half_w = 40960 / (g.z >> 8) + 8, half_h = 30720 / (g.z >> 8) + 8, top = view_y / 32768 - 2 * half_h, bottom = view_y / 32768 + 2 * half_h, left = view_x / 32768 - 2 * half_w, right = view_x / 32768 + 2 * half_w, floor_ = (g.y >> 16) / FLOOR;
 #define PUT(at, w, m) do { if (n < (s32)N(o)) { order_t *q = &o[n++]; q->y = (at) >> 12; q->what = (s16)(w); q->n = (s16)(m); } } while (0)
     if (floor_ == 4) street_back();
+    if (floor_ == 5) works_back();
     for (i = 0; i < TILE_N && floor_ < 4; i++) {
         const tile_t *t = &TILE[i]; u32 size;
         if (t->y >= bottom || t->x >= right || (t->room >= 0 && fade[t->room] == 256)) continue;
@@ -1214,7 +1225,8 @@ static void the_bill(void)
     if (t >= (s32)g.done) { u32 last = (t - (s32)g.done) / 50 % 2 ? B_START : g.mode == FARE ? B_NEXT : g.mode == OVER ? B_OVER : B_DOUBLE; draw_at(last, 320 - wide(last) / 2, 442, STILL | MUST); }
 }
 static u32 pick;                                    /* Which of these, on the title */
-static const u16 PICKS[4] = { B_HOSPITAL, B_STYX, B_ROAD, B_BURNING };
+#define PICK_N          5
+static const struct { u16 image; s16 x, y; } PICKS[PICK_N] = { { B_HOSPITAL, 112, 420 }, { B_STYX, 340, 420 }, { B_ROAD, 550, 420 }, { B_BURNING, 170, 446 }, { B_WORKS, 480, 446 } };
 static void name(void)                              /* The title: he crosses the Styx, and a pill turns behind him */
 {
     s32 t = (s32)(g.t - g.since), i = t / 7 & 7, k, y = si(t * 3 / 2) * 5 >> 17; u32 start = PADS & PAD_THERE ? B_START : B_PAD;
@@ -1228,15 +1240,16 @@ static void name(void)                              /* The title: he crosses the
     draw((u32)(HERO_LEGS[0][0] + 32 + i), F(160), F(199) + y * 32768, STILL | MUST); draw((u32)(HERO_TOP[0][RIFLE][0] + 32 + i), F(160), F(199) + y * 32768, STILL | MUST);
     draw_at(E_FERRY, 228, 354 + y, STILL | MUST); draw(E_LAMP + (u32)(t / 5 % 7 == 0), F(208), F(186), STILL | LIGHT);
     if (t / 40 % 2) draw_at(start, 320 - wide(start) / 2, 152, STILL | MUST);
-    for (k = 0; k < 4; k++) {                       /* Where to begin: on the water, two and two */
-        s32 w = wide(PICKS[k]), x = (k & 1 ? 484 : 140) - w / 2, v = k & 2 ? 446 : 420, n, me = k == (s32)pick;
+    for (k = 0; k < PICK_N; k++) {                  /* Where to begin: on the water */
+        s32 w = wide(PICKS[k].image), x = PICKS[k].x - w / 2, v = PICKS[k].y, n, me = k == (s32)pick;
         if (me) block_(x - 8, v - 1, w + 16, 27, 0x784F17, (u32)(12 + (si(t * 6) >> 15)), STILL);
-        n = cmds; draw_at(PICKS[k], x, v, STILL | MUST); if (!me && n < cmds) cmd[n].alpha = 11;
+        n = cmds; draw_at(PICKS[k].image, x, v, STILL | MUST); if (!me && n < cmds) cmd[n].alpha = 11;
     }
 }
 #include "charon_waders.h"
 #include "charon_lab.h"
 #include "charon_road.h"
+#include "charon_works.h"
 #include "charon_backdrop.h"
 static s32 road_flash(void) { return road.flash; }
 static s32 fallen(void) { return river.sinks ? ++river.sinks : 0; }
@@ -1250,9 +1263,9 @@ static void screen(void)                            /* Black, with words */
     s32 n = (s32)(g.t - g.since);
     if (g.mode == TITLE) { name(); return; }
     if (g.mode != CLEAR) { the_bill(); return; }
-    words(g.way ? B_CLEAR2 : B_CLEAR, 160, 70);
+    words(g.way == 2 ? B_CLEAR3 : g.way ? B_CLEAR2 : B_CLEAR, 160, 70);
     if (n > 40) { words(B_OWE, 160, 116); number(g.score, 139, 126); }
-    if (n > 60) { words(B_OVER, 160, 160); if (g.t / 30 % 2) words(B_START, 160, 200); }
+    if (n > 60) { words(g.way == 2 ? B_SIX : B_OVER, 160, 160); if (g.t / 30 % 2) words(B_START, 160, 200); }
 }
 
 static u16 band[BANDS];
@@ -1372,9 +1385,10 @@ static void to_title(void) { begin(); wake(F(140), F(130)); g.demo = g.paused = 
 static void to_demo(void) { begin(); wake(F(140), F(130)); g.demo = 1; g.since = g.t; seed += now_; }       /* Not twice the same */
 static u32 pads_were;
 #define CROSS           (PAD_UP | PAD_DOWN | PAD_LEFT | PAD_RIGHT)
-static void start_at(u32 n)                         /* What the title offers: the hospital, the Styx, the road, the Styx on fire */
+static void start_at(u32 n)                         /* What the title offers: the hospital, the Styx, the road, the Styx on fire, the makers' building */
 {
     begin(); g.demo = 0; g.idle = 0;
+    if (n == 4) { works_begin(); return; }
     if (n < 2) { wake(F(140), F(130)); title(B_TITLE); } else road_begin();
     if (n & 1) to_styx();
 }
@@ -1387,7 +1401,8 @@ static void press(void)
         if (on & PAD_R) pick = 2;
         if (on & PAD_L) pick = 3;
         if (on & ~CROSS) { start_at(pick); now = on = 0; }
-        else pick = (pick + (on & PAD_RIGHT ? 1 : 0) + (on & PAD_LEFT ? 3 : 0) + (on & (PAD_UP | PAD_DOWN) ? 2 : 0)) & 3;
+        else if (on & (PAD_UP | PAD_DOWN)) pick = pick < 3 ? (u32)min_(4, (s32)pick + 3) : pick - 3;
+        else pick = (pick + (on & PAD_RIGHT ? 1 : 0) + (on & PAD_LEFT ? PICK_N - 1 : 0)) % PICK_N;
         if (now & 0xFFF) g.idle = 0;
         else if (g.mode == TITLE && ++g.idle >= TITLE_LASTS) { pick = 0; to_demo(); }
     } else if (now & 0xFFF) { if (g.demo && on) { to_title(); now = on = 0; } g.idle = 0; }                 /* From the demonstration to the title, where he can choose */
@@ -1400,8 +1415,8 @@ static void press(void)
 static void setup(void)
 {
     s32 i, f; u32 n;
-    for (i = 0, f = 0; f < 6; f++) { while (i < THING_N && THING[i].sort < f * FLOOR * 16) i++; sort_at[f] = i; }
-    sort_at[5] = THING_N; mood = 32768u << 16 | 128u << 8 | 9u << 4;
+    for (i = 0, f = 0; f < 7; f++) { while (i < THING_N && THING[i].sort < f * FLOOR * 16) i++; sort_at[f] = i; }
+    sort_at[6] = THING_N; mood = 32768u << 16 | 128u << 8 | 9u << 4;
     to_title(); ride_setup(); behind.tables = 1; if (OPTION(1) >> 18 & 1) to_demo();
     if (OPTION(1) & 255) g.demo = 1;                /* A room to begin in: he plays there by himself */
     if (OPTION(1) & 255) { const room_t *r = &ROOM[(OPTION(1) & 255) - 1]; s32 arm = (s32)(OPTION(1) >> 8 & 255); wake((r->x0 + r->x1) << 15, (r->y1 - 30) << 16); g.arm = arm ? arm : REPEATER; g.ammo = GUN[g.arm].shots; }
@@ -1412,6 +1427,7 @@ static void setup(void)
     if (OPTION(1) >> 20 & 1) { g.demo = 0; if (!(OPTION(1) & 255) && OPTION(1) >> 8 & 1) road_begin(); to_styx(); if (g.way) g.since = g.t - (OPTION(1) >> 9 & 127) * 60; }      /* On the Styx; with bit 8 and no room the second time, and how many seconds of it are over */
     if (OPTION(1) >> 19 & 1) { title(0); g.news_t = 150; }                                      /* An announcement */
     if (OPTION(1) >> 24 & 1) { s32 x; g.demo = !(OPTION(1) >> 28 & 1); road_begin(); x = (s32)(OPTION(1) >> 25 & 7) * 130 + 40; g.x = g.cx = U(x); if (OPTION(1) >> 30 & 1) { road.wave = N(WAVE); lab_comes(); if (OPTION(1) >> 8 & 255) { lab.x = LAB_HOME; lab.v = 0; lab.hp = (s32)(OPTION(1) >> 8 & 255); lab_is(LAB_STANDS); } } view(); field_begin(); }       /* On the road, and how far along it; whether he is steered; and bit 30: the boss comes */
+    if (OPTION(1) >> 31) { s32 x = (s32)(OPTION(1) >> 25 & 7) * 130 + 60; g.demo = !(OPTION(1) >> 28 & 1); works_begin(); g.x = g.cx = U(x); g.y = g.cy = U(WORKS_Y + 214); for (i = 0; i < MACHINES; i++) if (OPTION(1) >> (8 + i) & 1) { works.hp[i] = 0; works.left--; } if (OPTION(1) >> 13 & 1) works.wave = N(SHIFT); view(); field_begin(); }      /* In the makers' building, how far along it, which machines have been stopped, and whether everybody has been */
     if (OPTION(1) >> 29 & 1) g.lethe = LETHE_LASTS;                                              /* On Lethe */
     if (OPTION(1) >> 17 & 1) { g.hits[0] = 7; g.hits[1] = 12; g.hits[2] = 3; g.heads = 9; g.lethes = g.effects = 1; g.score = 24680; charge(); }      /* A bill with all its lines */
     for (n = OPTION(0); n; n--) { press(); step(); view(); }
