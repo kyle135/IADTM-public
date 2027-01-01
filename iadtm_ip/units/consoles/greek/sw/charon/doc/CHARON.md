@@ -20,7 +20,7 @@ trademark search.
 | Lyssa | Rage, rabies | A mad dog | Crates, employees in white and teal |
 
 The employees of Ate, Ker and Ara are in the game only, in the laboratory and the donors' lounge. They are Lyssa's drawings with another set of the
-sprite engine's palette, which has four sets of 256 colours: the game's own, and one for each of these three (`DYES` in `charon_game_image.py`). They fight like the others.
+sprite engine's palette, which has four sets of 256 colours: the game's own, and one for each of these three (`DYES` in `charon_game_image.py`). Their people take 69 of the 255 colours, so the rest of Ate's set is the staff's of the hospital and the rest of Ker's is the hero's; each image says which set is its own. They fight like the others.
 
 ## Points
 
@@ -202,6 +202,35 @@ Most cry out when they are hit or killed. Two effects at a time at most, besides
 the stretching of the drug trips (there are their colours, and Lethe's swaying), large pixels when he is hit, the Head Nurse,
 the insurance card, and the discharge form.
 
+## How the figures are drawn
+
+The author's words of 2026-12-31: a darker tone for all characters, since everyone was too shiny. So all of them, him included, have
+the same darker colours (`tone()` in `art/charon_people.py`): each loses a little of its colour, and the lighter a shade is, the more it
+loses. The light on them is matte: no gleam on skin, hardly any on metal, hardly any bright edge (`LIT`, `SHINE` and `RIM`). What
+shines by itself, eyes, needles, visors and fire, keeps nearly all of its light. Rooms, crates, barrels and vehicles are as they were.
+
+The staff of the hospital are drawn as finely as he and those of the road: faces, hands, folds, collars and badges, blood on the
+clothes, the Surgeon's saw and stitches, the hound's ribs.
+
+## Level 2: the road
+
+From the far bank he comes out on a street in the rain (`charon_road.h`). *R on the title goes straight there, to try it.* It is the beginning of the end: some places are
+open and lit, some are shut, one house burns. Behind the roofs trains pass, some with fire in their windows. A bridge crosses the street, and is seen through
+while somebody is under it. He keeps his score, his debt and the gun in his hand. Level 2 is clear when he is at the far end and nobody is left; after
+that, for now, the game begins again.
+
+| Who | What he does | Points |
+| --- | --- | --- |
+| A soldier, some in gas masks | Shoots, with the men in black's rules: "CURFEW" | 250 |
+| A scrapper, with a pipe | Strikes: "MINE" | 200 |
+| A burner | Flames for all in front of him, also for bystanders. Shot, he explodes | 500 |
+| One of the tainted | As an inmate, but green inside | 100 |
+| Lethe's, Lyssa's, Ker's and Ara's people | As in the hospital. Ate's aren't there: the road's colours are where theirs were | 250 |
+| A bystander | Runs from everybody, crouches, or is on fire already. Everybody else attacks them too | 0 |
+
+Each side fights the others. If **he** kills a bystander it says "NOT COVERED", his row of kills is over, and the bill has a line more: BYSTANDERS, YOURS, 500 each.
+They come in twelve waves, from the right, the left or both, the further he goes; if he stays where he is, the next one comes after seven seconds of quiet.
+
 ## Level 1: Asclepius Hospital
 
 The survivor wakes up in a hospital that has turned. It has four floors with 41 rooms (45 in the game, with its bathrooms), corridors, lifts and stairs, each floor larger than the screen, with walls that
@@ -324,4 +353,4 @@ and the truck drive in and employees get out. All can be shot to wrecks.
 
 ## Open
 
-What comes after level 1, a bonus for a wave, high scores, whether vehicles can be driven.
+What comes after the road, whether it needs a boss, a river after it, a bonus for a wave, high scores, whether vehicles can be driven.

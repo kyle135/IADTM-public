@@ -27,7 +27,7 @@ def show(sprites, art, pal):
     return np.minimum(255, c + ((np.array(BACK) * (256 - k) + 128) >> 8)).astype(np.uint8)
 
 def main():
-    where, lists, how, out = sys.argv[1:5]; art = np.fromfile(f"{where}/art.bin", np.uint8); at, n = (int(re.search(p, open(f"{where}/charon_art.h").read())[1], 0) for p in (r"PALETTE \(\(const u32 \*\)(0x\w+)u", r"COLORS (\d+)"))
+    where, lists, how, out = sys.argv[1:5]; art = np.fromfile(f"{where}/art.bin", np.uint8); at, n = (int(re.search(p, open(f"{where}/charon_art.h").read())[1], 0) for p in (r"define PALETTE \(\(const u32 \*\)(0x\w+)u", r"COLORS (\d+)"))
     q = np.frombuffer(art[at - BASE:at - BASE + 4 * n].tobytes(), "<u4"); pal = np.zeros((1024, 4), np.int64); pal[:n] = np.stack([q >> 24 & 31, q >> 16 & 255, q >> 8 & 255, q & 255], 1)
     d = np.fromfile(lists, np.uint32); i = 0; pics = []
     while i < len(d): m = int(d[i]); pics.append(show(d[i + 1:i + 1 + 16 * m].reshape(m, 16), art, pal)); i += 1 + 16 * m

@@ -8,7 +8,8 @@ Author: Kyle D. Gilsdorf. A draft. It gives away the end. The game tells it bit 
    next company exists only to fix that one, and makes another again, until all of them just make each other rich.
 2. **The hospital's loudspeakers explain that the end of the world is upon us,** in the tone of a hospital.
 3. **Aliens actually run the drug companies.** Nobody finds that out until the quest is nearly complete. In the end we go to space and kill them.
-4. **From the hospital he comes out on the road:** the fight in the street that this project began with, with its vehicles, sewers and crates.
+4. **From the hospital he comes out on the road:** the fight in the street that this project began with, with its vehicles and crates.
+   It is only the beginning of the end there: some places are okay, some are starting. It can be played: [CHARON.md](CHARON.md#level-2-the-road).
 5. **There has to be a river Styx,** and it lies between every two levels. What the makers pour away ends up in it. The ferry takes a fare, from the
    score, as the hospital does. The last crossing goes up instead of across, into space. On the title he crosses it already; in the game it isn't built yet.
    The first crossing can be played: [CHARON.md](CHARON.md#playing-it).

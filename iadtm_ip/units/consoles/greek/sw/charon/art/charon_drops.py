@@ -45,19 +45,19 @@ def icon(kind):
     """A thing to pick up. A drug is its maker's pack: white, with the mark, and the colour on its side."""
     if kind == "ker":                               # The one pill: black and yellow
         y, x = np.mgrid[:17, :9]; on = np.hypot(x - 4, np.maximum(np.maximum(4 - y, y - 12), 0)) < 4.4; rgb = np.zeros((17, 9, 3), np.uint8); shade = np.array([1, 2, 3, 3, 2, 2, 1, 1, 0])
-        for rows, n in ((y < 8, "black"), (y >= 8, "yellow")): rgb[rows] = np.array(gp.RAMPS[n])[shade[x[rows]]]
+        for rows, n in ((y < 8, "black"), (y >= 8, "yellow")): rgb[rows] = np.array(gp.PROPS[n])[shade[x[rows]]]
         return outlined(rgb, on)
     if kind in ART:
         rows = ART[kind]; rgb = np.zeros((len(rows), len(rows[0]), 3), np.uint8); on = np.zeros(rgb.shape[:2], bool)
         for y, r in enumerate(rows):
             for x, c in enumerate(r):
-                if c != ".": n, k = INK[c]; rgb[y, x] = gp.RAMPS[n][k]; on[y, x] = True
+                if c != ".": n, k = INK[c]; rgb[y, x] = gp.PROPS[n][k]; on[y, x] = True
         return outlined(rgb, on)
     _, ink, ink2, mark = gp.MAKERS[{"lethe": "crate", "lyssa": "crate2"}[kind]]; mark = mark.split(); w = len(mark[0]) + 4; h = len(mark) + 7
-    rgb = np.zeros((h, w, 3), np.uint8); rgb[:] = gp.RAMPS["white"][3]; rgb[-4:] = gp.RAMPS[ink][2]; rgb[-1] = gp.RAMPS[ink][1]
+    rgb = np.zeros((h, w, 3), np.uint8); rgb[:] = gp.PROPS["white"][3]; rgb[-4:] = gp.PROPS[ink][2]; rgb[-1] = gp.PROPS[ink][1]
     for y, r in enumerate(mark):
         for x, c in enumerate(r):
-            if c != ".": rgb[y + 1 + (len(mark) < 7), x + 2] = gp.RAMPS["sand" if c == "+" else ink][2]
+            if c != ".": rgb[y + 1 + (len(mark) < 7), x + 2] = gp.PROPS["sand" if c == "+" else ink][2]
     return outlined(rgb, np.ones((h, w), bool))
 
 if __name__ == "__main__":

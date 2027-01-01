@@ -3,7 +3,7 @@
 Author: Kyle D. Gilsdorf
 
 The first game for [Greek](../../README.md): an absurd top-down shooter after the end of the world. The makers of medicine ended it, and he wakes up in
-their hospital. It is a draft. Level 1, Asclepius Hospital, can be played on the ZedBoard with a USB controller.
+their hospital. It is a draft. Level 1, Asclepius Hospital, the river after it and level 2, the road, can be played on the ZedBoard with a USB controller.
 
 **The design,** with its characters, points, rules and what is open: [doc/CHARON.md](doc/CHARON.md). **The story:** [doc/STORY.md](doc/STORY.md); it gives away the end.
 
@@ -15,6 +15,7 @@ All commands are run in Greek's folder, `iadtm_ip/units/consoles/greek`.
 | `charon_ride.h` | The rides in the lift, in 3D |
 | `charon_styx.h` | The river Styx and the ferry, in 3D |
 | `charon_waders.h` | Who and what is in the river, and shooting from the boat |
+| `charon_road.h` | Level 2, the road: who comes, bystanders, trains, bridge and rain |
 | `salesman.c` | The hero on show, from all sides |
 | `../greek_pill.h` | The pills on the title, in 3D; `sw/pill` shows them too |
 | `charon_host.c` | The same on a PC: its rules checked, long runs, and what `greek_game_tb` compares with |
@@ -22,6 +23,7 @@ All commands are run in Greek's folder, `iadtm_ip/units/consoles/greek`.
 | `art/charon_game_image.py`, `charon_game_show.py` | Everything drawn in advance, and the map; a list of sprites as a picture |
 | `art/charon_hospital.py`, `charon_scene.py` | Level 1, and the fight in the street with the rules of both |
 | `art/charon_ride.py` | The rides: the hospital's front, the burning city, the lift, as textures and tables of flat shapes |
+| `art/charon_road.py`, `charon_street.py` | The road: its layout, and the materials it is made of |
 | `art/charon_styx.py` | The river: its tunnel, water and pipes as a table, and pictures of it on a PC |
 | `art/charon_people.py`, `charon_cars.py`, `charon_drops.py`, `charon_art.py` | Characters, vehicles, weapons and upgrades, scenery |
 | `art/charon_salesman.py`, `charon_salesman_image.py` | The hero: drawn for the game, a sheet and a film of him, and what `salesman.c` needs |
@@ -30,7 +32,7 @@ All commands are run in Greek's folder, `iadtm_ip/units/consoles/greek`.
 
 ## Playing it
 
-`make game` makes level 1 to be **played**: `sw/charon/charon.c`, a program that runs from the DDR. The boot ROM (`greek_scene.c`) starts it when
+`make game` makes both levels to be **played**: `sw/charon/charon.c`, a program that runs from the DDR. The boot ROM (`greek_scene.c`) starts it when
 it finds one there instead of a recording. `sw/charon/art/charon_game_image.py` draws every pose of everyone in advance and writes down the
 map. The same C runs on a PC (`sw/charon/charon_host.c`), where `make game_soak` tries the rules and plays for a long time; `greek_game_tb` checks that the SH-2
 makes the same pictures and the same sound, dot for dot. [CHARON.md](doc/CHARON.md#playing-it) says which rules are in it.

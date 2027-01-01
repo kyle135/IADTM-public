@@ -6,7 +6,7 @@
      greek_game_host <art.bin> rgb <file> <unseen> <room> <pictures> [<pad>]              what the screen shows, drawn by both engines' models: 640 x 480 dots of 3 bytes a picture
      greek_game_host <art.bin> styx <crossings> [asleep]                          each played, by somebody who aims and steers, or not
      greek_game_host <art.bin> rules                                              buttons, health, the bill, the end: each tried
-     greek_game_host <art.bin> soak <pictures> [<seed of a wild pad>]            what happened, and whether anything was wrong */
+     greek_game_host <art.bin> soak <pictures> [<seed of a wild pad> [road]]     what happened, and whether anything was wrong */
 #define _DEFAULT_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,6 +34,12 @@ static void *host_sprites;
 #define SE_PUT(o, v)    sprite_engine_write(host_sprites, o, v, 15)
 #define TE_PUT(o, v)    do { if (host_draws) triangle_engine_write(o, v); } while (0)
 #include "charon.c"
+static u32 host_colors[1024]; static void *host_engine;     /* The palette as it is now: the road has its own */
+static void colors_to(u32 at, const u32 *from, u32 n)
+{
+    u32 i; if (host_engine) sprite_engine_write(host_engine, 0x6C, at, 15);
+    for (i = 0; i < n; i++) { host_colors[at + i] = from[i]; if (host_engine) sprite_engine_write(host_engine, 0x70, from[i], 15); }
+}
 static int drawn(const u32 *art, long size, const char *name, int n)
 {
     static unsigned char dots[480][640][3]; void *m = sprite_engine_new(256, 128, 640, 16, 1); FILE *f = fopen(name, "wb"); long i; int x, y, k, most = 0; u32 corners = 0, lost = 0;
@@ -44,7 +50,8 @@ static int drawn(const u32 *art, long size, const char *name, int n)
         u32 at = RIDE_TEXTURE[k] & ~63u, bytes = 64u << (RIDE_TEXTURE[k] >> 3 & 7) << (RIDE_TEXTURE[k] & 7);
         for (i = 0; i < (long)bytes; i += 4) triangle_engine_poke(at + (u32)i, art[(at - 0x04040000u + (u32)i) / 4]);
     }
-    sprite_engine_write(m, 0x6C, 0, 15); for (i = 0; i < COLORS; i++) sprite_engine_write(m, 0x70, PALETTE[i], 15);
+    sprite_engine_write(m, 0x6C, 0, 15); for (i = 0; i < COLORS; i++) sprite_engine_write(m, 0x70, ON_ROAD && i >= 16 * DYE_ROAD && i < 16 * DYE_ROAD + 256 ? host_colors[i] : PALETTE[i], 15);
+    host_engine = m;
     sprite_engine_write(m, 0x20, SE_CTRL_ON, 15); sprite_engine_write(m, 0x24, 0x03000000, 15); sprite_engine_write(m, 0x28, SIZE(640, 480), 15); sprite_engine_write(m, 0x2C, 0x06060A, 15);
     while (n--) {
         game_picture(list[0]); game_sound(); TE_PUT(TE_CTRL, THREE ? TE_CTRL_ON | TE_CTRL_DOUBLE : 0);
@@ -87,10 +94,30 @@ static void styx_rules(void)
     frames(0, 4); frames(PAD_START, 1); frames(0, 30); frames(PAD_START, 1); frames(0, 2); T("paid: he is in the boat again, where he was", g.mode == CROSSES && g.health == HEALTH && !river.sinks && g.score < 4000 && fits_in((s32)(g.t - g.since), z, 9));
     g.score = g.shown = 2500; g.since = g.t - STYX_LASTS + 90; for (x = 0; x < 200 && g.mode == CROSSES; x++) { calm_river(); frames(0, 1); }
     T("the far bank: the fare", g.mode == FARE && g.total == 2000); frames(0, 4); frames(PAD_START, 1); frames(0, 30); frames(PAD_START, 1); frames(0, 2); T("it comes from the score, and the level is clear", g.mode == CLEAR && g.score == 500 && !g.debt);
-    frames(0, 70); frames(PAD_START, 1); frames(0, 1); T("Start begins again", g.mode == PLAYS && g.score == 0);
-    to_styx(); g.since = g.t - STYX_LASTS + 90; for (x = 0; x < 200 && g.mode == CROSSES; x++) { calm_river(); frames(0, 1); } frames(0, 4); frames(PAD_START, 1); frames(0, 30); frames(PAD_START, 1); frames(0, 2);
+    frames(0, 70); frames(PAD_START, 1); frames(0, 1); T("Start: the road, with what he has left", g.mode == PLAYS && ON_ROAD && g.score == 500 && host_colors[16 * DYE_ROAD + 1] == ROAD_PALETTE[1]);
+    begin(); wake(F(140), F(130)); T("back in the hospital, Ate's people have their colours again", !ON_ROAD && host_colors[16 * DYE_ROAD + 1] == PALETTE[16 * DYE_ROAD + 1]); to_styx(); g.since = g.t - STYX_LASTS + 90; for (x = 0; x < 200 && g.mode == CROSSES; x++) { calm_river(); frames(0, 1); } frames(0, 4); frames(PAD_START, 1); frames(0, 30); frames(PAD_START, 1); frames(0, 2);
     T("no money: he crosses, and it is on the next bill", g.mode == CLEAR && g.score == 0 && g.debt == 2000); s = g.debt; charge(); T("there it is", g.total == g.cost + 1500 + s);
     to_title(); frames(0, 9); frames(PAD_SELECT, 1); frames(0, 2); T("Select on the title: the Styx", g.mode == CROSSES && !g.demo); begin(); wake(F(140), F(130)); title(0); frames(0, 2);
+}
+static foe_t *stands(s32 who, s32 x, s32 y) { s32 i; for (i = 0; i < FOES; i++) foe[i].on = 0; come(who, x, y); foe[0].rest = 999; return &foe[0]; }
+static void road_rules(void)
+{
+    s32 i, k, n, x, y; u32 s; foe_t *a;
+    to_title(); frames(0, 9); frames(PAD_R, 1); frames(0, 2); T("R on the title: the road", ON_ROAD && g.mode == PLAYS && !g.demo && g.health == HEALTH);
+    for (i = 0, n = 0; i < 900; i++) { g.safe = 9; frames(PAD_UP, 1); n |= wall(SIGHT, g.x, g.y); } T("he can't go into the houses", !n && g.y > U(ROAD_Y + 160));
+    for (i = 0; i < 300; i++) { g.safe = 9; frames(PAD_DOWN, 1); n |= wall(SIGHT, g.x, g.y); } T("nor off the road", !n && g.y < U(ROAD_Y + ROAD_HIGH)); T("and nobody loses sight of him", mul(g.y - view_y, g.z) < F(122));
+    road_begin(); g.demo = 0; road.walker = road.wait = 1 << 20; road.wave = 99; road.who = ""; y = g.y; x = F(300); g.x = F(150); g.safe = 1 << 20;
+    a = stands('p', g.x + F(40), y); a->act = ATTACK; g.aim = 2; g.gun = 0; s = g.score; for (i = 0; i < 60 && a->act != DIE; i++) { a->act = a->act == DIE ? DIE : ATTACK; a->rest = 99; frames(PAD_A, 1); }
+    T("he shoots a bystander: nothing for it, and it's noted", a->act == DIE && g.score == s && g.witness == 1); g.health = 5; charge(); for (i = 0, k = 0; i < bills; i++) k |= bill[i].image == B_WITNESS && bill[i].cost == 500; T("it is on the bill", k);
+    road_begin(); road.walker = road.wait = 1 << 20; road.wave = 99; a = stands('w', x, y); for (i = 0; i < 400 && a->act != DIE; i++) { g.safe = 9; frames(0, 1); a->x = max_(F(200), min_(F(330), a->x)); } T("whoever burns runs for some seconds, and it isn't his doing", a->act == DIE && i > 150 && i < 260 && !g.witness);
+    a = stands('m', x, y); a->rest = 0; come('p', x + F(70), y + F(10)); for (i = 0, k = 0; i < 900 && !k; i++) { g.safe = 9; g.x = F(60); if (foe[1].act != DIE) { foe[1].act = ATTACK; foe[1].rest = 99; } frames(0, 1); k = foe[1].act == DIE; } T("the army shoots bystanders", k && !g.witness);
+    a = stands('f', x, y); a->rest = 0; come('p', x + F(50), y); for (i = 0; i < 900 && !foe[1].fire; i++) { g.safe = 9; g.x = F(60); foe[1].act = ATTACK; foe[1].rest = 99; frames(0, 1); } T("a burner sets one on fire", foe[1].fire);
+    g.x = F(200); g.y = y; a = stands('f', g.x + F(60), y); g.health = HEALTH; for (i = 0; i < 500 && g.health == HEALTH; i++) { a->rest = 0; g.safe = 0; frames(0, 1); } T("and him", g.health == HEALTH - 2);
+    a = stands('f', x, y); g.x = F(60); come('s', x + F(20), y); g.busy_by = 0; hurt(a, 99, x - F(9), y); for (i = 0; i < 80; i++) { g.safe = 9; frames(0, 1); } T("shot, he explodes, and takes who is near with him", foe[1].act == DIE);
+    s = g.score; a = stands('g', x, y); hurt(a, 99, x - F(9), y); T("one of the tainted is worth 100", g.score >= s + 100 && !BLEEDS(GHOUL));
+    road_begin(); g.x = F(1015); road.wave = N(WAVE); road.who = ""; for (i = 0; i < FOES; i++) foe[i].on = 0; road.walker = 999; frames(0, 3); T("all of them gone, and he is at the end: level 2 is clear", g.mode == CLEAR); frames(0, 70); frames(PAD_START, 1); frames(0, 2); T("Start: from the beginning", g.mode == PLAYS && !ON_ROAD && g.score == 0);
+    for (i = 0, k = 0; i < (s32)N(WAVE); i++) { const char *w; for (w = WAVE[i].who; *w; w++) { stands(*w, x, y); k += foe[0].kind >= SOLDIER || (foe[0].kind == HAZMAT && foe[0].dye != DYE_ATE); } k -= (s32)strlen(WAVE[i].who); } T("everybody in the waves belongs on the road", !k);
+    begin(); wake(F(140), F(130)); frames(0, 2);
 }
 /* A crossing, played by somebody who sees what comes near: how it goes, for each of n seeds */
 static int crossings(int n, int asleep)
@@ -147,7 +174,7 @@ static int rules(void)                              /* What a person can do, tri
         T("a boss is still there after the bill", g.mode == PLAYS && n == 1); begin(); wake(F(140), F(130));
     }
     g.x = F(878); g.y = F(84); g.safe = 1 << 20; frames(PAD_UP, 200); T("the street is shut", g.mode == PLAYS && g.y > F(68)); g.beaten = 3; g.x = F(878); g.y = F(110); frames(0, 40); T("both bosses beaten: the Ker lies in the doorway", g.ker_there && !g.ker && g.mode == PLAYS); frames(PAD_UP, 60); T("he takes it", g.ker > 0); frames(0, KER_TAKES); T("and it gets dark, and he is on the Styx", g.mode == CROSSES && g.health > 0);
-    styx_rules();
+    styx_rules(); road_rules();
     {                                               /* The Second Opinion, on a row of three and a hound, in the ward */
         s32 i, y = F(130), k = 0, x = F(150); foe_t *a = foe;
         begin(); wake(F(110), y); frames(0, 90); for (i = 0; i < FOES; i++) foe[i].on = 0;
@@ -237,11 +264,12 @@ int main(int c, char **a)
         fclose(f); printf("him %d,%d health %d score %u mode %u, %u left out\n", g.x >> 16, g.y >> 16, g.health, g.score, g.mode, g.dropped); return 0;
     }
     {
-        u32 wild = c > 4 ? (u32)atoi(a[4]) : 0, most = 0, over = 0, stuck = 0, stay = 0, modes[7] = { 0 }, last = 9, longest = 0, runs = 0; s32 lx = 0, ly = 0, line = 0, late = 0; long line_at = 0;
-        host_option[1] = wild ? 0 : 1 << 18; setup(); sound_begin(SOUND, 0); snd.moods = &mood; n = atoi(a[3]);       /* 1 << 18: no title, the demonstration goes on for ever */
+        u32 wild = c > 4 ? (u32)atoi(a[4]) : 0, most = 0, over = 0, stuck = 0, stay = 0, modes[7] = { 0 }, last = 9, longest = 0, runs = 0, road_only; s32 lx = 0, ly = 0, line = 0, late = 0; long line_at = 0;
+        host_option[1] = wild ? 0 : 1 << 18; road_only = c > 5; if (road_only) host_option[1] |= 1u << 24; setup(); sound_begin(SOUND, 0); snd.moods = &mood; n = atoi(a[3]);       /* 1 << 18: no title, the demonstration goes on for ever */
         for (i = 0; i < n; i++) {
             u32 k = 0, d = g.dropped; s32 j;
             if (wild) { if (i % 23 == 0) { wild = wild * 1664525u + 1013904223u; host_pads = 0x8000 | (wild >> 12 & 0xFF) | (wild >> 24 & 63 ? 0 : PAD_START); } }
+            if (road_only && !ON_ROAD && g.mode == PLAYS) { road_begin(); if (wild) g.demo = 0; }
             game_picture(list[0]); game_sound();
             while (list[0][k].ctrl != SPR_END) k++;
             if (k > most) most = k;

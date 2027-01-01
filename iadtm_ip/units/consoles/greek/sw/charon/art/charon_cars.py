@@ -11,7 +11,7 @@ import numpy as np
 from PIL import Image
 import charon_people as gp
 
-R = dict(gp.RAMPS); SI, CO = gp.SI, gp.CO
+R = dict(gp.PROPS); SI, CO = gp.SI, gp.CO
 R["white"] = [*R["white"][:3], (232, 236, 234)]
 R.update({k: [tuple(int(c[i:i+2], 16) for i in (0, 2, 4)) for c in v.split()] for k, v in {
     "glass": "10202c 1c3a4c 34607a 6fa0b4", "blue": "14285c 2146a0 3f78e0 9cc4ff", "lamp": "7a1414 d02a22 ff6a4a ffd0b0",

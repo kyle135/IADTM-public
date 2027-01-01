@@ -46,7 +46,7 @@ class Figure:
         w, h, foot = w * K, h * K, foot * K; self.w, self.h, self.foot, self.lean, self.twist, self.tilt, self.slide = w, h, foot, lean, twist, tilt, slide
         a = turn * math.pi / 4; self.c, self.s = math.cos(a), math.sin(a)
         self.z = np.full((h, w), -1e9); self.part = np.zeros((h, w), int); self.n = 0
-        self.rgb = np.zeros((h, w, 3), np.uint8); self.base = {}
+        self.rgb = np.zeros((h, w, 3), np.uint8); self.base = {}; self.fine = FINE; self.at = np.zeros((h, w, 3)); self.mat = np.full((h, w), -1); self.lift = np.zeros((h, w)); self.up = np.zeros((h, w, 3)); self.gore = 0
         y, x = np.mgrid[0:h, 0:w]; self.px, self.py = x + .5, y + .5
 
     def _at(self, p, loose):
@@ -70,6 +70,7 @@ class Figure:
             nz = np.sqrt(np.clip(1 - d, 0, 1)); depth = Z + nz * R; m &= depth > self.z[w]
             lit = np.clip(.1 + .82 * np.clip(dx * VIEW[0] + dy * VIEW[1] + nz * VIEW[2], 0, 1) + lift, 0, .999)
             self.rgb[w][m] = ramp[(lit * 4).astype(int)][m]; self.z[w][m] = depth[m]; self.part[w][m] = self.n
+            if self.fine: self.mat[w][m] = NAMES.index(mat); self.lift[w][m] = lift; self.at[w][m] = [a + (b - a) * t for a, b in zip(p, q)]; self.up[w][m] = np.stack([dx, dy, nz], -1)[m]
 
     def ball(self, p, r, mat, lift=0.0): self.rod(p, p, r, mat, lift=lift)
 
@@ -82,6 +83,7 @@ class Figure:
 
     def done(self):
         """Where a part passes in front of another, the one behind gets a dark edge; and all of it an outline."""
+        if self.fine: return self.finely()
         on = self.part > 0; out = self.rgb.copy()
         for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
             z2 = np.roll(self.z, (dy, dx), (0, 1)); p2 = np.roll(self.part, (dy, dx), (0, 1))
@@ -91,6 +93,64 @@ class Figure:
         out[e] = (18, 14, 18); on = on | e
         a = ga.Art(self.w, self.h); a.rgb, a.on = out, on
         return a.done(False, self.most)
+
+
+    def finely(self):
+        """The same body, lit with care: what is of one material runs together, cloth has folds and metal shines, each part throws a
+        shadow on what is behind it, and there is a cold light from behind. Eight shades of each material."""
+        on = self.part > 0; h, w = on.shape; z = np.where(on, self.z, -1e3); roll = lambda a, dx, dy: np.roll(a, (dy, dx), (0, 1)); n = self.up.copy(); near = 2.6 * K
+        for k in range(5):                      # The balls and rods melt together, but not across an edge
+            total, weight = n * 2.0, np.full((h, w), 2.0)
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1)):
+                q = roll(on, dx, dy) & on & (roll(self.mat, dx, dy) == self.mat) & (np.abs(roll(z, dx, dy) - z) < near); total += roll(n, dx, dy) * q[..., None]; weight += q
+            n = total / weight[..., None]
+        x, y, d = (self.at[..., i] for i in range(3)); u = (self.px - self.w / 2) / K; kind = np.array([KIND_OF.get(m, 0) for m in NAMES] + [0])[self.mat]
+        fold = np.sin(d * 1.15 + 1.7 * np.sin(x * .8 + y * .5) + self.up[..., 0] * 2.2) * .6 + np.sin(d * 2.3 - x * 1.1 + self.up[..., 0] * 3.1) * .4; n[..., 1] += np.where(kind == 1, fold * .20, 0); n[..., 0] += np.where(kind == 1, np.cos(d * .9 + y) * .10, 0)
+        n /= np.linalg.norm(n, axis=-1, keepdims=True) + 1e-6; lit = np.clip(n @ VIEW, 0, 1); amb = .5 - .5 * n[..., 1]
+        shade = np.zeros((h, w))
+        for k in range(1, 6): shade = np.maximum(shade, np.where(roll(z, k, round(k * 1.3)) > z + (1.1 + .75 * k) * K, 1.0, 0))      # Something between it and the light
+        hollow = sum(np.clip((roll(z, dx, dy) - z) / (3.5 * K), 0, 1) * roll(on, dx, dy) for dx, dy in ((2, 0), (-2, 0), (0, 2), (0, -2), (3, 3), (-3, -3), (3, -3), (-3, 3))) / 8
+        v = .10 + .18 * amb + LIT * lit * (1 - .60 * shade) - .60 * hollow + self.lift * .8 + np.array([BRIGHT.get(m, 0) for m in NAMES] + [0])[self.mat]; v += np.where(kind == 2, SHINE * np.clip(n @ HALF, 0, 1) ** 14, 0)
+        rim = on & ~(roll(on, -1, 0) & roll(on, -1, 1)) & (n[..., 0] > .1); v += rim * RIM
+        v += np.where(kind == 1, .035 * np.sign(np.sin(u * 9.1 + self.py * 5.3) + np.sin(self.py * 7.7 - u * 4.1)) * (np.sin(u * 3.3 + self.py * 2.1) > .3), 0)
+        v += np.where(kind == 4, .13 * np.sin((np.arctan2(self.up[..., 0], .4 + np.abs(self.up[..., 2])) * 9 + x * 2.6 + .8 * np.sin(d * .7)) * 1.6) - .02, 0)          # Strands of hair; stubble; the grain of leather
+        v += np.where((kind == 5) & (np.sin(self.px * 2.9 + self.py * 4.7) * np.sin(self.px * 5.3 - self.py * 1.9) > .22), -.13, 0) + np.where(kind == 6, .06 * np.sin(self.px * 1.7 + 2 * np.sin(self.py * .9)) * np.sin(self.py * 2.3 + self.px * .4), 0)
+        step = np.clip(np.floor(np.clip(v, 0, .999) * 8), 0, 7).astype(int); out = LONG[self.mat, step]; dark = np.zeros((h, w), bool)
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)): dark |= on & (roll(self.part, dx, dy) != self.part) & roll(on, dx, dy) & (roll(z, dx, dy) > z + near)
+        gx, gy, gz = x + self.up[..., 0] * 3, y + self.up[..., 2] * 3, d + self.up[..., 1] * 3; camo = np.sin(gx * .75 + 1.3 * np.sin(gz * .5)) + np.sin(gz * .8 + 1.1 * np.sin(gy * .6 + gx * .3)) + .6 * np.sin(gy * .9 - gz * .4); o = self.mat == NAMES.index("olive")
+        out = np.where((o & (camo > .75))[..., None], LONG[NAMES.index("sand"), np.clip(step - 2, 0, 7)] * (.74, .78, .66), out); out = np.where((o & (camo < -.8))[..., None], LONG[NAMES.index("fur"), np.clip(step - 1, 0, 7)] * (.72, .74, .72), out)
+        dirt = (kind == 1) & (d < 9) & (np.sin(gx * 2.1 + gz * 1.7) + np.sin(gz * 2.9 - gy) > .5); out = np.where(dirt[..., None], out * (.74, .70, .66), out)
+        if self.gore:
+            q = np.sin(gx * .55 + 1.9 * np.sin(gz * .33 + self.gore)) + np.sin(gz * .62 + 1.4 * np.sin(gy * .5 + gx * .4)) + .5 * np.sin(gx * 2.3 + gz * 1.9); on_ = (kind == 1) & (d > 7) & (d < 31 * self.w / 88); wet = on_ & (q > 1.62); damp = on_ & (q > 1.3) & ~wet; red = LONG[NAMES.index("red"), np.clip(step - 2, 0, 7)]
+            out = np.where(wet[..., None], red * (.80, .72, .72), out); out = np.where(damp[..., None], out * .55 + red * (.36, .30, .28), out)
+        out = np.where(dark[..., None], LONG[self.mat, np.clip(step - 3, 0, 7)], out); e = np.zeros_like(on)
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)): q = roll(on, dx, dy) & ~on & ~e; out[q] = (roll(LONG[self.mat, 0], dx, dy)[q] * .42 + (6, 5, 8)); e |= q
+        a = ga.Art(self.w, self.h); a.rgb, a.on = out.astype(np.uint8), on | e; return a.done(False, 256)
+for new, old in (("scrubs", "teal"), ("ginger", "rust"), ("raven", "black"), ("brown", "dark"), ("blond", "yellow"), ("grey", "white"), ("leather", "dark")): RAMPS[new] = RAMPS[old]
+RAMPS["socket"] = [(22, 26, 18), (38, 46, 28), (60, 72, 42), (84, 100, 58)]
+LIT, SHINE, RIM = .64, .14, .06                 # Matte: little shine on metal, none on skin, hardly any edge of light
+BRIGHT = {}
+FINE = False                                    # Whether the figures are lit finely: him and those of the road, so far
+KIND_OF = {**{k: 1 for k in ("aloha", "shorts", "hibis", "leaf", "petal", "sand", "jeans", "red", "olive", "cloth", "gown", "black", "white", "yellow", "rust")}, **{k: 2 for k in ("gun", "steel", "visor", "glow", "lens", "wire")}, **{k: 3 for k in ("skin", "dark", "ghoul", "teal", "foot", "sandal", "socket")}, **{k: 4 for k in ("hair", "slick", "ginger", "raven", "brown", "blond", "grey", "fur")}, "scrubs": 1, "leather": 6, "jaw": 5, "case": 6}
+HALF = VIEW + (0, 0, 1); HALF /= np.linalg.norm(HALF)
+def _long(c):
+    """Eight shades out of four: a deeper dark, and the light a little warmer than the dark."""
+    c = np.array(c, float); q = np.array([np.interp(i, (0, 1.6, 3.4, 5.4, 7), [c[j][k] for j in (0, 0, 1, 2, 3)]) for i in range(8) for k in range(3)]).reshape(8, 3); q[0] = c[0] * (.55, .55, .66); q[1] = c[0] * (.86, .86, .95); return q.clip(0, 255)
+NAMES, LONG = [], None
+TONE, GREY, LAMPS = (.86, .80, .74, .70), .16, ("glow", "fire", "lens", "visor")      # How much is left of each shade, the lightest last; how far to grey; what shines by itself keeps more
+_toned, PROPS = set(), {}                       # PROPS: the colours as they were, for crates, signs and the like
+def tone(name):
+    """The darker colours that all figures have: the lighter a shade, the more it loses."""
+    if name in _toned: return
+    _toned.add(name); PROPS[name] = list(RAMPS[name]); q = RAMPS[name] = list(RAMPS[name]); lamp = name in LAMPS
+    for i, c in enumerate(q):
+        g = GREY * (.3 if lamp else 1); f = TONE[min(i, 3)]; f = 1 - (1 - f) * .35 if lamp else f; y = .3 * c[0] + .59 * c[1] + .11 * c[2]; q[i] = tuple(round(((1 - g) * v + g * y) * f) for v in c)
+def materials():
+    """Once more whenever there are new ones: charon_salesman.py has some of its own."""
+    global NAMES, LONG
+    for k in RAMPS: tone(k)
+    NAMES = list(RAMPS); LONG = np.array([_long(RAMPS[k]) for k in NAMES] + [np.zeros((8, 3))])
+materials()
 
 
 # ---- Motion ----------------------------------------------------------------------------------------
@@ -144,7 +204,15 @@ def weapon(f, p, gun, g, up, rec, act, t):
     fl, w = p.flail, p.w
     if fl < .3:
         rise = rec * .35; q = lambda y, z, k=0: (3.8, y + g, z + up + rise * k)
-        if gun == "scatter": f.rod(q(-2, 24.3), q(7, 25.2, .4), 2.3, "dark"); f.rod(q(7, 25.4, .4), q(17, 26, 1), 2.1, "gun", lift=.1); f.rod(q(9.5, 24, .5), q(13, 24.2, .7), 2.0, "dark")
+        if f.fine and gun in ("scatter", "gun", True, "rifle", "pistol"):      # With what makes it a gun: butt, breech, barrels, sight
+            if gun == "scatter":
+                f.rod(q(-4, 23.0), q(2, 24.6, .1), 1.9, "hair", 1.4); f.rod(q(1.5, 25), q(7, 25.4, .4), 1.7, "gun", lift=.06)
+                for x in (-.75, .75): f.rod((3.8 + x, 7 + g, 25.9 + up + rise * .4), (3.8 + x, 18 + g, 26.5 + up + rise), 1.0, "gun", lift=.16)
+                f.rod(q(9.5, 24.3, .5), q(13.5, 24.6, .75), 1.45, "hair"); f.ball(q(17.6, 27.6, 1), .45, "yellow", lift=.2)
+            else:
+                f.rod(q(-3, 23.6), q(2, 24.8, .1), 1.6, "gun", 1.2); f.rod(q(1, 25.1), q(9, 25.7, .5), 1.55, "gun", lift=.06); f.rod(q(2.5, 26.9), q(8, 27.2, .5), .5, "steel"); f.rod(q(9, 25.7, .5), q(18, 26.2, 1), .85, "steel"); f.rod(q(16.6, 26.2, 1), q(18.4, 26.3, 1), 1.15, "gun"); f.ball(q(16.8, 27.6, 1), .4, "steel", lift=.2)
+                f.rod(q(5.2, 24.2), q(6.6, 19.8), 1.15, "gun"); f.rod(q(9.5, 24.6, .5), q(13, 24.8, .7), 1.2, "hair")
+        elif gun == "scatter": f.rod(q(-2, 24.3), q(7, 25.2, .4), 2.3, "dark"); f.rod(q(7, 25.4, .4), q(17, 26, 1), 2.1, "gun", lift=.1); f.rod(q(9.5, 24, .5), q(13, 24.2, .7), 2.0, "dark")
         elif gun == "repeater":
             f.rod(q(-1, 24.8), q(8, 25.4, .4), 3.0, "gun"); f.rod((6, 3 + g, 22 + up), (7.5, 3.5 + g, 18 + up), 2.3, "yellow")
             for k in range(3): a = 2 * math.pi * (k / 3 + 2 * t); f.rod((3.8 + 1.5 * math.cos(a), 8 + g, 25.6 + up + 1.5 * math.sin(a)), (3.8 + 1.5 * math.cos(a), 18.5 + g, 26 + up + rise + 1.5 * math.sin(a)), 1.1, "steel")
@@ -392,19 +460,109 @@ def employee(turn, act, t, color="red"):
     legs(f, p, "white", color, 7.5, 3.4, 3.1, 17, 7); j = b - (.7 * math.sin(w * 2 - .9) if p.run else 0)
     f.rod((0, 0, 18 + b), (0, .4, 28 + b), 5.2, "white", 5.8 + .4 * p.breath); f.rod((-4.4, .8, 19.5 + b), (4.4, .8, 19.5 + b), 3.8, color); f.rod((-5.6, .4, 29 + b), (5.6, .4, 29 + b), 3.4, "white")
     f.rod((-3.6, 3.6, 30 + b), (3.2, 4.6, 21 + b), 1.5, color)                                                                # The maker's stripe
-    f.rod((0, -6.8, 21 + j), (0, -6.8, 30 + j), 3.7, color); f.ball((0, -6.8, 32.6 + j), 2, "steel"); f.rod((1.6, -7, 32 + j), (3.4, -2, 35 + b), 1.0, "black")    # Air
+    for z in (20.8, 25.6): [f.ball(((4.9 + .1 * (z - 20)) * math.cos(a), .3 + (4.9 + .1 * (z - 20)) * math.sin(a), z + b), .5, "white", lift=-.35) for a in np.arange(0, 6.3, .2)]      # Where the suit is taped
+    f.rod((2.4, 5.0, 26.4 + b), (4.0, 4.4, 26.4 + b), .8, "yellow", lift=.15); f.ball((3.2, 5.6, 26.4 + b), .4, "black")
+    f.rod((0, -6.8, 21 + j), (0, -6.8, 30 + j), 3.4, color); f.rod((-3.4, -6.8, 24 + j), (3.4, -6.8, 24 + j), .7, "black"); f.rod((-3.4, -6.8, 28 + j), (3.4, -6.8, 28 + j), .7, "black"); f.ball((0, -6.8, 32.6 + j), 2, "steel"); f.rod((1.6, -7, 32 + j), (3.4, -2, 35 + b), 1.0, "black")    # Air
     R, L = (4.8, 5.2 + g, 25 + b), (2.8, 11.2 + g, 25.4 + b)
     f.ball(f.limb((6.8, .4, 29 + b), mix(R, (14, -3, 37 + b), fl), 6.7, 6.5, (1, -.7, -.6), 2.8, "white", 2.4, 2.1), 2.2, color); f.ball(f.limb((-6.8, .4, 29 + b), mix(L, (-14, 1, 38 + b), fl), 7.7, 7.5, (-1, .2, -.7), 2.8, "white", 2.4, 2.1), 2.2, color)
-    if fl < .3: f.rod((4, -1 + g, 25 + b), (4, 11 + g, 25.6 + b), 1.9, "gun"); f.rod((4, 11 + g, 25.6 + b), (4, 17.5 + g, 26 + b), 1.1, "steel"); f.rod((4, 3 + g, 28 + b), (4, 7 + g, 28 + b), 1.7, "glow")
+    if fl < .3: f.rod((4, -1 + g, 25 + b), (4, 11 + g, 25.6 + b), 1.9, "gun"); f.rod((4, 11 + g, 25.6 + b), (4, 17.5 + g, 26 + b), .8, "steel"); f.rod((4, 14.6 + g, 25.8 + b), (4, 15.6 + g, 25.9 + b), 1.3, "gun"); f.rod((4, 3 + g, 28 + b), (4, 7 + g, 28 + b), 1.5, "glow"); f.rod((4, 2 + g, 28 + b), (4, 2.8 + g, 28 + b), 1.6, "steel"); f.rod((4, 7.2 + g, 28 + b), (4, 8 + g, 28 + b), 1.6, "steel"); f.rod((4, 5 + g, 24.4 + b), (4.2, 4 + g, 20.8 + b), 1.0, "black"); f.rod((4, -1 + g, 25 + b), (5.4, -6, 24 + b), .6, "black")
     else: lost(f, p, 0, 0, 1.7, "gun")
     if PART == "head": f = figure(turn, p, .06)
     if PART == "body": f.rod((0, .4, 30 + b), (0, .6, 32 + b), 2.4, "red"); return f.done()
     n = b - .3 * (2 * abs(math.sin(w)) if p.run else 0); y = .8 + 2 * p.hit
-    f.ball((0, y, 37.4 + n), 5.5, "white"); f.rod((0, y - 4.6, 33 + n), (0, y - 4.2, 37 + n), 2.6, "white")
-    f.rod((-2.7, y + 3.5, 37.6 + n), (2.7, y + 3.5, 37.6 + n), 2.5, "visor"); f.rod((-1.4, y + 5.2, 33.6 + n), (1.4, y + 5.2, 33.6 + n), 1.5, "black")
+    smaller(f, (0, y - .4, 32.4 + n), 1 if PART == "head" else .92); f.ball((0, y, 37.4 + n), 5.3, "white"); f.rod((0, y - 4.6, 33 + n), (0, y - 4.2, 37 + n), 2.6, "white"); f.rod((0, y - 4.4, 39.6 + n), (0, y + 1.8, 42.4 + n), .5, "white", lift=-.3)
+    f.rod((-2.9, y + 3.2, 37.7 + n), (2.9, y + 3.2, 37.7 + n), 2.6, "black"); f.rod((-2.6, y + 3.75, 37.8 + n), (2.6, y + 3.75, 37.8 + n), 2.25, "visor"); f.rod((-3.0, y + 5.4, 39.0 + n), (-1.4, y + 5.8, 39.2 + n), .4, "white", lift=.4)
+    f.rod((-1.0, y + 4.6, 33.8 + n), (1.0, y + 4.6, 33.8 + n), 1.5, "gun"); [(f.rod((x, y + 4.4, 33.6 + n), (x * 1.5, y + 5.8, 32.8 + n), 1.25, "black"), f.ball((x * 1.55, y + 6.2, 32.7 + n), .85, "steel")) for x in (-1.9, 1.9)]; del f.rod
     return f.done()
 def lethe(turn, act, t): return employee(turn, act, t, "red")
 def lyssa(turn, act, t): return employee(turn, act, t, "teal")
+
+def smaller(f, neck, k):
+    """From here on all is drawn nearer to neck, and as much smaller: heads. Until f.rod is deleted."""
+    whole, o = f.rod, np.array(neck, float)
+    f.rod = lambda p, q, r, mat, r1=None, lift=0.0, loose=False: whole(tuple(o + (np.array(p) - o) * k), tuple(o + (np.array(q) - o) * k), r * k, mat, None if r1 is None else r1 * k, lift, loose)
+def fingers(f, h, way, mat, long=3.0, spread=.9, nail=None):
+    """Four of them and a thumb, from the hand at h."""
+    h, way = np.array(h, float), np.array(way, float); way /= np.linalg.norm(way) + 1e-9; side = np.cross(way, (0, 0, 1.0)); side /= np.linalg.norm(side) + 1e-9
+    for k in (-1.5, -.5, .5, 1.5):
+        a = h + side * k * .62 + way * .8; e = a + way * long * (1 - .08 * abs(k)) + side * k * spread * .45 - np.array((0, 0, .5)); f.rod(tuple(a), tuple(e), .62, mat, .48, lift=.05)
+        if nail: f.rod(tuple(e), tuple(e + way * 1.2 - np.array((0, 0, .4))), .4, nail, .2, lift=.1)
+    f.rod(tuple(h + side * -1.5), tuple(h + side * -2.2 + way * long * .55), .62, mat, .5)
+def deadface(f, x, y, z, jaw, back=0, u=0):
+    """Of one long dead: cheeks fallen in, eyes that glow deep in their sockets, and a mouth that doesn't close."""
+    f.rod((x - 2.6, y + 2.2, z - .6 + u), (x - 1.6, y + 3.4, z - 1.0 + u), 1.05, "ghoul", lift=.1); f.rod((x + 2.6, y + 2.2, z - .6 + u), (x + 1.6, y + 3.4, z - 1.0 + u), 1.05, "ghoul", lift=.1)
+    f.rod((x - 1.7, y + 1.6 + back * .15, z - 3.6 + u * .8 - jaw), (x + 1.7, y + 1.6 + back * .15, z - 3.6 + u * .8 - jaw), 1.7, "ghoul"); f.rod((x - 1.2, y + 3.0 + back * .15, z - 2.3 + u * .8 - jaw * .5), (x + 1.2, y + 3.0 + back * .15, z - 2.3 + u * .8 - jaw * .5), .75 + .5 * jaw, "red", lift=-.2)
+    for k in (-1.1, -.4, .4, 1.1): f.ball((x + k, y + 3.7 + back * .15, z - 1.75 + u * .8), .36, "bone", lift=.25)
+    f.rod((x, y + 3.9, z + .6 + u), (x, y + 4.3, z - .8 + u), .55, "ghoul", .7, lift=.12)
+    for k in (-1.75, 1.75): f.ball((x + k, y + 3.15 - back * .25, z + 1.0 + u), 1.5, "socket", lift=-.1); f.ball((x + k, y + 4.15 - back * .25, z + 1.0 + u), 1.08, "glow", lift=.45)
+def hand(f, at, to, mat, r=1.35):
+    """A fist round what it holds: knuckles and a thumb."""
+    f.ball(at, r, mat, lift=.04)
+    for k in (-.9, .1, 1.1): f.rod((at[0] + k * .5, at[1] + k, at[2] + .5), (at[0] + k * .5 + to * .9, at[1] + k + .5, at[2] - .7), .62, mat, lift=.03)
+def soldier(turn, act, t, mask=False):
+    """The army: helmet with a night sight, goggles, a plate carrier with pouches, knee pads, a pack with a radio, a carbine at the
+    shoulder. With a mask he is of the gas troop. Attack: he stands still and shoots twice."""
+    p = Pose(act, t); f = figure(turn, p, .12); b, w, fl = p.b, p.w, p.flail; g = .5 * math.sin(w * 2) if p.run else 0; up = 4.6 if act == "attack" else 0
+    if act == "attack": k = max(keys(t, (0, 0), (.4, 0), (.44, 1), (.6, 0), (1, 0)), keys(t, (0, 0), (.64, 0), (.68, 1), (.86, 0), (1, 0))); g = -2.2 * k; f.lean = .10 - .05 * k
+    for side in (-1, 1):                                # Legs with a boot, a shin, a knee pad
+        q = w + (0 if side < 0 else math.pi); y, u, toe = side * (-2.6 if p.a is None else -5.2), 0, -.3
+        if p.run: y = 8.6 * math.sin(q) - 1.2; u = 7.5 * max(0, math.cos(q + .55)) ** 1.3 + max(0, 1.5 * math.cos(q)); toe = -min(u * .34, 2.6) if math.sin(q) < .5 else 1.2 if u > .5 else 0
+        if act == "die": y += 7 * p.tilt / 1.5 * (1 if side > 0 else .3); u = max(0, 5 * math.sin(p.tilt * 2)) * (1 if side > 0 else .5)
+        h, c = np.array((side * 2.7, 0, 17.5 + b)), np.array((side * 3.3, y, 3.4 + u)); m = (h + c) / 2; gap = np.linalg.norm(h - c); out = math.sqrt(max(8.6 ** 2 - gap * gap / 4, 0)); m = m + (side * .15 * out, out * .97, .1 * out)
+        f.rod(h, m, 3.0, "olive", 2.5); f.rod(m, c, 2.3, "olive", 1.9); f.rod(m + (0, 1.5, .8), m + (0, 1.5, -1.2), 1.75, "gun", lift=-.05); f.rod(m + (0, 0, -.2), m + (0, 0, -.6), 2.5, "black")
+        f.rod(c + (0, 0, 1.6), c + (0, 0, -.6), 2.05, "dark", 2.1, lift=-.12); f.rod(c + (0, -.6, -1.4), c + (0, 3.6, -1.5 + toe), 1.75, "dark", 1.5, lift=-.14)
+        if side > 0: f.rod(h + (1.9, 0, -2.4), h + (2.1, .5, -5.6), 1.25, "black"); f.rod(h + (2.3, .2, -1.6), h + (2.3, .3, -3), .8, "gun")                                      # The holster
+    j = b - (.7 * math.sin(w * 2 - .9) if p.run else 0); f.rod((-3.6, .2, 18.4 + b), (3.6, .2, 18.4 + b), 2.9, "olive"); f.rod((-3.9, .4, 20.2 + b), (3.9, .4, 20.2 + b), 2.75, "black"); f.rod((-1, 3, 20.2 + b), (1, 3, 20.2 + b), .8, "steel")
+    f.rod((0, 0, 21 + b), (0, .4, 28.4 + b), 4.0, "olive", 4.7 + .3 * p.breath); f.rod((-5.6, .4, 29.6 + b), (5.6, .4, 29.6 + b), 2.6, "olive")
+    f.rod((-2.1, 2.3, 28.6 + b), (-2.1, 2.5, 23.4 + b), 2.5, "sand", lift=-.26); f.rod((2.1, 2.3, 28.6 + b), (2.1, 2.5, 23.4 + b), 2.5, "sand", lift=-.26); f.rod((-2.1, -2, 28.6 + b), (2.1, -2, 24 + b), 3, "sand", lift=-.26)
+    for x in (-3.4, -1.1, 1.2, 3.5): f.rod((x, 4.6, 24.4 + b), (x, 4.7, 22.2 + b), 1.05, "sand", lift=-.12); f.rod((x - .5, 5.4, 24.7 + b), (x + .5, 5.4, 24.7 + b), .55, "black")
+    f.rod((-3.6, 3.2, 31 + b), (-3.2, 4.6, 26.4 + b), .75, "black"); f.rod((3.6, 3.2, 31 + b), (3.2, 4.6, 26.4 + b), .75, "black"); f.rod((-2.6, 4.9, 27.6 + b), (-2.6, 5, 26 + b), .8, "steel")
+    f.rod((-1.9, -6, 22 + j), (-1.9, -5.8, 28.4 + j), 2.9, "olive", lift=-.04); f.rod((1.9, -6, 22 + j), (1.9, -5.8, 28.4 + j), 2.9, "olive", lift=-.04); f.rod((-3.8, -6.2, 31.4 + j), (3.8, -6.2, 31.4 + j), 1.6, "sand", lift=-.2)
+    for x in (-2, 2): f.rod((x, -8.3, 29 + j), (x, -8.8, 22.4 + j), .6, "black")
+    f.rod((-3.2, -7.6, 24 + j), (-3.2, -7.6, 27 + j), 1.3, "gun"); f.rod((-3.2, -7.6, 28 + j), (-4.4 - .8 * math.sin(w), -9.4, 40 + j), .42, "steel", .3)                                  # Radio
+    R, L = (3.6, 3.4 + g, 26 + b + up), (1.8, 10.8 + g, 26.6 + b + up)
+    for x, q, away, l in ((1, R, (14, -3, 37 + b), 6.5), (-1, L, (-14, 1, 38 + b), 7.6)):
+        H = tuple(f.limb((x * 6.5, .4, 29.4 + b), mix(q, away, fl), l, l - .1, (x, -.6, -.7), 2.35, "olive", 1.95, 1.55)); f.ball((x * 6.7, .4, 30 + b), 2.5, "olive", lift=.03); hand(f, H, -x, "black")
+    if fl < .3:
+        z = 27.4 + b + up; f.rod((3.7, -4.6 + g, z - .5), (3.6, -1 + g, z), 1.25, "gun", 1.0); f.rod((3.6, -1 + g, z), (3.4, 7.5 + g, z + .3), 1.45, "gun"); f.rod((3.4, 7.5 + g, z + .3), (3.3, 12.5 + g, z + .5), 1.2, "black", lift=.1); f.rod((3.3, 12 + g, z + .5), (3.2, 18.4 + g, z + .8), .62, "steel", lift=-.1); f.ball((3.2, 18.6 + g, z + .8), .95, "gun")
+        f.rod((3.5, 4.4 + g, z - 1), (3.6, 5.8 + g, z - 5.2), 1.0, "black", lift=.06); f.rod((3.5, 2 + g, z + 1.9), (3.5, 5.4 + g, z + 2), .85, "black", lift=.1); f.ball((3.5, 5.8 + g, z + 2), .75, "red", lift=.2)
+    else: lost(f, p, 0, 0, 1.5, "gun")
+    n = b - .3 * (2 * abs(math.sin(w)) if p.run else 0); y = 1.2 + 2 * p.hit
+    f.rod((0, .6, 30.6 + b), (0, .8, 33 + b), 1.9, "olive"); f.ball((0, y, 36.4 + n), 3.75, "black" if mask else "skin", lift=.05)
+    if mask: f.rod((0, y + 3, 35 + n), (0, y + 5, 34 + n), 1.6, "gun", lift=.12); f.ball((2, y + 3.6, 33.6 + n), 1.5, "steel"); [f.ball((x, y + 3.1, 37 + n), 1.25, "visor", lift=.16) for x in (-1.6, 1.6)]
+    else: f.rod((-1.8, y + 2.2, 34.4 + n), (1.8, y + 2.2, 34.4 + n), 1.7, "olive", lift=-.1); f.rod((-2.1, y + 3, 37 + n), (2.1, y + 3, 37 + n), 1.15, "glass" if "glass" in RAMPS else "gun", lift=.16); f.rod((0, y + 3.8, 35.8 + n), (0, y + 3.9, 35.4 + n), .7, "skin")
+    f.ball((0, y - .5, 38.8 + n), 4.3, "olive", lift=.02); f.rod((-3.3, y + 1.6, 38.4 + n), (3.3, y + 1.6, 38.4 + n), 1.25, "olive", lift=-.1); f.rod((0, y - 3.6, 36.6 + n), (0, y - 3, 38.4 + n), 2.2, "olive"); f.rod((-3.7, y, 38 + n), (-3.3, y + 1.4, 34 + n), .5, "black"); f.rod((3.7, y, 38 + n), (3.3, y + 1.4, 34 + n), .5, "black")
+    f.rod((0, y + 3.4, 40.6 + n), (0, y + 4.4, 41 + n), 1.0, "gun"); f.rod((-1.1, y + 4.6, 41.4 + n), (1.1, y + 4.6, 41.4 + n), .9, "black")
+    return f.done()
+def soldier2(turn, act, t): return soldier(turn, act, t, True)
+
+def bystander(turn, act, t, lady=False):
+    """Somebody who only wanted to go home. Runs with both arms in the air; attack: crouches, the arms over the head."""
+    p = Pose(act, t); f = figure(turn, p, .14 if act != "attack" else .3); w, fl = p.w, p.flail; s = math.sin(w) if p.run else 0; low = 6.5 if act == "attack" else 0; b = p.b - low; skin = "skin"
+    thighs = []; top, cloth_ = ("red", "cloth") if lady else ("gown", "jeans")
+    for side in (-1, 1):
+        q = w + (0 if side < 0 else math.pi); y, u, toe = side * -2.2, 0, -.2
+        if low: y, u = 1.0, 0
+        elif p.run: y = 9.4 * math.sin(q) - 1.2; u = 9 * max(0, math.cos(q + .55)) ** 1.3 + max(0, 1.5 * math.cos(q)); toe = -min(u * .34, 2.6) if math.sin(q) < .5 else 1.2 if u > .5 else 0
+        elif act == "die": y += 7 * p.tilt / 1.5 * (1 if side > 0 else .3); u = max(0, 5 * math.sin(p.tilt * 2)) * (1 if side > 0 else .5)
+        h, c = np.array((side * 2.3, 0, 17.2 + b)), np.array((side * 2.8, y, 3 + u)); m = (h + c) / 2; gap = np.linalg.norm(h - c); out = math.sqrt(max(8.4 ** 2 - gap * gap / 4, 0)); m = m + (side * .12 * out, out * .98, .1 * out)
+        thighs.append((np.array(h), np.array(m))); f.rod(h, m, 2.5, skin if lady else cloth_, 1.9); f.rod(m, c, 1.85, skin if lady else cloth_, 1.3 if lady else 1.6); f.rod(c + (0, -.7, -1.3), c + (0, 3.2, -1.4 + toe), 1.35, "white" if not lady else "black", 1.15); f.rod(c + (0, -.2, -.1), c + (0, 0, -.6), 1.45, "white" if not lady else skin)
+    if lady: [f.rod(tuple(h), tuple(h + (m - h) * .72), 2.9, cloth_, 3.3) for h, m in thighs]
+    if lady: [f.rod((x * 1.6, 0, 19.4 + b), (x * 2.5, 2.6 * x * s, 12.6 + b), 3.3, cloth_, 3.9) for x in (-1, 0, 1)]; f.rod((-2.6, .2, 20.6 + b), (2.6, .2, 20.6 + b), 2.3, "black")
+    else: f.rod((-2.4, .2, 18.6 + b), (2.4, .2, 18.6 + b), 2.9, cloth_); f.rod((-2.6, .2, 20.4 + b), (2.6, .2, 20.4 + b), 2.75, "dark", lift=-.1)
+    f.rod((0, 0, 21.4 + b), (0, .4, 28 + b), 3.1 if lady else 3.8, top, 4.0 if lady else 4.7); f.rod((-4.7, .4, 28.9 + b), (4.7, .4, 28.9 + b), 2.2, top)
+    if lady: [f.ball((x, 3, 26.4 + b), 1.75, top, lift=.02) for x in (-1.7, 1.7)]; f.rod((-4.4, -1, 30 + b), (3.4, 3.4, 19 + b), .6, "dark"); f.rod((4.4, 1.4, 18.6 + b), (4.6, -1.4, 18.4 + b), 1.9, "dark")
+    else: f.rod((0, 4.6, 28.6 + b), (0, 4.4, 21.6 + b), .5, "white"); f.rod((-1.5, 3.4, 30 + b), (1.5, 3.4, 30 + b), .9, "white")
+    for x in (-1, 1):
+        H = (x * 4.2, 1.6, 41 + b) if low else (x * (9 + 1.4 * math.sin(w * 2 + x)), 2.4 * x * s, 41.4 + b + 1.6 * math.cos(w * 2 + x)); H = tuple(f.limb((x * 5.6, .4, 28.8 + b), mix(H, (x * 14, 0, 36 + b), fl), 7.2, 7.2, (x, -.3, -.2), 1.95, top, 1.6, 1.15, skin)); f.ball(H, 1.3, skin, lift=.05)
+        for k in (-1, 0, 1): f.rod(H, (H[0] + k * .95 + x * .3, H[1] + .2, H[2] + 2.1 - .3 * abs(k)), .52, skin, .42, lift=.08)
+    n = b - (.3 * (2 * abs(math.sin(w))) if p.run else 0); y = 1.1 + 2 * p.hit; f.rod((0, .6, 29.8 + b), (0, .9, 32.4 + b), 1.55, skin); f.ball((0, y, 36.2 + n), 3.7, skin, lift=.06); f.rod((0, y + 1.2, 34 + n), (0, y + 1.6, 33.6 + n), 2.3, skin); hair = "yellow" if lady else "hair"
+    f.ball((0, y - 1.3, 37.6 + n), 3.85, hair); f.ball((0, y - 2.4, 35.8 + n), 3.3, hair); f.rod((-2.4, y + 1.6, 39.2 + n), (2, y + 2, 39 + n), 1.2, hair)
+    if lady: q = 1.2 * math.sin(w * 2 - 1) if p.run else 0; f.rod((-2.8, y - .6, 36 + n), (-3 , y - 1, 31.6 + n), 1.3, hair, .9); f.rod((2.8, y - .6, 36 + n), (3, y - 1, 31.6 + n), 1.3, hair, .9); f.rod((0, y - 4, 36.5 + n), (q, y - 6.4 - 1.4 * abs(s), 30.6 + n), 2.1, hair, 1.1)
+    for x in (-1.45, 1.45): f.ball((x, y + 3.2, 36.9 + n), .8, "white", lift=.3); f.ball((x, y + 3.9, 36.8 + n), .42, "black"); f.rod((x - .7, y + 3.3, 38.1 + n), (x + .7, y + 3.3, 38.3 + n), .36, "hair")
+    f.ball((0, y + 3.5, 34.2 + n), .95, "black", lift=-.1); f.ball((0, y + 4, 35.7 + n), .55, skin, lift=.1); [f.ball((x, y + .2, 36.2 + n), .8, skin) for x in (-3.7, 3.7)]
+    return f.done()
+def bystander2(turn, act, t): return bystander(turn, act, t, True)
 
 def agent(turn, act, t):
     """A man in black: suit, white shirt, tie, sunglasses, and a pistol that he holds with both hands. He walks upright and
@@ -414,17 +572,24 @@ def agent(turn, act, t):
     legs(f, p, "black", "black", 7.5, 3.0, 2.6, 17.5, 6); up = 4.5 if act == "attack" else 0; s = math.sin(w * 2 - .8) if p.run else 0
     for x in (-3.4, 0, 3.4): f.rod((x, -.6, 19 + b), (x * 1.2, -1.6 - .8 * s, 14 + b), 2.6, "black", 2.3)                      # The jacket's tails
     f.rod((0, 0, 18.5 + b), (0, .4, 28 + b), 4.3, "black", 5.2); f.rod((-5.8, .4, 29.2 + b), (5.8, .4, 29.2 + b), 3.0, "black")
-    f.rod((0, 3.4, 30.4 + b), (0, 4.6, 24 + b), 1.9, "white", 1.0, lift=.05); f.rod((0, 5.2, 30 + b), (0, 5.8, 22.6 + b), .8, "black", 1.0, lift=.1)
+    f.rod((0, 3.4, 30.4 + b), (0, 4.6, 24 + b), 1.9, "white", 1.0, lift=.05); f.rod((0, 5.2, 30 + b), (0, 5.8, 22.6 + b), .7, "black", .95, lift=.1)
+    for x in (-1, 1): f.rod((x * 3.0, 3.4, 30.6 + b), (x * 2.5, 5.2, 27.4 + b), .95, "black", .7, lift=.16); f.rod((x * 2.5, 5.2, 27.4 + b), (x * .5, 5.4, 22.4 + b), .8, "black", .4, lift=.14)      # Lapels; one button; a cloth in the pocket
+    f.ball((.3, 5.0, 21.4 + b), .4, "steel", lift=.2); f.rod((2.9, 4.6, 26.4 + b), (4.0, 4.1, 26.6 + b), .45, "white", lift=.2)
     R, L = (1.5, 11 + g, 26 + b + up), (-.4, 10.6 + g, 25.6 + b + up)
-    for x, q, away in ((1, R, (14, -3, 37 + b)), (-1, L, (-14, 1, 38 + b))): f.ball(f.limb((x * 6.8, .4, 28.8 + b), mix(q, away, fl), 7.3, 7.1, (x, -.4, -.7), 2.5, "black", 2.1, 1.8), 2.1, "skin", lift=.1)
-    if fl < .3: f.rod((.6, 12 + g, 27.2 + b + up), (.6, 16.5 + g, 27.4 + b + up), 1.3, "gun", lift=.1)
+    for x, q, away in ((1, R, (14, -3, 37 + b)), (-1, L, (-14, 1, 38 + b))): f.ball(f.limb((x * 6.8, .4, 28.8 + b), mix(q, away, fl), 7.3, 7.1, (x, -.4, -.7), 2.35, "black", 1.95, 1.5), 1.6, "skin", lift=.1)
+    if fl < .3:
+        f.rod((-.9, 10.4 + g, 26.6 + b + up), (2.0, 10.6 + g, 26.7 + b + up), .6, "white"); [f.rod((-1.5, 11.6 + g + k, 25.4 + b + up + k * .3), (1.9, 11.9 + g + k, 25.6 + b + up + k * .3), .62, "skin", lift=.05) for k in (0, .8, 1.5)]
+        f.rod((.6, 11 + g, 27.4 + b + up), (.6, 16.8 + g, 27.8 + b + up), .95, "gun", lift=.1); f.rod((.6, 16.8 + g, 27.8 + b + up), (.6, 17.8 + g, 27.8 + b + up), .55, "steel"); f.ball((.6, 11.6 + g, 28.6 + b + up), .4, "steel", lift=.2)
     else: lost(f, p, 0, 0, 1.3, "gun")
     n = b - .2 * (2 * abs(math.sin(w)) if p.run else 0); y = 1 + 2 * p.hit
     if PART == "head": f = figure(turn, p, .02)
     f.rod((0, .6, 30 + b), (0, .8, 33 + b), 2.0, "red" if PART == "body" else "skin")
     if PART == "body": return f.done()
-    f.ball((0, y, 37.4 + n), 4.6, "skin", lift=.08); f.ball((0, y - 2.6, 39 + n), 4.3, "hair"); f.ball((0, y - 3.6, 36.8 + n), 4.0, "hair")
-    f.rod((-2.7, y + 2.7, 39 + n), (2.7, y + 2.7, 39 + n), 1.35, "black", lift=-.1); f.ball((-1.7, y + 3.7, 39.8 + n), .7, "white", lift=.2)
+    smaller(f, (0, y - .6, 33 + n), 1 if PART == "head" else .86); f.ball((0, y, 37.4 + n), 4.35, "skin", lift=.06); f.rod((-1.8, y + 1.6, 34.4 + n), (1.8, y + 1.6, 34.4 + n), 2.2, "skin", lift=.04); f.ball((0, y - 2.6, 39 + n), 4.25, "hair"); f.ball((0, y - 3.6, 36.8 + n), 3.9, "hair"); f.rod((-2.6, y + 1.2, 41.2 + n), (2.8, y + .8, 41.4 + n), 1.2, "hair")
+    for x in (-4.2, 4.2): f.ball((x, y - .2, 37 + n), 1.05, "skin")
+    for x in (-1.75, 1.75): f.rod((x - .8, y + 4.0, 38.4 + n), (x + .8, y + 4.0, 38.3 + n), 1.05, "visor" if False else "black", lift=-.12); f.rod((x - .9, y + 4.95, 38.9 + n), (x - .2, y + 5.0, 38.9 + n), .32, "white", lift=.3)
+    f.rod((-4.2, y + .4, 38.7 + n), (4.2, y + .4, 38.7 + n), .4, "black"); f.rod((0, y + 4.2, 37.8 + n), (0, y + 4.9, 36.4 + n), .55, "skin", .75, lift=.14); f.rod((-1.2, y + 3.9, 34.6 + n), (1.2, y + 3.9, 34.6 + n), .35, "jaw" if "jaw" in RAMPS else "dark", lift=-.2)
+    f.rod((4.5, y - .3, 36.4 + n), (3.6, y - 1.8, 32.6 + n), .35, "bone", lift=.2); del f.rod      # What he listens to
     return f.done()
 def cook(turn, act, t, lady=False):
     """From the canteen, dead as the rest: a tall hat, an apron that has seen things, and a cleaver, or a ladle. Attack: from
@@ -438,9 +603,11 @@ def cook(turn, act, t, lady=False):
     k = 1.3 * math.sin(w * 2 - 1) if p.run else 0                                                # The apron, to the knees
     for x in (-3, 0, 3): f.rod((x, 2.6 + fat, 22 + b), (x * 1.25, 3.6 + fat + k, 11 + b), 2.5, "bone", 2.2, lift=.05)
     for q, r in (((-2, 5.6 + fat, 19 + b), 2.1), ((2.2, 5.4 + fat, 15.5 + b), 1.6), ((.6, 5 + fat, 24 + b), 1.7), ((-2.6, 5 + fat + k, 13 + b), 1.1)): f.ball(q, r, "red", lift=.3)
-    f.rod((-2.4, 2.4, 30.4 + b), (2.4, 2.4, 30.4 + b), 1.8, "teal" if lady else "red", lift=.05)
-    f.ball(f.limb((-5.8 - fat * .4, .4, 27.6 + b), mix((-6.8 - fat, 6 - 4 * s, 21 + b), (-13, 0, 36 + b), fl), 6.8, 6.8, (-1, -.5, -.5), 2.5, "white", 2.1, 1.7), 1.8, "ghoul")
-    H = mix((7.4 + fat * .5, .4 + 9.5 * math.cos(swing), 28 + b + 9.5 * math.sin(swing)), (13, -3, 37 + b), fl); H = tuple(f.limb((5.8 + fat * .4, .4, 28 + b), H, 6, 6, (1, -.5, -.6), 2.5, "white", 2.1, 1.7)); f.ball(H, 1.8, "ghoul")
+    f.rod((-2.4, 2.4, 30.4 + b), (2.4, 2.4, 30.4 + b), 1.6, "scrubs" if lady else "red", lift=.05); f.rod((0, 4.4, 29.6 + b), (1.6, 5.6 + fat * .6, 26.6 + b), .9, "scrubs" if lady else "red", .5, lift=.1)
+    for x in (-1.7, 1.7): [f.ball((x, 4.9 + fat * .9, z + b), .5, "black", lift=.25) for z in (27.4, 25.2)]
+    f.rod((-4.4 - fat, .6, 21.6 + b), (4.4 + fat, .6, 21.6 + b), .7, "bone"); f.rod((0, -4.6 - fat, 21.6 + b), (1.6, -5.4 - fat, 18.4 + b), .6, "bone"); f.rod((0, -4.6 - fat, 21.6 + b), (-1.4, -5.4 - fat, 18.8 + b), .6, "bone"); f.gore = 0
+    f.ball(f.limb((-5.8 - fat * .4, .4, 27.6 + b), mix((-6.8 - fat, 6 - 4 * s, 21 + b), (-13, 0, 36 + b), fl), 6.8, 6.8, (-1, -.5, -.5), 2.35, "white", 2.0, 1.6), 1.45, "ghoul"); fingers(f, mix((-6.8 - fat, 6 - 4 * s, 21 + b), (-13, 0, 36 + b), fl), (0, 1, -.4), "ghoul", 2.6, 1.0, "bone")
+    H = mix((7.4 + fat * .5, .4 + 9.5 * math.cos(swing), 28 + b + 9.5 * math.sin(swing)), (13, -3, 37 + b), fl); H = tuple(f.limb((5.8 + fat * .4, .4, 28 + b), H, 6, 6, (1, -.5, -.6), 2.35, "white", 2.0, 1.6)); f.ball(H, 1.5, "ghoul"); [f.rod((H[0] - 1.1, H[1] + k, H[2] + .6), (H[0] + 1.3, H[1] + k, H[2] + .2), .62, "ghoul", lift=.05) for k in (-.8, 0, .8)]
     if fl < .3:
         a = swing - .1; u = lambda d, e=0: (H[0], H[1] + d * math.cos(a) - e * math.sin(a), H[2] + d * math.sin(a) + e * math.cos(a)); f.rod(u(-1), u(4), 1.2, "hair")
         if lady: f.rod(u(4), u(11), .9, "steel"); f.ball(u(13), 2.7, "steel"); f.ball(u(13, .8), 1.8, "glow", lift=.3)
@@ -450,12 +617,12 @@ def cook(turn, act, t, lady=False):
     f.rod((0, .6, 29 + b), (0, 1, 32 + b), 2.0, "red" if PART == "body" else "ghoul")
     if PART == "body": return f.done()
     n = b + (.5 * math.sin(w - .8) if p.run else 0); y = 1.8 + (0 if PART == "head" else 1.6 * p.hit); j = .9 * math.sin(w * 2 - 1.4) if p.run else 0
-    f.ball((0, y, 36 + n), 4.3 + fat * .25, "ghoul", lift=.06); f.ball((0, y - 2, 36.8 + n), 4.1, "rust" if lady else "hair")
-    for x in (-1.8, 1.8): f.ball((x, y + 3.6, 36.8 + n), 1.05, "glow", lift=.25)
+    smaller(f, (0, y - .6, 31.6 + n), 1 if PART == "head" else .9); f.ball((0, y, 36 + n), 4.15 + fat * .25, "ghoul", lift=.06); f.ball((0, y - 2, 36.8 + n), 4.1, "ginger" if lady else "hair"); deadface(f, 0, y, 35.8 + n, .3)
     if lady: f.rod((-1.1, y + 3.6, 33.8 + n), (1.1, y + 3.6, 33.8 + n), .9, "red")
-    else: f.rod((0, y + 4.6, 34.8 + n), (-2.8, y + 3.8, 34 + n), 1.0, "black", .6); f.rod((0, y + 4.6, 34.8 + n), (2.8, y + 3.8, 34 + n), 1.0, "black", .6)      # The moustache
+    else: f.rod((-2.2, y + 1.6, 32.6 + n), (2.2, y + 1.6, 32.6 + n), 2.1, "ghoul"); f.rod((0, y + 4.6, 34.8 + n), (-2.8, y + 3.8, 34 + n), 1.0, "black", .6); f.rod((0, y + 4.6, 34.8 + n), (2.8, y + 3.8, 34 + n), 1.0, "black", .6)      # The moustache
     f.rod((-2.6, y - .4, 40 + n), (2.6, y - .4, 40 + n), 2.6, "white"); f.rod((0, y - .6, 41 + n), (j * .5, y - 1, 46 + n), 3.2, "white", 3.6)
     for q in range(5): a = 2 * math.pi * q / 5; f.ball((j + 2.6 * math.cos(a), y - 1.2 + 2.4 * math.sin(a), 48 + n), 2.7, "white")
+    [f.rod((3.0 * math.cos(a), y - .6 + 3.0 * math.sin(a), 40.6 + n), (j * .4 + 3.3 * math.cos(a), y - .9 + 3.3 * math.sin(a), 45.4 + n), .55, "white", lift=-.12) for a in np.arange(0, 6.2, .7)]; del f.rod      # Its folds
     return f.done()
 def suit(turn, act, t, lady=False):
     """From marketing, and quite alive: a suit, a tie, a smile, and a briefcase. Attack: the briefcase, all the way round."""
@@ -464,21 +631,23 @@ def suit(turn, act, t, lady=False):
     if lady: legs(f, p, "skin", "black", 6.6, 2.6, 2.0, 16.5, 6); [f.rod((x, 0, 18.5 + b), (x * 1.2, .5 + .8 * s * x / 3, 11.5 + b), 3.0, cloth, 2.7) for x in (-2.8, 0, 2.8)]
     else: legs(f, p, cloth, "black", 7.5, 3, 2.6, 17, 7)
     f.rod((-2.4, .2, 17.8 + b), (2.4, .2, 17.8 + b), 3.4, cloth); f.rod((0, 0, 18.5 + b), (0, .4, 28 + b), 4.1, cloth, 5.0 - .4 * lady); f.rod((-5.5, .4, 29 + b), (5.5, .4, 29 + b), 3.0 - .3 * lady, cloth)
-    f.rod((0, 3.5, 30.2 + b), (0, 4.6, 24 + b), 2.1, "white", 1.0, lift=.05); f.rod((0, 5.2, 29.6 + b), (.5 * s, 5.9, 21.5 + b), .9, "red" if not lady else "yellow", 1.2, lift=.15)
-    f.ball(f.limb((-6.4, .4, 28.4 + b), mix((-7, 5 - 5 * s, 20.5 + b + 2 * abs(s)), (-14, 1, 38 + b), fl), 6.8, 6.8, (-1, -.5, -.6), 2.4, cloth, 2.1, 1.7), 1.9, "skin", lift=.1)
-    H = mix((7.6 + 2 * abs(q), 3 + 5 * s + 8 * max(q, 0) - 3 * max(-q, 0), 19 + b + 9 * abs(q)), (14, -3, 37 + b), fl); H = tuple(f.limb((6.4, .4, 28.4 + b), H, 7, 7, (1, -.5, -.6), 2.4, cloth, 2.1, 1.7)); f.ball(H, 1.9, "skin", lift=.1)
+    f.rod((0, 3.5, 30.2 + b), (0, 4.6, 24 + b), 2.1, "white", 1.0, lift=.05); f.rod((0, 5.2, 29.6 + b), (.5 * s, 5.9, 21.5 + b), .75, "red" if not lady else "yellow", 1.15, lift=.15)
+    for x in (-1, 1): f.rod((x * 3.0, 3.2, 30.6 + b), (x * 2.7, 5.0, 27 + b), 1.0, cloth, .7, lift=.16); f.rod((x * 2.7, 5.0, 27 + b), (x * .6, 5.3, 21.6 + b), .8, cloth, .4, lift=.14)
+    f.rod((2.8, 4.6, 25.2 + b), (4.0, 4.1, 25.2 + b), .6, "white", lift=.25); f.ball((.2, 5.0, 20.8 + b), .4, "yellow", lift=.2)      # "HELLO, MY NAME IS"
+    f.ball(f.limb((-6.4, .4, 28.4 + b), mix((-7, 5 - 5 * s, 20.5 + b + 2 * abs(s)), (-14, 1, 38 + b), fl), 6.8, 6.8, (-1, -.5, -.6), 2.3, cloth, 1.95, 1.5), 1.45, "skin", lift=.1); fingers(f, mix((-7, 5 - 5 * s, 20.5 + b + 2 * abs(s)), (-14, 1, 38 + b), fl), (0, 1, -.7), "skin", 1.9, .5)
+    H = mix((7.6 + 2 * abs(q), 3 + 5 * s + 8 * max(q, 0) - 3 * max(-q, 0), 19 + b + 9 * abs(q)), (14, -3, 37 + b), fl); H = tuple(f.limb((6.4, .4, 28.4 + b), H, 7, 7, (1, -.5, -.6), 2.3, cloth, 1.95, 1.5)); f.ball(H, 1.5, "skin", lift=.1); [f.rod((H[0] - 1, H[1] + k, H[2] - .9), (H[0] + 1.2, H[1] + k, H[2] - .9), .6, "skin", lift=.05) for k in (-1.1, -.3, .5, 1.2)]
     if fl < .3:
-        d = 5 * abs(q); [f.rod((H[0] + d * .5, H[1] - 4.5 + d, H[2] - e), (H[0] + d * .5, H[1] + 4.5 + d, H[2] - e), 1.7, "dark") for e in (2.6, 3.4, 4.2, 5, 5.8, 6.6, 7.4, 8.2)]; f.ball((H[0] + d * .5 + 1.5, H[1] + d, H[2] - 4), .9, "yellow", lift=.2)
+        d = 5 * abs(q); [f.rod((H[0] + d * .5, H[1] - 4.5 + d, H[2] - e), (H[0] + d * .5, H[1] + 4.5 + d, H[2] - e), 1.55, "leather") for e in np.arange(2.8, 9, .55)]; f.rod((H[0] + d * .5, H[1] - 1.4 + d, H[2] - 1.5), (H[0] + d * .5, H[1] + 1.4 + d, H[2] - 1.5), .5, "black"); [f.ball((H[0] + d * .5 + .5, H[1] + k + d, H[2] - e), .75, "yellow", lift=.15) for k in (-5.4, 5.4) for e in (2.8, 8.8)]; f.rod((H[0] + d * .5 + 1.5, H[1] - 5 + d, H[2] - 5), (H[0] + d * .5 + 1.5, H[1] + 5 + d, H[2] - 5), .3, "leather", lift=-.4); f.ball((H[0] + d * .5 + 1.5, H[1] + d, H[2] - 4), .9, "yellow", lift=.2)
     else: lost(f, p, 0, 0, 2.2, "dark")
     if PART == "head": f = figure(turn, p, .1)
     f.rod((0, .6, 30 + b), (0, .8, 33 + b), 2.0, "red" if PART == "body" else "skin")
     if PART == "body": return f.done()
-    n = b - .3 * (2 * abs(math.sin(w)) if p.run else 0); y = 1.2 + 2 * p.hit; f.ball((0, y, 37.2 + n), 4.6, "skin", lift=.06); hair = "yellow" if lady else "hair"
+    n = b - .3 * (2 * abs(math.sin(w)) if p.run else 0); y = 1.2 + 2 * p.hit; smaller(f, (0, y - .6, 33 + n), 1 if PART == "head" else .86); f.ball((0, y, 37.2 + n), 4.35, "skin", lift=.06); f.rod((-1.5, y + 1.5, 34.4 + n), (1.5, y + 1.5, 34.4 + n), 2.1, "skin", lift=.05); hair = "blond" if lady else "hair"
     f.ball((0, y - 2, 39 + n), 4.5, hair); f.ball((0, y - 3.4, 37 + n), 4.0, hair)
     if lady: [f.rod((x, y - 1.5, 38 + n), (x * 1.15, y - 1.8 - .6 * s, 32.5 + n), 2.0, hair, 1.6) for x in (-3.6, 3.6)]
     else: f.rod((-3, y + 1.6, 41 + n), (3, y + .4, 41.6 + n), 1.5, hair)
-    for x in (-1.7, 1.7): f.ball((x, y + 4.0, 37.8 + n), .85, "black", lift=.1)
-    f.rod((-1.6, y + 4.1, 34.9 + n), (1.6, y + 4.1, 34.9 + n), 1.0, "white", lift=.2)                                         # The smile never goes
+    for x in (-1.7, 1.7): f.ball((x, y + 3.7, 37.9 + n), .85, "white", lift=.05); f.ball((x, y + 4.2, 37.8 + n), .62, "black"); f.rod((x - .9, y + 3.9, 39.4 + n), (x + .9, y + 3.9, 39.6 + n), .32, "hair" if not lady else "ginger"); lady or f.ball((x * 2.45, y - .2, 37 + n), 1.0, "skin")
+    f.rod((0, y + 4.2, 37.4 + n), (0, y + 4.8, 36.2 + n), .5, "skin", .7, lift=.14); f.rod((-1.7, y + 3.7, 35.1 + n), (1.7, y + 3.7, 35.1 + n), .95, "red" if lady else "jaw" if "jaw" in RAMPS else "dark"); f.rod((-1.6, y + 4.2, 35.1 + n), (1.6, y + 4.2, 35.1 + n), .62, "white", lift=.3); del f.rod      # The smile never goes
     return f.done()
 def suit2(turn, act, t): return suit(turn, act, t, True)
 def director(turn, act, t):
@@ -524,32 +693,37 @@ def staff(turn, act, t, woman=True, doctor=False, hair="hair", cloth="white", st
     p = Pose(act, t); f = figure(turn, p, .2); b, w, fl = p.b, p.w, p.flail; s = math.sin(w) if p.run else .2 * math.sin(w)
     if p.run: b += .8 * math.sin(w); f.twist = .3 * math.sin(w)
     q = keys(t, (0, 0), (.38, -1), (.55, 1.2), (.7, 1), (1, 0)) if act == "attack" else 0; f.lean += .24 * q; p.b = b
-    ill = style == 3; trousers = doctor or not woman and not ill or style == 1; wide = 2.6 if woman else 3.1; big = 0 if woman else .5
+    f.gore = 1 + style + 4 * doctor; ill = style == 3; coat = "white" if doctor else "scrubs" if cloth == "teal" else cloth; cloth = coat if not doctor else cloth; trousers = doctor or not woman and not ill or style == 1; wide = 2.6 if woman else 3.1; big = 0 if woman else .5
     legs(f, p, ("jeans" if doctor else cloth) if trousers else "ghoul", "black" if doctor else "ghoul" if ill else "white", 6.8, wide, 2.2 + big * .6, 16.5, 5)
     f.rod((-2.6, .3, 17.5 + b), (2.6, .3, 17.5 + b), 3.3, "jeans" if doctor else cloth)
     if doctor or not trousers:                                                                     # A coat's tails, or a dress to the knee
         n = 9 if doctor else 11
-        for x in (-3.2, 0, 3.2): k = 1.4 * math.sin(w * 2 - 1 + x * .3) if p.run else 0; f.rod((x, -1, 19 + b), (x * 1.3, -2 - k, n + b), 2.8, "white" if doctor else cloth, 2.4); doctor or f.rod((x, 1, 19 + b), (x * 1.25, 1.8 - k * .5, n + b), 2.7, cloth, 2.4)
-    f.rod((0, 0, 18 + b), (0, .4, 27 + b), 3.6 + big, "white" if doctor else cloth, 4.5 + big); f.rod((-4.8 - big, .4, 28.2 + b), (4.8 + big, .4, 28.2 + b), 2.7 + big * .6, "white" if doctor else cloth)
-    f.ball((1.6, 3.4, 24 + b), 2.2, "red", lift=-.05); f.ball((-1.4, 3.2, 20 + b), 1.5, "red", lift=-.08); f.ball((-2, -3.4, 23 + b), 1.8, "red", lift=-.1)                   # Old blood
+        for i, x in enumerate((-3.6, -1.9, 0, 1.9, 3.6)): k = 1.4 * math.sin(w * 2 - 1 + x * .3) if p.run else 0; e = n + (1.6, 0, .7, -.5, 1.2)[i]; f.rod((x * .9, -1, 19 + b), (x * 1.3, -2 - k, e + b), 2.3, coat, 1.8); doctor or f.rod((x * .9, 1, 19 + b), (x * 1.25, 1.8 - k * .5, e + b + (0, .9, -.6, 1.1, 0)[i]), 2.2, cloth, 1.8)      # Its hem is torn
+    f.rod((0, 0, 18 + b), (0, .4, 27 + b), 3.3 + big, coat, 4.3 + big); f.rod((-4.7 - big, .4, 28.2 + b), (4.7 + big, .4, 28.2 + b), 2.35 + big * .6, coat)
+    if woman: [f.ball((x, 2.9, 26 + b), 1.9, coat, lift=.03) for x in (-1.8, 1.8)]
+    if not ill: f.rod((-2.6, 2.6, 30 + b), (0, 4.6, 26.6 + b), .8, "white" if coat != "white" else "gown", lift=.12); f.rod((2.6, 2.6, 30 + b), (0, 4.6, 26.6 + b), .8, "white" if coat != "white" else "gown", lift=.12)      # Collar; a badge; a belt
+    if not ill and not doctor: f.rod((2.2, 4.7, 25.4 + b), (3.4, 4.2, 25.4 + b), .62, "yellow", lift=.2); [f.ball((3.5 * math.cos(a), 3.4 * math.sin(a), 20.8 + b), .7, "black", lift=.1) for a in np.arange(0, 6.3, .32)]
+    if doctor: f.rod((3.0, 4.2, 25.6 + b), (3.0, 4.2, 24 + b), .6, "red", lift=.2); f.rod((3.7, 3.9, 26 + b), (3.7, 3.9, 24.2 + b), .35, "jeans", lift=.3); f.rod((-3.4, 3.4, 20.6 + b), (-1.8, 4.0, 20.4 + b), .5, "white", lift=-.3); f.rod((1.8, 4.0, 20.4 + b), (3.4, 3.4, 20.6 + b), .5, "white", lift=-.3)
+    if ill: [f.rod((x, -4.2, z + b), (x * .2, -4.4, z - .4 + b), .4, "white", lift=.2) for x in (-1.6, 1.6) for z in (26, 22.5)]
+    f.ball((1.2, 3.3, 22.6 + b), 1.7, "red", lift=-.12)                   # Old blood
     if doctor: f.rod((-2.4, 3.4, 29 + b), (-1, 5, 23.5 + b), .9, "black"); f.rod((2.4, 3.4, 29 + b), (-1, 5, 23.5 + b), .9, "black"); f.ball((-1, 5.4, 23 + b), 1.2, "steel", lift=.2); f.rod((0, 3.6, 28.6 + b), (0, 4.4, 22 + b), 1.0, "teal")
     for x in (-1, 1):
         d = x * s; arm = q if x > 0 else 0
-        H = mix((x * 6.6, 8.5 + 3 * d + 7 * max(arm, 0), 22 + b + 2 * d + 13 * max(0, -arm)), (x * 13, 0, 36 + b), fl); H = tuple(f.limb((x * (5.8 + big), .4, 27.6 + b), H, 7, 7.2, (x, -.4, -.5), 2.1 + big * .5, "white" if doctor else cloth, 1.8, 1.6, "white" if doctor else "ghoul")); f.ball(H, 1.8, "ghoul")
-        if x > 0 and fl < .3 and not ill: a = np.array(H); up = max(0, -q); f.rod(tuple(a + (0, 1, .5)), tuple(a + (0, 5, .5 + 2 * up)), 1.3, "glow"); f.rod(tuple(a + (0, 5, .5 + 2 * up)), tuple(a + (0, 9, .5 + 4 * up)), .7, "steel", lift=.2)
+        H = mix((x * 6.6, 8.5 + 3 * d + 7 * max(arm, 0), 22 + b + 2 * d + 13 * max(0, -arm)), (x * 13, 0, 36 + b), fl); H = tuple(f.limb((x * (5.8 + big), .4, 27.6 + b), H, 7, 7.2, (x, -.4, -.5), 1.95 + big * .5, coat, 1.55, 1.15, "white" if doctor else "ghoul")); f.ball(H, 1.35, "ghoul"); way = np.array(H) - np.array((x * (5.8 + big), .4, 27.6 + b)); fingers(f, H, way + (0, 4, 0), "ghoul", 1.6 if x > 0 and not ill else 3.2, 1.2, None if x > 0 and not ill else "bone")
+        if x < 0 and not doctor: v = np.array(H) * .55 + np.array((x * 7.4, 2.2, 23 + b)) * .45; f.ball(tuple(v + (0, .6, .9)), .95, "red", lift=.1); f.rod(tuple(v + (0, .2, 1.5)), tuple(v + (0, 1.6, 1.0)), .4, "bone", lift=.2)      # Down to the bone
+        if x > 0 and fl < .3 and not ill: a = np.array(H); up = max(0, -q); f.rod(tuple(a + (0, -1.6, -.4)), tuple(a + (0, .6, .4)), .5, "steel"); f.rod((a[0] - 1.1, a[1] - 1.7, a[2] - .4), (a[0] + 1.1, a[1] - 1.7, a[2] - .4), .5, "steel"); f.rod(tuple(a + (0, .8, .5)), tuple(a + (0, 5, .5 + 2 * up)), 1.25, "glow"); f.rod(tuple(a + (0, 5, .5 + 2 * up)), tuple(a + (0, 6, .5 + 2.5 * up)), .9, "white"); f.rod(tuple(a + (0, 6, .5 + 2.5 * up)), tuple(a + (0, 9.6, .5 + 4.2 * up)), .42, "steel", lift=.3)
     if PART == "head": f = figure(turn, p, .2)
     f.rod((0, .6, 29 + b), (0, .9, 31 + b), 1.9, "red" if PART == "body" else "ghoul")
     if PART == "body": return f.done()
     n = b + (.7 * math.sin(w - .8) if p.run else 0); tip = 1.6 + .8 * math.sin(w - .5); y = 2.2 - 1.5 * p.hit; back, u = (2.6, 2.4) if PART == "head" else (0, 0)                      # Alone it looks up, so that the face shows
-    f.rod((0, .6, 29 + b), (tip * .5, 1.4, 32 + n), 1.9, "ghoul"); f.ball((tip, y, 36 + n), 4.2, "ghoul", lift=.06); f.ball((tip, y - 1.4 - back, 37.5 + n - back * .4), 4.6, hair); f.ball((tip, y - 3.2 - back, 35.6 + n), 3.9, hair)
+    f.rod((0, .6, 29 + b), (tip * .5, 1.4, 32 + n), 1.45, "ghoul"); hair = {"rust": "ginger", "black": "raven", "dark": "brown", "white": "grey"}.get(hair, hair); smaller(f, (tip * .5, 1.2, 31.4 + n), 1 if PART == "head" else .88); f.ball((tip, y, 36 + n), 4.05, "ghoul", lift=.06); f.ball((tip, y - 1.4 - back, 37.5 + n - back * .4), 4.6, hair); f.ball((tip, y - 3.2 - back, 35.6 + n), 3.9, hair)
     if woman and style in (0, 2):                                                               # Long hair, in strands
         for x in (-3.4, -1.2, 1.2, 3.4): k = math.sin(w * 2 - 1 + x) if p.run else .3 * math.sin(w + x); f.rod((tip + x, y - 2.8, 36 + n), (tip + x * 1.15 + .5 * k, y - 4.6 - .7 * k, 27.5 + n + abs(x) * .4), 1.8, hair, 1.0)
         for x in (-3.8, 3.8): f.rod((tip + x, y + .6, 37 + n), (tip + x * 1.05, y + 1.6, 30.5 + n), 1.3, hair, .8)
     elif woman: f.ball((tip, y - 5.2, 39.6 + n), 2.4, hair); f.rod((tip, y - 5.6, 39 + n), (tip, y - 8 - (math.sin(w * 2) if p.run else 0), 33 + n), 1.7, hair, .8)            # A tail
     if ill: f.rod((tip - 3.4, y + 1.6, 39.2 + n), (tip + 3.4, y + 1.6, 39.2 + n), 1.5, "white"); f.ball((tip + 2.4, y + 1.8, 40.6 + n), 1.5, "red", lift=.1)      # Bandages
     elif not doctor and style != 1: f.rod((tip - 2.6, y - .6, 42 + n), (tip + 2.6, y - .6, 42 + n), 1.9, "white"); f.rod((tip - .1, y + .9, 42.6 + n), (tip + .1, y + .9, 42.6 + n), 1.0, "red")                # The cap
-    jaw = .9 + 1.4 * max(q, 0); f.rod((tip - 1.1, y + 3.4 + back * .15, 34 + n + u * .8), (tip + 1.1, y + 3.4 + back * .15, 34 + n + u * .8), jaw, "red")
-    for x in (-1.7, 1.7): f.ball((tip + x, y + 3.5 - back * .25, 37 + n + u), 1.05, "glow", lift=.25)
+    deadface(f, tip, y, 36 + n, .3 + 1.5 * max(q, 0), back, u); del f.rod
     return f.done()
 def nurse(turn, act, t): return staff(turn, act, t)
 def nurse2(turn, act, t): return staff(turn, act, t, hair="rust", cloth="teal", style=1)
@@ -563,7 +737,7 @@ def surgeon(turn, act, t):
     return brute(turn, act, t, True)
 def brute(turn, act, t, doctor=False):
     """The big one: a mutant with one huge arm and an iron jaw. Attack: the arm goes up and comes down on the ground."""
-    p = Pose(act, t); f = figure(turn, p, .26, 112, 112, 80); w, fl = p.w, p.flail; s = math.sin(w) if p.run else 0; p.b *= 1.4; b = p.b
+    p = Pose(act, t); f = figure(turn, p, .26, 112, 128 if doctor else 112, 80); w, fl = p.w, p.flail; s = math.sin(w) if p.run else 0; p.b *= 1.4; b = p.b
     q = keys(t, (0, 0), (.4, 1), (.48, 1.05), (.6, -1), (.78, -.92), (1, 0)) if act == "attack" else 0
     if act == "attack": f.lean += -.2 * q if q > 0 else -.34 * q; b -= 3 * max(0, -q); p.b = b; f.twist = .4 * q
     legs(f, p, "rust", "black", 8.5, 5.6, 4.7, 20, 6); f.rod((-6, 1, 21 + b), (6, 1, 21 + b), 6.4, "black"); skin = "white" if doctor else "ghoul"; f.rod((0, 0, 21 + b), (0, .5, 34 + b), 8, skin, 11 + .5 * p.breath); f.rod((-10, .5, 38 + b), (9, .5, 37 + b), 6, skin)
@@ -579,8 +753,9 @@ def brute(turn, act, t, doctor=False):
         for x in (-6, -2, 2, 6): f.rod((x, 11.4 - abs(x) * .4, 36 + b), (x * 1.15, 12 - abs(x) * .4, 14 + b), 3.0, "gown" if x != 2 else "red", 2.8)                      # An apron
         f.rod((-7, 7.4, 38 + b), (6, 7.4, 38 + b), 3.2, "gown"); f.rod((-3, 11.6, 42.6 + n - o * .5), (3, 11.6, 42.6 + n - o * .5), 3.1, "teal"); f.ball((0, 6, 48.6 + n), 5.4, "teal"); f.ball((0, 11.5, 50.4 + n), 1.9, "steel", lift=.25)
         a = np.array(H) + v * 9; u = np.cross(v, (1, 0, 0)); u = u / np.linalg.norm(u) * .6 + np.array((.8, 0, 0)); u /= np.linalg.norm(u)      # Askew, so that it shows from all sides
-        for i in range(14): q = 2 * math.pi * i / 14 + 2 * w; e = a + (v * math.cos(q) + u * math.sin(q)) * 13; f.rod(tuple(a), tuple(e), 2.2, "steel", 2.0, lift=.08 * (i % 2)); f.ball(tuple(e), 1.5, "red" if i % 5 == 0 else "bone")
-        f.ball(tuple(a), 3, "gun")
+        for i in range(14): q = 2 * math.pi * i / 14 + 2 * w; e = a + (v * math.cos(q) + u * math.sin(q)) * 13; f.rod(tuple(a), tuple(e), 2.0, "steel", 3.0, lift=.04 * (i % 2)); f.rod(tuple(a + (v * math.cos(q) + u * math.sin(q)) * 14.4), tuple(a + (v * math.cos(q + .16) + u * math.sin(q + .16)) * 17.2), 1.3, "red" if i % 5 == 0 else "steel", .5, lift=.12)
+        f.gore = 3; f.ball(tuple(a), 3, "gun"); f.ball(tuple(a + (1.6, 0, 1.6)), 1.2, "steel", lift=.2)
+        for i in range(6): z = 23 + 2.4 * i + b; f.rod((-1.1, -8.9 - .25 * i, z), (1.1, -8.9 - .25 * i, z + .4), .5, "black"); f.rod((0, -8.8 - .25 * i, z - .8), (0, -8.8 - .25 * i, z + 1.4), .35, "red")      # Sewn up in a hurry
     for x in (-2.4, 2.4): f.ball((x, 11.6, 46.9 + n), 1.4, "fire", lift=.1)
     return f.done()
 
@@ -604,6 +779,7 @@ def hound(turn, act, t):
     q = P(0, -11, 14)
     for i in range(1, 5): a = w * (1 if run or leap else 2) - i * .7; e = P((1.6 if not run else .8) * math.sin(a) * i * .6, -11 - 2.2 * i, 14 + (1.0 * i if not run else .3 * i) + 1.5 * math.sin(a)); f.rod(q, e, 1.5 - .15 * i, "fur", 1.4 - .15 * i); q = e
     for i in range(7): y = -9 + 2.9 * i; h = 16.4 + arch * (1 - abs(y) / 10); f.rod(P(0, y, h), P(0, y - 1.4, h + 3), 1.1, "bone", .6)
+    for i in range(4): y = -4 + 2.7 * i; [f.rod(P(x * 3.2, y, 15.2 + arch * .6), P(x * 4.0, y + .8, 11.4 + arch * .6), .55, "bone" if i in (1, 2) and x > 0 else "fur", lift=.12) for x in (-1, 1)]
     f.ball(P(3, -4, 14.5 + arch * .5), 2.4, "red"); f.ball(P(-3.4, 1, 14.8 + arch), 1.8, "glow")
     n = -.8 * bend if run else 0; o = 1.6 * p.breath if act == "idle" else 0
     f.rod(P(0, 10, 15), P(0, 12.5, 17.5 + n), 3.2, "fur"); f.rod(P(0, 10.5, 15), P(0, 11, 16), 3.8, "steel"); f.ball(P(0, 14, 18.5 + n), 3.7, "fur", lift=.04); f.rod(P(0, 16, 17.9 + n), P(0, 20.5, 17 + n + jaw * .3), 2.0, "fur", 1.5); f.ball(P(0, 21.6, 17.4 + n + jaw * .3), 1.1, "black")
@@ -654,13 +830,13 @@ def hydra1(turn, act, t): return hydra(turn, act, t, 1)
 def hole():
     """An open manhole: a rim of iron, bricks inside, and something that glows below."""
     im = np.zeros((26, 36, 4), np.uint8); y, x = np.mgrid[0:26, 0:36] + .5; d = np.hypot((x - 18) / 17, (y - 13) / 12.4); e = np.hypot((x - 18) / 14.2, (y - 13) / 10); i = np.hypot((x - 18) / 14.2, (y - 18) / 10)
-    for m, c in ((d <= 1, RAMPS["steel"][0]), (d <= .95, RAMPS["steel"][1]), ((d <= .95) & (y > 13), RAMPS["steel"][2]), (e <= 1, RAMPS["gun"][0]), ((e <= 1) & (i > 1), RAMPS["hair"][1]), ((e <= 1) & (i > 1) & ((y.astype(int) % 3 == 0) | (x.astype(int) % 6 == 0)), RAMPS["hair"][0]), ((e <= 1) & (i < .6), RAMPS["olive"][0]), ((e <= .96) & (i < .35), RAMPS["glow"][0])): im[m] = (*c, 255)
+    for m, c in ((d <= 1, PROPS["steel"][0]), (d <= .95, PROPS["steel"][1]), ((d <= .95) & (y > 13), PROPS["steel"][2]), (e <= 1, PROPS["gun"][0]), ((e <= 1) & (i > 1), PROPS["hair"][1]), ((e <= 1) & (i > 1) & ((y.astype(int) % 3 == 0) | (x.astype(int) % 6 == 0)), PROPS["hair"][0]), ((e <= 1) & (i < .6), PROPS["olive"][0]), ((e <= .96) & (i < .35), PROPS["glow"][0])): im[m] = (*c, 255)
     return Image.fromarray(im, "RGBA")
 def lid(k=0):
     """Its cover, in five steps from flat to on edge."""
     h = max(3, round(20 * math.cos(k * math.pi / 9))); im = np.zeros((h + 3, 30, 4), np.uint8); y, x = np.mgrid[0:h + 3, 0:30] + .5; d = np.hypot((x - 15) / 15, (y - h / 2) / (h / 2)); q = np.hypot((x - 15) / 15, (y - 3 - h / 2) / (h / 2))
-    im[q <= 1] = (18, 14, 18, 255); im[d <= 1] = (*RAMPS["steel"][1], 255); im[d <= .86] = (*RAMPS["gun"][2], 255)
-    v = ((y - h / 2) * 20 / h).astype(int); m = d <= .78; im[m & ((x.astype(int) % 4 == 0) ^ (v % 4 == 0))] = (*RAMPS["gun"][1], 255); im[(d <= 1) & (d > .86) & (y < h / 2)] = (*RAMPS["steel"][2], 255); im[(d < .16)] = (18, 14, 18, 255)
+    im[q <= 1] = (18, 14, 18, 255); im[d <= 1] = (*PROPS["steel"][1], 255); im[d <= .86] = (*PROPS["gun"][2], 255)
+    v = ((y - h / 2) * 20 / h).astype(int); m = d <= .78; im[m & ((x.astype(int) % 4 == 0) ^ (v % 4 == 0))] = (*PROPS["gun"][1], 255); im[(d <= 1) & (d > .86) & (y < h / 2)] = (*PROPS["steel"][2], 255); im[(d < .16)] = (18, 14, 18, 255)
     return Image.fromarray(im, "RGBA")
 
 # The companies whose drugs ended the world. All are invented, with names from Greek; a mark is drawn
@@ -684,7 +860,7 @@ def stamp(a, x, y, rows, ink, ink2, bend=lambda dx: 0, wear=0.0):
     for j, r in enumerate(rows):
         for i, c in enumerate(r):
             px = x - w // 2 + i; py = y + j + bend(px - x)
-            if c != "." and rng.random() >= wear: a.rgb[py, px] = RAMPS[ink2 if c == "+" else ink][(1 if ink != "black" else 0) + (px - x < 5) if ink != "bone" else 2 + (px - x < 5)]
+            if c != "." and rng.random() >= wear: a.rgb[py, px] = PROPS[ink2 if c == "+" else ink][(1 if ink != "black" else 0) + (px - x < 5) if ink != "bone" else 2 + (px - x < 5)]
 def write(a, x, y, word, ink, bend=lambda dx: 0, wear=0.0):
     w = 4 * len(word) - 1
     for k, c in enumerate(word): cx = x - w // 2 + 4 * k + 1; stamp(a, cx, y + bend(cx - x), FONT[c], ink, ink, wear=wear)
@@ -697,24 +873,24 @@ def solid(kind):
         for x in range(4, 28):
             for y in range(8, 36):
                 top = y < 24; edge = x in (4, 5, 26, 27) or y in (8, 9, 22, 23, 24, 25, 34, 35); plank = (x - 4) % 6 == 0
-                a.rgb[y, x] = RAMPS["sand" if edge else "hair"][(2 if edge else 3 - plank) if top else (1 if edge else 2 - plank)]; a.on[y, x] = True
+                a.rgb[y, x] = PROPS["sand" if edge else "hair"][(2 if edge else 3 - plank) if top else (1 if edge else 2 - plank)]; a.on[y, x] = True
         for y in range(26, 34):                                                                 # A pale board for the name
-            for x in range(5, 27): a.rgb[y, x] = RAMPS["bone"][2 if y > 26 else 3]
+            for x in range(5, 27): a.rgb[y, x] = PROPS["bone"][2 if y > 26 else 3]
         stamp(a, 16, 12 if len(mark) > 6 else 13, mark, ink, ink2); write(a, 16, 28, name, ink if ink != "teal" else "black")
     else:
         m = {"fuel": "red", "toxic": "yellow", "rust": "rust"}[kind]; r = 9.5
         for z in range(19, -1, -1):
             cy = 13 + z; u = (a.x - 16) / r; v = (a.y - cy) / (r * SI); d = u * u + v * v <= 1
-            band = z in (6, 7, 13, 14); lit = np.clip(.5 - .42 * u - .32 * (u > .55) - (.16 if band else 0) + (np.random.default_rng(z).random(a.x.shape) - .5) * .1, 0, .99); a.rgb[d] = np.array(RAMPS[m], np.uint8)[(lit * 4).astype(int)][d]; a.on |= d
-        u = (a.x - 16) / r; v = (a.y - 13) / (r * SI); d = u * u + v * v; a.rgb[d <= 1] = RAMPS[m][3 if kind != "rust" else 2]; a.rgb[d <= .72] = RAMPS[m][1]; a.rgb[(d <= .72) & (v > -.45)] = RAMPS[m][2]
+            band = z in (6, 7, 13, 14); lit = np.clip(.5 - .42 * u - .32 * (u > .55) - (.16 if band else 0) + (np.random.default_rng(z).random(a.x.shape) - .5) * .1, 0, .99); a.rgb[d] = np.array(PROPS[m], np.uint8)[(lit * 4).astype(int)][d]; a.on |= d
+        u = (a.x - 16) / r; v = (a.y - 13) / (r * SI); d = u * u + v * v; a.rgb[d <= 1] = PROPS[m][3 if kind != "rust" else 2]; a.rgb[d <= .72] = PROPS[m][1]; a.rgb[(d <= .72) & (v > -.45)] = PROPS[m][2]
         a.dots([(12, 10), (13, 10), (20, 15)], "black", 0)
         bend = lambda dx: round(r * SI * (math.sqrt(max(0, 1 - (dx / r) ** 2)) - 1)); wear = 0
         stamp(a, 16, 22 if len(mark) > 7 else 23, mark, ink, ink2, bend, wear); write(a, 16, 32, name, ink, bend, wear)
     return a.done()
 
 
-WHO = {"suit": suit, "suit2": suit2, "director": director, "cook": cook, "cook2": cook2, "agent": agent, "survivor": survivor, "torn": torn, "gowned": gowned, "patient": patient, "inmate": inmate, "surgeon": surgeon, "nurse": nurse, "nurse2": nurse2, "nurse3": nurse3, "nurse4": nurse4, "doctor": doctor, "doctor2": doctor2, "scrapper": scrapper, "burner": burner, "lethe": lethe, "lyssa": lyssa, "ghoul": ghoul, "hound": hound, "brute": brute, "rat": rat, "hydra": hydra, "hydra2": hydra2, "hydra1": hydra1}
-FOOT = {**{k: 62 for k in ("nurse", "nurse2", "nurse3", "nurse4", "doctor", "doctor2")}, "suit": 62, "suit2": 62, "director": 80, "cook": 62, "cook2": 62, "agent": 62, "survivor": 62, "torn": 62, "gowned": 62, "patient": 62, "inmate": 62, "surgeon": 80, "scrapper": 62, "burner": 62, "lethe": 62, "lyssa": 62, "ghoul": 62, "hound": 46, "brute": 80, "rat": 24, "hydra": 92, "hydra2": 92, "hydra1": 92}
+WHO = {"suit": suit, "suit2": suit2, "director": director, "cook": cook, "cook2": cook2, "agent": agent, "soldier": soldier, "soldier2": soldier2, "bystander": bystander, "bystander2": bystander2, "survivor": survivor, "torn": torn, "gowned": gowned, "patient": patient, "inmate": inmate, "surgeon": surgeon, "nurse": nurse, "nurse2": nurse2, "nurse3": nurse3, "nurse4": nurse4, "doctor": doctor, "doctor2": doctor2, "scrapper": scrapper, "burner": burner, "lethe": lethe, "lyssa": lyssa, "ghoul": ghoul, "hound": hound, "brute": brute, "rat": rat, "hydra": hydra, "hydra2": hydra2, "hydra1": hydra1}
+FOOT = {**{k: 62 for k in ("nurse", "nurse2", "nurse3", "nurse4", "doctor", "doctor2")}, "suit": 62, "suit2": 62, "director": 80, "cook": 62, "cook2": 62, "agent": 62, "soldier": 62, "soldier2": 62, "bystander": 62, "bystander2": 62, "survivor": 62, "torn": 62, "gowned": 62, "patient": 62, "inmate": 62, "surgeon": 80, "scrapper": 62, "burner": 62, "lethe": 62, "lyssa": 62, "ghoul": 62, "hound": 46, "brute": 80, "rat": 24, "hydra": 92, "hydra2": 92, "hydra1": 92}
 WHO.update({"bones": bones, "mybones": mybones, **{f"tail{n}": (lambda n: lambda turn, act, t: tail(turn, act, t, n))(n) for n in (1, 2, 3)}}); FOOT.update({k: 62 for k in ("bones", "mybones", "tail1", "tail2", "tail3")})
 WIDE = {"director": 112, "surgeon": 112, "hound": 80, "brute": 112, "rat": 44, "hydra": 128, "hydra2": 128, "hydra1": 128}                             # And 88 for all others
 ACTS = {"idle": (8, 110), "run": (12, 45), "attack": (12, 55), "die": (14, 65)}      # Frames, and milliseconds each
@@ -731,12 +907,15 @@ WHO.update({n: seller(i) for i, n in enumerate(SELLER)}); FOOT.update({n: 66 for
 def big(n): return n in ("brute", "surgeon", "director") or n.startswith("hydra")
 def acts(n): return {**ACTS, "fire": (6, 40), "guns": (18, 144)} if n.startswith(SURVIVOR + SELLER) else {**ACTS, "fire": (8, 45)} if n.startswith("patient") else {**ACTS, "rise": (12, 55)} if n == "hydra" else ACTS
 
+STAFFED = ("nurse", "nurse2", "nurse3", "nurse4", "doctor", "doctor2", "inmate", "cook", "cook2", "agent", "suit", "suit2", "lethe", "lyssa", "hound", "surgeon", "director")
+ROAD = ("soldier", "soldier2", "scrapper", "burner", "ghoul", "bystander", "bystander2")     # Those of level 2
 _kept = {}
 def frame(n, turn, act, i, parts="both"):
     turn %= 8; whole = n.startswith(SELLER); d = turn if turn < 5 or whole else 8 - turn; key = (n, d, act, i, parts)          # What the salesman has on one side is never on the other
     if act == "waking": key not in _kept and _kept.__setitem__(key, waking(i))
     if key not in _kept:
-        c = acts(n)[act][0]; t = i / (c - 1) if act in ("die", "rise") else i / c; who, _, gun = n.partition(":")     # survivor:scatter has another gun
+        global FINE
+        FINE = n.rstrip("+-") in ROAD + STAFFED or whole or n.startswith(SELLER); c = acts(n)[act][0]; t = i / (c - 1) if act in ("die", "rise") else i / c; who, _, gun = n.partition(":")     # survivor:scatter has another gun
         _kept[key] = WHO[who](d, act, t, parts, gun or "rifle") if who in (*SURVIVOR, *SELLER, "patient") else (WHO.get(n) or PARTS[n])(d, act, t)
     p = _kept[key]; return p if turn < 5 or whole else p.transpose(Image.FLIP_LEFT_RIGHT)
 

@@ -173,7 +173,7 @@ def crack(k):
         g = np.random.default_rng(5); n = 48 * K; q = np.zeros((n, n, 4), np.uint8); c = n / 2; tips = []
         def line(x0, y0, x1, y1, o):
             for t in np.linspace(0, 1, 3 * n): x, y = int(x0 + (x1 - x0) * t), int(y0 + (y1 - y0) * t); 0 <= x < n - 1 and 0 <= y < n and q.__setitem__((y, x), (*RAMP[3], o))
-        RAMP = gp.RAMPS["white"]; o = (230, 120)[k]
+        RAMP = gp.PROPS["white"]; o = (230, 120)[k]
         for i in range(11): a = 2 * math.pi * (i + g.uniform(-.3, .3)) / 11; r = c * g.uniform(.55, .98); m = r * .5; b = a + g.uniform(-.2, .2); p = c + m * math.cos(b), c + m * math.sin(b); line(c, c, *p, o); line(*p, c + r * math.cos(a), c + r * math.sin(a), o); tips.append(p)
         for i, p in enumerate(tips):
             e = tips[(i + 1) % 11]; g.random() < .75 and line(*p, *e, o // 2); g.random() < .8 and line(c + (p[0] - c) * .45, c + (p[1] - c) * .45, c + (e[0] - c) * .45, c + (e[1] - c) * .45, o // 2)
@@ -647,7 +647,7 @@ class Foe:
 
 def denied():
     """What the Director's stamp leaves on the floor."""
-    q = np.zeros((24, 60, 4), np.uint8); c = (*gp.RAMPS["red"][1], 230); q[:2] = q[-2:] = c; q[:, :2] = q[:, -2:] = c
+    q = np.zeros((24, 60, 4), np.uint8); c = (*gp.PROPS["red"][1], 230); q[:2] = q[-2:] = c; q[:, :2] = q[:, -2:] = c
     for i, ch in enumerate("DENIED"):
         for y, r in enumerate(gp.FONT[ch]):
             for x, v in enumerate(r):
