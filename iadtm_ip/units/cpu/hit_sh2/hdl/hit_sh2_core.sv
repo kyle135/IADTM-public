@@ -49,6 +49,11 @@
 //      registers through a forward of the writes MA makes in the same clock (with
 //      FAST = 1 not of load data, which then always splits the slot).
 //
+//      FAST = 1 also fetches ahead: in a clock in which neither MA nor IF uses the bus port, the next
+//      longword comes from the cache into a buffer, if it is there (o_bus_ahead; it never
+//      goes to the bus). A slot with an MA then needs no extra state for its fetch. The
+//      buffer is emptied by a branch and by a write to its longword.
+//
 //      ID issues an instruction as one micro-operation per slot for as many slots as
 //      the manual stalls the next instruction's ID (TAS.B four, LDC.L three, ...), and
 //      replaces it with the exception sequence of PM 7.7.7 for an illegal instruction,
@@ -83,6 +88,9 @@ module hit_sh2_core
     output logic [31:0]   o_bus_wdat,           // Write data
     output logic          o_bus_ifetch,         // An instruction fetch
     output logic          o_bus_tas,            // TAS.B's read
+    output logic          o_bus_ahead,          // FAST: no request; o_bus_adr is wanted soon, if it is in the cache
+    input  wire           i_ahead_hit,          // ... it is, in this clock
+    input  wire  [31:0]   i_ahead_rdat,         // ... its data
     input  wire           i_bus_ready,          // Cycle done
     input  wire  [31:0]   i_bus_rdat,           // Read data
     //------------------------------------------//---------------------------------------
@@ -288,9 +296,18 @@ module hit_sh2_core
     wire          w_esleep = r_ev && r_ek == 0 && r_eir == 16'h001B;
     assign w_fetch  = w_run && r_fen && !r_bv && !r_sleep && !w_esleep;
     assign w_ffault = r_fpc[0] || (r_fpc[31:9] == 23'h7F_FFFF);
-    assign w_fbus   = w_fetch && !w_ffault &&
-                      (r_ftgt || !r_fpc[1] || (r_lwtag != r_fpc[31:2]));
-    wire  [31:0]  w_fword = w_fbus ? i_bus_rdat : r_lw;
+    // Fetched ahead (FAST): one longword, and the address of the one after r_fpc's
+    logic         r_pv;                     // the buffer is full
+    logic [29:0]  r_ptag;                   // ... its longword's address
+    logic [31:0]  r_pw;                     // ... its data
+    logic         r_nok;                    // r_nlw counts
+    logic [29:0]  r_nlw;                    // r_fpc's longword + 1
+    wire          w_fnew   = r_ftgt || !r_fpc[1] || (r_lwtag != r_fpc[31:2]);   // not in r_lw
+    wire          w_phit   = FAST && r_pv && r_ptag == r_fpc[31:2];
+    assign w_fbus   = w_fetch && !w_ffault && w_fnew && !w_phit;
+    wire  [31:0]  w_fword = w_fbus ? i_bus_rdat : (w_fnew && w_phit) ? r_pw : r_lw;
+    wire          w_pnext  = !w_fnew || w_phit;                 // r_fpc's is here: the one after it
+    wire  [29:0]  w_padr   = w_pnext ? r_nlw : r_fpc[31:2];     // with a fetch on the bus: r_fpc's
     wire  [15:0]  w_fir   = w_ffault ? 16'h0009 : (r_fpc[1] ? w_fword[15:0] : w_fword[31:16]);
 
     //-----------------------------------------------------------------------------------
@@ -1271,10 +1288,16 @@ module hit_sh2_core
             o_bus_tas  = r_mtas;
         end else if (w_fdo) begin
             o_bus_req    = 1'b1;
-            o_bus_adr    = {r_fpc[31:2], 2'b00};
+            o_bus_adr    = {FAST ? w_padr : r_fpc[31:2], 2'b00};
             o_bus_ifetch = 1'b1;
+        end else if (FAST) begin
+            o_bus_adr    = {w_padr, 2'b00};
         end
     end
+    assign o_bus_ahead = FAST && w_run && !ma_req && !w_fdo && !r_sleep &&
+                         (!w_pnext || (r_nok && !(r_pv && r_ptag == r_nlw)));
+    // What is in the buffer and not yet used stays
+    wire          w_pkeep = w_fnew && w_phit && !(w_slot_end && w_fetch);
 
     // Peripheral port: the MA's on-chip access
     assign o_pb_req  = ma_pb;
@@ -1359,6 +1382,7 @@ module hit_sh2_core
             r_sr  <= 32'h0000_00F0;
             r_gbr <= '0; r_vbr <= '0; r_mach <= '0; r_macl <= '0; r_pr <= '0;
             r_fpc <= '0; r_ftgt <= 1'b1; r_fen <= 1'b1; r_lw <= '0; r_lwtag <= '1;
+            r_pv <= 1'b0; r_ptag <= '0; r_pw <= '0; r_nok <= 1'b0; r_nlw <= '0;
             r_bv <= 1'b0; r_bir <= '0; r_bpc <= '0; r_bflt <= 1'b0;
             r_dv <= 1'b0; r_dir <= '0; r_dpc <= '0; r_dflt <= 1'b0; r_dslot <= 1'b0;
             r_dwake <= 1'b0; r_dk <= '0; r_dgap <= 4'd1; r_dseq <= SEQ_NONE; r_direc <= 1'b0;
@@ -1388,6 +1412,16 @@ module hit_sh2_core
 
                 if (r_mmbusy != 3'd0) r_mmbusy <= r_mmbusy - 3'd1;
 
+                //-------------------------------------- fetched ahead (a branch, below, empties it)
+                if (FAST && w_run) begin
+                    if (o_bus_ahead && i_ahead_hit && !w_pkeep) begin
+                        r_pv <= 1'b1; r_ptag <= w_padr; r_pw <= i_ahead_rdat;
+                    end
+                    if (ma_req && r_mwe && ma_adr[28:2] == r_ptag[26:0]) r_pv <= 1'b0;
+                    if (w_slot_end && w_fetch && r_fpc[1]) r_nlw <= r_nlw + 30'd1;
+                    else if (!r_nok) begin r_nlw <= r_fpc[31:2] + 30'd1; r_nok <= 1'b1; end
+                end
+
                 // A MAC's accumulate, one SH-2 clock after its MA (see the multiplier)
                 r_macp <= 1'b0;
                 if (r_macp) begin
@@ -1416,7 +1450,7 @@ module hit_sh2_core
                         r_macb <= w_rd_s; r_macp <= 1'b1; r_macsz <= r_msz; r_macs <= r_sr[1];
                     end
                     if (ma_redirect) begin
-                        r_fpc <= ma_tgt; r_ftgt <= 1'b1;
+                        r_fpc <= ma_tgt; r_ftgt <= 1'b1; r_pv <= 1'b0; r_nok <= 1'b0;
                         if (r_mk == K_RTE1) r_stgt <= ma_tgt;
                     end
                 end
@@ -1458,7 +1492,7 @@ module hit_sh2_core
                         if (w_fetch) begin
                             r_fpc  <= r_fpc + 32'd2;
                             r_ftgt <= 1'b0;
-                            if (w_fbus) begin r_lw <= i_bus_rdat; r_lwtag <= r_fpc[31:2]; end
+                            if (w_fbus || (w_fnew && w_phit)) begin r_lw <= w_fword; r_lwtag <= r_fpc[31:2]; end
                         end
 
                         // ID issues to EX
@@ -1518,7 +1552,7 @@ module hit_sh2_core
 
                     // Branches
                     if (r_ev && e_br) begin
-                        r_fpc <= e_tgt; r_ftgt <= 1'b1;
+                        r_fpc <= e_tgt; r_ftgt <= 1'b1; r_pv <= 1'b0; r_nok <= 1'b0;
                         if (e_stgt) r_stgt <= e_tgt;
                     end
                     if (r_ev && e_sleep) begin
@@ -1580,7 +1614,7 @@ module hit_sh2_core
     wire unused = &{1'b0, w_sleeping, r_xsrc, w_trv, w_trv_adr, w_trv_sz, w_trv_val, w_tri, w_tri_fault, w_tri_pc, w_tri_ir,
                     w_trm_pc, w_trm_g1_we, w_trm_g1_wi, w_trm_g1_wd, w_trm_ctl_we, w_trm_lh,
                     w_trm_g2_we, w_trm_g2_wi, w_trm_g2_wd, w_tre_pc, w_tre_g_we, w_tre_g_wi,
-                    w_tre_g_wd, w_tre_ctl_we, w_trs, w_trs_pc, w_trx, w_tm_ex, w_tm_pc,
+                    w_tre_g_wd, w_tre_ctl_we, w_trs, i_ahead_hit, i_ahead_rdat, w_trs_pc, w_trx, w_tm_ex, w_tm_pc,
                     w_mul_p[65:64], w_rd_u[31:8], ma_adr[31:27],
                     1'b0};
 endmodule

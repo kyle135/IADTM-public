@@ -70,8 +70,11 @@ module hit_sh2_cache
     input  wire  [31:0]   i_wdat,               // Write data
     input  wire           i_ifetch,             // Instruction fetch
     input  wire           i_tas,                // TAS.B's read
+    input  wire           i_ahead,              // No request: is i_adr here? Changes nothing, also not the LRU
     output logic          o_ready,              // Cycle done
     output logic [31:0]   o_rdat,               // Read data
+    output logic          o_ahead_hit,          // It is, and its data is on o_ahead_rdat in this clock
+    output logic [31:0]   o_ahead_rdat,
     //------------------------------------------//---------------------------------------
     // External bus                             // Descriptions
     //------------------------------------------//---------------------------------------
@@ -222,6 +225,12 @@ module hit_sh2_cache
             end
         end
     end
+
+    //-----------------------------------------------------------------------------------
+    // Looking ahead for the core (hit_sh2_core, FAST): a hit alone, never the bus
+    //-----------------------------------------------------------------------------------
+    assign o_ahead_hit  = i_ahead && w_cached && w_hit;
+    assign o_ahead_rdat = w_rword;
 
     //-----------------------------------------------------------------------------------
     // Array writes: one port each for the tags and the data

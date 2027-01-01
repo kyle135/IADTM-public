@@ -12,8 +12,8 @@ comes out of the headphone (black) and line-out (green) jacks. USB controllers o
 | Top level | [`hdl/greek_zedboard_top.sv`](hdl/greek_zedboard_top.sv) |
 | Constraints | [`syn/greek_zedboard.xdc`](syn/greek_zedboard.xdc) |
 | Clocks | The board's 100 MHz as it is; the SH-2 moves in every second clock (50 MHz; until CHANGELOG 9.28 every third, 33.3 MHz). A quarter of it, 25 MHz, for the audio codec |
-| Timing | Met by 0.282 ns, hold 0.023 ns, with `XILINX_IMPL_EXPLORE=1 XILINX_IMPL_PLACE=AltSpreadLogic_high` (2027-01-01), with the SH-2 at 50 MHz (CHANGELOG 9.29); this bitstream hasn't run on the board yet. The one before, with the SH-2 at 33.3 MHz: 0.326 ns; five other placements leave 0.053 to 0.235 ns |
-| Resources | 27,348 LUTs (51%), 17,461 registers (16%), 109 block RAM tiles (78%), 62 DSPs (28%) |
+| Timing | Met by 0.231 ns, hold 0.021 ns, with `XILINX_IMPL_EXPLORE=1 XILINX_IMPL_PLACE=AltSpreadLogic_high` (2027-01-01), with the SH-2 fetching ahead (CHANGELOG 9.31); this bitstream hasn't run on the board yet. The one before, of 9.29, did: 0.282 ns; with the SH-2 at 33.3 MHz: 0.326 ns; five other placements leave 0.053 to 0.235 ns |
+| Resources | 26,063 LUTs (49%), 17,576 registers (17%), 109 block RAM tiles (78%), 62 DSPs (28%) |
 
 ## Build and run
 

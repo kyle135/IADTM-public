@@ -114,6 +114,8 @@ module hit_sh2
     // The core's bus port, before the cache; the cache's bus side, before the arbiter
     logic         c_req, c_we, c_ifetch, c_tas, c_ready;
     logic [31:0]  c_adr, c_wdat, c_rdat;
+    logic         c_ahead, c_ahead_hit;
+    logic [31:0]  c_ahead_rdat;
     logic [3:0]   c_be;
     logic         x_req, x_we, x_burst, x_more, x_ready;
     logic [26:0]  x_adr;
@@ -250,6 +252,9 @@ module hit_sh2
         .o_bus_wdat     ( c_wdat        ),
         .o_bus_ifetch   ( c_ifetch      ),
         .o_bus_tas      ( c_tas         ),
+        .o_bus_ahead    ( c_ahead       ),
+        .i_ahead_hit    ( c_ahead_hit   ),
+        .i_ahead_rdat   ( c_ahead_rdat  ),
         .i_bus_ready    ( c_ready       ),
         .i_bus_rdat     ( c_rdat        ),
         .o_pb_req       ( cpb_req       ),
@@ -293,6 +298,9 @@ module hit_sh2
         .i_wdat         ( c_wdat        ),
         .i_ifetch       ( c_ifetch      ),
         .i_tas          ( c_tas         ),
+        .i_ahead        ( c_ahead       ),
+        .o_ahead_hit    ( c_ahead_hit   ),
+        .o_ahead_rdat   ( c_ahead_rdat  ),
         .o_ready        ( c_ready       ),
         .o_rdat         ( c_rdat        ),
         .o_bus_req      ( x_req         ),
