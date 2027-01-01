@@ -11,7 +11,8 @@ plays 16 sounds at once in stereo. "Greek" is a working name: it has not been ch
 trademarks or other consoles.
 
 **Documents:** [doc/GREEK_HARDWARE.md](doc/GREEK_HARDWARE.md) has the address map and how the RTL
-works; [doc/GREEK_3D_PLAN.md](doc/GREEK_3D_PLAN.md) the 3D engine, step by step; [doc/GREEK_GATES.md](doc/GREEK_GATES.md) the gates, and what is still to be decided.
+works; [doc/GREEK_3D_PLAN.md](doc/GREEK_3D_PLAN.md) the 3D engine, step by step; [doc/GREEK_ETHERNET_PLAN.md](doc/GREEK_ETHERNET_PLAN.md) loading
+over Ethernet; [doc/GREEK_GATES.md](doc/GREEK_GATES.md) the gates, and what is still to be decided.
 
 ## Status
 

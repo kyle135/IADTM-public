@@ -263,6 +263,7 @@ starts if it is not running; set `HW_SERVER=host:port` for a remote one), finds 
 The load is volatile. The consoles that use the PS DDR can also start from a card in the
 ZedBoard's own SD slot, with no PC: `make boot` in their directories makes the `BOOT.BIN`
 (see [`boot/`](boot/README.md); the PS1 has started this way on the board).
+Loading the DDR over Ethernet is being built in [`net/`](net/README.md); it has not been on the board yet.
 
 ## Revision History
 
