@@ -20,7 +20,7 @@ works; [doc/GREEK_3D_PLAN.md](doc/GREEK_3D_PLAN.md) the 3D engine, step by step;
 | **DDR** | Plays a recorded fight with textures from DDR: right to the pixel in simulation, and seen on the ZedBoard (2026-12-30) |
 | **Sound** | The program plays a tune and the fight's effects. In simulation it writes what it should to the sample engine, which is right to the bit; heard by the author on the ZedBoard (2026-12-30), LD1 and LD2 off |
 | **Works** | A C program in the boot ROM makes textures, a palette and a new sprite list for each picture, and the sprites move. In simulation every pixel of three pictures is right, and the picture has been seen on the ZedBoard |
-| **Fit** | On the ZedBoard's XC7Z020: 26,063 LUTs (49%), 109 block RAM tiles (78%), 62 DSPs (28%); 100 MHz met by 0.231 ns, the SH-2 at 50 MHz and fetching ahead (2027-01-01). Greek alone (`make fit`), before the DDR: 16,762 LUTs, met by 0.265 ns |
+| **Fit** | On the ZedBoard's XC7Z020: 26,015 LUTs (49%), 111 block RAM tiles (79%), 66 DSPs (30%); 100 MHz met by 0.321 ns, the SH-2 at 50 MHz and fetching ahead (2027-01-01). Greek alone (`make fit`), before the DDR: 16,762 LUTs, met by 0.265 ns |
 | **Missing** | Games from a card |
 | **Boards** | [ZedBoard](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/greek/README.md): Hardware Verified for the demo (2026-12-30) |
 
