@@ -95,7 +95,7 @@ module greek
     wire  [31:0]     w_cyc_wdat;
     wire             w_ram_ena;
     wire  [16:2]     w_ram_adr;
-    wire  [31:0]     w_ram_rdat;
+    wire  [31:0]     w_ram_wdat, w_ram_rdat;
     wire             w_psel, w_penable;
     wire             w_se_psel = w_psel && !w_cyc_adr[12], w_sm_psel = w_psel && w_cyc_adr[12];
     wire  [31:0]     w_te_araddr;               // Textures
@@ -190,7 +190,7 @@ module greek
         .o_ready      ( w_ready     ), .o_rdat       ( w_rdat      ),
         .o_adr        ( w_cyc_adr   ), .o_we         ( w_cyc_we    ), .o_be         ( w_cyc_be   ),
         .o_wdat       ( w_cyc_wdat  ),
-        .o_ram_ena    ( w_ram_ena   ), .o_ram_adr    ( w_ram_adr  ), .i_ram_rdat   ( w_ram_rdat  ),
+        .o_ram_ena    ( w_ram_ena   ), .o_ram_adr    ( w_ram_adr  ), .o_ram_wdat   ( w_ram_wdat  ), .i_ram_rdat   ( w_ram_rdat  ),
         .o_ddr_ena    ( w_ddr_ena   ), .i_ddr_done   ( w_ddr_done  ), .i_ddr_rdat   ( w_ddr_rdat ),
         .o_psel       ( w_psel      ), .o_tri_psel   ( w_te_psel   ), .o_penable    ( w_penable   ),
         .i_pready     ( w_te_psel ? w_te_pready  : w_cyc_adr[12] ? w_sm_pready  : w_se_pready  ),
@@ -222,7 +222,7 @@ module greek
     greek_ram u_ram (
         .i_clk        ( i_clk       ), .i_rst_n      ( i_rst_n     ),
         .i_ena        ( w_ram_ena   ), .i_we         ( w_cyc_we    ), .i_adr        ( w_ram_adr   ),
-        .i_be         ( w_cyc_be    ), .i_wdat       ( w_cyc_wdat  ), .o_rdat       ( w_ram_rdat ),
+        .i_be         ( w_cyc_be    ), .i_wdat       ( w_ram_wdat  ), .o_rdat       ( w_ram_rdat ),
         .i_araddr     ( w_araddr    ), .i_arlen      ( w_arlen     ), .i_arvalid    ( w_ram_arvalid ),
         .o_arready    ( w_ram_arready ), .o_rdata    ( w_ram_rdata ), .o_rresp      ( w_ram_rresp ),
         .o_rlast      ( w_ram_rlast ), .o_rvalid     ( w_ram_rvalid ), .i_rready    ( w_ram_rready ));

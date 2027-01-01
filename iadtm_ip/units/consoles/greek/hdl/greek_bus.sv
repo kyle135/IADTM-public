@@ -60,6 +60,8 @@ module greek_bus
     output logic           o_ram_ena,           // Read or write in this clock
     (* dont_touch = "true" *)                  // Its own copy of o_adr, since its block RAMs lie far apart
     output logic [16:2]    o_ram_adr,
+    (* dont_touch = "true" *)                  // And of o_wdat
+    output logic [31:0]    o_ram_wdat,
     input  wire  [31:0]    i_ram_rdat,          // From the next clock on
     //------------------------------------------//---------------------------------------
     // DDR                                      // Descriptions
@@ -90,7 +92,9 @@ module greek_bus
     //-----------------------------------------------------------------------------------
     typedef enum logic [2:0] { R_ROM, R_REGS, R_RAM, R_DDR, R_PADS, R_TRI, R_NONE } region_t;
 
-    region_t         c_region;                  // Of the cycle that is on
+    region_t         c_region;                  // Of the SH-2's address, for which there are three clocks
+    (* dont_touch = "true" *)                   // Not coded anew: the constraints look for it by its name
+    region_t         r_region;                  // Of the cycle that is on: always that of o_adr
     logic [31:0]     c_rdat;
     logic            r_on;                      // A cycle is on
     logic            r_begun;                   // and this isn't its first clock
@@ -99,7 +103,7 @@ module greek_bus
     logic [31:0]     r_rom_dat;
     logic [31:0]     m_rom [0:4095];
     wire             w_go   = r_on && !r_begun;
-    wire             w_done = ((c_region == R_REGS) || (c_region == R_TRI) || (c_region == R_DDR)) ? r_reg_done : r_begun;
+    wire             w_done = ((r_region == R_REGS) || (r_region == R_TRI) || (r_region == R_DDR)) ? r_reg_done : r_begun;
     wire             w_unused = &{1'b0, o_adr[1:0]};
 
     initial $readmemh(HEX_FILE, m_rom);
@@ -108,17 +112,17 @@ module greek_bus
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
     always_comb begin : DECODE
-        if      (o_adr[26:14] == 13'h0000) c_region = R_ROM;
-        else if (o_adr[26:13] == 14'h1000) c_region = R_REGS;
-        else if (o_adr[26:2] == 25'h0800800) c_region = R_PADS;
-        else if (o_adr[26:16] == 11'h201)  c_region = R_TRI;
-        else if (o_adr[26:17] == 10'h180)  c_region = R_RAM;
-        else if (o_adr[26])                c_region = R_DDR;
+        if      (i_adr[26:14] == 13'h0000) c_region = R_ROM;
+        else if (i_adr[26:13] == 14'h1000) c_region = R_REGS;
+        else if (i_adr[26:2] == 25'h0800800) c_region = R_PADS;
+        else if (i_adr[26:16] == 11'h201)  c_region = R_TRI;
+        else if (i_adr[26:17] == 10'h180)  c_region = R_RAM;
+        else if (i_adr[26])                c_region = R_DDR;
         else                               c_region = R_NONE;
     end : DECODE
 
     always_comb begin : READ
-        case (c_region)
+        case (r_region)
             R_ROM:   c_rdat = r_rom_dat;
             R_REGS, R_TRI,
             R_DDR:   c_rdat = r_reg_dat;
@@ -128,10 +132,10 @@ module greek_bus
         endcase
     end : READ
 
-    assign o_ram_ena = w_go && (c_region == R_RAM);
-    assign o_ddr_ena = w_go && (c_region == R_DDR);
-    assign o_psel    = r_on && (c_region == R_REGS) && !r_reg_done;
-    assign o_tri_psel = r_on && (c_region == R_TRI) && !r_reg_done;
+    assign o_ram_ena = w_go && (r_region == R_RAM);
+    assign o_ddr_ena = w_go && (r_region == R_DDR);
+    assign o_psel    = r_on && (r_region == R_REGS) && !r_reg_done;
+    assign o_tri_psel = r_on && (r_region == R_TRI) && !r_reg_done;
     assign o_penable = (o_psel || o_tri_psel) && r_begun;
 
     //-----------------------------------------------------------------------------------
@@ -148,7 +152,9 @@ module greek_bus
         end
         if (i_ce) begin                         // The SH-2 holds these until o_ready
             o_adr  <= i_adr;
+            r_region <= c_region;
             o_ram_adr <= i_adr[16:2];
+            o_ram_wdat <= i_wdat;
             o_we   <= i_we;
             o_be   <= i_be;
             o_wdat <= i_wdat;
@@ -166,7 +172,7 @@ module greek_bus
             r_begun <= r_on;
             if (!r_on)                      r_reg_done <= 1'b0;
             else if ((o_penable && i_pready) || i_ddr_done) r_reg_done <= 1'b1;
-            if (w_go && ((c_region == R_NONE) || (o_we && ((c_region == R_ROM) || (c_region == R_PADS))))) o_fault <= 1'b1;
+            if (w_go && ((r_region == R_NONE) || (o_we && ((r_region == R_ROM) || (r_region == R_PADS))))) o_fault <= 1'b1;
             if (o_penable && i_pready && i_pslverr) o_fault <= 1'b1;
         end
         if (w_go) r_rom_dat <= m_rom[o_adr[13:2]];

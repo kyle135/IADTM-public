@@ -1,7 +1,6 @@
 # Geometry unit: design specification
 
-Author: Kyle D. Gilsdorf. **Status (2026-12-31): a draft with a model in C++ and a road drawn by it. No RTL yet.** The decisions G1 to G4 are used here as proposed.
-What comes next waits for the author's word on the pictures.
+Author: Kyle D. Gilsdorf. **Status (2026-12-31): a model in C++ and a road drawn by it; the author has approved the pictures and the decisions G1 to G5. No RTL yet.**
 
 A new first stage of the [triangle engine](TRIANGLE_ENGINE_SPEC.md): it turns, moves and projects corners, which the SH-2 does today. The program writes a corner's place in space once, and for each picture
 one matrix for each thing that moves.
@@ -22,7 +21,7 @@ one matrix for each thing that moves.
 
 ## 1. Decisions
 
-| # | Question | Proposal | Why |
+| # | Question | Decision | Why |
 | --- | --- | --- | --- |
 | G1 | Points or corners | **Every corner is turned,** also where several share a point | No table from points to corners. 1,736 corners take 42,000 clocks, 2.5% of a picture |
 | G2 | Matrices | **32** | The road uses 19 at most (*model*) |
@@ -187,7 +186,7 @@ A full fight takes up to 1,030,000 (*measured*), so by this estimate a road and 
 
 ## 11. Open
 
-- **The author's word** on the road's pictures and on G1 to G5.
-- **Timing in Greek:** 0.171 ns are left (*measured*). A pass over it comes before this unit goes in.
+- The author approved the road's pictures and G1 to G5 (2026-12-31).
+- **Timing in Greek:** 0.340 ns are left after a pass over it (*measured*), with the placement that suits it best of six; the others leave 0.046 to 0.269. What is slowest then is inside the SH-2.
 - What a cut costs on the SH-2, *measured*.
 - Far things appear all at once at 128 m, and small ones at 64 m. Fog would hide it.

@@ -135,7 +135,7 @@ Each ends with something to look at, and each waits for the author's word before
 
 | Risk | What to do |
 | --- | --- |
-| **Timing.** Greek met 100 MHz by only 0.195 ns without the engine, by 0.132 ns with it and by 0.041 ns since step 4 (*measured*), and a fuller part is harder. The slowest path then was only wire, from `greek_bus`'s address register to the work RAM's 32 block RAMs, so that RAM has a copy of the register since step 5: 0.171 ns | Registers at the engine's edges; build the engine alone at 100 MHz in step 2, with at least 0.5 ns to spare; step 3 comes early for this reason |
+| **Timing.** Greek met 100 MHz by only 0.195 ns without the engine, by 0.132 ns with it and by 0.041 ns since step 4 (*measured*), and a fuller part is harder. The slowest path then was only wire, from `greek_bus`'s address register to the work RAM's 32 block RAMs, so that RAM has a copy of the register since step 5: 0.171 ns. A pass over the slowest paths brought 0.340 ns; what is left is in the SH-2, and changes with the placement | Registers at the engine's edges; build the engine alone at 100 MHz in step 2, with at least 0.5 ns to spare; step 3 comes early for this reason |
 | **Too much on one line,** such as a far-away city with hundreds of tiny triangles | Mode 320 x 240; far things as a flat picture; the flag, and a count that the PC program prints beforehand |
 | **Setup takes too long** for 1,024 triangles | It has a whole picture's time, about 1,600 clocks for each |
 | **The sprite engine gets its texels later** with a third reader | The sprite engine goes first; the sound before both. Checked in step 5 with 21 large sprites in front of a textured corridor: no line and no dot too late (*simulation*) |

@@ -9,7 +9,7 @@ without a frame buffer, 320 x 240, behind the sprites of the [sprite engine](../
 
 Next may come a [geometry unit](doc/GEOMETRY_UNIT_SPEC.md) that turns and projects corners instead of the SH-2: so far a draft, a model in C++ and a road drawn by it, no RTL.
 
-Alone in Vivado 2024.2 for the ZedBoard's xc7z020-1 it meets 100 MHz with 0.31 ns to spare: 4,751 LUTs, 4,867 registers, 51 block RAMs, 10 DSPs. In Greek, with everything else, 0.171 ns are left.
+Alone in Vivado 2024.2 for the ZedBoard's xc7z020-1 it meets 100 MHz with 0.31 ns to spare: 4,751 LUTs, 4,867 registers, 51 block RAMs, 10 DSPs. In Greek, with everything else, 0.340 ns are left.
 
 | File | What it is |
 | --- | --- |
@@ -42,4 +42,4 @@ What the scenes take, as the model counts it (its dots, and 12 clocks for each t
 | `corridor`: a flight through a corridor | 138 | 892 |
 
 These are the model's figures, with textures. They leave out waiting for them; the model prints that too. What the RTL takes, waiting included, is in
-[section 10](doc/TRIANGLE_ENGINE_SPEC.md#10-clocks) of the specification: at most 3,197 clocks a line in these scenes, with a memory that answers after 40.
+[section 10](doc/TRIANGLE_ENGINE_SPEC.md#10-clocks) of the specification: at most 3,219 clocks a line in these scenes, with a memory that answers after 40.

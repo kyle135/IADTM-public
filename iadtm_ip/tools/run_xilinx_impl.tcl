@@ -88,9 +88,15 @@ if {[info exists ::env(XILINX_IMPL_DEBUG_TCL)] && $::env(XILINX_IMPL_DEBUG_TCL) 
 # Off by default (the default directives).
 # It leaves <top>_placed.dcp and <top>_routed.dcp, so a miss or a tool crash in these
 # long runs can be examined without running them again.
+# XILINX_IMPL_PLACE=<directive>: another place_design directive than ExtraTimingOpt for it,
+# for a design whose slack depends on where things happen to be placed.
 if {[info exists ::env(XILINX_IMPL_EXPLORE)] && $::env(XILINX_IMPL_EXPLORE) ni {"" 0}} {
     opt_design -directive Explore
-    place_design -directive ExtraTimingOpt
+    set place_directive ExtraTimingOpt
+    if {[info exists ::env(XILINX_IMPL_PLACE)] && $::env(XILINX_IMPL_PLACE) ne ""} {
+        set place_directive $::env(XILINX_IMPL_PLACE)
+    }
+    place_design -directive $place_directive
     write_checkpoint -force ${top}_placed.dcp
     phys_opt_design -directive AggressiveExplore
     route_design -directive AggressiveExplore

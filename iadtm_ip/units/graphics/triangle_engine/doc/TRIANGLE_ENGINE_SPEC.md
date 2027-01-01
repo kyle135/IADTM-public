@@ -198,7 +198,7 @@ Line 0 is drawn during lines -2 and -1, which the raster already has. In the 640
 | `triangle_engine_find` | Goes through all triangles of the set for each line, one a clock, and queues those on it |
 | `triangle_engine_edges` | Section 5: a divider of 10 steps in a row, which takes an edge a clock, so a triangle every 3 |
 | `triangle_engine_walk` | The planes' values at the first dot, then a dot a clock |
-| `triangle_engine_texture` | Steps 2 and 3 of section 6. Two dividers in a row, 12 steps each, since the quotient's 4 lowest bits are not needed; then the cache, whose queue holds up to 64 dots while rows are on their way. A row goes straight into its place, so a miss waits while a dot in the queue still needs what is there. It also keeps two dots of one column four clocks apart |
+| `triangle_engine_texture` | Steps 2 and 3 of section 6. Two dividers in a row, 12 steps each, since the quotient's 4 lowest bits are not needed; then the cache, whose queue holds up to 64 dots while rows are on their way. A row goes straight into its place, so a miss waits while a dot in the queue still needs what is there; finding that out takes each miss a clock of its own. It also keeps two dots of one column four clocks apart |
 | `triangle_engine_line` | Steps 1, 3 and 4 of section 6. Two lines of colour and `PRI`, one shown while the other is drawn, and the depth. A dot takes four clocks from being read to being written, and `triangle_engine_texture` leaves just as many between two of the same column, so the next sees it |
 
 Depth is compared twice: before the division, so that hidden dots fetch nothing, and again when the dot is drawn, which is the one that counts.
@@ -228,14 +228,14 @@ The bench hands triangles over as fast as the engine takes them; those that are 
 
 | Picture | Rows fetched | Busiest line of 6,400, at 0 | 40 | 100 | 200 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `pill`, 20 | 661 | 686 | 686 | 864 | 1,264 |
-| `lift`, 8 | 4,721 | 2,912 | 3,042 | 3,874 | 5,910 |
-| `lift`, 100 | 6,438 | 2,953 | 3,197 | 4,070 | 6,240 |
-| `corridor`, 40 | 893 | 900 | 980 | 1,316 | 2,016 |
+| `pill`, 20 | 661 | 686 | 686 | 867 | 1,267 |
+| `lift`, 8 | 4,722 | 2,910 | 3,058 | 3,810 | 5,508 |
+| `lift`, 100 | 6,437 | 2,957 | 3,219 | 4,095 | 6,235 |
+| `corridor`, 40 | 893 | 902 | 982 | 1,324 | 2,024 |
 
-So reading ahead does what it is for: at 40 clocks waiting costs the lift ride 8%, and at 200 it still finishes in time, but only just. A triangle costs its dots, and at least 11 clocks if it has a texture, 9 if it hasn't.
+So reading ahead does what it is for: at 40 clocks waiting costs the lift ride 9%, and at 200 it still finishes in time, but only just. A triangle costs its dots, and at least 11 clocks if it has a texture, 9 if it hasn't.
 
-**In Greek** the corridor of `sw/corridor`, with up to 21 sprites that read the DDR at the same time, takes at most 1,387 of 6,400 clocks a line at 320 x 240 and 2,155 of 3,200 at 640 x 480,
+**In Greek** the corridor of `sw/corridor`, with up to 21 sprites that read the DDR at the same time, takes at most 1,428 of 6,400 clocks a line at 320 x 240 and 2,164 of 3,200 at 640 x 480,
 and fetches up to 10,945 rows a picture, 42 MB/s (*measured* in simulation).
 
 **A line with textures,** 6,400 clocks, as the model counted it beforehand. A triangle takes its dots and 12 clocks:

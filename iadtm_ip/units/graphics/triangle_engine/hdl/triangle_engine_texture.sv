@@ -21,7 +21,8 @@
 //      LOOK UP: 128 rows are kept, two for each lowest 6 bits of their number. A miss takes over the one used
 //      longer ago and asks for its row at once; the dots go on into a second queue, so up to 8 reads are on
 //      their way while others are drawn. A row goes straight into its place. So a miss waits here while a dot in
-//      the second queue still needs what is there: r_used has the last one to use each place.
+//      the second queue still needs what is there: r_used has the last one to use each place. Whether one does
+//      is found out in a clock of its own (r_free), so each miss takes two; for timing.
 //
 //      LEAVE: a dot whose row was a miss waits for it; those behind that need the same row then find it. Two dots
 //      of one column leave at least four clocks apart, so that the second finds in the line what the first
@@ -171,6 +172,8 @@ module triangle_engine_texture
     logic [5:0]         r_first_get;
     logic               rk_valid;               // Look up
     place_t             rk;
+    logic [1:0]         r_free;                 // It was there a clock ago too, and then nobody needed what is kept there
+    logic               r_took;                 // c_next, a clock later
     logic [63:0]        r_has [0:1];            // A row is kept there
     logic [63:0]        r_older;                // Which of the two was used longer ago
     logic [6:0]         r_put;                  // The second queue's ends
@@ -210,6 +213,7 @@ module triangle_engine_texture
     logic               c_here;                 // The oldest read has come in
     logic               c_leave;                // The oldest dot leaves
     logic               c_ask;
+    logic               c_fetch;                // A row will be asked for
 
     // Wire / connectivity signals
     wire  [64:0]        w_row;                  // {error, 8 texels}
@@ -245,7 +249,7 @@ module triangle_engine_texture
     assign c_way       = c_hit[1] || (!c_hit[0] && r_older[c_set]);
     assign c_miss      = rk.dot.texture && (c_hit == 2'b00);
     assign c_go        = rk_valid && !i_stop && (7'(r_put - r_left) != 7'd64) &&
-                         (!c_miss || (!c_held[r_older[c_set]] && (4'(r_new - r_keep) != 4'(READS))));
+                         (!c_miss || (r_free[r_older[c_set]] && (4'(r_new - r_keep) != 4'(READS))));
 
     // Leave
     assign c_here      = (r_come != r_keep);
@@ -254,21 +258,24 @@ module triangle_engine_texture
     assign o_busy      = (r_room != 6'(FIRST)) || rk_valid || (r_put != r_left) || (r_out_on != '0) || o_valid;
 
     // Reads
-    assign c_ask       = (r_ask != r_new) && (!o_arvalid || i_arready);
-    assign o_fetch     = c_go && c_miss;
+    // Only when none waits, so that i_arready, which comes from far away, reaches no more than o_arvalid
+    assign c_ask       = (r_ask != r_new) && !o_arvalid;
+    assign c_fetch     = c_go && c_miss;
     assign o_error     = i_rvalid && (i_rresp != 2'b00);
 
     //-----------------------------------------------------------------------------------
     // Sequential logic
     //-----------------------------------------------------------------------------------
-    // Three dots may be on their way here that r_room doesn't know of
+    // Three dots may be on their way here that r_room doesn't know of. Room is given back a clock late, for timing
     always_ff @(posedge i_clk) begin : ROOM
         if (!i_rst_n || i_stop) begin
             r_room  <= 6'(FIRST);
+            r_took  <= 1'b0;
             o_ready <= 1'b1;
         end
         else begin
-            r_room  <= r_room - 6'(i_valid) + 6'(c_drop) + 6'(c_next);
+            r_room  <= r_room - 6'(i_valid) + 6'(c_drop) + 6'(r_took);
+            r_took  <= c_next;
             o_ready <= (r_room > 6'd2);
         end
     end : ROOM
@@ -324,6 +331,8 @@ module triangle_engine_texture
     always_ff @(posedge i_clk) begin : LOOK_UP
         if (r_place_on[2]) r_first[r_first_put[4:0]] <= {r_place_dot[2], r_place_w[2], rr_row, rr_low};
         if (c_next) rk <= r_first[r_first_get[4:0]];
+        // While a dot stays, only r_left moves, so what isn't needed any more won't be again
+        r_free <= {2{rk_valid && !c_go && !i_stop && i_rst_n}} & ~c_held;
         if (c_go) begin
             r_second[r_put[5:0]] <= {rk.dot, rk.w, c_miss, c_way, c_set, rk.low};
             if (rk.dot.texture) begin
@@ -380,6 +389,7 @@ module triangle_engine_texture
     end : LEAVE
 
     always_ff @(posedge i_clk) begin : READING
+        o_fetch <= c_fetch && i_rst_n;
         if (c_ask) o_araddr <= {r_reads[r_ask[2:0]][32:7], 6'd0};
         if (!i_rst_n) begin
             r_new     <= '0;
@@ -391,7 +401,7 @@ module triangle_engine_texture
             o_arvalid <= 1'b0;
         end
         else begin
-            if (o_fetch) r_new <= r_new + 4'd1;
+            if (c_fetch) r_new <= r_new + 4'd1;
             if (c_ask) begin
                 r_ask     <= r_ask + 4'd1;
                 o_arvalid <= 1'b1;

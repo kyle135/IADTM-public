@@ -12,13 +12,13 @@ comes out of the headphone (black) and line-out (green) jacks. USB controllers o
 | Top level | [`hdl/greek_zedboard_top.sv`](hdl/greek_zedboard_top.sv) |
 | Constraints | [`syn/greek_zedboard.xdc`](syn/greek_zedboard.xdc) |
 | Clocks | The board's 100 MHz as it is; the SH-2 moves in every third clock (33.3 MHz). A quarter of it, 25 MHz, for the audio codec |
-| Timing | Met by 0.171 ns, hold 0.022 ns, with `XILINX_IMPL_EXPLORE=1` (2026-12-31, with the triangle engine and its textures) |
-| Resources | 25,023 LUTs (47%), 15,914 registers (15%), 103 block RAM tiles (74%), 52 DSPs (24%) |
+| Timing | Met by 0.340 ns, hold 0.023 ns, with `XILINX_IMPL_EXPLORE=1 XILINX_IMPL_PLACE=AltSpreadLogic_medium` (2026-12-31), without the sprite engine's flat colours, line table and dithering (CHANGELOG 9.08); five other placements leave 0.046 to 0.269 ns. With them it has still to be built |
+| Resources | 24,994 LUTs (47%), 16,017 registers (15%), 103 block RAM tiles (74%), 52 DSPs (24%), in the same build |
 
 ## Build and run
 
 ```sh
-XILINX_IMPL_EXPLORE=1 make bit   # synthesis, place and route, bitstream (about ten minutes)
+XILINX_IMPL_EXPLORE=1 XILINX_IMPL_PLACE=AltSpreadLogic_medium make bit   # synthesis, place and route, bitstream (about ten minutes)
 make program                     # set up the DDR, write the scene into it, load the bitstream: xsdb over J17 ("PROG")
 make program SCENE=../../../../iadtm_ip/units/consoles/greek/build/scene640/scene.bin   # the same fight at 640 x 480 (make scene640 there)
 make program SCENE=../../../../iadtm_ip/units/consoles/greek/build/level1/scene.bin     # level 1, the hospital (make level1 there)

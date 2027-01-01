@@ -66,11 +66,11 @@ set_false_path -to   [get_ports { o_led[*] o_vga_r[*] o_vga_g[*] o_vga_b[*] o_vg
 set_property IOB TRUE [get_ports { o_vga_r[*] o_vga_g[*] o_vga_b[*] o_vga_hs o_vga_vs }]
 
 ## The SH-2's registers move only with r_ce, every third clock. The registers around it (greek_bus's
-## r_on, o_adr, o_ram_adr, o_we, o_be, o_wdat, o_ready, o_rdat and greek's r_irl, r_sh2_rst_n) change only then
+## r_on, o_adr, o_ram_adr, o_ram_wdat, r_region, o_we, o_be, o_wdat, o_ready, o_rdat and greek's r_irl, r_sh2_rst_n) change only then
 ## too, but for the reset, which begins on any clock and lasts for many. So paths inside the SH-2, from
 ## it to the first five and from the rest to it have three clocks. Every other path has one.
 set sh2      [get_cells -hier -filter { IS_SEQUENTIAL && NAME =~ u_greek/u_sh2/* }]
-set to_bus   [get_cells -hier -filter { IS_SEQUENTIAL && (NAME =~ u_greek/u_bus/r_on_reg* || NAME =~ u_greek/u_bus/o_adr_reg* || NAME =~ u_greek/u_bus/o_ram_adr_reg* || NAME =~ u_greek/u_bus/o_we_reg* || NAME =~ u_greek/u_bus/o_be_reg* || NAME =~ u_greek/u_bus/o_wdat_reg*) }]
+set to_bus   [get_cells -hier -filter { IS_SEQUENTIAL && (NAME =~ u_greek/u_bus/r_on_reg* || NAME =~ u_greek/u_bus/o_adr_reg* || NAME =~ u_greek/u_bus/o_ram_adr_reg* || NAME =~ u_greek/u_bus/o_ram_wdat_reg* || NAME =~ u_greek/u_bus/*r_region_reg* || NAME =~ u_greek/u_bus/o_we_reg* || NAME =~ u_greek/u_bus/o_be_reg* || NAME =~ u_greek/u_bus/o_wdat_reg*) }]
 set from_bus [get_cells -hier -filter { IS_SEQUENTIAL && (NAME =~ u_greek/u_bus/o_ready_reg* || NAME =~ u_greek/u_bus/o_rdat_reg* || NAME =~ u_greek/r_irl_reg* || NAME =~ u_greek/r_sh2_rst_n_reg*) }]
 set_multicycle_path 3 -setup -from $sh2 -to $sh2
 set_multicycle_path 2 -hold  -from $sh2 -to $sh2
