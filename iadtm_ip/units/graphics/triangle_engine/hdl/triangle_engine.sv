@@ -133,7 +133,7 @@ module triangle_engine
     wire  [9:0]         w_setup_num;            // Its place in the set
     wire                w_edge_wr;              // Pulse: the next five are there
     wire  [95:0]        w_edge;                 // Corners {ry, rx, qy, qx, py, px}
-    wire  [14:0]        w_flags;                // {CLEAR, TEX, PRI, HOLES, ADD, TEXTURE}
+    wire  [15:0]        w_flags;                // {THROUGH, CLEAR, TEX, PRI, HOLES, ADD, TEXTURE}
     wire  [8:0]         w_y0;                   // First line
     wire  [8:0]         w_y1;                   // Last line
     wire                w_plane_wr;             // Pulse: the next four are there
@@ -161,6 +161,7 @@ module triangle_engine
     wire  [2:0]         w_dot_pri;              // PRI
     wire                w_dot_texture;          // It has a texture
     wire                w_dot_holes;            // whose texel 0 isn't drawn
+    wire                w_dot_through;          // Fog doesn't cover it
     wire  [5:0]         w_dot_tex;              // Which
     wire  [31:0]        w_dot_uw;               // U x W without its 4 lowest bits
     wire  [31:0]        w_dot_vw;               // V x W, the same
@@ -185,6 +186,19 @@ module triangle_engine
     wire                w_tex_add;
     wire  [2:0]         w_tex_clear;
     wire  [2:0]         w_tex_pri;
+    wire  [19:0]        w_early_w;              // The depth of a dot that comes so five clocks later
+    wire                w_early_through;
+    wire  [31:0]        w_fog_color;            // The fog of the set that is shown
+    wire  [15:0]        w_fog_from;
+    wire  [15:0]        w_fog_step;
+    wire                w_fog_busy;             // There are dots still to come
+    wire                w_fog_valid;            // The dots again, with the fog in front of them
+    wire  [9:0]         w_fog_x;
+    wire  [19:0]        w_fog_w;
+    wire  [23:0]        w_fog_rgb;
+    wire                w_fog_add;
+    wire  [2:0]         w_fog_clear;
+    wire  [2:0]         w_fog_pri;
     wire                w_hold;                 // The line's flags are being cleared
     wire                w_drawn;                // Pulse: the line has been drawn, or is late
     wire                w_late;                 // With o_drawn: it is late
@@ -270,6 +284,9 @@ module triangle_engine
         .o_swap             ( w_swap            ), // [O][1] With i_frame_go: the other set is shown now
         .o_front            ( w_front           ), // [O][1] The set that is shown
         .o_enable           ( w_enable          ), // [O][1] CTRL bit 0 in this picture
+        .o_fog_color        ( w_fog_color       ), // [O][32] FOG_COLOR: {the most, R, G, B}
+        .o_fog_from         ( w_fog_from        ), // [O][16] FOG_FROM
+        .o_fog_step         ( w_fog_step        ), // [O][16] FOG_STEP
         .o_back_wr          ( w_back_wr         ), // [O][1] Write
         .o_back_adr         ( w_back_adr        ), // [O][9] Line
         .o_back_dat         ( w_back_dat        ), // [O][24] {R, G, B}
@@ -370,7 +387,7 @@ module triangle_engine
         .o_num              ( w_setup_num       ), // [O][10] Its place in the set
         .o_edge_wr          ( w_edge_wr         ), // [O][1] Pulse: the next five are there
         .o_edge             ( w_edge            ), // [O][96] Corners {ry, rx, qy, qx, py, px}
-        .o_flags            ( w_flags           ), // [O][15] {CLEAR, TEX, PRI, HOLES, ADD, TEXTURE}
+        .o_flags            ( w_flags           ), // [O][16] {THROUGH, CLEAR, TEX, PRI, HOLES, ADD, TEXTURE}
         .o_y0               ( w_y0              ), // [O][9] First line
         .o_y1               ( w_y1              ), // [O][9] Last line
         .o_plane_wr         ( w_plane_wr        ), // [O][1] Pulse: the next four are there
@@ -441,6 +458,7 @@ module triangle_engine
         .i_pri              ( w_flags[5:3]      ), // [I][3] PRI
         .i_add              ( w_flags[1]        ), // [I][1] ADD
         .i_clear            ( w_flags[14:12]    ), // [I][3] CLEAR
+        .i_through          ( w_flags[15]       ), // [I][1] THROUGH
         .i_texture          ( w_flags[0]        ), // [I][1] TEXTURE
         .i_holes            ( w_flags[2]        ), // [I][1] HOLES
         .i_tex              ( w_flags[11:6]     ), // [I][6] TEX
@@ -469,6 +487,7 @@ module triangle_engine
         .o_pri              ( w_dot_pri         ), // [O][3] PRI
         .o_texture          ( w_dot_texture     ), // [O][1] It has a texture
         .o_holes            ( w_dot_holes       ), // [O][1] whose texel 0 isn't drawn
+        .o_through          ( w_dot_through     ), // [O][1] Fog doesn't cover it
         .o_tex              ( w_dot_tex         ), // [O][6] Which
         .o_uw               ( w_dot_uw          ), // [O][32] U x W without its 4 lowest bits
         .o_vw               ( w_dot_vw          )); // [O][32] V x W, the same
@@ -501,8 +520,11 @@ module triangle_engine
         .i_pri              ( w_dot_pri         ), // [I][3] PRI
         .i_texture          ( w_dot_texture     ), // [I][1] TEXTURE
         .i_holes            ( w_dot_holes       ), // [I][1] HOLES
+        .i_through          ( w_dot_through     ), // [I][1] THROUGH
         .i_tex              ( w_dot_tex         ), // [I][6] TEX
         .i_there            ( w_first           ), // [I][20] A clock later: the depth in its column
+        .o_early_w          ( w_early_w         ), // [O][20] Five clocks before o_valid: the dot's depth,
+        .o_early_through    ( w_early_through   ), // [O][1] and THROUGH, for the fog
         .o_valid            ( w_tex_valid       ), // [O][1] A dot
         .o_x                ( w_tex_x           ), // [O][10] As they came,
         .o_w                ( w_tex_w           ), // [O][20]
@@ -518,6 +540,36 @@ module triangle_engine
         .i_rdata            ( i_rdata           ), // [I][64] Always taken
         .i_rresp            ( i_rresp           ), // [I][2]
         .i_rvalid           ( i_rvalid          )); // [I][1]
+
+    triangle_engine_fog
+    u_fog                                      //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1] Clock
+        .i_rst_n            ( i_rst_n           ), // [I][1] Active-low synchronous reset
+        .i_stop             ( c_stop            ), // [I][1] The line is over, finished or not
+        .o_busy             ( w_fog_busy        ), // [O][1] There are dots still to come
+        .i_color            ( w_fog_color[23:0] ), // [I][24] {R, G, B}
+        .i_most             ( w_fog_color[31:24] ), // [I][8] The most it may hide, of 255
+        .i_from             ( w_fog_from        ), // [I][16] W at which it begins, 0: nowhere
+        .i_step             ( w_fog_step        ), // [I][16] How fast it grows
+        .i_early_w          ( w_early_w         ), // [I][20] Five clocks before i_valid: the dot's depth,
+        .i_early_through    ( w_early_through   ), // [I][1] and whether fog doesn't cover it
+        .i_valid            ( w_tex_valid       ), // [I][1] A dot
+        .i_x                ( w_tex_x           ), // [I][10] Its column
+        .i_w                ( w_tex_w           ), // [I][20] Its depth, larger is nearer
+        .i_rgb              ( w_tex_rgb         ), // [I][24] {R, G, B}
+        .i_add              ( w_tex_add         ), // [I][1] It is light
+        .i_clear            ( w_tex_clear       ), // [I][3] Eighths of what is behind it that are seen
+        .i_pri              ( w_tex_pri         ), // [I][3] PRI
+        .o_valid            ( w_fog_valid       ), // [O][1] A dot
+        .o_x                ( w_fog_x           ), // [O][10] As they came,
+        .o_w                ( w_fog_w           ), // [O][20]
+        .o_rgb              ( w_fog_rgb         ), // [O][24] but with the fog in front of it
+        .o_add              ( w_fog_add         ), // [O][1]
+        .o_clear            ( w_fog_clear       ), // [O][3]
+        .o_pri              ( w_fog_pri         )); // [O][3]
 
     triangle_engine_line
     u_line                                     //------------------------------------
@@ -537,18 +589,18 @@ module triangle_engine
         .i_back_adr         ( w_back_adr        ), // [I][9] Line
         .i_back_dat         ( w_back_dat        ), // [I][24] {R, G, B}
         .o_hold             ( w_hold            ), // [O][1] The line's flags are being cleared: look at nothing yet
-        .i_left             ( w_find_busy || w_edges_busy || w_walk_busy || w_tex_busy ), // [I][1] There are more to come
+        .i_left             ( w_find_busy || w_edges_busy || w_walk_busy || w_tex_busy || w_fog_busy ), // [I][1] There are more to come
         .i_look             ( w_look            ), // [I][8] Four dots that will come: their columns over 4,
         .o_there            ( w_there           ), // [O][80] and the depths that are there so far
         .i_first_x          ( w_dot_x           ), // [I][10] A dot that comes,
         .o_first            ( w_first           ), // [O][20] and the depth that is there so far
-        .i_valid            ( w_tex_valid       ), // [I][1] A dot
-        .i_x                ( w_tex_x           ), // [I][10] Its column
-        .i_w                ( w_tex_w           ), // [I][20] Its depth, larger is nearer
-        .i_rgb              ( w_tex_rgb         ), // [I][24] {R, G, B}
-        .i_add              ( w_tex_add         ), // [I][1] It is light
-        .i_clear            ( w_tex_clear       ), // [I][3] Eighths of what is behind it that are seen
-        .i_pri              ( w_tex_pri         ), // [I][3] PRI
+        .i_valid            ( w_fog_valid       ), // [I][1] A dot
+        .i_x                ( w_fog_x           ), // [I][10] Its column
+        .i_w                ( w_fog_w           ), // [I][20] Its depth, larger is nearer
+        .i_rgb              ( w_fog_rgb         ), // [I][24] {R, G, B}
+        .i_add              ( w_fog_add         ), // [I][1] It is light
+        .i_clear            ( w_fog_clear       ), // [I][3] Eighths of what is behind it that are seen
+        .i_pri              ( w_fog_pri         ), // [I][3] PRI
         .o_drawn            ( w_drawn           ), // [O][1] Pulse: the line has been drawn, or is late
         .o_late             ( w_late            ), // [O][1] With o_drawn: it is late
         .o_clocks           ( w_clocks          ), // [O][16] With o_drawn: clocks it took

@@ -91,6 +91,12 @@ module triangle_engine_regs
     output logic           o_front,             // The set that is shown
     output logic           o_enable,            // CTRL bit 0 in this picture
     //------------------------------------------//---------------------------------------
+    // The fog of the set that is shown         // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic [31:0]    o_fog_color,         // FOG_COLOR: {the most, R, G, B}
+    output logic [15:0]    o_fog_from,          // FOG_FROM
+    output logic [15:0]    o_fog_step,          // FOG_STEP
+    //------------------------------------------//---------------------------------------
     // Backdrop                                 // Descriptions
     //------------------------------------------//---------------------------------------
     output logic           o_back_wr,           // Write
@@ -119,7 +125,7 @@ module triangle_engine_regs
     //-----------------------------------------------------------------------------------
     // Local parameters
     //-----------------------------------------------------------------------------------
-    localparam int NREG = 29;                   // Words from 0x20 to 0x90
+    localparam int NREG = 32;                   // Words from 0x20 to 0x9C
     localparam int NIRQ = 7;
 
     // Places in the bank: (offset - 0x20) / 4
@@ -147,6 +153,9 @@ module triangle_engine_regs
     localparam int CUT_B     = 26;
     localparam int STAT_GEO  = 27;
     localparam int STAT_PASSED = 28;
+    localparam int FOG_COLOR = 29;
+    localparam int FOG_FROM  = 30;
+    localparam int FOG_STEP  = 31;
 
     localparam logic [11:0] ADR_TRI_B = 12'h034;
     localparam logic [11:0] ADR_RUN   = 12'h07C;
@@ -161,6 +170,9 @@ module triangle_engine_regs
         m[FOCAL]   = 32'hFFFF_FFFF;
         m[MIDDLE]  = 32'hFFFF_FFFF;
         m[NEAREST] = 32'h0000_FFFF;
+        m[FOG_COLOR] = 32'hFFFF_FFFF;
+        m[FOG_FROM]  = 32'h0000_FFFF;
+        m[FOG_STEP]  = 32'h0000_FFFF;
         return m;
     endfunction
     localparam bank_t WMASK = wmask();
@@ -335,6 +347,9 @@ module triangle_engine_regs
             r_handed <= '0;
             r_enable <= 1'b0;
             r_double <= 1'b0;
+            o_fog_color <= '0;
+            o_fog_from  <= '0;
+            o_fog_step  <= '0;
         end
         else begin
             if (w_wr[COMMIT] && r_free) begin
@@ -353,6 +368,9 @@ module triangle_engine_regs
                 r_ready  <= 1'b0;
                 r_front  <= !r_front;
                 r_handed <= '0;
+                o_fog_color <= w_reg[FOG_COLOR];
+                o_fog_from  <= w_reg[FOG_FROM][15:0];
+                o_fog_step  <= w_reg[FOG_STEP][15:0];
             end
         end
     end : SETS

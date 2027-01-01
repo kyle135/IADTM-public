@@ -72,11 +72,14 @@ module triangle_engine_texture
     input  wire  [2:0]     i_pri,               // PRI
     input  wire            i_texture,           // TEXTURE
     input  wire            i_holes,             // HOLES
+    input  wire            i_through,           // THROUGH
     input  wire  [5:0]     i_tex,               // TEX
     input  wire  [19:0]    i_there,             // A clock later: the depth in its column
     //------------------------------------------//---------------------------------------
     // Dots to the line                         // Descriptions
     //------------------------------------------//---------------------------------------
+    output logic [19:0]    o_early_w,           // Five clocks before o_valid: the dot's depth,
+    output logic           o_early_through,     // and THROUGH, for the fog
     output logic           o_valid,             // A dot
     output logic [9:0]     o_x,                 // As they came,
     output logic [19:0]    o_w,
@@ -118,6 +121,7 @@ module triangle_engine_texture
         logic [2:0]  pri;
         logic        texture;
         logic        holes;
+        logic        through;
     } dot_t;
     typedef struct packed {                     // In the first queue
         dot_t        dot;
@@ -258,6 +262,9 @@ module triangle_engine_texture
                          !((r_near_on[0] && (r_near[0] == rh.dot.x)) || (r_near_on[1] && (r_near[1] == rh.dot.x)) || (r_near_on[2] && (r_near[2] == rh.dot.x)));
     assign o_busy      = (r_room != 6'(FIRST)) || rk_valid || (r_put != r_left) || (r_out_on != '0) || o_valid;
 
+    assign o_early_w       = r_out_w[0];
+    assign o_early_through = r_out_dot[0].through;
+
     // Reads
     // Only when none waits, so that i_arready, which comes from far away, reaches no more than o_arvalid
     assign c_ask       = (r_ask != r_new) && !o_arvalid;
@@ -283,7 +290,7 @@ module triangle_engine_texture
 
     always_ff @(posedge i_clk) begin : WAY_IN
         r1_valid   <= i_valid;
-        r1_dot     <= '{x: i_x, rgb: i_rgb, add: i_add, clear: i_clear, pri: i_pri, texture: i_texture, holes: i_holes};
+        r1_dot     <= '{x: i_x, rgb: i_rgb, add: i_add, clear: i_clear, pri: i_pri, texture: i_texture, holes: i_holes, through: i_through};
         r1_w       <= i_w;
         r1_n[0]    <= i_uw;
         r1_n[1]    <= i_vw;

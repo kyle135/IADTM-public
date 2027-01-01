@@ -62,6 +62,12 @@ bool span(const Kept &s, int y, int width, int &left, int &right)
     return left <= right;
 }
 
+int Fog::of(s64 w) const
+{
+    const s64 d = (s64(from) << 4) - w; if (d <= 0) return 0;
+    const int f = int(std::min<s64>(most, d * step >> 20)); return f + (f >> 7);
+}
+
 std::vector<u32> Painter::line(const std::vector<Kept> &set, int y, int width, u32 back, Count &count, s64 limit, s64 budget)
 {
     std::vector<u32> line(width, back & 0xFFFFFF); std::vector<s64> depth(width, 0);
@@ -95,8 +101,10 @@ std::vector<u32> Painter::line(const std::vector<Kept> &set, int y, int width, u
                 if (!e && f.holes) continue;
                 for (int i = 0; i < 3; i++) t[i] = palette[e] >> (16 - 8 * i) & 255;
             }
+            const int mist = f.through ? 0 : fog.of(w);
             for (int i = 0; i < 3; i++) {
                 s64 k = std::max<s64>(0, std::min<s64>(255, s.k[i](x, y) >> K_POINT)); c[i] = int(std::min<s64>(255, textured ? (k * t[i]) >> 7 : k));
+                c[i] = (c[i] * (256 - mist) + (f.add ? 0 : int(fog.color >> (16 - 8 * i) & 255) * mist) + 128) >> 8;      // Light only grows weaker in it
                 c[i] = std::min(255, (c[i] * (8 - f.clear) + int(line[x] >> (16 - 8 * i) & 255) * (f.add ? 8 : f.clear) + 4) >> 3);
             }
             const bool stays = f.add || f.clear;            // Light and glass leave depth and PRI as they are
@@ -123,12 +131,15 @@ void Engine::write(u32 adr, u32 data)
     case 0x20: ctrl = data; break;
     case 0x30: tri_a = data; break;
     case 0x34: {
-        Kept s; Flags f = {bool(tri_a >> 31), bool(tri_a >> 30 & 1), bool(tri_a >> 29 & 1), bool(tri_a >> 28 & 1), int(tri_a >> 25 & 7), int(tri_a >> 22 & 7)};
+        Kept s; Flags f = {bool(tri_a >> 31), bool(tri_a >> 30 & 1), bool(tri_a >> 29 & 1), bool(tri_a >> 28 & 1), int(tri_a >> 25 & 7), int(tri_a >> 22 & 7), bool(data >> 22 & 1)};
         handed++;
         if (!setup(s, f, {data >> 16 & 63, 0, 0}, corner(tri_a & 2047), corner(tri_a >> 11 & 2047), corner(data & 2047))) break;
         if (int(sets[1 - front].size()) == TRIANGLES) over++; else sets[1 - front].push_back(s);
         break;
     }
+    case 0x94: fog.color = data & 0xFFFFFF; fog.most = int(data >> 24); break;
+    case 0x98: fog.from = int(data & 0xFFFF); break;
+    case 0x9C: fog.step = int(data & 0xFFFF); break;
     case 0x40: tex_num = data & 63; break;
     case 0x44: table[tex_num] = {data & ~63u, int(data >> 3 & 7) + 3, int(data & 7) + 3}; tex_num = (tex_num + 1) & 63; break;
     case 0x48: pal_adr = data & 255; break;
@@ -141,7 +152,7 @@ void Engine::write(u32 adr, u32 data)
 void Engine::frame_go(bool ready)
 {
     enabled = ctrl & 1; doubled = ctrl >> 1 & 1;
-    if (ready) { front = 1 - front; sets[1 - front].clear(); handed = over = 0; }
+    if (ready) { painter.fog = fog; front = 1 - front; sets[1 - front].clear(); handed = over = 0; }
 }
 
 std::vector<u32> Engine::line(int y, s64 limit)

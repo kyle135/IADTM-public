@@ -65,6 +65,13 @@ int cases(int &checks)
         std::vector<Kept> s; Flags f = PLAIN; f.texture = true; p.texel = [](u32 a) { return uint8_t(a); };
         put(s, f, at(0, 0, 60000, 0x808080, 0), at(200, 0, 20000, 0x808080, 4096), at(0, 200, 60000, 0x808080, 0), {0, 8, 0}); auto l = p.line(s, 0, 320, 0, n); s64 e = l[100] & 255; is(e >= 63 && e <= 66, 1, "perspective");
     }
+    {   // Fog, by hand: nowhere before it begins, at most so much of it, none with THROUGH, light grows weaker, glass is fogged before it lets through what is behind
+        auto see = [&](int w, bool add, int clear, bool through) { std::vector<Kept> s; Flags f = PLAIN; f.add = add; f.clear = clear; f.through = through; put(s, f, at(0, 0, w), at(99, 0, w), at(0, 99, w)); return p.line(s, 5, 320, 0, n)[5] & 0xFFFFFF; };
+        p.fog = {0xFF0080, 1000, 65535, 128}; is(see(1000, false, 0, false), 0x102030, "fog begins"); is(see(65535, false, 0, false), 0x102030, "before the fog"); is(see(1, false, 0, false), 0x881058, "129 of 256");
+        is(see(1, false, 0, true), 0x102030, "shines through"); is(see(1, true, 0, false), 0x081018, "light in fog"); is(see(1, false, 4, false), 0x44082C, "glass in fog");
+        p.fog.most = 255; is(see(1, false, 0, false), 0xFF0080, "nothing but fog"); p.fog.most = 0; is(see(1, false, 0, false), 0x102030, "at most none"); p.fog = {0xFF0080, 0, 65535, 255}; is(see(1, false, 0, false), 0x102030, "no fog");
+        p.fog = {0xFFFFFF, 1000, 4096, 255}; is(p.fog.of(16000 - 255), 0, "one step short"); is(p.fog.of(16000 - 256), 1, "the first step"); is(p.fog.of(0), 62, "at W = 0"); p.fog = {};
+    }
     {   // The look ahead: two walls, one behind the other. 200 dots; the second is passed over, 50 groups, once the first one's depth is known
         std::vector<Kept> s; auto wall = [&](int w, u32 c) { put(s, PLAIN, at(0, 0, w, c), at(200, 0, w, c), at(0, 2000, w, c)); }; wall(700, 0x111111); wall(600, 0x222222);
         p.line(s, 0, 320, 0, n); is(n.line, 320 + 400, "as built"); is(n.passed, 0, "as built"); p.ahead = AHEAD; p.on_way = 0;

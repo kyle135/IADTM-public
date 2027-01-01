@@ -74,6 +74,7 @@ or makes them of smaller pieces.
 | A | 24:22 | `CLEAR` | So many eighths of what is behind it are seen, 0 to 7; 0 is solid. Compares depth, doesn't write it. With `ADD` the light is weaker by as much |
 | A | 27:25 | `PRI` | A sprite is in front if its own `PRI` is as large or larger |
 | A | 21:11, 10:0 | `P1`, `P0` | Corners |
+| B | 22 | `THROUGH` | [Fog](FOG_SPEC.md) doesn't cover it: it shines |
 | B | 21:16 | `TEX` | Which of 64 textures |
 | B | 10:0 | `P2` | Corner |
 
@@ -132,7 +133,7 @@ planes' values `at + dx x + dy y` at that dot:
 1. **Depth:** `w` = the value of `W`, not below 0, `>> 14`: 20 bits, 4 of them after the point. The dot is drawn if `w` is greater than what the depth buffer has. So of two that are equally far away the first stays.
 2. **Texel:** `u` = the value of `U` x `W`, not below 0, divided by `w` (at least 1), at most 65,535, then `>> 4`. The same for `v`. Both repeat at the texture's size. The byte at
    `address + v * width + u` picks one of 256 colours. With `HOLES`, 0 ends it here.
-3. **Colour:** each of red, green and blue is the plane's value `>> 12`, kept within 0 to 255; with a texture that times the texel's `>> 7`, at most 255.
+3. **Colour:** each of red, green and blue is the plane's value `>> 12`, kept within 0 to 255; with a texture that times the texel's `>> 7`, at most 255. Then the [fog](FOG_SPEC.md#3-what-it-does-to-a-dot), if there is any.
 4. **Into the line:** each colour becomes `(own (8 - CLEAR) + there n + 4) >> 3`, at most 255; n is 8 with `ADD` and `CLEAR` without. A solid one, with neither, so replaces what is there, and depth and `PRI` with it.
    With `ADD` or `CLEAR` depth and `PRI` stay as they are.
 
@@ -167,6 +168,9 @@ of what is behind them.
 | 0x006C | `STAT_READS` | RO | 31:0 rows fetched for textures; last picture |
 | 0x0070-0x008C, 0x1000-0x13FF, 0x4000-0x7FFF | | | Corners in space and matrices: the [geometry unit](GEOMETRY_UNIT_SPEC.md#3-registers) |
 | 0x0090 | `STAT_PASSED` | RO | 31:0 [hidden dots](HIDDEN_DOTS_SPEC.md) that took no clock of their own; last picture. Few of many hidden ones: near triangles should come first |
+| 0x0094 | `FOG_COLOR` | RW | 31:24 the most that [fog](FOG_SPEC.md) may hide, of 255; 23:0 its RGB. This and the next two are taken over with the set that is shown next |
+| 0x0098 | `FOG_FROM` | RW | 15:0 `W` at which it begins; 0: no fog |
+| 0x009C | `FOG_STEP` | RW | 15:0 how fast it grows |
 | 0x8000-0xFFFF | `CORNER` | WO | 2,048 corners of 4 words |
 
 Textures, palette and backdrop have one set only: a change shows at once, so it belongs right after `i_frame_go`. The same goes for the texels in memory: the engine forgets all rows at `i_frame_go`, and keeps those that it reads after it.
@@ -202,6 +206,7 @@ Line 0 is drawn during lines -2 and -1, which the raster already has. In the 640
 | `triangle_engine_edges` | Section 5: a divider of 10 steps in a row, which takes an edge a clock, so a triangle every 3 |
 | `triangle_engine_walk` | The planes' values at the first dot, then a dot a clock, or [four that are hidden](HIDDEN_DOTS_SPEC.md#4-hidden-dots-four-at-a-time) |
 | `triangle_engine_texture` | Steps 2 and 3 of section 6. Two dividers in a row, 12 steps each, since the quotient's 4 lowest bits are not needed; then the cache, whose queue holds up to 64 dots while rows are on their way. A row goes straight into its place, so a miss waits while a dot in the queue still needs what is there; finding that out takes each miss a clock of its own. It also keeps two dots of one column four clocks apart |
+| `triangle_engine_fog` | [Fog](FOG_SPEC.md): how much, from the dot's depth while its texel is looked up, and the mix, three clocks |
 | `triangle_engine_line` | Steps 1, 3 and 4 of section 6. Two lines of colour and `PRI`, one shown while the other is drawn, the depth, and a [flag for each dot](HIDDEN_DOTS_SPEC.md#3-a-line-that-neednt-be-wiped) that says whether it has been drawn. A dot takes four clocks from being read to being written, and `triangle_engine_texture` leaves just as many between two of the same column, so the next sees it |
 
 Depth is compared three times: in front of the walk, so that four hidden dots can be passed over at once; before the division, so that hidden dots fetch nothing; and when the dot is drawn, which is the one that counts.
@@ -285,6 +290,7 @@ All *model*; a read is taken as 40 clocks.
 | Step 5, everything | 4,751 | 4,867 | 51 | 10 | 0.31 ns |
 | With the geometry unit | 6,315 | 5,661 | 56.5 | 17 | 0.29 ns |
 | With [flags and the look ahead](HIDDEN_DOTS_SPEC.md) | 6,960 | 6,001 | 58.5 | 17 | 0.45 ns |
+| With [fog](FOG_SPEC.md) | 7,139 | 6,458 | 58.5 | 21 | 0.49 ns |
 
 The slowest path is in `triangle_engine_line`: what is in the line, weighed and added to the dot. The 512 LUTs of memory in it are the queues and the tags.
 

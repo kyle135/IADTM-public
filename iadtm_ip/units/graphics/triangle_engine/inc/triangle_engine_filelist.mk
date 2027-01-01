@@ -25,6 +25,7 @@ ALL_VERILOG_HDL_FILES += \
 	$(TRIANGLE_ENGINE_HDL_DIRECTORY)/triangle_engine_edges.sv \
 	$(TRIANGLE_ENGINE_HDL_DIRECTORY)/triangle_engine_walk.sv \
 	$(TRIANGLE_ENGINE_HDL_DIRECTORY)/triangle_engine_texture.sv \
+	$(TRIANGLE_ENGINE_HDL_DIRECTORY)/triangle_engine_fog.sv \
 	$(TRIANGLE_ENGINE_HDL_DIRECTORY)/triangle_engine_line.sv \
 	$(IADTM_IP_DIRECTORY)/units/apb/apb_register_bank/hdl/apb_register_bank.sv \
 	$(IADTM_IP_DIRECTORY)/units/memory/simple_dual_port_memory/hdl/simple_dual_port_memory.sv

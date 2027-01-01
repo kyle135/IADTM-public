@@ -142,7 +142,7 @@
     int                 coming = 0;             // The number of the last dot but one
     int                 passed = 0, last_passed = 0;            // Passed over in this picture, and in the last
     int                 order [$];              // Which of them are in the texture block
-    int                 leaving [0:8];          // and in its last clocks, which none can stop in
+    int                 leaving [0:11];          // and in its last clocks, which none can stop in
     int                 waits = 0;              // Clocks in which they waited there
     int                 shown_line = -1;        // The one being shown
     int                 taken = 0;              // Its dots so far
@@ -150,6 +150,7 @@
     int                 lates = 0, lines = 0, swaps = 0, pictures = 0, planes = 0, stats_lates = 0;
     logic [15:0]        slowest = '0, stats_slowest = '0;
     longint             all_dots = 0;
+    longint             fogged = 0, shining = 0;    // Dots on their way with fog in front of them, and such that it doesn't cover though it would
     int                 corners = 0, placed = 0, held = 0;      // Turned, of those with a place, and clocks that one waited for the program
     int                 judged [0:3] = '{0, 0, 0, 0};           // Triangles to setup, outside, on the list, lost
     localparam int      SLACK = 48;             // A line's last dots on their way out, and a few clocks that the model doesn't count
@@ -224,9 +225,9 @@
             if (!dut.w_late && (waits != 0)) check(int'(dut.w_clocks) <= triangle_engine_expected(drawn_line, 1 << 30) + waits + SLACK, "the line took too long", 64'(dut.w_clocks), 64'(waits));
         end
         // A dot is known by its number on the line: hidden ones and those of texel 0 end on the way, all others are written
-        if (leaving[8] != 0) dots = leaving[8];
-        check((leaving[8] != 0) || !dut.u_line.r2_valid, "a dot is written that hasn't left", 0, 0);
-        for (int i = 8; i > 0; i--) leaving[i] = leaving[i-1];
+        if (leaving[11] != 0) dots = leaving[11];
+        check((leaving[11] != 0) || !dut.u_line.r2_valid, "a dot is written that hasn't left", 0, 0);
+        for (int i = 11; i > 0; i--) leaving[i] = leaving[i-1];
         leaving[0] = 0;
         if (dut.u_texture.c_leave) begin
             check(order.size() != 0, "a dot leaves that hasn't come", 0, 0);
@@ -247,6 +248,8 @@
         end
         if ((dut.u_texture.rh_valid && !dut.u_texture.c_leave) || (dut.u_texture.rk_valid && !dut.u_texture.c_go)) waits++;
         if (dut.w_fetch) fetched++;
+        if (dut.w_tex_valid && dut.u_fog.r_part != 0) fogged++;
+        if (dut.u_texture.r_out_on[0] && dut.w_early_through && !dut.u_fog.c_deep[20]) shining++;
         if (dut.c_stop) begin
             late  = (drawn_line >= 0) && dut.u_line.r_drawing && dut.w_late;
             known = (drawn_line >= 0) && !(late && dut.w_hold);
@@ -263,7 +266,7 @@
             walked     = 0;
             waits      = 0;
             order.delete();
-            for (int i = 0; i <= 8; i++) leaving[i] = 0;
+            for (int i = 0; i <= 11; i++) leaving[i] = 0;
             drawn_line = dut.w_draw_go ? int'(dut.w_draw_line) : -1;
         end
         if (line_go) begin

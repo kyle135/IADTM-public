@@ -110,7 +110,7 @@ module triangle_engine_tb;
     endtask
     task automatic triangle(input int a, input int b, input int c, input logic [9:0] kind);
         put(16'h0030, {kind, 11'(b), 11'(a)});
-        put(16'h0034, {10'd0, 6'(below(many)), 5'd0, 11'(c)});
+        put(16'h0034, {9'd0, 1'(below(4) == 0), 6'(below(many)), 5'd0, 11'(c)});      // Fog doesn't cover some
         while (below(3) == 0) @(posedge clk);
     endtask
     function automatic logic [2:0] clear();
@@ -403,6 +403,31 @@ module triangle_engine_tb;
         put(16'h0044, {adr[31:6], 3'($urandom), 3'($urandom)});
     endtask
 
+    // None, over the whole depth, or only where W is about what many corners have; slow or all at once
+    task automatic fog();
+        logic [31:0] got, want;
+        want = $urandom;
+        if (below(3) == 0) want[31:24] = 8'hFF;
+        if (below(4) == 0) want[23:0] = 24'hFFFFFF;
+        put(16'h0094, want);
+        get(16'h0094, got);
+        check(got == want, "FOG_COLOR", 64'(got), 64'(want));
+        case (below(5))
+            0:       want = 0;
+            1:       want = 32'hFFFF;
+            2:       want = 32'(30000 + below(400));
+            3:       want = 32'(below(20));
+            default: want = 32'(below(65536));
+        endcase
+        put(16'h0098, want | ($urandom << 16));                 // Its upper half isn't kept
+        get(16'h0098, got);
+        check(got == want, "FOG_FROM", 64'(got), 64'(want));
+        want = $urandom;
+        want = want >> (16 + below(12));
+        if (below(4) == 0) want = 32'hFFFF_FFFF;
+        put(16'h009C, want);
+    endtask
+
     task automatic program_();
         logic [31:0] got;
         bit          err;
@@ -427,7 +452,16 @@ module triangle_engine_tb;
                 check(got == 32'(triangle_engine_outside() * 65536 + triangle_engine_to_cut()), "STAT_GEO", 64'(got), 64'(triangle_engine_outside() * 65536 + triangle_engine_to_cut()));
                 check(triangle_engine_to_come() == 0, "corners or triangles not done", 64'(triangle_engine_to_come()), 0);
             end
+            // While the last set is still shown, whose fog stays as it is; sometimes only after COMMIT
+            if (below(3) != 0) fog();
+            // A picture ends before the set is handed over: the next one still has the old set, and its fog
+            if (below(3) == 0) begin
+                @(posedge clk);
+                while (!frame_go) @(posedge clk);
+                @(posedge clk);
+            end
             put(16'h0028, 32'h1);
+            if (below(4) == 0) fog();
             // What isn't FREE can't be written
             misused = (below(3) == 0);
             if (misused) begin
@@ -513,8 +547,8 @@ module triangle_engine_tb;
         check(got == 32'h5445_0002, "ID", 64'(got), 64'h54450002);
         get(16'h0004, got);
         check(got == 32'h0800_0400, "CAP", 64'(got), 64'h08000400);
-        bus(1'b0, 16'h0094, '0, got, err);
-        check(err, "no register at 0x94", 64'(err), 1);
+        bus(1'b0, 16'h00A0, '0, got, err);
+        check(err, "no register at 0xA0", 64'(err), 1);
         bus(1'b1, 16'h1434, '0, got, err);
         check(err, "no register at 0x1434", 64'(err), 1);
         bus(1'b0, 16'h2000, '0, got, err);
@@ -541,6 +575,8 @@ module triangle_engine_tb;
         for (int i = 0; i < 4; i++) check((judged[i] > 0) || (sets < 40), "a kind of triangle that never came", 64'(i), 0);
         check((held > 0) || (sets < 40), "the program and the unit never write a corner at once", 0, 1);
         $display("%0d dots passed over", all_passed);
+        $display("fog before %0d dots; %0d shone through it", fogged, shining);
+        check(((fogged > 0) && (shining > 0)) || (sets < 40), "no fog, or nothing that it doesn't cover", fogged, shining);
         check((all_passed > 0) || (sets < 40), "no dots passed over", 0, 1);
         $display("%0d lines without a wait took %0d clocks, the model counts %0d; at most %0d more on one", free_lines, took, expected, excess);
         if (errors == 0) $display("PASS: %0d checks", checks);

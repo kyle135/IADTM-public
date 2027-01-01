@@ -50,7 +50,7 @@ module triangle_engine_setup
     output logic [9:0]     o_num,               // Its place in the set
     output logic           o_edge_wr,           // Pulse: the next five are there
     output logic [95:0]    o_edge,              // Corners {ry, rx, qy, qx, py, px}
-    output logic [14:0]    o_flags,             // {CLEAR, TEX, PRI, HOLES, ADD, TEXTURE}
+    output logic [15:0]    o_flags,             // {THROUGH, CLEAR, TEX, PRI, HOLES, ADD, TEXTURE}
     output logic [8:0]     o_y0,                // First line
     output logic [8:0]     o_y1,                // Last line
     output logic           o_plane_wr,          // Pulse: the next four are there
@@ -135,13 +135,13 @@ module triangle_engine_setup
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
-    assign w_unused     = &{1'b0, r_a[24:22], r_b[31:22], r_b[15:11], c_abs[58:49], c_try[33], r_sum[58:41]};
+    assign w_unused     = &{1'b0, r_a[24:22], r_b[31:23], r_b[15:11], c_abs[58:49], c_try[33], r_sum[58:41]};
     assign o_tri_ready  = (r_state == IDLE);
     assign o_busy       = (r_state != IDLE);
     assign o_kept       = r_kept;
     assign o_num        = r_kept[9:0];
     assign o_edge       = {r_y[2], r_x[2], r_y[1], r_x[1], r_y[0], r_x[0]};
-    assign o_flags      = {r_a[24:22], r_b[21:16], r_a[27:25], r_a[28], r_a[30], r_a[31]};
+    assign o_flags      = {r_b[22], r_a[24:22], r_b[21:16], r_a[27:25], r_a[28], r_a[30], r_a[31]};
     assign o_y0         = r_top[11] ? 9'd0 : r_top[8:0];
     assign o_y1         = (r_end > 12'sd479) ? 9'd479 : r_end[8:0];
     assign o_plane      = r_plane;

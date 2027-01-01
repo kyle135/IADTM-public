@@ -44,6 +44,9 @@ typedef unsigned int u32;
 #define TE_CUT_STAT     0x80u               /* Read: how many triangles the program has to cut */
 #define TE_CUT_A        0x84u               /* Read: TRI_A of the first */
 #define TE_CUT_B        0x88u               /* Read: its TRI_B, and the next one comes */
+#define TE_FOG_COLOR    0x94u               /* The most it hides << 24 | RGB. Fog, units/graphics/triangle_engine/doc/FOG_SPEC.md: it comes with the set that is shown next */
+#define TE_FOG_FROM     0x98u               /* 65535 * nearest / where it begins; 0: none */
+#define TE_FOG_STEP     0x9Cu               /* 255 * 65536 / (TE_FOG_FROM - 65535 * nearest / where it is full) */
 #define TE_CORNERS(m, first, last) ((u32)(m) << 27 | (u32)(last) << 11 | (u32)(first))
 #define TE_CTRL_ON      1u                  /* 0: the sprite engine's backdrop is behind the sprites */
 #define TE_CTRL_DOUBLE  2u                  /* 320 x 240 */
@@ -57,6 +60,8 @@ typedef unsigned int u32;
 #define TRI_BOTH        (1u << 29)          /* Seen from both sides */
 #define TRI_PRI(n)      ((u32)(n) << 25)    /* In front of sprites with a lower one */
 #define TRI_CLEAR(n)    ((u32)(n) << 22)    /* So many eighths of what is behind it are seen. Glass and light come after all that is solid, far before near */
+/* TRI_B of a triangle, besides its texture and corner */
+#define TRI_THROUGH     (1u << 22)          /* Fog doesn't cover it: it shines */
 #define TE_FREE         1u                  /* A set can be written */
 #define TE_READY        2u                  /* One waits for the next picture */
 #define TE_TURNS        8u                  /* The geometry unit still has corners or triangles */

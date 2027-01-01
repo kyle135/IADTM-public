@@ -47,6 +47,7 @@ module triangle_engine_walk
     input  wire  [2:0]     i_pri,               // PRI
     input  wire            i_add,               // ADD
     input  wire  [2:0]     i_clear,             // CLEAR
+    input  wire            i_through,           // THROUGH
     input  wire            i_texture,           // TEXTURE
     input  wire            i_holes,             // HOLES
     input  wire  [5:0]     i_tex,               // TEX
@@ -81,6 +82,7 @@ module triangle_engine_walk
     output logic [2:0]     o_pri,               // PRI
     output logic           o_texture,           // It has a texture
     output logic           o_holes,             // whose texel 0 isn't drawn
+    output logic           o_through,           // Fog doesn't cover it
     output logic [5:0]     o_tex,               // Which
     output logic [31:0]    o_uw,                // U x W without its 4 lowest bits
     output logic [31:0]    o_vw                 // V x W, the same
@@ -137,6 +139,7 @@ module triangle_engine_walk
     logic [2:0]         r_pri;
     logic               r_texture;
     logic               r_holes;
+    logic               r_through;
     logic [5:0]         r_tex;
 
     // Combinational signals
@@ -159,13 +162,13 @@ module triangle_engine_walk
     wire  [104:0]       w_depth;                // The planes' memories
     wire  [62:0]        w_color [0:2];
     wire  [110:0]       w_uv [0:1];
-    wire  [14:0]        w_flags;
+    wire  [15:0]        w_flags;
 
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
     assign c_take       = i_valid && (!r_start || c_load);
-    assign c_load       = r_start && ((r_step == 4'd11) || (!w_flags[14] && (r_step >= 4'd9))) && i_ready && (!r_on || c_done) && (r_wait != 3'd0);
+    assign c_load       = r_start && ((r_step == 4'd11) || (!w_flags[15] && (r_step >= 4'd9))) && i_ready && (!r_on || c_done) && (r_wait != 3'd0);
     assign o_ready      = c_take;
     assign o_busy       = r_start || r_on || o_valid;
 
@@ -291,7 +294,7 @@ module triangle_engine_walk
                 r_uv[i]    <= r_value[i+4];
                 r_uv_dx[i] <= c_dx[i+4];
             end
-            {r_texture, r_holes, r_tex, r_clear, r_add, r_pri} <= w_flags;
+            {r_texture, r_holes, r_tex, r_clear, r_add, r_pri, r_through} <= w_flags;
         end
         if (!i_rst_n || i_stop) r_on <= 1'b0;
     end : WALK
@@ -307,6 +310,7 @@ module triangle_engine_walk
         o_pri   <= r_pri;
         o_texture <= r_texture;
         o_holes   <= r_holes;
+        o_through <= r_through;
         o_tex     <= r_tex;
         o_uw      <= r_uv[0][36] ? 32'd0 : r_uv[0][35:4];
         o_vw      <= r_uv[1][36] ? 32'd0 : r_uv[1][35:4];
@@ -318,9 +322,9 @@ module triangle_engine_walk
     // Module instances
     //-----------------------------------------------------------------------------------
     // Read when a triangle is taken, and held until the next
-    simple_dual_port_memory #(.D(15), .B(15), .N(2048), .A(11))
+    simple_dual_port_memory #(.D(16), .B(16), .N(2048), .A(11))
     u_flags (
-        .i_clk(i_clk), .i_rst_n(i_rst_n), .i_wadr({!i_front, i_plane_num}), .i_wena(i_edge_wr), .i_wstrb('1), .i_wdat({i_texture, i_holes, i_tex, i_clear, i_add, i_pri}),
+        .i_clk(i_clk), .i_rst_n(i_rst_n), .i_wadr({!i_front, i_plane_num}), .i_wena(i_edge_wr), .i_wstrb('1), .i_wdat({i_texture, i_holes, i_tex, i_clear, i_add, i_pri, i_through}),
         .i_radr({i_front, i_num}), .i_rena(c_take), .i_rstrb('1), .i_einj_mask('0), .o_rdat(w_flags));
     simple_dual_port_memory #(.D(105), .B(105), .N(2048), .A(11))
     u_depth (
