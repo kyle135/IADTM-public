@@ -37,11 +37,6 @@ module greek_zedboard_tb;
         return 4'(part / 16 + int'(part % 16 + BAYER[row % 4][col / 4 % 4] >= 16));
     endfunction
     always #5 clk = !clk;
-    greek_zedboard_top u_dut ( .i_clk_100 ( clk ), .i_btn_c ( btn ), .i_btn ( push ), .i_sw ( sw ),
-                               .io_usb1_dp ( u1p ), .io_usb1_dn ( u1n ), .io_usb2_dp ( u2p ), .io_usb2_dn ( u2n ), .o_led ( led ), .o_vga_r ( r ),
-                               .o_vga_g ( g ), .o_vga_b ( b ), .o_vga_hs ( hs ), .o_vga_vs ( vs ),
-                               .o_ac_mclk ( mclk ), .o_ac_bclk ( ), .o_ac_lrclk ( lrclk ), .o_ac_sdata ( ), .o_ac_adr0 ( ),
-                               .o_ac_adr1 ( ), .io_ac_scl ( scl ), .io_ac_sda ( sda ));
     wire        mclk, lrclk, scl, sda;
     wire        u1p, u1n, u2p, u2n;             // Nothing plugged in
     pulldown (u1p); pulldown (u1n); pulldown (u2p); pulldown (u2n);
@@ -49,6 +44,11 @@ module greek_zedboard_tb;
     logic [7:4] sw = 4'd0;
     pullup (scl);
     pullup (sda);
+    greek_zedboard_top u_dut ( .i_clk_100 ( clk ), .i_btn_c ( btn ), .i_btn ( push ), .i_sw ( sw ),
+                               .io_usb1_dp ( u1p ), .io_usb1_dn ( u1n ), .io_usb2_dp ( u2p ), .io_usb2_dn ( u2n ), .o_led ( led ), .o_vga_r ( r ),
+                               .o_vga_g ( g ), .o_vga_b ( b ), .o_vga_hs ( hs ), .o_vga_vs ( vs ),
+                               .o_ac_mclk ( mclk ), .o_ac_bclk ( ), .o_ac_lrclk ( lrclk ), .o_ac_sdata ( ), .o_ac_adr0 ( ),
+                               .o_ac_adr1 ( ), .io_ac_scl ( scl ), .io_ac_sda ( sda ));
     int         frames, now, frame_at, mclks, mclk_at;
     logic       lr_q = 1'b0, m_q = 1'b0;
     always @(posedge clk) begin                 // The codec's clocks: a frame is one of Greek's pairs of samples
@@ -101,10 +101,10 @@ module greek_zedboard_tb;
         check(led === 8'h0F, "level 8 on the LEDs");
         force u_dut.r_left = 16'sd16000; force u_dut.r_right = -16'sd16000;
         sw = 4'b0101; repeat (100) @(posedge clk);                   // SW6, and no dithering with SW4
-        check(led === 8'h3F && u_dut.w_loud_l === 16'sd4019 && u_dut.w_loud_r === -16'sd4020, "a quarter of the volume to begin with");
+        check(led === 8'h0F && u_dut.w_loud_l === 16'sd1009 && u_dut.w_loud_r === -16'sd1010, "a sixteenth of the volume to begin with");
         push = 4'b0100; repeat (3_400_000) @(posedge clk);          // Two samples of the button
         push = 4'd0; repeat (100) @(posedge clk);
-        check(led === 8'h1F && u_dut.w_loud_l === 16'sd2845 && u_dut.w_loud_r === -16'sd2846, "3 dB less");
+        check(led === 8'h07 && u_dut.w_loud_l === 16'sd714 && u_dut.w_loud_r === -16'sd715, "3 dB less");
         wait (falls >= 6);
         repeat (100) @(posedge clk);
         mixed = 0;

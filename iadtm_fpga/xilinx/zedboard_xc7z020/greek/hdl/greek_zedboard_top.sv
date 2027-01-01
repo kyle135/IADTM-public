@@ -154,8 +154,8 @@ module greek_zedboard_top
         end
     end : CODEC_SIDE
 
-    // SW6 up: BTNU / BTND, 3 dB a step, from a quarter (-12 dB)
-    zedboard_volume #( .CLK_HZ ( 25_000_000 ), .START ( 4'd11 ) ) u_volume (
+    // SW6 up: BTNU / BTND, 3 dB a step, from a sixteenth (-24 dB)
+    zedboard_volume #( .CLK_HZ ( 25_000_000 ), .START ( 4'd7 ) ) u_volume (
         .i_clk     ( w_clk_ac  ), .i_mode    ( i_sw[6]     ), .i_up      ( i_btn[3]    ), .i_down ( i_btn[2] ),
         .i_left    ( r_left    ), .i_right   ( r_right     ), .o_left    ( w_loud_l    ), .o_right ( w_loud_r ),
         .o_level   (           ), .o_bar     ( w_vol_bar   ));

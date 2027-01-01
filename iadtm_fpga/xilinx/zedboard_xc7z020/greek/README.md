@@ -54,7 +54,7 @@ up and down, and a see-through green bar that stands still in front of the red b
 | BTNC | Reset |
 | USB controller (iCESugar PMOD-USBHOST in JC, either socket): SNES style, Xbox style, or GameCube style (0079:0006) | The game: the cross walks, Y, B, A and X shoot left, down, right and up, Start holds it. A recording: Start: stop the recording and let it go on. Left, Right: 10 seconds back, on. L, R: a minute back, on. Select: from the beginning |
 | BTNL, BTNR, SW7 | Left, Right and Start of the same pad |
-| SW6 up + BTNU / BTND | Volume ([`zedboard_volume`](../hdl/zedboard_volume.sv)), 3 dB a step; it begins at a quarter (-12 dB, four steps below full). The LEDs show it as a bar |
+| SW6 up + BTNU / BTND | Volume ([`zedboard_volume`](../hdl/zedboard_volume.sv)), 3 dB a step; it begins at a sixteenth (-24 dB, eight steps below full). The LEDs show it as a bar |
 | SW5 up + BTNU / BTND | Every second line darker, for an interlaced look ([`zedboard_scanlines`](../hdl/zedboard_scanlines.sv)), 16 steps; the timing doesn't change. The LEDs show it as a bar. With SW6 up too the buttons are the volume |
 | SW4 up | No dithering: the low four bits of each colour are dropped, to compare. Down, a colour between two of the VGA port's 16 levels is a pattern of both ([`zedboard_dither`](../hdl/zedboard_dither.sv)), so that glows and shadows have no bands |
 | LD0 to LD7 below | Only with SW5 and SW6 down |
