@@ -53,7 +53,7 @@ module greek_bus_tb;
         .o_ram_ena ( ram_ena ), .o_ram_adr ( ram_adr ), .o_ram_wdat ( ram_wdat ), .i_ram_rdat ( ram_rdat ),
         .o_ddr_ena ( ddr_ena ), .o_ddr_line ( ddr_line ), .i_ddr_done ( ddr_done ), .i_ddr_line ( ddr_data ),
         .o_psel ( psel ), .o_tri_psel ( tri_psel ), .o_penable ( penable ), .i_pready ( pready ), .i_prdata ( prdata ), .i_pslverr ( 1'b0 ),
-        .i_pads ( 32'h1234_5678 ), .o_fault ( fault ));
+        .i_pads ( 32'h1234_5678 ), .i_sticks ( 32'h9ABC_DEF0 ), .o_fault ( fault ));
     greek_ram u_ram (
         .i_clk ( clk ), .i_rst_n ( rst_n ), .i_ena ( ram_ena ), .i_we ( c_we ), .i_adr ( ram_adr ), .i_be ( c_be ), .i_wdat ( ram_wdat ), .o_rdat ( ram_rdat ),
         .i_araddr ( 32'd0 ), .i_arlen ( 4'd0 ), .i_arvalid ( 1'b0 ), .o_arready (), .o_rdata (), .o_rresp (), .o_rlast (), .o_rvalid (), .i_rready ( 1'b1 ));
@@ -182,7 +182,7 @@ module greek_bus_tb;
                         check(regs[n], own[n], "register, right after it was written");
                     end
                     14: begin n = $urandom_range(7); cycle(27'h2000000 + 27'(4 * n), 1'b0, k == 0, 4'hF, d, q); check(q, own[n], "register"); end
-                    default: begin cycle(27'h2002000, 1'b0, 1'b0, 4'hF, d, q); check(q, 32'h1234_5678, "pads"); end
+                    default: begin n = $urandom_range(1); cycle(27'h2002000 + 27'(4 * n), 1'b0, 1'b0, 4'hF, d, q); check(q, n == 1 ? 32'h9ABC_DEF0 : 32'h1234_5678, n == 1 ? "sticks" : "pads"); end
                 endcase
                 if ($urandom_range(3) == 0) rest($urandom_range(12));
             end
@@ -192,8 +192,8 @@ module greek_bus_tb;
             check(32'(fault), 0, "no fault");
             case (speed)
                 0:       cycle(27'h0000100, 1'b1, 1'b0, 4'hF, 32'd0, q);
-                1:       begin cycle(27'h2800000, 1'b0, 1'b0, 4'hF, 32'd0, q); check(q, 0, "nothing there"); end
-                default: cycle(27'h2800000, 1'b1, 1'b0, 4'hF, 32'd0, q);
+                1:       begin cycle(27'h2002008, 1'b0, 1'b0, 4'hF, 32'd0, q); check(q, 0, "nothing there"); end
+                default: cycle(27'h2002004, 1'b1, 1'b0, 4'hF, 32'd0, q);
             endcase
             rest(4);
             check(32'(fault), 1, "a fault");

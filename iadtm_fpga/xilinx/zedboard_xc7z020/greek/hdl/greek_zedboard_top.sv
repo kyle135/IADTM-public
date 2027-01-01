@@ -93,6 +93,7 @@ module greek_zedboard_top
     wire  [11:0]          w_p1, w_p2;
     wire  [1:0]           w_present;
     wire                  w_two;
+    wire  [31:0]          w_sticks;
     logic [31:0]          r_pads;
     wire  [7:0]           w_vol_bar, w_scan_bar;
     wire  [23:0]          w_scan_rgb;
@@ -111,7 +112,7 @@ module greek_zedboard_top
     greek #( .HEX_FILE ( `GREEK_ZED_HEX ) ) u_greek (
         .i_clk       ( i_clk_100   ), .i_rst_n  ( w_rst_n  ),
         .o_pix_ce    (             ), .o_hs_n   ( w_hs_n   ), .o_vs_n ( w_vs_n ),
-        .o_de        ( w_de        ), .o_rgb    ( w_rgb    ), .i_pads   ( r_pads  ),
+        .o_de        ( w_de        ), .o_rgb    ( w_rgb    ), .i_pads   ( r_pads  ), .i_sticks ( w_sticks ),
         .o_left      ( w_left      ), .o_right  ( w_right  ), .o_sound ( w_sound ),
         .o_araddr    ( w_araddr    ), .o_arid   ( w_arid    ), .o_arlen ( w_arlen ), .o_arvalid ( w_arvalid ),
         .i_arready   ( w_arready   ), .i_rdata  ( w_rdata   ), .i_rid   ( w_rid[1:0] ), .i_rresp  ( w_rresp   ),
@@ -186,12 +187,12 @@ module greek_zedboard_top
         .i_clk_100 ( i_clk_100 ), .i_clk     ( i_clk_100   ),
         .io_usb1_dp, .io_usb1_dn, .io_usb2_dp, .io_usb2_dn,
         .o_pad1    (           ), .o_pad2    (             ), .o_present ( w_present  ),
-        .o_p1      ( w_p1      ), .o_p2      ( w_p2        ), .o_two     ( w_two      ));
+        .o_p1      ( w_p1      ), .o_p2      ( w_p2        ), .o_two     ( w_two      ), .o_sticks ( w_sticks ));
 
     always_ff @(posedge i_clk_100) begin : PADS
         r_in   <= {r_in[0], {i_sw[7:5], i_btn}};
         r_pads <= {w_two, 3'd0, w_p2,
-                   1'b1, 3'd0, w_p1 | {w_sw[2], 7'd0, w_btn[0], w_btn[1], w_btn[2] && !w_adjust, w_btn[3] && !w_adjust}};
+                   1'b1, 1'b1, 2'd0, w_p1 | {w_sw[2], 7'd0, w_btn[0], w_btn[1], w_btn[2] && !w_adjust, w_btn[3] && !w_adjust}};
     end : PADS
 
     zedboard_scanlines #( .CLK_HZ ( 100_000_000 ), .W ( 8 ) ) u_scanlines (

@@ -12,6 +12,7 @@
 //        H'2000000-2000FFF  the sprite engine's registers (APB), 32 bits at a time or less
 //        H'2001000-2001FFF  the sample engine's registers, 32 bits at a time
 //        H'2002000          the game pads, one word, to be read only
+//        H'2002004          player 1's sticks, one word, to be read only
 //        H'2010000-201FFFF  the triangle engine: registers, and corners from H'2018000 on
 //        H'3000000-301FFFF  work RAM (greek_ram)
 //        H'4000000-7FFFFFF  DDR, 64 MB (greek_ddr)
@@ -94,6 +95,7 @@ module greek_bus
     // Game pads                                // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire  [31:0]    i_pads,              // Read at H'2002000; synchronous to i_clk
+    input  wire  [31:0]    i_sticks,            // Read at H'2002004, in the same way
     //------------------------------------------//---------------------------------------
     // Monitor                                  // Descriptions
     //------------------------------------------//---------------------------------------
@@ -134,7 +136,7 @@ module greek_bus
     always_comb begin : DECODE
         if      (i_adr[26:14] == 13'h0000) c_region = R_ROM;
         else if (i_adr[26:13] == 14'h1000) c_region = R_REGS;
-        else if (i_adr[26:2] == 25'h0800800) c_region = R_PADS;
+        else if (i_adr[26:3] == 24'h400400) c_region = R_PADS;
         else if (i_adr[26:16] == 11'h201)  c_region = R_TRI;
         else if (i_adr[26:17] == 10'h180)  c_region = R_RAM;
         else if (i_adr[26])                c_region = R_DDR;
@@ -147,7 +149,7 @@ module greek_bus
             R_REGS, R_TRI: c_rdat = r_reg_dat;
             R_DDR:   c_rdat = i_ddr_line[{o_adr[3] || !r_line, o_adr[2], 5'd0} +: 32];
             R_RAM:   c_rdat = i_ram_rdat;
-            R_PADS:  c_rdat = i_pads;
+            R_PADS:  c_rdat = o_adr[2] ? i_sticks : i_pads;
             default: c_rdat = 32'd0;
         endcase
     end : READ

@@ -36,7 +36,7 @@ module greek_tb;
         .i_rid ( 2'd0 ), .i_rresp ( 2'b00 ), .i_rlast ( 1'b0 ), .i_rvalid ( 1'b0 ), .o_rready ( ), .o_awaddr ( ),
         .o_awvalid ( ddr_aw ), .i_awready ( 1'b0 ), .o_wdata ( ), .o_wstrb ( ), .o_wvalid ( ), .i_wready ( 1'b0 ),
         .i_bresp ( 2'b00 ), .i_bvalid ( 1'b0 ), .o_bready ( ),
-        .o_underflow ( underflow ), .o_fault ( fault ), .o_pc   ( pc   ), .o_retire ( retire ), .i_pads ( 32'd0 ));
+        .o_underflow ( underflow ), .o_fault ( fault ), .o_pc   ( pc   ), .o_retire ( retire ), .i_pads ( 32'd0 ), .i_sticks ( 32'd0 ));
 
     //-----------------------------------------------------------------------------------
     // Checks

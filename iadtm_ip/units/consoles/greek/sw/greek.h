@@ -72,8 +72,9 @@ typedef unsigned int u32;
 
 /* The game pads, past the cache: player 1 in bits 15:0, player 2 in 31:16. 1: pressed */
 #define PADS            (*(volatile u32 *)0x22002000u)
+#define STICKS          (*(volatile u32 *)0x22002004u)     /* Player 1's, only with PAD_STICKS: {right Y, right X, left Y, left X}, signed bytes, 0 in the middle; right and down are more */
 enum { PAD_UP = 1, PAD_DOWN = 2, PAD_LEFT = 4, PAD_RIGHT = 8, PAD_B = 16, PAD_A = 32, PAD_Y = 64, PAD_X = 128, PAD_L = 256, PAD_R = 512,
-       PAD_SELECT = 1024, PAD_START = 2048, PAD_THERE = 32768 };
+       PAD_SELECT = 1024, PAD_START = 2048, PAD_STICKS = 16384, PAD_THERE = 32768 };
 
 /* CTRL of a sprite */
 #define SPR_END         2u

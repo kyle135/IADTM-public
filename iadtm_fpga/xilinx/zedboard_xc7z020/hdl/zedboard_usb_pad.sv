@@ -19,12 +19,22 @@
 //        byte 5  bit 7 Y, 6 B, 5 A, 4 X; bits 3-0 always 1111
 //        byte 6  bit 5 Start, 4 Select, 1 R, 0 L
 //
+//      A GameCube-style one (0079:0006, measured 2027-01-01; 80 80 00 80 80 0F 00 00 at rest) sends
+//      nearly the same report, and is decoded with it, the face buttons by position:
+//        byte 0, 1  left stick, X and Y   byte 3, 4  C-stick, X and Y (00 left, up; 80 middle)
+//        byte 5  bit 7 B, 6 A, 5 X, 4 Y; bits 3-0 the D-pad: 0 Up, clockwise to 7, F none
+//        byte 6  bit 5 Start, 2 Z (Select), 1 R, 0 L
+//      A D-pad that isn't at F counts only once the port has sent an F, and with bytes 2 and 7 at 0: a
+//      keyboard's reports aren't like that.
+//
 //      XInput report (20 bytes, starts 00 14; first seen on an izdtech AD-T408,
 //      2026-12-20), buttons by position, so the bottom face button is B:
 //        byte 2  bit 0 Up, 1 Down, 2 Left, 3 Right, 4 Start, 5 Back (Select)
 //        byte 3  bit 0 LB (L), 1 RB (R), 4 A (bottom: B), 5 B (right: A),
 //                6 X (left: Y), 7 Y (top: X)
-//      Triggers and sticks are not used.
+//      Its triggers and sticks are not used.
+//
+//      o_sticks: both sticks of player 1's pad, 0 in the middle and for an XInput pad.
 //
 //      Any other report (another kind of device) is ignored.
 //      Unplugging releases every button.
@@ -67,7 +77,8 @@ module zedboard_usb_pad
     output wire  [1:0]    o_present,            // A controller is set up, per socket
     output wire  [11:0]   o_p1,                 // Player 1's buttons
     output wire  [11:0]   o_p2,                 // Player 2's: 0 unless o_two
-    output wire           o_two                 // Two controllers
+    output wire           o_two,                // Two controllers
+    output wire  [31:0]   o_sticks              // Player 1's {right Y, right X, left Y, left X}, signed bytes; right and down are more
 );
 
     //-----------------------------------------------------------------------------------
@@ -112,6 +123,9 @@ module zedboard_usb_pad
     wire  [6:0]           w_rpt_len [0:1];
     logic [1:0][11:0]     r_btn = '0;              // Buttons, 48 MHz domain
     logic [1:0]           r_ready = '0;            // Set up, with a HID endpoint
+    logic [1:0]           r_hat = '0;              // Has sent a report with its D-pad at rest
+    logic [1:0][31:0]     r_sticks = '0;           // As o_sticks, per socket
+    logic [1:0]           r_moved = '0;            // Toggles with each change of r_sticks
 
     assign io_usb1_dp = w_oe[0] ? w_dp_o[0] : 1'bz;
     assign io_usb1_dn = w_oe[0] ? w_dn_o[0] : 1'bz;
@@ -155,18 +169,30 @@ module zedboard_usb_pad
             wire  [7:0]   w_b6 = w_rpt[gp][55:48];
             wire  [7:0]   w_x2 = w_rpt[gp][23:16];  // XInput buttons
             wire  [7:0]   w_x3 = w_rpt[gp][31:24];
+            wire          w_rest = w_b5[3:0] == 4'hF;      // The D-pad
+            wire          w_pad8 = w_valid[gp] && w_rpt_len[gp] == 7'd8 && (w_rest || (r_hat[gp] && !w_b5[3] && w_rpt[gp][23:16] == 8'd0 && w_rpt[gp][63:56] == 8'd0));
+            wire  [2:0]   w_h    = w_b5[2:0];
+            wire  [3:0]   w_dir  = w_rest ? 4'd0 :         // Right Left Down Up
+                                   {w_h inside {3'd1, 3'd2, 3'd3}, w_h inside {3'd5, 3'd6, 3'd7},
+                                    w_h inside {3'd3, 3'd4, 3'd5}, w_h inside {3'd7, 3'd0, 3'd1}};
+            wire  [31:0]  w_sticks = w_pad8 ? {w_rpt[gp][39:24], w_y, w_x} ^ 32'h8080_8080 : 32'd0;
             wire          w_xin = w_rpt_len[gp] == 7'd20 && w_rpt[gp][15:0] == 16'h1400;
 
             always_ff @(posedge w_clk48) begin : DECODE
                 r_ready[gp] <= w_cfg[gp] && w_hid[gp];
+                if (!w_cfg[gp] || w_pad8) begin
+                    r_hat[gp]    <= w_cfg[gp];
+                    r_sticks[gp] <= w_cfg[gp] ? w_sticks : 32'd0;
+                    r_moved[gp]  <= r_moved[gp] ^ (r_sticks[gp] != (w_cfg[gp] ? w_sticks : 32'd0));
+                end
                 if (!w_cfg[gp]) begin
                     r_btn[gp] <= 12'd0;
                 end
-                else if (w_valid[gp] && w_rpt_len[gp] == 7'd8 && w_b5[3:0] == 4'hF) begin
-                    r_btn[gp] <= {w_b6[5], w_b6[4], w_b6[1], w_b6[0],      // Start Select R L
+                else if (w_pad8) begin
+                    r_btn[gp] <= {w_b6[5], w_b6[4] | w_b6[2], w_b6[1], w_b6[0],      // Start Select R L
                                   w_b5[4], w_b5[7], w_b5[5], w_b5[6],      // X Y A B
-                                  w_x[7:6] == 2'b11, w_x[7:6] == 2'b00,    // Right Left
-                                  w_y[7:6] == 2'b11, w_y[7:6] == 2'b00};   // Down Up
+                                  {w_x[7:6] == 2'b11, w_x[7:6] == 2'b00,   // Right Left
+                                   w_y[7:6] == 2'b11, w_y[7:6] == 2'b00} | w_dir}; // Down Up
                 end
                 else if (w_valid[gp] && w_xin) begin
                     r_btn[gp] <= {w_x2[4], w_x2[5], w_x3[1], w_x3[0],      // Start Select R L
@@ -181,15 +207,28 @@ module zedboard_usb_pad
     // Into the console's clock: every bit is an independent level that changes at most
     // once a poll (8 ms), so two flops a bit are enough
     //-----------------------------------------------------------------------------------
-    (* ASYNC_REG = "TRUE" *) logic [25:0] r_meta = 26'd0;
-    (* ASYNC_REG = "TRUE" *) logic [25:0] r_sync = 26'd0;
+    (* ASYNC_REG = "TRUE" *) logic [27:0] r_meta = 28'd0;
+    (* ASYNC_REG = "TRUE" *) logic [27:0] r_sync = 28'd0;
 
     always_ff @(posedge i_clk) begin : TO_CONSOLE
-        r_meta <= {r_ready, r_btn};
+        r_meta <= {r_moved, r_ready, r_btn};
         r_sync <= r_meta;
     end : TO_CONSOLE
 
-    assign {o_present, o_pad2, o_pad1} = r_sync;
+    wire  [1:0]           w_moved;
+    assign {w_moved, o_present, o_pad2, o_pad1} = r_sync;
+
+    // The sticks' bytes have to stay together: they are taken three clocks after r_moved has
+    // changed, and then they hold still for at least a poll
+    logic [1:0]           r_mwas = '0;
+    logic [1:0][31:0]     r_at = '0;               // Timed in the board's .xdc
+
+    always_ff @(posedge i_clk) begin : STICKS
+        r_mwas  <= w_moved;
+        for (int k = 0; k < 2; k++) if (r_mwas[k] != w_moved[k]) r_at[k] <= r_sticks[k];
+    end : STICKS
+
+    assign o_sticks = o_present[0] ? r_at[0] : r_at[1];
     assign o_two = &o_present;
     assign o_p1  = o_present[0] ? o_pad1 : o_pad2;
     assign o_p2  = o_two ? o_pad2 : 12'd0;

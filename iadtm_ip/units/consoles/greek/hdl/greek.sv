@@ -45,7 +45,8 @@ module greek
     //------------------------------------------//---------------------------------------
     // Game pads, synchronous to i_clk          // Descriptions
     //------------------------------------------//---------------------------------------
-    input  wire  [31:0]    i_pads,              // Player 1: 15 there, 11:0 {Start, Select, R, L, X, Y, A, B, Right, Left, Down, Up}; player 2: 16 bits up
+    input  wire  [31:0]    i_pads,              // Player 1: 15 there, 14 i_sticks are real, 11:0 {Start, Select, R, L, X, Y, A, B, Right, Left, Down, Up}; player 2: 16 bits up
+    input  wire  [31:0]    i_sticks,            // Player 1's {right Y, right X, left Y, left X}, signed bytes, 0 in the middle; right and down are more
     //------------------------------------------//---------------------------------------
     // DDR, AXI3, 64 bits, INCR (greek_ddr)     // Descriptions
     //------------------------------------------//---------------------------------------
@@ -197,7 +198,7 @@ module greek
         .i_pready     ( w_te_psel ? w_te_pready  : w_cyc_adr[12] ? w_sm_pready  : w_se_pready  ),
         .i_prdata     ( w_te_psel ? w_te_prdata  : w_cyc_adr[12] ? w_sm_prdata  : w_se_prdata  ),
         .i_pslverr    ( w_te_psel ? w_te_pslverr : w_cyc_adr[12] ? w_sm_pslverr : w_se_pslverr ),
-        .i_pads       ( i_pads      ), .o_fault      ( w_bus_fault ));
+        .i_pads       ( i_pads      ), .i_sticks ( i_sticks ), .o_fault      ( w_bus_fault ));
 
     greek_ddr #( .DDR_BASE ( DDR_BASE ) ) u_ddr (
         .i_clk         ( i_clk         ), .i_rst_n       ( i_rst_n       ),

@@ -59,6 +59,8 @@ set_false_path -from [get_ports { io_ac_scl io_ac_sda }]
 set_false_path -from [get_ports { io_usb* }]
 set_false_path -to   [get_ports { io_usb* }]
 set_false_path -to   [get_cells -hierarchical -filter { NAME =~ *u_usb_pad/r_meta_reg* }]
+# The sticks' bytes, taken at least two clocks after they have changed: so they have to be there within one
+set_max_delay -datapath_only 10.0 -from [get_cells -hierarchical -filter { NAME =~ *u_usb_pad/*r_sticks_reg* }] -to [get_cells -hierarchical -filter { NAME =~ *u_usb_pad/r_at_reg* }]
 
 ## The buttons and switches are synchronised; the LEDs and the VGA ladder have no external timing requirement
 set_false_path -from [get_ports { i_btn_c i_btn[*] i_sw[*] }]

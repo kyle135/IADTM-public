@@ -36,6 +36,7 @@ from, to and inside it have two clocks; `syn/greek_fit.tcl` tells Vivado so.
 | H'2000000 | 4 KB | The sprite engine's [registers](../../../graphics/sprite_engine/doc/SPRITE_ENGINE_SPEC.md#8-registers) | 3 |
 | H'2001000 | 4 KB | The sample engine's [registers](../../../audio/sample_engine/README.md#registers) | 3 |
 | H'2002000 | 4 bytes | The game pads, to be read only | 3 |
+| H'2002004 | 4 bytes | Player 1's two sticks, to be read only | 3 |
 | H'2010000 | 64 KB | The triangle engine's [registers](../../../graphics/triangle_engine/doc/TRIANGLE_ENGINE_SPEC.md#7-registers), corners from H'2018000 on | 3; longer while 16 triangles wait |
 | H'3000000 | 128 KB | Work RAM: variables, stack, sprite lists, textures | 3 |
 | H'4000000 | 64 MB | DDR, to H'7FFFFFF: textures, sounds, a scene | 10 to 20 |
@@ -95,6 +96,11 @@ Voices 0 to 10 play the tune and follow the picture's mood, 11 and 12 the drums,
 One word at H'2002000, `PADS` in `sw/greek.h`: player 1 in bits 15:0, player 2 in 31:16, 1 for pressed. From bit 0: Up, Down, Left,
 Right, B, A, Y, X, L, R, Select, Start; bit 15 says that the pad is there. The board makes the word from whatever it has and
 synchronises it (`i_pads`). A write there sets `o_fault`.
+
+One more at H'2002004, `STICKS`: player 1's two sticks as signed bytes, from bit 0 left X, left Y, right X, right Y; 0 is the middle, and
+right and down are more. Bit 14 of `PADS` says that the console has this word; one without it reads 0 there and sets `o_fault`, so a program
+looks at the bit first. On the ZedBoard the sticks come from a GameCube-style controller (`zedboard_usb_pad.sv`), whose left stick and cross both
+give the four directions, and whose Z is Select. An Xbox-style one gives its buttons only.
 
 `sw/charon/charon.c` is played with pad 1 ([CHARON.md](../sw/charon/doc/CHARON.md#playing-it)). `sw/greek_scene.c` works the recording with it: Start stops it and lets it go on, Left and Right go 10 seconds back and on,
 L and R a minute, Select goes to the beginning.

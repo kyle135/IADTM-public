@@ -88,13 +88,13 @@ module greek_zedboard_tb;
         // The buttons on the pad; nothing is plugged in, so it is all the board's
         for (int i = 0; i < 4; i++) begin
             push = 4'(1 << i); repeat (10) @(posedge clk);
-            check(u_dut.r_pads === (32'h8000 | (i == 0 ? 32'h8 : i == 1 ? 32'h4 : i == 2 ? 32'h2 : 32'h1)), "a button on the pad");
+            check(u_dut.r_pads === (32'hC000 | (i == 0 ? 32'h8 : i == 1 ? 32'h4 : i == 2 ? 32'h2 : 32'h1)), "a button on the pad");
         end
         push = 4'd0; sw[7] = 1'b1; repeat (10) @(posedge clk);
-        check(u_dut.r_pads === 32'h8800, "SW7 is Start");
+        check(u_dut.r_pads === 32'hC800, "SW7 is Start");
         sw = 4'b0010;                                               // SW5
         push = 4'b1100; repeat (10) @(posedge clk);
-        check(u_dut.r_pads === 32'h8000, "with SW5 up BTNU and BTND aren't the pad's");
+        check(u_dut.r_pads === 32'hC000, "with SW5 up BTNU and BTND aren't the pad's");
         push = 4'd0;
         wait (falls >= 5);
         check(darkened > 4 * 600 * 230, "dark lines");

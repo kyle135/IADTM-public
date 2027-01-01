@@ -8,7 +8,8 @@
 // that is not this controller's is ignored; unplugging releases the buttons and clears
 // o_present without touching the other pad. Then a full-speed XInput pad (the AD-T408's
 // descriptors) in the bottom socket: each button by position, and its other report
-// kinds ignored. Runs in xsim (strengths on the bus).
+// kinds ignored. Then the GameCube-style controller's reports (as recorded from it): each way of
+// its D-pad alone and with a button, its buttons, both sticks, and a keyboard's empty report. Runs in xsim (strengths on the bus).
 //---------------------------------------------------------------------------------------
 module zedboard_usb_pad_tb;
     localparam int MS = 24_000;                 // Clocks per (shortened) millisecond
@@ -23,6 +24,7 @@ module zedboard_usb_pad_tb;
     wire  [1:0]  present;
     wire  [11:0] pp1, pp2;                      // By player
     wire         two;
+    wire  [31:0] sticks;
     assign (highz1, weak0) p1 = 1'b0;           // Pad pull-downs
     assign (highz1, weak0) n1 = 1'b0;
     assign (highz1, weak0) p2 = 1'b0;
@@ -31,7 +33,7 @@ module zedboard_usb_pad_tb;
     zedboard_usb_pad #(.MS_CYCLES(MS), .CONNECT_MS(2), .RESET_MS(2), .RECOVER_MS(2), .POLL_MAX_MS(2)) dut (
         .i_clk_100(clk48), .i_clk(clk), .io_usb1_dp(p1), .io_usb1_dn(n1),
         .io_usb2_dp(p2), .io_usb2_dn(n2), .o_pad1(pad1), .o_pad2(pad2), .o_present(present),
-        .o_p1(pp1), .o_p2(pp2), .o_two(two));
+        .o_p1(pp1), .o_p2(pp2), .o_two(two), .o_sticks(sticks));
     usb_hid_dev_model #(.LS(1'b1), .HID_PROTOCOL(0), .STALL_SETPROTO(1'b1)) dev1 (.i_attach(at1), .dp(p1), .dn(n1));
     usb_hid_dev_model #(.LS(1'b1), .HID_PROTOCOL(0), .STALL_SETPROTO(1'b1)) dev2 (.i_attach(at2 && !xin), .dp(p2), .dn(n2));
     usb_hid_dev_model #(.LS(1'b0), .MPS0(8), .HID_EP(1), .RPT_LEN(20), .XINPUT(1'b1)) dev3 (.i_attach(at2 && xin), .dp(p2), .dn(n2));
@@ -53,6 +55,17 @@ module zedboard_usb_pad_tb;
     function automatic logic [63:0] rpt(input logic [7:0] x, y, b5, b6);
         return {8'h00, b6, b5, 8'h80, 8'h80, 8'h00, y, x};
     endfunction
+
+    function automatic logic [63:0] gc(input logic [7:0] x, y, cx, cy, b5, b6);
+        return {8'h00, b6, b5, cy, cx, 8'h00, y, x};
+    endfunction
+    // A D-pad's eight ways from Up, clockwise: {Right, Left, Down, Up}; A B X Y L R Z Start in the report, and the bit of each
+    logic [3:0]  way [0:7]  = '{4'b0001, 4'b1001, 4'b1000, 4'b1010, 4'b0010, 4'b0110, 4'b0100, 4'b0101};
+    logic [15:0] gb [0:7]   = '{16'h0040, 16'h0080, 16'h0020, 16'h0010, 16'h0100, 16'h0200, 16'h0400, 16'h2000};
+    int          gbit [0:7] = '{4, 6, 5, 7, 8, 9, 10, 11};
+    bit          torn = 0;                      // The sticks' bytes never come apart: in the last part all four are alike
+    bit          alike = 0;
+    always @(posedge clk) if (alike && sticks !== {4{sticks[7:0]}}) torn = 1;
 
     logic [63:0] r [0:11];
     string       name [0:11] = '{"Up","Down","Left","Right","B","A","Y","X","L","R","Select","Start"};
@@ -113,6 +126,32 @@ module zedboard_usb_pad_tb;
         dev3.queue_report({96'h0, 64'h0000_0000_0000_FFFF, 16'h0000, 16'h1400}); ms(8);
         check(pad2 == 0, "XInput: triggers alone press nothing");
         check(!two && pp1 == pad2, "XInput pad alone is player 1");
+        check(sticks == 0, "XInput pad: no sticks");
+        // The GameCube-style one in the top socket
+        at2 = 0; ms(2); at1 = 1;
+        for (int t = 0; t < 200 && present != 2'b01; t++) ms(1);
+        ms(4);
+        dev1.queue_report(64'h0); ms(8);
+        check(pad1 == 0 && sticks == 0, $sformatf("a keyboard at rest is ignored (%b %h)", pad1, sticks));
+        dev1.queue_report(gc(8'h80, 8'h80, 8'h80, 8'h80, 8'h0F, 8'h00)); ms(8);
+        check(pad1 == 0 && sticks == 0, $sformatf("GameCube style: at rest (%b %h)", pad1, sticks));
+        for (int k = 0; k < 8; k++) begin
+            dev1.queue_report(gc(8'h80, 8'h80, 8'h80, 8'h80, 8'(k), 8'h00)); ms(8);
+            check(pad1 == {8'd0, way[k]}, $sformatf("D-pad %0d: %b", k, pad1));
+            dev1.queue_report(gc(8'h80, 8'h80, 8'h80, 8'h80, 8'(k) | gb[k][7:0], gb[k][15:8])); ms(8);
+            check(pad1 == ({8'd0, way[k]} | 12'(1 << gbit[k])), $sformatf("D-pad %0d with button %0d: %b", k, k, pad1));
+            dev1.queue_report(gc(8'h80, 8'h80, 8'h80, 8'h80, 8'h0F | gb[k][7:0], gb[k][15:8])); ms(8);
+            check(pad1 == 12'(1 << gbit[k]), $sformatf("button %0d alone: %b", k, pad1));
+        end
+        dev1.queue_report(gc(8'hFF, 8'h00, 8'h80, 8'h80, 8'h0F, 8'h00)); ms(8);
+        check(pad1 == 12'b1001 && sticks == 32'h0000_807F, $sformatf("left stick up and right (%b %h)", pad1, sticks));
+        dev1.queue_report(gc(8'h80, 8'h80, 8'h00, 8'hFF, 8'h0F, 8'h00)); ms(8);
+        check(pad1 == 0 && sticks == 32'h7F80_0000, $sformatf("right stick down and left presses nothing (%b %h)", pad1, sticks));
+        dev1.queue_report(gc(8'h80, 8'h80, 8'h80, 8'h80, 8'h0F, 8'h00)); ms(8); alike = 1;
+        for (int k = 0; k < 24; k++) begin automatic logic [7:0] v = 8'($urandom); dev1.queue_report(gc(v, v, v, v, 8'h0F, 8'h00)); ms(3); end
+        ms(8); check(!torn && sticks == {4{sticks[7:0]}}, "the four bytes of a reading stay together"); alike = 0;
+        at1 = 0; ms(2);
+        check(pad1 == 0 && sticks == 0 && present == 0, $sformatf("unplugged: the sticks are in the middle (%h)", sticks));
         $display("zedboard_usb_pad_tb: %0d passed, %0d failed", pass_count, fail_count);
         if (fail_count == 0) $display("SIMULATION PASS"); else $display("SIMULATION FAIL");
         $finish;
