@@ -101,10 +101,10 @@ module greek_zedboard_tb;
         check(led === 8'h0F, "level 8 on the LEDs");
         force u_dut.r_left = 16'sd16000; force u_dut.r_right = -16'sd16000;
         sw = 4'b0101; repeat (100) @(posedge clk);                   // SW6, and no dithering with SW4
-        check(led === 8'hFF && u_dut.w_loud_l === 16'sd15999 && u_dut.w_loud_r === -16'sd16000, "full volume to begin with");
+        check(led === 8'h3F && u_dut.w_loud_l === 16'sd4019 && u_dut.w_loud_r === -16'sd4020, "a quarter of the volume to begin with");
         push = 4'b0100; repeat (3_400_000) @(posedge clk);          // Two samples of the button
         push = 4'd0; repeat (100) @(posedge clk);
-        check(led === 8'h7F && u_dut.w_loud_l === 16'sd11326 && u_dut.w_loud_r === -16'sd11327, "3 dB less");
+        check(led === 8'h1F && u_dut.w_loud_l === 16'sd2845 && u_dut.w_loud_r === -16'sd2846, "3 dB less");
         wait (falls >= 6);
         repeat (100) @(posedge clk);
         mixed = 0;
