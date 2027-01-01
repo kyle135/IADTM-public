@@ -58,7 +58,7 @@ build/game/game.bin build/measure/measure.bin: build/game/art.bin build/pill/art
 	$(FITS)
 	python3 sw/greek_game_bin.py build/greek_$(basename $(@F)).bin build/game/art.bin $@
 build/measure/measure.bin: MEASURES := -DMEASURE
-build/measure/measure.bin: FITS := test $$(stat -c %s build/game/art.bin) -le 50069472    # What it writes begins at H'6FFFFE0
+build/measure/measure.bin: FITS := test $$(stat -c %s build/game/art.bin) -le 58458080    # What it writes begins at H'77FFFE0
 build/measure/measure.bin: sw/charon/charon_measure.h
 GAME_HOST := build/greek_game_host
 ENGINE_MODELS := $(filter-out %_main.cpp, $(wildcard $(addprefix $(IADTM_IP_DIRECTORY)/units/graphics/, triangle_engine/hvl/c_model/*.cpp sprite_engine/hvl/c_model/*.cpp)))
