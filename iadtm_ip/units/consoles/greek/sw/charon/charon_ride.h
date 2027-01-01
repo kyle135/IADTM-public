@@ -3,9 +3,11 @@
    is to see comes from sw/charon/art/charon_ride.py, as a table of flat shapes; here are the camera, the doors and the flames. charon.c draws him, as a
    sprite, between what is behind him and the front of the cabin, and says when a ride begins and how far it is.
 
-   The SH-2 has 1,680,000 clocks for a picture, about three for an instruction, and 90 for what it fetches from the DDR. So a ride's points and shapes are
-   copied into the work RAM as it begins; each point is turned and projected once, in 32 bits, with one division; and the engine keeps texture
-   places and colours, which never change. Only what is partly outside (ride_shape) is worked out at length.
+   The engine keeps a ride's corners, in space, with their texture places and colours, and its geometry unit turns and projects them: by one matrix for what
+   stands still and by another for what goes up with the lift. What it can't, because it is partly too near or far out, it hands back, and ride_shape cuts it.
+   The doors and the flames change their shape, so the SH-2 works them out. It has 1,680,000 clocks for a picture, about three for an instruction, and 90 for
+   what it fetches from the DDR, so a ride's points and shapes are copied into the work RAM as it begins. The river (charon_styx.h) has the same tables, but its
+   points are still turned here, each once, by ride_project.
 
    x to the right, y up from the street, z away from us; the tables are in 1/512 m, all else as seen from the camera in 1/2^22 m. at counts a ride's pictures. */
 #define RIDE_MID        118                         /* Where straight ahead is on the screen: the lens is moved, not tilted, so what is upright stays so */
@@ -21,7 +23,8 @@ typedef struct { u32 a, b; u16 p[4], first, n; } ride_shape_t;      /* TRI_A and
 static struct { s32 sin, cos, x, y, z, up; u32 corner, triangles, lost, ride; s32 mid, level; } eye;      /* sin and cos of 8192; x and z of the camera, turned; y its height; ride: 1 and more once its tables are there */
 static ride_point_t ride_point[RIDE_POINTS];
 static ride_shape_t ride_shapes[RIDE_SHAPES];
-static u32          ride_xy[RIDE_POINTS], ride_w[RIDE_POINTS];      /* As the engine wants them; w has ride_project's answer in bits 5:0 */
+static u32          ride_xy[RIDE_POINTS], ride_w[RIDE_POINTS];      /* As the engine wants them; w has ride_project's answer in bits 5:0. Only the river's */
+static u32          ride_runs[32], ride_run_n;      /* Which corners stand still (matrix 0), and which go up (1): each as TE_RUN wants it */
 
 static s32 along(s32 at, s32 a, s32 b) { return at <= a ? 0 : at >= b ? F(1) : (at - a) * 65536 / (b - a); }
 static void ride_look(s32 ride, s32 at)             /* Where the lift is, and we: round it, from above */
@@ -117,6 +120,50 @@ static void ride_table(s32 ride, u32 i, u32 end)
         eye.triangles += n - 2;
     }
 }
+static void ride_space(s32 ride)                    /* All corners in space: the geometry unit keeps them for the whole ride */
+{
+    const ride_shape_t *s = ride_shapes; u32 i, k, was = 2;
+    for (i = 0, ride_run_n = 0; i < RIDE[ride].shapes; i++, s++) for (k = 0; k < s->n; k++) {
+        const ride_point_t *p = &ride_point[s->p[k]]; u32 n = s->first + k, up = s->p[k] >= RIDE[ride].still;
+        TE_SPACE(n, 0, XY(p->y, p->x)); TE_SPACE(n, 1, (u32)p->z << 16);
+        if (up != was) { if (ride_run_n == N(ride_runs)) { eye.lost++; return; } was = up; ride_runs[ride_run_n++] = TE_CORNERS(up, n, n); }
+        else ride_runs[ride_run_n - 1] += 1 << 11;
+    }
+}
+static void ride_turns(void)                        /* The unit begins: where the camera is, and the lift */
+{
+    u32 i, k;
+    TE_PUT(TE_FOCAL, 16 * RIDE_WIDE << 16 | 16 * RIDE_WIDE); TE_PUT(TE_MIDDLE, (u32)eye.mid << 16 | (u32)eye.level); TE_PUT(TE_NEAREST, 65535);     /* .5 m, but for a trifle */
+    for (k = 0; k < 2; k++) {
+        TE_MATRIX(k, 0, (u32)(2 * eye.cos) << 16); TE_MATRIX(k, 1, (u32)(-2 * eye.sin) << 16); TE_MATRIX(k, 2, 1u << 30); TE_MATRIX(k, 3, (u32)(2 * eye.sin) << 16); TE_MATRIX(k, 4, (u32)(2 * eye.cos) << 16);
+        TE_MATRIX(k, 5, (u32)(-eye.x >> 5)); TE_MATRIX(k, 6, (u32)(((k ? eye.up : 0) - eye.y) >> 5)); TE_MATRIX(k, 7, (u32)(-eye.z >> 5));
+    }
+    for (i = 0; i < ride_run_n; i++) TE_PUT(TE_RUN, ride_runs[i]);
+}
+static void ride_hand(u32 i, u32 end)               /* Shapes to the unit: it drops those that can't be seen */
+{
+    const ride_shape_t *s = &ride_shapes[i];
+    for (; i < end; i++, s++) {
+        TE_PUT(TE_TRI_A, s->a); TE_PUT(TE_TRI_B, s->b);
+        if (s->n == 4) { TE_PUT(TE_TRI_A, s->a + (1 << 11)); TE_PUT(TE_TRI_B, s->b + 1); }
+        eye.triangles += s->n - 2u;
+    }
+}
+static void ride_cut(s32 ride)                      /* Those that it hands back, when it has looked at all */
+{
+    const u32 *w = RIDE[ride].table + 2 * RIDE[ride].points + 4 * RIDE[ride].shapes; u32 n, k;
+    while (TE_STATE & TE_TURNS) ;
+    for (n = TE_GET(TE_CUT_STAT); n; n--) {
+        u32 a = TE_GET(TE_CUT_A), b = TE_GET(TE_CUT_B), at[3]; corner_t c[3]; at[0] = a & 2047; at[1] = a >> 11 & 2047; at[2] = b & 2047;
+        for (k = 0; k < 3; k++) {
+            u32 low = 0, high_ = RIDE[ride].shapes, m, q; const ride_point_t *p;
+            while (high_ - low > 1) { m = (low + high_) >> 1; if (ride_shapes[m].first <= at[k]) low = m; else high_ = m; }        /* Whose corner it is */
+            q = ride_shapes[low].p[at[k] - ride_shapes[low].first]; p = &ride_point[q];
+            ride_turn(&c[k], p->x, p->y * 8192 + (q >= RIDE[ride].still ? eye.up : 0), p->z); c[k].uv = w[2 * at[k]]; c[k].rgb = w[2 * at[k] + 1];
+        }
+        ride_shape(c, 3, a & 0xFFC00000, b & 0xFFFF0000);
+    }
+}
 static void ride_face(s32 x0, s32 x1, s32 y0, s32 y1, s32 z, u32 above, u32 below)     /* Upright, towards us */
 {
     corner_t c[4]; s32 i;
@@ -152,20 +199,15 @@ static void ride_flames(s32 ride, s32 at, u32 corner)
 }
 static void ride_triangles(s32 ride, s32 at)        /* ride: 0 up from the basement, 1 from floor one, 2 from floor two */
 {
-    u32 i, fires; s32 y = 0;
-    if (eye.ride != (u32)ride + 1) ride_begin(ride);
-    ride_look(ride, at); eye.triangles = 0; eye.mid = 16 * RIDE_MID; eye.level = 16 * RIDE_LEVEL; y = -eye.y;
-    for (i = 0; i < RIDE[ride].points; i++) {
-        const ride_point_t *p = &ride_point[i]; s32 x = p->x, z = p->z, sin = eye.sin, cos = eye.cos;
-        if (i == RIDE[ride].still) y += eye.up;
-        ride_project((s16)x * (s16)cos - (s16)z * (s16)sin - eye.x, p->y * 8192 + y, (s16)x * (s16)sin + (s16)z * (s16)cos - eye.z, &ride_xy[i], &ride_w[i]);
-    }
+    u32 i, fires;
+    if (eye.ride != (u32)ride + 1) { ride_begin(ride); ride_space(ride); }
+    ride_look(ride, at); eye.triangles = 0; eye.mid = 16 * RIDE_MID; eye.level = 16 * RIDE_LEVEL; ride_turns();
     for (i = RIDE[ride].fires, fires = 0; i; i &= i - 1) fires++;
     eye.corner = RIDE[ride].corners + 9 * fires;
-    ride_table(ride, 0, RIDE[ride].solid);
-    ride_doors(ride, at);
+    ride_hand(0, RIDE[ride].solid);
+    ride_doors(ride, at); ride_cut(ride);
     ride_flames(ride, at, RIDE[ride].corners);      /* Light and glass come after all that is solid */
-    ride_table(ride, RIDE[ride].solid, RIDE[ride].shapes);
+    ride_hand(RIDE[ride].solid, RIDE[ride].shapes); ride_cut(ride);
     TE_PUT(TE_COMMIT, 1);
 }
 static void ride_place(s32 on, s32 *x, s32 *y)      /* Where he stands on the screen, in units of the map; on: how far he has gone to the door */

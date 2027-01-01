@@ -36,6 +36,15 @@ typedef unsigned int u32;
 #define TE_PAL_DAT      0x4Cu
 #define TE_BACK_ADR     0x50u
 #define TE_BACK_DAT     0x54u
+/* The geometry unit, units/graphics/triangle_engine/doc/GEOMETRY_UNIT_SPEC.md: it turns and projects corners. Only while the engine is TE_FREE */
+#define TE_FOCAL        0x70u               /* {across, down}: dots at a depth of 1 for 1 across, in 1/16 */
+#define TE_MIDDLE       0x74u               /* {across, down}: where straight ahead is, in 1/16 dot */
+#define TE_NEAREST      0x78u               /* The nearest depth, in 1/256 */
+#define TE_RUN          0x7Cu               /* TE_CORNERS(matrix, first, last) */
+#define TE_CUT_STAT     0x80u               /* Read: how many triangles the program has to cut */
+#define TE_CUT_A        0x84u               /* Read: TRI_A of the first */
+#define TE_CUT_B        0x88u               /* Read: its TRI_B, and the next one comes */
+#define TE_CORNERS(m, first, last) ((u32)(m) << 27 | (u32)(last) << 11 | (u32)(first))
 #define TE_CTRL_ON      1u                  /* 0: the sprite engine's backdrop is behind the sprites */
 #define TE_CTRL_DOUBLE  2u                  /* 320 x 240 */
 /* Of 2^w by 2^h texels of 8 bits, 8 to 1,024 each way, in the DDR at a multiple of 64 */
@@ -50,12 +59,16 @@ typedef unsigned int u32;
 #define TRI_CLEAR(n)    ((u32)(n) << 22)    /* So many eighths of what is behind it are seen. Glass and light come after all that is solid, far before near */
 #define TE_FREE         1u                  /* A set can be written */
 #define TE_READY        2u                  /* One waits for the next picture */
+#define TE_TURNS        8u                  /* The geometry unit still has corners or triangles */
 #ifndef TE_PUT                              /* A program on a PC has its own */
 #define TE(offset)      (*(volatile u32 *)(0x22010000u + (offset)))
 #define TE_PUT(o, v)    (TE(o) = (v))
-#define TE_STATE        TE(0x24)
+#define TE_GET(o)       TE(o)
 #endif
+#define TE_STATE        TE_GET(0x24u)
 #define TE_CORNER(n, word, v) TE_PUT(0x8000u + 16u * (n) + 4u * (word), v)      /* 0 {x, y} in 1/16 dot, 1 W << 16, 2 {U, V} in 1/16 texel, 3 RGB */
+#define TE_SPACE(n, word, v) TE_PUT(0x4000u + 8u * (n) + 4u * (word), v)       /* A corner in space: 0 {x, y}, 1 {z, 0} */
+#define TE_MATRIX(n, word, v) TE_PUT(0x1000u + 32u * (n) + 4u * (word), v)      /* {00, 01} {02, 10} {11, 12} {20, 21} {22, 0} with 14 bits after the point, then what is added to x, y and z, with 8 */
 
 /* The game pads, past the cache: player 1 in bits 15:0, player 2 in 31:16. 1: pressed */
 #define PADS            (*(volatile u32 *)0x22002000u)

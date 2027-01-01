@@ -29,10 +29,21 @@ int sprite_engine_write(void *h, u32 adr, u32 data, u32 strobes);
 void sprite_engine_poke(void *h, u32 adr, u32 data), sprite_engine_frame_go(void *h, int descriptors), sprite_engine_line_go(void *h, int line);
 void sprite_engine_background_on(void *h, int on), sprite_engine_background(void *h, int x, int y, u32 rgb, int pri);
 u32 sprite_engine_shown(void *h, int x);
+unsigned triangle_engine_cut(int part); int triangle_engine_lost(void);
 static int host_draws;
 static void *host_sprites;
 #define SE_PUT(o, v)    sprite_engine_write(host_sprites, o, v, 15)
 #define TE_PUT(o, v)    do { if (host_draws) triangle_engine_write(o, v); } while (0)
+static u32 host_get(u32 o)                          /* What the program reads of the triangle engine: it is never busy here, and has the list of what is to be cut */
+{
+    u32 v;
+    if (o == 0x24) return 1;                        /* TE_FREE */
+    if (!host_draws) return 0;
+    if (o == 0x80) return triangle_engine_cut(0);
+    v = triangle_engine_cut(o == 0x84 ? 1 : 2); if (o == 0x88) triangle_engine_cut(3);
+    return v;
+}
+#define TE_GET(o)       host_get(o)
 #include "charon.c"
 static u32 host_colors[1024]; static void *host_engine;     /* The palette as it is now: the road has its own */
 static void colors_to(u32 at, const u32 *from, u32 n)
@@ -55,7 +66,7 @@ static int drawn(const u32 *art, long size, const char *name, int n)
     sprite_engine_write(m, 0x20, SE_CTRL_ON, 15); sprite_engine_write(m, 0x24, 0x03000000, 15); sprite_engine_write(m, 0x28, SIZE(640, 480), 15); sprite_engine_write(m, 0x2C, 0x06060A, 15);
     while (n--) {
         game_picture(list[0]); game_sound(); TE_PUT(TE_CTRL, THREE ? TE_CTRL_ON | TE_CTRL_DOUBLE : 0);
-        if (THREE) { k = triangle_engine_kept(); if (k > most) most = k; if (eye.corner > corners) corners = eye.corner; lost += eye.lost; }
+        if (THREE) { k = triangle_engine_kept(); if (k > most) most = k; if (eye.corner > corners) corners = eye.corner; lost += eye.lost + (u32)triangle_engine_lost(); }
         triangle_engine_frame_go(THREE);
         for (i = 0; i < (long)(sizeof list[0] / 4); i++) sprite_engine_poke(m, 0x03000000 + 4 * (u32)i, ((const u32 *)list[0])[i]);
         waves(); sprite_engine_background_on(m, triangle_engine_on()); sprite_engine_frame_go(m, -1);

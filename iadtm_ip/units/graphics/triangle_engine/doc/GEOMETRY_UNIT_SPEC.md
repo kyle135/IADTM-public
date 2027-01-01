@@ -1,6 +1,6 @@
 # Geometry unit: design specification
 
-Author: Kyle D. Gilsdorf. **Status (2026-12-31): in RTL, the same as its model bit for bit in Questa and Verilator, and alone in Vivado at 100 MHz. Not in a bitstream yet. The author has approved the road's pictures and the decisions G1 to G5.**
+Author: Kyle D. Gilsdorf. **Status (2026-12-31): in RTL, the same as its model bit for bit in Questa and Verilator, and alone in Vivado at 100 MHz. In Greek's bitstream, and Charon's lift rides use it. The author has approved the road's pictures and the decisions G1 to G5.**
 
 A new first stage of the [triangle engine](TRIANGLE_ENGINE_SPEC.md): it turns, moves and projects corners, which the SH-2 does today. The program writes a corner's place in space once, and for each picture
 one matrix for each thing that moves.
@@ -209,6 +209,6 @@ A full fight takes up to 1,030,000 (*measured*), so by this estimate a road and 
 ## 11. Open
 
 - The author approved the road's pictures and G1 to G5 (2026-12-31).
-- **In Greek** the unit is in the bitstream, 0.326 ns to spare, hold 0.009 ns: 26,825 LUTs (50%), 17,172 registers, 109 of 140 block RAMs, 62 DSPs (*Vivado*). No program uses it yet; the lift ride is to be the first. That bitstream hasn't been on the board.
+- **In Greek** the unit is in the bitstream, 0.326 ns to spare, hold 0.009 ns: 26,825 LUTs (50%), 17,172 registers, 109 of 140 block RAMs, 62 DSPs (*Vivado*). [Charon's lift rides](../../../consoles/greek/sw/charon/charon_ride.h) are the first to use it: two matrices, 1,253 to 1,555 corners, and the SH-2 takes 455,000 to 524,000 clocks a picture instead of 1,381,000 to 1,542,000 (*measured*, four places). That bitstream hasn't been on the board.
 - What a cut costs on the SH-2, *measured*.
 - Far things appear all at once at 128 m, and small ones at 64 m. Fog would hide it.

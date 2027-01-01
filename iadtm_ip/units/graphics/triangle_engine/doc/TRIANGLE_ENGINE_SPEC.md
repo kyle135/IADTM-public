@@ -210,7 +210,7 @@ Depth is compared twice: before the division, so that hidden dots fetch nothing,
 **The SH-2.** *Measured* before: 590 clocks to turn, project and hand over a corner, 50 a triangle. The lift ride has 885 different points in space, 1,533 corners (some differ only in
 colour or texture place) and 740 triangles (*model*):
 about 560,000 of a picture's 1,680,000 clocks, and more for the extra corners and for cutting. It fits a scene of its own. *Measured* in Charon's lift rides, up to 399 shapes of 937 points and up to 733 triangles kept: 1,325,000 to 1,490,000 clocks a picture with all else that the game does, since each point is turned once, in 32 bits, and
-only places and `W` are written again (E6); 3,400,000 when each corner was worked out by itself in 64 bits. Beside a full fight, which takes up to 1,030,000 (*measured*), it would be too tight.
+only places and `W` are written again (E6); 3,400,000 when each corner was worked out by itself in 64 bits. Beside a full fight, which takes up to 1,030,000 (*measured*), it would be too tight. With the [geometry unit](GEOMETRY_UNIT_SPEC.md) the same rides take 455,000 to 524,000 (*measured*, four places).
 
 **Setup.** A plane's numerator has 57 bits for `W`, 43 for a colour and 59 for `U` x `W`, so the 12 divisions take 608 clocks, and with the rest about 650. 1,024 triangles: 670,000 clocks. It
 works while the SH-2 is still at the next ones.
