@@ -46,7 +46,8 @@
 //      fetched), or one extra state for a load-use split; in its last clock EX
 //      executes, ID decodes and the stage registers advance. So a slot lasts MA states
 //      plus IF states, as PM 7.4 says. The WB of a load is folded into its MA. EX reads
-//      registers through a forward of the writes MA makes in the same clock.
+//      registers through a forward of the writes MA makes in the same clock (with
+//      FAST = 1 not of load data, which then always splits the slot).
 //
 //      ID issues an instruction as one micro-operation per slot for as many slots as
 //      the manual stalls the next instruction's ID (TAS.B four, LDC.L three, ...), and
@@ -64,7 +65,8 @@ module hit_sh2_core
 #(  //------------------------------------------//---------------------------------------
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
-    parameter bit         SH1    = 1'b0         // 1: SH-1 instruction set and timing
+    parameter bit         SH1    = 1'b0,        // 1: SH-1 instruction set and timing
+    parameter bit         FAST   = 1'b0         // 1: shorter paths; a MAC right after a load of its pointer takes a state more
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -487,19 +489,34 @@ module hit_sh2_core
     //-----------------------------------------------------------------------------------
     // Register reads for EX, with this clock's MA writes forwarded
     //-----------------------------------------------------------------------------------
+    // FAST: from registers alone. The kind of MA decides, not its end, since EX counts only
+    // at the slot's end, when the MA is done; and load data is never forwarded, since w_lu
+    // splits every slot whose EX would need it. So the cache isn't in EX's paths.
+    wire          x_g2_we = w_ma_act && ((r_mk == K_LD && r_mpst) || r_mk == K_LDC || r_mk == K_RTE2);
+    wire          x_g1_mp = r_mk == K_MAC1 || r_mk == K_MAC2;
+    wire          x_g1_we = w_ma_act && (x_g1_mp || r_mk == K_STSM);
+    wire  [3:0]   x_g1_wi = x_g1_mp ? r_mpidx : r_mreg;
+    wire  [31:0]  x_g1_wd = x_g1_mp ? r_mpval : r_mctl[0] ? r_mach : r_macl;
     function automatic logic [31:0] rf(input logic [3:0] i);
-        if (m_g2_we && m_g2_wi == i) return m_g2_wd;
-        if (m_g1_we && m_g1_wi == i) return m_g1_wd;
+        if (FAST) begin
+            if (x_g2_we && r_mpidx == i) return r_mpval;
+            if (x_g1_we && x_g1_wi == i) return x_g1_wd;
+        end else begin
+            if (m_g2_we && m_g2_wi == i) return m_g2_wd;
+            if (m_g1_we && m_g1_wi == i) return m_g1_wd;
+        end
         return r_gpr[i];
     endfunction
 
     //-----------------------------------------------------------------------------------
     // Load-use split (PM 7.5): the MA of a load in the slot of the next instruction's
     // EX that uses the loaded register, unless that one loads the same register without
-    // reading it, or is a MAC
+    // reading it, or is a MAC (with FAST a MAC that uses the register splits it too: one
+    // state more than the manual's)
     //-----------------------------------------------------------------------------------
     assign w_lu = r_mv && r_mld && r_ev && (r_ek == 4'd0) && (r_eseq == SEQ_NONE) &&
-                  !r_emac && r_euse[r_mldr] &&
+                  (r_emac ? FAST && (r_mldr == {1'b0, r_eir[11:8]} || r_mldr == {1'b0, r_eir[7:4]})
+                          : r_euse[r_mldr]) &&
                   !(r_eisld && r_eldd == r_mldr && !r_erd[r_mldr]);
 
     //-----------------------------------------------------------------------------------

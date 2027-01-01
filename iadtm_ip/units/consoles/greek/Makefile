@@ -29,10 +29,10 @@ TOP_NAME   := greek
 VERILATOR_USE_UVM := 0
 include $(IADTM_IP_DIRECTORY)/inc/tools.mk
 include $(IADTM_IP_DIRECTORY)/units/$(IP_NAME)/$(UNIT_NAME)/inc/$(UNIT_NAME)_filelist.mk
-TOPS              := greek greek_ddr greek_scene greek_game greek_pill
+TOPS              := greek greek_bus greek_ddr greek_scene greek_game greek_pill
 VERILOG_INCLUDE   := $(sort $(ALL_VERILOG_INCLUDE))
 VERILOG_HDL_FILES := $(sort $(ALL_VERILOG_HDL_FILES))
-VERILOG_HVL_FILES := $(addprefix $(GREEK_DIRECTORY)/hvl/, greek_ddr_model.sv greek_tb.sv greek_ddr_tb.sv greek_scene_tb.sv greek_game_tb.sv greek_pill_tb.sv)
+VERILOG_HVL_FILES := $(addprefix $(GREEK_DIRECTORY)/hvl/, greek_ddr_model.sv greek_tb.sv greek_bus_tb.sv greek_ddr_tb.sv greek_scene_tb.sv greek_game_tb.sv greek_pill_tb.sv)
 C_INCLUDE         :=
 C_FILES           :=
 

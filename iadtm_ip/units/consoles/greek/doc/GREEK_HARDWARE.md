@@ -21,10 +21,12 @@ What Gates 1 to 3 have. The gates to come will change it: [GREEK_GATES.md](GREEK
 
 ## Clocks
 
-One clock of 100 MHz. The SH-2 has a clock enable every third clock (`CPU_DIV`), so it runs at
-33.3 MHz; with its cache it needs about 27 ns a clock in the XC7Z020, so 50 MHz is out of reach.
+One clock of 100 MHz. The SH-2 has a clock enable every second clock (`CPU_DIV`), so it runs at
+50 MHz. Until 2027-01-01 it was every third, 33.3 MHz: a word from the cache could go through the next
+instruction's address in the same clock, which took 29.4 ns on the ZedBoard. Greek's SH-2 has
+[`FAST`](../../../cpu/hit_sh2/README.md#parameters) set, which leaves that way out.
 `greek_bus` has registers on both sides of the SH-2 that change only on enabled clocks, so all paths
-from, to and inside it have three clocks; `syn/greek_fit.tcl` tells Vivado so.
+from, to and inside it have two clocks; `syn/greek_fit.tcl` tells Vivado so.
 
 ## Address map
 
@@ -38,7 +40,16 @@ from, to and inside it have three clocks; `syn/greek_fit.tcl` tells Vivado so.
 | H'3000000 | 128 KB | Work RAM: variables, stack, sprite lists, textures | 3 |
 | H'4000000 | 64 MB | DDR, to H'7FFFFFF: textures, sounds, a scene | 10 to 20 |
 
-The clocks are the bus's own, without the cache. With H'20000000 added an access goes past the
+The clocks are for reading one word, without the cache.
+
+- **A write to the work RAM or the DDR takes one clock.** The bus takes it and makes it while the SH-2
+  goes on. It has room for one; whatever the SH-2 wants next from the bus waits until it is made. So everything
+  happens in the SH-2's order, and what it wrote is in the memory before its next write reaches an engine's register.
+- **A write to a register is waited for,** or an interrupt that the SH-2 has just cleared would still be there.
+- **A line of the cache,** four words, takes six clocks from the work RAM or the ROM, where it took twelve. From the DDR it
+  is one burst, so it takes about as long as one word and three clocks more, where it took as long as four.
+
+With H'20000000 added an access goes past the
 SH-2's cache; registers need that. Anywhere else reads 0, ignores writes and sets `o_fault`, and so
 do a write to the ROM, a register of an engine that isn't there, and a narrow write to the sample engine.
 
@@ -52,7 +63,7 @@ files for Greek has to write words. This was the simplest choice for Gate 1 and 
 
 ## DDR
 
-`greek_ddr` takes the SH-2's words and the engine's bursts to one AXI3 port of 64 bits. The engine sees
+`greek_ddr` takes the SH-2's words and lines and the engine's bursts to one AXI3 port of 64 bits. The engine sees
 the DDR at the same H'4000000 as the SH-2; `DDR_BASE` says where the 64 MB are on the port. The SH-2's
 reads and the engine's have different IDs, so neither waits for the other's answer. A write of the SH-2
 is over when the DDR has answered, so the engine reads what was written.

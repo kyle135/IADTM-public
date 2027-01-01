@@ -51,7 +51,8 @@ module hit_sh2
     //------------------------------------------//---------------------------------------
     parameter bit         MASTER = 1'b1,        // Reset as master (MD5 pin): 1 master
     parameter bit         SH1    = 1'b0,        // 1: SH-1 instruction set and timing
-    parameter bit         SCI    = 1'b0         // 1: the serial port (hit_sh2_sci); 0: its registers only
+    parameter bit         SCI    = 1'b0,        // 1: the serial port (hit_sh2_sci); 0: its registers only
+    parameter bit         FAST   = 1'b0         // 1: shorter paths, not quite the SH7604's states (hit_sh2_core)
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -236,7 +237,8 @@ module hit_sh2
     // CPU core
     //-----------------------------------------------------------------------------------
     hit_sh2_core #(
-        .SH1            ( SH1           )
+        .SH1            ( SH1           ),
+        .FAST           ( FAST          )
     ) u_core (
         .i_clk          ( i_clk         ),
         .i_ce           ( i_ce          ),

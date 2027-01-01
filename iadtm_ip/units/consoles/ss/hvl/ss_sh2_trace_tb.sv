@@ -50,7 +50,8 @@
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
 `default_nettype none
-module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 build
+module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0,     // -GSH1=1: the SH-1 build
+                         parameter bit FAST = 1'b0);   // -GFAST=1: hit_sh2's shorter paths
     localparam int MEM_WORDS = (1024 * 1024) / 4;
 
     logic        clk = 1'b0;
@@ -96,7 +97,7 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0);    // -GSH1=1: the SH-1 buil
         end
     end
 
-    hit_sh2 #(.MASTER(1'b1), .SH1(SH1)) u_cpu (
+    hit_sh2 #(.MASTER(1'b1), .SH1(SH1), .FAST(FAST)) u_cpu (
         .i_clk        ( clk        ),
         .i_ce         ( ce         ),
         .i_rst_n      ( rst_n      ),

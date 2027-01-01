@@ -20,7 +20,7 @@ works; [doc/GREEK_3D_PLAN.md](doc/GREEK_3D_PLAN.md) the 3D engine, step by step;
 | **DDR** | Plays a recorded fight with textures from DDR: right to the pixel in simulation, and seen on the ZedBoard (2026-12-30) |
 | **Sound** | The program plays a tune and the fight's effects. In simulation it writes what it should to the sample engine, which is right to the bit; heard by the author on the ZedBoard (2026-12-30), LD1 and LD2 off |
 | **Works** | A C program in the boot ROM makes textures, a palette and a new sprite list for each picture, and the sprites move. In simulation every pixel of three pictures is right, and the picture has been seen on the ZedBoard |
-| **Fit** | On the ZedBoard's XC7Z020: 18,449 LUTs (35%), 52 block RAM tiles (37%), 40 DSPs (18%); 100 MHz met by 0.590 ns, the SH-2 at 33.3 MHz (2026-12-30). Greek alone (`make fit`), before the DDR: 16,762 LUTs, met by 0.265 ns |
+| **Fit** | On the ZedBoard's XC7Z020: 27,348 LUTs (51%), 109 block RAM tiles (78%), 62 DSPs (28%); 100 MHz met by 0.282 ns, the SH-2 at 50 MHz (2027-01-01). Greek alone (`make fit`), before the DDR: 16,762 LUTs, met by 0.265 ns |
 | **Missing** | Games from a card |
 | **Boards** | [ZedBoard](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/greek/README.md): Hardware Verified for the demo (2026-12-30) |
 
@@ -67,6 +67,7 @@ writes `/tmp/greek0.ppm` to `/tmp/greek2.ppm`.
 | `sw/engines_host.c` | Runs either of the two, or `sw/charon/salesman.c`, on a PC with the engines' models |
 | `hvl/greek_pill_tb.sv` | The bench of all three |
 | `hvl/greek_tb.sv` | The demo's bench |
+| `hvl/greek_bus_tb.sv` | `greek_bus` with its memories, asked as the SH-2 asks |
 | `hvl/greek_scene_tb.sv`, `greek_ddr_tb.sv` | The fight from DDR, and `greek_ddr` alone, with `greek_ddr_model.sv` |
 
 ## Games
@@ -85,8 +86,12 @@ nothing is: 1,376,811 checks, 0 failures in Questa 2021.1 and in Verilator 5.052
 
 `greek_scene_tb` does the same for eight pictures of the fight at both sizes and twenty-six of level 1, some while it zooms, against
 `sw/charon/art/charon_scene_image.py`'s own calculation: 22,156,618 checks. `greek_ddr_tb` has random traffic for
-`greek_ddr`, all four that use it, in both halves of the DDR: 516,655 checks in Questa, 519,870 in Verilator; it finds seven of seven faults planted in the triangle engine's part. Each write of the program to the sample engine has to be the one that the
+`greek_ddr`, all four that use it, in both halves of the DDR: 522,400 checks in Questa, 509,561 in Verilator, with the SH-2's lines (2027-01-01); it finds seven of seven faults planted in the triangle engine's part. Each write of the program to the sample engine has to be the one that the
 same program makes on a PC. Both have 0 failures in both simulators (2026-12-30).
+
+`greek_bus_tb` asks `greek_bus` for words, lines, writes and registers at random, with the SH-2 at a half, a third and a fifth of the
+clock. It checks each word, that all writes are made before a register's cycle begins, and the clocks that
+[Greek's hardware](doc/GREEK_HARDWARE.md#address-map) gives: 151,234 checks in Questa 2021.1, 152,519 in Verilator 5.052, 0 failures (2027-01-01). It finds seven of seven faults planted in `greek_bus`.
 
 `greek_tb` covers five descriptors a list with no turning, filter, windows or collisions; the sprite
 engine's own benches cover those.

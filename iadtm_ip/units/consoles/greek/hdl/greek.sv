@@ -9,8 +9,8 @@
 //      Greek, a console of our own: an SH-2, the sprite engine with the triangle engine's picture behind it, the
 //      sample engine, work RAM, a way to DDR, a 640 x 480 picture and stereo sound. doc/GREEK_GATES.md says what is built and what isn't.
 //
-//      One clock of 100 MHz. The SH-2 moves in one of every CPU_DIV, so it runs at 33.3 MHz: with
-//      its cache it needs about 27 ns a clock in the ZedBoard's part. greek_bus has the address map. The sprite engine's interrupt comes at level 8, vector 68,
+//      One clock of 100 MHz. The SH-2 moves in one of every CPU_DIV, so it runs at 50 MHz,
+//      with hit_sh2's shorter paths (FAST). greek_bus has the address map. The sprite engine's interrupt comes at level 8, vector 68,
 //      the triangle engine's at level 6, vector 67.
 //
 //  Date:        2026-12-30
@@ -21,7 +21,7 @@ module greek
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
     parameter              HEX_FILE = "greek_demo.hex", // The program (greek_bus)
-    parameter int          CPU_DIV  = 3,        // Clocks for one of the SH-2's, 2 to 8
+    parameter int          CPU_DIV  = 2,        // Clocks for one of the SH-2's, 2 to 8
     parameter logic [31:0] DDR_BASE = 32'h1000_0000 // Where Greek's 64 MB are on the DDR port
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
@@ -116,7 +116,8 @@ module greek
     wire             w_irq;
     logic            r_double;                  // The engine's CTRL bit 1, as written
     wire             w_ddr_ena, w_ddr_done, w_ddr_error, w_bus_fault;
-    wire  [31:0]     w_ddr_rdat;
+    wire             w_ddr_line;
+    wire  [127:0]    w_ddr_data;
     wire             w_ram_arvalid, w_ram_arready, w_ram_rlast, w_ram_rvalid, w_ram_rready;
     wire  [63:0]     w_ram_rdata;
     wire  [1:0]      w_ram_rresp;
@@ -138,7 +139,7 @@ module greek
     wire  [23:0]     w_dot_rgb;
     wire             w_iack, w_txd, w_sck, w_sck_oe;
     wire  [3:0]      w_iack_lvl;
-    wire             w_unused = &{1'b0, w_burst, w_arsize, w_arburst, w_dot_last,
+    wire             w_unused = &{1'b0, w_arsize, w_arburst, w_dot_last,
                                   w_iack, w_iack_lvl, w_txd, w_sck, w_sck_oe, w_sm_rready,
                                   w_te_arlen, w_te_arsize, w_te_arburst, w_te_rready};
 
@@ -171,7 +172,7 @@ module greek
     //-----------------------------------------------------------------------------------
     // Module instances
     //-----------------------------------------------------------------------------------
-    hit_sh2 #( .MASTER ( 1'b1 ) ) u_sh2 (
+    hit_sh2 #( .MASTER ( 1'b1 ), .FAST ( 1'b1 ) ) u_sh2 (
         .i_clk        ( i_clk       ), .i_ce         ( r_ce        ), .i_rst_n      ( r_sh2_rst_n),
         .o_bus_req    ( w_req       ), .o_bus_adr    ( w_adr       ), .o_bus_we     ( w_we       ),
         .o_bus_be     ( w_be        ), .o_bus_wdat   ( w_wdat      ), .o_bus_burst  ( w_burst    ),
@@ -186,12 +187,12 @@ module greek
     greek_bus #( .HEX_FILE ( HEX_FILE ) ) u_bus (
         .i_clk        ( i_clk       ), .i_ce         ( r_ce        ), .i_rst_n      ( i_rst_n    ),
         .i_req        ( w_req       ), .i_adr        ( w_adr       ), .i_we         ( w_we       ),
-        .i_be         ( w_be        ), .i_wdat       ( w_wdat      ),
+        .i_be         ( w_be        ), .i_wdat       ( w_wdat      ), .i_burst      ( w_burst    ),
         .o_ready      ( w_ready     ), .o_rdat       ( w_rdat      ),
         .o_adr        ( w_cyc_adr   ), .o_we         ( w_cyc_we    ), .o_be         ( w_cyc_be   ),
         .o_wdat       ( w_cyc_wdat  ),
         .o_ram_ena    ( w_ram_ena   ), .o_ram_adr    ( w_ram_adr  ), .o_ram_wdat   ( w_ram_wdat  ), .i_ram_rdat   ( w_ram_rdat  ),
-        .o_ddr_ena    ( w_ddr_ena   ), .i_ddr_done   ( w_ddr_done  ), .i_ddr_rdat   ( w_ddr_rdat ),
+        .o_ddr_ena    ( w_ddr_ena   ), .i_ddr_done   ( w_ddr_done  ), .i_ddr_line   ( w_ddr_data ), .o_ddr_line   ( w_ddr_line ),
         .o_psel       ( w_psel      ), .o_tri_psel   ( w_te_psel   ), .o_penable    ( w_penable   ),
         .i_pready     ( w_te_psel ? w_te_pready  : w_cyc_adr[12] ? w_sm_pready  : w_se_pready  ),
         .i_prdata     ( w_te_psel ? w_te_prdata  : w_cyc_adr[12] ? w_sm_prdata  : w_se_prdata  ),
@@ -202,7 +203,7 @@ module greek
         .i_clk         ( i_clk         ), .i_rst_n       ( i_rst_n       ),
         .i_ena         ( w_ddr_ena     ), .i_we          ( w_cyc_we      ), .i_adr         ( w_cyc_adr[25:2] ),
         .i_be          ( w_cyc_be      ), .i_wdat        ( w_cyc_wdat    ),
-        .o_done        ( w_ddr_done    ), .o_rdat        ( w_ddr_rdat    ), .o_error       ( w_ddr_error   ),
+        .o_done        ( w_ddr_done    ), .i_line        ( w_ddr_line    ), .o_line        ( w_ddr_data    ), .o_error       ( w_ddr_error   ),
         .i_se_araddr   ( w_araddr      ), .i_se_arlen    ( w_arlen       ), .i_se_arvalid  ( w_arvalid     ),
         .o_se_arready  ( w_arready     ), .o_se_rdata    ( w_rdata       ), .o_se_rresp    ( w_rresp       ),
         .o_se_rlast    ( w_rlast       ), .o_se_rvalid   ( w_rvalid      ), .i_se_rready   ( w_rready      ),

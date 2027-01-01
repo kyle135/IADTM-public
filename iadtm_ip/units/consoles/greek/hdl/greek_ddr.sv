@@ -20,7 +20,7 @@
 //      The triangle engine reads rows of eight beats for its textures, from the DDR only, as the sample
 //      engine. It goes after the sprite engine, whose lines have half as long at 320 x 240, and before the SH-2.
 //
-//      The SH-2 reads and writes one word at a time, a burst of one beat. The sprite engine's reads have
+//      The SH-2 reads a line of its cache at a time, a burst of two beats, or one word, and writes one word, a burst of one beat. The sprite engine's reads have
 //      ID 0, the SH-2's 1, the sample engine's 2 and the triangle engine's 3: those with different IDs may come back in any order.
 //      Each of the two large readers has at most eight on their way, so the SH-2 gets its turn. A write is done when its answer is
 //      there, so what the SH-2 has written the engine reads.
@@ -43,13 +43,14 @@ module greek_ddr
     //------------------------------------------//---------------------------------------
     // SH-2                                     // Descriptions
     //------------------------------------------//---------------------------------------
-    input  wire            i_ena,               // Pulse: a word; the rest stays until o_done
+    input  wire            i_ena,               // Pulse: a word or a line; the rest stays until o_done
+    input  wire            i_line,              // Read the 16 bytes around i_adr
     input  wire            i_we,
     input  wire  [25:2]    i_adr,
     input  wire  [3:0]     i_be,                // Bit 3: bits 31:24
     input  wire  [31:0]    i_wdat,
     output logic           o_done,              // Pulse: it is done
-    output logic [31:0]    o_rdat,              // with o_done
+    output logic [127:0]   o_line,              // with o_done, until the next read: the line, word 0 lowest; or the 8 bytes around the word, at 127:64
     output logic           o_error,             // Stays 1: an error from the DDR, or a sound or texture outside it
     //------------------------------------------//---------------------------------------
     // Sprite engine, AXI read                  // Descriptions
@@ -195,8 +196,8 @@ module greek_ddr
                 o_arid   <= 2'd3;
             end
             else begin
-                o_araddr <= {DDR_BASE[31:26], i_adr[25:3], 3'd0};
-                o_arlen  <= 4'd0;
+                o_araddr <= {DDR_BASE[31:26], i_adr[25:4], i_adr[3] && !i_line, 3'd0};
+                o_arlen  <= {3'd0, i_line};
                 o_arid   <= 2'd1;
             end
         end
@@ -232,11 +233,11 @@ module greek_ddr
             o_error <= 1'b0;
         end
         else begin
-            o_done <= (r_vld && (r_id == 2'd1)) || i_bvalid;
+            o_done <= (r_vld && (r_id == 2'd1) && r_last) || i_bvalid;
             if ((r_vld && (r_resp != 2'b00)) || (i_bvalid && (i_bresp != 2'b00)) ||
                 (i_sm_arvalid && (i_sm_araddr[31:26] != 6'h01)) || (i_te_arvalid && (i_te_araddr[31:26] != 6'h01))) o_error <= 1'b1;
         end
-        o_rdat <= i_adr[2] ? r_dat[63:32] : r_dat[31:0];
+        if (r_vld && (r_id == 2'd1)) o_line <= {r_dat, o_line[127:64]};
     end : ANSWER
 
 endmodule : greek_ddr

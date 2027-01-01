@@ -28,7 +28,7 @@ opaque and one see-through box.
 **Built.** [`greek_zedboard_top`](../../../../../iadtm_fpga/xilinx/zedboard_xc7z020/greek/README.md): Greek with its picture on the VGA port and its state on the lights.
 
 **Timing.** Met by 0.663 ns at 100 MHz, the SH-2 at 33.3 MHz. The first try, with the SH-2 at 50 MHz, missed by 7.3 ns:
-with its cache the CPU needs about 27 ns. The bus then got registers on both sides of the SH-2, the RAM one towards
+with its cache the CPU needs about 27 ns (since 2027-01-01 it runs at 50 MHz: [Clocks](GREEK_HARDWARE.md#clocks)). The bus then got registers on both sides of the SH-2, the RAM one towards
 the sprite engine, and the engine's colour stage lost an adder.
 
 **Checked.** The top in Verilator against the console's own output. On the board, loaded over JTAG: the author saw the

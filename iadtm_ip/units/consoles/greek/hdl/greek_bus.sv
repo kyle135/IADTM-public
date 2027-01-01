@@ -19,8 +19,18 @@
 //
 //      Registers stand on both sides of the SH-2, and they change only with i_ce: its cycle is
 //      taken into r_*, and o_ready and o_rdat bring the answer. So every path from and to the
-//      SH-2 has a whole SH-2 clock, and no other path is longer than one of i_clk. A word takes
-//      three SH-2 clocks, from memory and from the registers, but from the DDR about ten.
+//      SH-2 has a whole SH-2 clock, and no other path is longer than one of i_clk. A word that is
+//      read takes three SH-2 clocks, from memory and from the registers, but from the DDR about ten.
+//
+//      A write to the work RAM or the DDR takes the SH-2 one clock: o_ready is there before it asks
+//      (r_free), and the write is made while the SH-2 goes on. There is room for one, and whatever
+//      the SH-2 wants next waits until it is made. So all cycles are made in the SH-2's order, and
+//      when it writes to an engine's register, what it wrote before is in the memory. Writes to
+//      registers are waited for, or an interrupt that the SH-2 has just cleared would still be there.
+//
+//      A line of the SH-2's cache (i_burst) is one cycle here. The SH-2 asks for its four words one
+//      by one, upwards from the first and around the line's end, and nothing comes between them; so
+//      after the first the next is ready with each SH-2 clock. From the DDR all four come at once.
 //
 //  Date:        2026-12-30
 //---------------------------------------------------------------------------------------
@@ -42,9 +52,10 @@ module greek_bus
     input  wire            i_req,               // A cycle, until o_ready
     input  wire  [26:0]    i_adr,
     input  wire            i_we,
+    input  wire            i_burst,             // One of a line's four words
     input  wire  [3:0]     i_be,                // Bit 3: bits 31:24
     input  wire  [31:0]    i_wdat,
-    output logic           o_ready,             // It is done; held until a clock with i_ce
+    output logic           o_ready,             // It is done, or a write is taken
     output logic [31:0]    o_rdat,
     //------------------------------------------//---------------------------------------
     // The cycle, for the RAM and the registers // Descriptions
@@ -67,8 +78,9 @@ module greek_bus
     // DDR                                      // Descriptions
     //------------------------------------------//---------------------------------------
     output logic           o_ddr_ena,           // Pulse: read or write
+    output logic           o_ddr_line,          // Read the whole line
     input  wire            i_ddr_done,          // Pulse: it is done
-    input  wire  [31:0]    i_ddr_rdat,          // with i_ddr_done
+    input  wire  [127:0]   i_ddr_line,          // From i_ddr_done on (greek_ddr)
     //------------------------------------------//---------------------------------------
     // Engines, APB                             // Descriptions
     //------------------------------------------//---------------------------------------
@@ -97,12 +109,20 @@ module greek_bus
     region_t         r_region;                  // Of the cycle that is on: always that of o_adr
     logic [31:0]     c_rdat;
     logic            r_on;                      // A cycle is on
+    logic            r_free;                    // None is, or it will be made by the next i_ce: the next one can be taken
+    logic            r_post;                    // The SH-2 doesn't wait for it
+    logic            r_ready;                   // The SH-2's wait is over
+    logic            r_line;                    // It is a line
+    logic [1:0]      r_left;                    // Words of it after this one
     logic            r_begun;                   // and this isn't its first clock
     logic            r_reg_done;                // The registers or the DDR have answered
     logic [31:0]     r_reg_dat;
     logic [31:0]     r_rom_dat;
     logic [31:0]     m_rom [0:4095];
     wire             w_go   = r_on && !r_begun;
+    wire             w_post = i_we && ((c_region == R_RAM) || (c_region == R_DDR));
+    wire             w_take = i_req && r_free && !r_ready;
+    wire             w_more = r_line && (r_left != 2'd0);
     wire             w_done = ((r_region == R_REGS) || (r_region == R_TRI) || (r_region == R_DDR)) ? r_reg_done : r_begun;
     wire             w_unused = &{1'b0, o_adr[1:0]};
 
@@ -124,8 +144,8 @@ module greek_bus
     always_comb begin : READ
         case (r_region)
             R_ROM:   c_rdat = r_rom_dat;
-            R_REGS, R_TRI,
-            R_DDR:   c_rdat = r_reg_dat;
+            R_REGS, R_TRI: c_rdat = r_reg_dat;
+            R_DDR:   c_rdat = i_ddr_line[{o_adr[3] || !r_line, o_adr[2], 5'd0} +: 32];
             R_RAM:   c_rdat = i_ram_rdat;
             R_PADS:  c_rdat = i_pads;
             default: c_rdat = 32'd0;
@@ -133,7 +153,9 @@ module greek_bus
     end : READ
 
     assign o_ram_ena = w_go && (r_region == R_RAM);
-    assign o_ddr_ena = w_go && (r_region == R_DDR);
+    assign o_ddr_ena = w_go && (r_region == R_DDR) && !r_reg_done;
+    assign o_ddr_line = r_line;
+    assign o_ready   = r_ready || (r_free && w_post);
     assign o_psel    = r_on && (r_region == R_REGS) && !r_reg_done;
     assign o_tri_psel = r_on && (r_region == R_TRI) && !r_reg_done;
     assign o_penable = (o_psel || o_tri_psel) && r_begun;
@@ -144,13 +166,21 @@ module greek_bus
     always_ff @(posedge i_clk) begin : SH2_SIDE
         if (!i_rst_n) begin
             r_on    <= 1'b0;
-            o_ready <= 1'b0;
+            r_free  <= 1'b1;
+            r_ready <= 1'b0;
         end
         else if (i_ce) begin
-            o_ready <= r_on && w_done;
-            r_on    <= r_on ? !w_done : (i_req && !o_ready);
+            r_ready <= r_on && w_done && !r_post;
+            if (w_take) begin
+                r_on   <= 1'b1;
+                r_free <= w_post && (c_region == R_RAM);
+            end
+            else if (r_on && w_done) begin
+                r_on   <= w_more;
+                r_free <= !w_more;
+            end
         end
-        if (i_ce) begin                         // The SH-2 holds these until o_ready
+        if (i_ce && w_take) begin
             o_adr  <= i_adr;
             r_region <= c_region;
             o_ram_adr <= i_adr[16:2];
@@ -158,8 +188,16 @@ module greek_bus
             o_we   <= i_we;
             o_be   <= i_be;
             o_wdat <= i_wdat;
-            o_rdat <= c_rdat;
+            r_post <= w_post;
+            r_line <= i_burst && ((c_region == R_ROM) || (c_region == R_RAM) || (c_region == R_DDR));
+            r_left <= 2'd3;
         end
+        else if (i_ce && r_on && w_done && w_more) begin
+            o_adr[3:2]     <= o_adr[3:2] + 2'd1;
+            o_ram_adr[3:2] <= o_ram_adr[3:2] + 2'd1;
+            r_left         <= r_left - 2'd1;
+        end
+        if (i_ce) o_rdat <= c_rdat;
     end : SH2_SIDE
 
     always_ff @(posedge i_clk) begin : CYCLE
@@ -169,15 +207,14 @@ module greek_bus
             o_fault    <= 1'b0;
         end
         else begin
-            r_begun <= r_on;
+            r_begun <= r_on && !(i_ce && w_done);   // The next cycle, or word of a line, begins anew
             if (!r_on)                      r_reg_done <= 1'b0;
             else if ((o_penable && i_pready) || i_ddr_done) r_reg_done <= 1'b1;
             if (w_go && ((r_region == R_NONE) || (o_we && ((r_region == R_ROM) || (r_region == R_PADS))))) o_fault <= 1'b1;
             if (o_penable && i_pready && i_pslverr) o_fault <= 1'b1;
         end
         if (w_go) r_rom_dat <= m_rom[o_adr[13:2]];
-        if (i_ddr_done)                 r_reg_dat <= i_ddr_rdat;
-        else if (o_penable && i_pready) r_reg_dat <= i_prdata;
+        if (o_penable && i_pready) r_reg_dat <= i_prdata;
     end : CYCLE
 
 endmodule : greek_bus

@@ -28,7 +28,8 @@ module greek_ddr_tb;
     logic [3:0]   be = 0;
     logic [31:0]  wdat = 0;
     wire          done, error;
-    wire  [31:0]  rdat;
+    wire  [127:0] line;
+    logic         of_line = 0;
     logic [31:0]  se_araddr = 0;
     logic [3:0]   se_arlen = 0;
     logic         se_arvalid = 0, se_rready = 1;
@@ -63,7 +64,7 @@ module greek_ddr_tb;
 
     greek_ddr u_dut (
         .i_clk ( clk ), .i_rst_n ( rst_n ), .i_ena ( ena ), .i_we ( we ), .i_adr ( adr ), .i_be ( be ), .i_wdat ( wdat ),
-        .o_done ( done ), .o_rdat ( rdat ), .o_error ( error ),
+        .i_line ( of_line ), .o_done ( done ), .o_line ( line ), .o_error ( error ),
         .i_se_araddr ( se_araddr ), .i_se_arlen ( se_arlen ), .i_se_arvalid ( se_arvalid ), .o_se_arready ( se_arready ),
         .o_se_rdata ( se_rdata ), .o_se_rresp ( se_rresp ), .o_se_rlast ( se_rlast ), .o_se_rvalid ( se_rvalid ),
         .i_se_rready ( se_rready ),
@@ -160,7 +161,7 @@ module greek_ddr_tb;
         end
     endtask
     logic [31:0] up, up_sm;                                     // 0 or 32 MB
-    int          up_word;
+    int          up_word, lines;
     task automatic hear(input int n);
         bit taken;
         repeat (n) begin
@@ -180,13 +181,17 @@ module greek_ddr_tb;
         do begin #1 taken = se_arready; if (taken) wants.push_back(b); @(negedge clk); end while (!taken);
         se_arvalid = 1'b0;
     endtask
-    task automatic word(input bit w, input int n, input logic [3:0] b, input logic [31:0] d);
-        ena = 1'b1; we = w; adr = 24'((n % 32768) + (n / 32768) * (1 << 23)); be = b; wdat = d;
+    task automatic word(input bit w, input int n, input logic [3:0] b, input logic [31:0] d, input bit l);
+        ena = 1'b1; we = w; of_line = l && !w; adr = 24'((n % 32768) + (n / 32768) * (1 << 23)); be = b; wdat = d;
         @(negedge clk);
         ena = 1'b0;
         while (!done) @(negedge clk);
         if (w) begin for (int i = 0; i < 4; i++) if (b[i]) ddr[n][8*i +: 8] = d[8*i +: 8]; end
-        else check({32'd0, rdat}, {32'd0, ddr[n]}, "word of the SH-2");
+        else if (l) begin
+            for (int i = 0; i < 4; i++) check({32'd0, line[32*i +: 32]}, {32'd0, ddr[(n & ~3) + i]}, "word of a line of the SH-2");
+            lines++;
+        end
+        else check({32'd0, line[64 + 32*(n & 1) +: 32]}, {32'd0, ddr[n]}, "word of the SH-2");
         @(negedge clk);
     endtask
 
@@ -215,7 +220,7 @@ module greek_ddr_tb;
             end
             for (int i = 0; i < WORDS; i++) begin
                 up_word = ($urandom_range(1) == 1) ? 32768 : 0;
-                word($urandom_range(1) == 1, $urandom_range(16383) + up_word, 4'($urandom_range(15)), $urandom);
+                word($urandom_range(1) == 1, $urandom_range(16383) + up_word, 4'($urandom_range(15)), $urandom, $urandom_range(1) == 1);
                 if ($urandom_range(3) == 0) repeat ($urandom_range(20)) @(negedge clk);
             end
             for (int i = 0; i < 400; i++) begin textures($urandom_range(40)); repeat ($urandom_range(400)) @(negedge clk); end
@@ -227,6 +232,7 @@ module greek_ddr_tb;
         check(64'(m_errors), 0, "what the AXI port doesn't allow");
         check(64'(error), 0, "no error from the DDR");
         check(64'(m_writes > WORDS / 3), 1, "writes");
+        check(64'(lines > WORDS / 6), 1, "lines of the SH-2");
         check(64'(sounds.size()), 0, "sounds that never came back");
         check(64'(heard > 5000), 1, "sounds");
         check(64'(rows.size()), 0, "textures that never came back");

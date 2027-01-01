@@ -11,9 +11,9 @@ comes out of the headphone (black) and line-out (green) jacks. USB controllers o
 | Toolchain | Vivado 2024.2, non-project flow (`iadtm_ip/tools/run_xilinx_impl.tcl`) |
 | Top level | [`hdl/greek_zedboard_top.sv`](hdl/greek_zedboard_top.sv) |
 | Constraints | [`syn/greek_zedboard.xdc`](syn/greek_zedboard.xdc) |
-| Clocks | The board's 100 MHz as it is; the SH-2 moves in every third clock (33.3 MHz). A quarter of it, 25 MHz, for the audio codec |
-| Timing | Met by 0.326 ns, hold 0.009 ns, with `XILINX_IMPL_EXPLORE=1 XILINX_IMPL_PLACE=AltSpreadLogic_high` (2026-12-31), with the geometry unit and the sprite engine of CHANGELOG 9.08; five other placements leave 0.053 to 0.235 ns |
-| Resources | 26,825 LUTs (50%), 17,172 registers (16%), 109 block RAM tiles (78%), 62 DSPs (28%) |
+| Clocks | The board's 100 MHz as it is; the SH-2 moves in every second clock (50 MHz; until CHANGELOG 9.28 every third, 33.3 MHz). A quarter of it, 25 MHz, for the audio codec |
+| Timing | Met by 0.282 ns, hold 0.023 ns, with `XILINX_IMPL_EXPLORE=1 XILINX_IMPL_PLACE=AltSpreadLogic_high` (2027-01-01), with the SH-2 at 50 MHz (CHANGELOG 9.29); this bitstream hasn't run on the board yet. The one before, with the SH-2 at 33.3 MHz: 0.326 ns; five other placements leave 0.053 to 0.235 ns |
+| Resources | 27,348 LUTs (51%), 17,461 registers (16%), 109 block RAM tiles (78%), 62 DSPs (28%) |
 
 ## Build and run
 
