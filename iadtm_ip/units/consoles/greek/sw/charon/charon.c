@@ -120,6 +120,8 @@ enum { PLAYS, FALLS, BILL, OVER, CLEAR, TITLE, CROSSES, FARE };       /* CROSSES
 #define KER_TAKES       170                         /* Pictures from the Ker to the river */
 #define KER_X           F(878)
 #define KER_Y           F(68)
+#define KER2_X          F(1012)                     /* At the end of the road, above where the wreck can lie */
+#define KER2_Y          U(ROAD_Y + 208)
 #define STYX_LASTS      5400                        /* Pictures: a minute and a half */
 #define TITLE_LASTS     900                         /* Then the demonstration, and after that the title again */
 #define DEMO_LASTS      3600
@@ -136,7 +138,7 @@ static struct {
     s32 x, y, vx, vy, phase;                        /* Him */
     s32 go, back, aim, turned, gun, recoil, stand, health, safe, lit, arm, ammo, armour, lethe, lyssa, stairs, lift, came, ride, lids, out;     /* lift: for how long he has been in one; ride: which picture of the ride it is, 0 for none; lids: how far the lift's doors are shut over the screen, of 256; out: pictures for which he walks out by himself; came: he hasn't left yet what brought him to this floor */
     s32 asks; u32 sold;                             /* asks: for how long he has had nothing to do, and then where his finger guns are; sold: whom he has killed */
-    u32 afloat, debt, ker, ker_there;               /* afloat: he has left for the river; debt: fares he could not pay; ker: pictures since he took it */
+    u32 afloat, debt, ker, ker_there, way;          /* way: 0 the river after the hospital, 1 the one after the road; afloat: he has left for the river; debt: fares he could not pay; ker: pictures since he took it */
     u32 lit_rooms[2], met[2], beaten, dropped, title, title_t, later, told;
     u32 witness, hits[3], heads, lethes, effects, deaths, total, typed, pays, closes, done, news, news_t, news_at;      /* Since the last bill: what hit him, 0 bullets, 1 needles, 2 all else, heads popped, drugs taken. Of the bill: how far it is typed, and when he pays, its last line comes and it is done. news: how many announcements there were; news_t: how long this one has been on, 0 for none; news_at: until the next */
     s32 field_new, head, tail, field_x, field_y, field_floor, goal_x, goal_y, goal_t, demo_x, demo_y, lost, lost_way;
@@ -189,6 +191,7 @@ static s32  lab_in(s32 x, s32 y, s32 r);
 static s32  lab_help(s32 x, s32 y, s32 t, s32 *best);
 static s32  lab_look(s32 x);
 static s32  lab_y(void);
+static u32  lab_past(u32 up, u32 down, u32 left, u32 right);
 static u32  lab_demo(u32 up, u32 down, u32 left, u32 right, u32 at_left, u32 at_right, u32 at_up, u32 at_down);
 static fx_t *puff(u32 image, u32 frames, u32 ticks, s32 x, s32 y, s32 vx, s32 vy, u32 light, u32 back)
 {
@@ -759,6 +762,7 @@ static u32 demo_pad(void)
         g.demo_x = g.x; g.demo_y = g.y; g.lost_way = below(8);
     }
     if (g.lost > 0) { g.lost--; return out | go[g.lost_way]; }
+    if (ON_ROAD && (d = (s32)lab_past(PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT)) != 0) return out | (u32)d;
     if (g.goal_t-- <= 0 || far(g.goal_x - g.x, g.goal_y - g.y) < F(14)) {
         s32 f = (g.y >> 16) / FLOOR, r = -1; best = 1 << 30; g.goal_t = 240;
         for (i = 0; i < ROOM_N; i++) if (ROOM[i].y0 / FLOOR == f && !LIT(i) && *ROOM[i].waits) {
@@ -801,7 +805,7 @@ static void begin(void)
     for (i = 0; i < DOOR_N; i++) { door[i] = 0; carve(&DOOR[i], 1); }
     for (i = 0; i < ROOM_N; i++) fade[i] = 256;
     g.score = g.shown = score_kept; g.cost = 5000; g.lit_rooms[0] = g.lit_rooms[1] = g.beaten = 0;
-    g.arm = RIFLE; g.ammo = g.armour = 0; seed = 7; g.t = 0; marks = fxs = 0; g.chat = 60; g.thrown = -99; g.popped = g.beam = g.beamed = 0; g.afloat = g.debt = g.ker = g.ker_there = 0; g.sold = 0; g.asks = 0; g.told = g.deaths = g.news = g.news_t = 0; g.news_at = 600; paid_up(); g.goal_t = g.lost = g.demo_x = g.demo_y = 0;
+    g.arm = RIFLE; g.ammo = g.armour = 0; seed = 7; g.t = 0; marks = fxs = 0; g.chat = 60; g.thrown = -99; g.popped = g.beam = g.beamed = 0; g.afloat = g.debt = g.ker = g.ker_there = g.way = 0; g.sold = 0; g.asks = 0; g.told = g.deaths = g.news = g.news_t = 0; g.news_at = 600; paid_up(); g.goal_t = g.lost = g.demo_x = g.demo_y = 0;
 }
 static void wake(s32 x, s32 y)
 {
@@ -904,11 +908,12 @@ static void river_begin(void);                      /* charon_waders.h, below, f
 static void river_step(void);
 static s32 fallen(void);
 static void river_bill(void);
-static void to_styx(void) { styx_begin(); g.mode = CROSSES; g.since = g.t; g.ride = g.lift = g.out = 0; g.lids = 0; g.shake = 0; g.aim = 0; g.gun = g.turned = g.lit = 0; g.safe = 90; g.afloat = 1; g.ker = 0; g.phase = 0; g.recoil = 99; title(B_STYX); river_begin(); }
+static s32 styx_lasts(void);
+static void to_styx(void) { styx.way = (s32)(g.way = ON_ROAD); styx_begin(); g.mode = CROSSES; g.since = g.t; g.ride = g.lift = g.out = 0; g.lids = 0; g.shake = 0; g.aim = 0; g.gun = g.turned = g.lit = 0; g.safe = 90; g.afloat = 1; g.ker = 0; g.phase = 0; g.recoil = 99; title(g.way ? B_STYX2 : B_STYX); river_begin(); }
 static void fare(void)                              /* The ferry's receipt, typed as the bill is */
 {
     g.mode = FARE; g.since = g.t; g.typed = g.total = 0; g.lids = 0; g.shake = 0; g.shown = g.score; bills = 1; bill[0].image = B_FERRY; bill[0].n = 0; bill[0].cost = 0;
-    item(B_CROSSING, 0, 0, 1500); item(B_LANTERN, 0, 0, 300); item(B_JACKET, 0, 0, 200); typing();
+    item(B_CROSSING, 0, 0, 1500); if (g.way) { item(B_SURCHARGE, 0, 0, 1500); item(B_LANTERN2, 0, 0, 600); item(B_JACKET2, 0, 0, 400); } else { item(B_LANTERN, 0, 0, 300); item(B_JACKET, 0, 0, 200); } typing();
 }
 static void crossing(void)
 {
@@ -916,8 +921,8 @@ static void crossing(void)
     styx_look();
     if (fell) { river_step(); if (fell > 90) river_bill(); return; }
     styx_step(g.pad & PAD_LEFT, g.pad & PAD_RIGHT); styx_look(); river_step(); g.stand++;
-    g.lids = max_(0, min_(256, g.lids + (g.t - g.since > STYX_LASTS - 18 ? 16 : -16)));       /* It opens and closes as a lift does */
-    if (g.t - g.since >= STYX_LASTS) fare();
+    g.lids = max_(0, min_(256, g.lids + ((s32)(g.t - g.since) > styx_lasts() - 18 ? 16 : -16)));       /* It opens and closes as a lift does */
+    if ((s32)(g.t - g.since) >= styx_lasts()) fare();
 }
 static void step(void)
 {
@@ -931,7 +936,7 @@ static void step(void)
     if (g.mode == BILL || g.mode == OVER || g.mode == FARE) { billing(); return; }
     if (g.mode == CLEAR) {
         u32 on = g.pad & ~g.held & PAD_START || (g.demo && g.t - g.since > 240);
-        if (g.t - g.since > 60 && on) { if (ON_ROAD) { begin(); wake(F(140), F(130)); title(B_TITLE); } else road_begin(); }     /* After the river the road; what comes after that isn't there yet */
+        if (g.t - g.since > 60 && on) { if (g.way) { begin(); wake(F(140), F(130)); title(B_TITLE); } else road_begin(); }     /* After the river the road, and the river again; what comes after that isn't there yet */
         return;
     }
     i = g.ride ? g.ride > RIDE_LASTS - 18 : g.mode == PLAYS && g.lift > LIFT_WAITS - 18; g.lids = max_(0, min_(256, g.lids + (i ? 16 : -16)));
@@ -1232,7 +1237,7 @@ static void screen(void)                            /* Black, with words */
     s32 n = (s32)(g.t - g.since);
     if (g.mode == TITLE) { name(); return; }
     if (g.mode != CLEAR) { the_bill(); return; }
-    words(ON_ROAD ? B_CLEAR2 : B_CLEAR, 160, 70);
+    words(g.way ? B_CLEAR2 : B_CLEAR, 160, 70);
     if (n > 40) { words(B_OWE, 160, 116); number(g.score, 139, 126); }
     if (n > 60) { words(B_OVER, 160, 160); if (g.t / 30 % 2) words(B_START, 160, 200); }
 }
@@ -1282,8 +1287,9 @@ static void on_the_styx(void)                       /* He stands in the boat, hi
     styx_spot(&c, &x, &y); river_draw(0);
     if (river.sinks) draw_sized((u32)(HERO_DIES + min_(13, river.sinks / 5)), x, y, STILL | MUST, HE_IS, HE_IS);
     else if (g.safe <= 0 || g.safe / 4 % 2 == 0 || g.lit > 0) {
+        if (styx.lamp < 256) { u32 c = (u32)(64 + styx.lamp / 4); colors = c << 16 | c << 8 | c; }
         top = (u32)(g.recoil < 12 ? HERO_TOP[coat][g.arm][2] + g.aim * 6 + g.recoil / 2 : HERO_TOP[coat][g.arm][0] + g.aim * 8 + i);
-        draw_sized((u32)(HERO_LEGS[coat][0] + g.aim * 8 + i), x, y, STILL | MUST | hit, HE_IS, HE_IS); draw_sized(top, x, y, STILL | MUST | hit, HE_IS, HE_IS);
+        draw_sized((u32)(HERO_LEGS[coat][0] + g.aim * 8 + i), x, y, STILL | MUST | hit, HE_IS, HE_IS); draw_sized(top, x, y, STILL | MUST | hit, HE_IS, HE_IS); colors = 0x808080;
     }
     river_draw(1);
     for (i = 0; i < FXS; i++) if (fx[i].on && fx[i].t >= 0) draw((u32)(fx[i].image + fx[i].t / fx[i].ticks), fx[i].x, fx[i].y, STILL | (fx[i].light ? LIGHT : 0));
@@ -1303,7 +1309,7 @@ static void make_list(sprite_t *s)
         if (g.ker) { u32 f = (u32)max_(0, 128 - (s32)g.ker * 2); colors = f << 16 | f << 8 | f; }      /* It gets dark */
         scene(); colors = 0x808080;
         if (g.ker > 24) words(B_KER1, 160, 90);
-        if (g.ker > 74) words(B_KER2, 160, 112);
+        if (g.ker > 74) words(ON_ROAD ? B_KER3 : B_KER2, 160, 112);
     }
     if (g.lids) lids();
     if (g.mode >= BILL || g.ride || g.lids) sway = 0; else sway = g.lethe > 0 ? min_(SWAY_FULL, sway + 1) : max_(0, sway - 1);
@@ -1353,6 +1359,7 @@ static void press(void)
     g.held = g.pad;
     if (g.mode == TITLE && now & PAD_SELECT) { begin(); wake(F(140), F(130)); g.demo = 0; to_styx(); now = 0; g.idle = 0; }      /* Straight to the Styx, to try it */
     else if (g.mode == TITLE && now & PAD_R) { begin(); g.demo = 0; road_begin(); now = 0; g.idle = 0; }                    /* And to the road */
+    else if (g.mode == TITLE && now & PAD_L) { begin(); g.demo = 0; road_begin(); to_styx(); now = 0; g.idle = 0; }         /* And to the river after it */
     else if (now & 0xFFF) { if (g.demo || g.mode == TITLE) { g.demo = 0; begin(); wake(F(140), F(130)); title(B_TITLE); now = 0; } g.idle = 0; }
     else if (g.mode != CROSSES && ++g.idle > 1800 && !g.demo && g.mode != TITLE) to_title();       /* A crossing ends by itself */
     if (g.mode == TITLE && g.t - g.since >= TITLE_LASTS) to_demo();
@@ -1373,7 +1380,7 @@ static void setup(void)
     if (OPTION(1) >> 21 & 1) { g.demo = 0; wake(KER_X, KER_Y + F(24)); g.beaten = 3; g.score = 12000; }                       /* At the Ker */
     if (OPTION(1) >> 23 & 1) { g.demo = 0; g.asks = ASKS_AFTER - 20; g.health = 8; title(0); }  /* Left standing, in a torn shirt */
     if (OPTION(1) >> 22 & 1) { g.demo = 0; to_styx(); g.score = 12000; fare(); }                 /* At the fare */
-    if (OPTION(1) >> 20 & 1) { g.demo = 0; to_styx(); }                                          /* On the Styx */
+    if (OPTION(1) >> 20 & 1) { g.demo = 0; if (!(OPTION(1) & 255) && OPTION(1) >> 8 & 1) road_begin(); to_styx(); if (g.way) g.since = g.t - (OPTION(1) >> 9 & 127) * 60; }      /* On the Styx; with bit 8 and no room the second time, and how many seconds of it are over */
     if (OPTION(1) >> 19 & 1) { title(0); g.news_t = 150; }                                      /* An announcement */
     if (OPTION(1) >> 24 & 1) { s32 x; g.demo = !(OPTION(1) >> 28 & 1); road_begin(); x = (s32)(OPTION(1) >> 25 & 7) * 130 + 40; g.x = g.cx = U(x); if (OPTION(1) >> 30 & 1) { road.wave = N(WAVE); lab_comes(); if (OPTION(1) >> 8 & 255) { lab.x = LAB_HOME; lab.v = 0; lab.hp = (s32)(OPTION(1) >> 8 & 255); lab_is(LAB_STANDS); } } view(); field_begin(); }       /* On the road, and how far along it; whether he is steered; and bit 30: the boss comes */
     if (OPTION(1) >> 29 & 1) g.lethe = LETHE_LASTS;                                              /* On Lethe */

@@ -2,7 +2,6 @@
 /* Level 2 of Charon, the road: who comes, who runs, and what is seen of the street. Part of charon.c, after scene().
    On the map it is one more floor, below the hospital's, that no lift goes to. It has colours of its own, art/charon_road.py. */
 #define ROAD_X          F(1040)
-#define ROAD_ENDS       F(985)
 #define BURNS_FOR       110                         /* Twice as many pictures, and somebody on fire is dead */
 #define CARRIAGES       8
 #define TRAIN_LONG      4600                        /* Texels from one train to the next */
@@ -52,7 +51,7 @@ static void street(void)
         }
     } else if (!lab.state) {
         if (((left <= 2 && g.x >> 16 >= 780) || road.quiet > 420) && g.mode == PLAYS) lab_comes();
-    } else if (lab.state == LAB_WRECK && !left && g.x > ROAD_ENDS && g.mode == PLAYS) { g.mode = CLEAR; g.since = g.t; g.shake = 0; g.lids = 0; }
+    } else if (lab.state == LAB_WRECK && !left && !g.ker_there) { drop_t *d = leave(KER, KER2_X, KER2_Y); d->x1 = d->x0; d->y1 = d->y0; d->stays = 1; g.ker_there = 1; }      /* The way on is the same as out of the hospital */
     lab_step();
     if (g.t % 700 == 460 || g.t % 700 == 470) { road.flash = 6; if (g.t % 700 == 470) heard(S_STOMP, g.cx, g.cy); }
     else if (road.flash) road.flash--;

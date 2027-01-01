@@ -159,7 +159,25 @@ stood close by was gone, and the doors to the street would never have opened.
 They come faster the further he is, and after 40 seconds sometimes three in a row. The Second Opinion works here too. If he dies, the hospital bill comes; paid, he is back in the boat where he fell.
 Played by a program that aims and steers, 12 crossings cost 1 to 11 of his 12 health; one that does nothing falls three times and can't pay.
 
-**The fare:** 2,000 from his score, on a receipt: ONE CROSSING, LANTERN, SHARED, and LIFE JACKET, SOLD OUT. Without the money he crosses all the same, and it is on his next bill. As there is only one crossing yet, it doesn't get dearer yet.
+**The fare:** 2,000 from his score, on a receipt: ONE CROSSING, LANTERN, SHARED, and LIFE JACKET, SOLD OUT. Without the money he crosses all the same, and it is on his next bill. The second crossing costs twice as much.
+
+**The second crossing, after the road.** ONE PILL A LIFETIME, says the Ker at the end of the road; THIS IS YOUR SECOND. *L on the title goes straight to this river, to try it.* THE STYX IS ON FIRE: the water glows,
+fires burn on both banks, and between the makers' posters hangs the address where all five deliver, ONE OVERHEAD WAY. It takes 100 seconds. Those in the water are from the road:
+
+| In the water | What it does | Hits | Points |
+| --- | --- | --- | --- |
+| Burning water | Takes 1 from who goes through it. Nothing puts it out: steer. Most of it lies where he was going | | |
+| Barrel of Ate | Explodes when shot, or when it drifts into a fire, takes those within 2.5 m with it, and the water burns there for 7 seconds. Who runs into one pays 1, who is beside one that explodes 2 | 2 | 100 |
+| Crate | As on the first crossing. One drifts along with each barrel | 3 | 50 |
+| Scrapper | Quick; holds on and strikes once for 2 | 4 | 200 |
+| Soldier | Shoots two bullets, 1 each, to where the boat is going to be | 4 | 250 |
+| Tainted | Waits under the water, where nothing hits it, and comes up 11 m before the camera | 3 | 100 |
+| Burner | Slow. Where he goes under, the water burns | 6 | 500 |
+
+After 42 seconds THE LANTERN IS NEEDED ELSEWHERE, for 13 seconds: then only what burns gives light. The Second Opinion does nothing special here, for it is only for the hospital's staff. Played by a program that aims and
+steers, 24 crossings cost 2 to 14 of his 12 health (Lethe gives some back); in 60 it fell in 2; one that does nothing falls twice and can't pay.
+
+**The second fare:** 4,000: ONE CROSSING, RETURN CUSTOMER FEE, LANTERN, PART TIME, and LIFE JACKET, FLAMMABLE. After it comes LEVEL 2 CLEAR, and for now the beginning again.
 
 **The loudspeakers** say how the end of the world is coming along: [STORY.md](STORY.md#the-loudspeakers).
 
@@ -241,7 +259,7 @@ with nobody in it. Its bar is at the top right. It takes 170 hits:
 3. Below 115 it smokes, and shoots five and two. Below 55 its back door opens, SAVE THE SAMPLES: one employee each of Lyssa, Lethe, Ker and Ara comes out. It shoots five and four, and its horn is shorter.
 4. It blows up, 5,000 points, and leaves a rocket launcher, armour and a Lyssa. Its business plan is read out: THE OUTBREAK IS ON SCHEDULE. AND UNDER BUDGET. PAGE 9: THE OTHER PLANETS.
 
-A barrel that explodes beside it takes 18. The level is clear when it is gone and he is at the end of the road. `greek_game_host art.bin boss 24` has the demonstration fight it 24 times: 23 won, about half a minute each.
+A barrel that explodes beside it takes 18. When it is gone, and everybody else, a Ker lies at the end of the road. `greek_game_host art.bin boss 24` has the demonstration fight it 24 times: 23 won, about half a minute each.
 
 ## Level 1: Asclepius Hospital
 
@@ -365,4 +383,4 @@ and the truck drive in and employees get out. All can be shot to wrecks.
 
 ## Open
 
-What comes after the road, a river after it, a bonus for a wave, high scores, whether vehicles can be driven.
+What comes after the second crossing, a bonus for a wave, high scores, whether vehicles can be driven.

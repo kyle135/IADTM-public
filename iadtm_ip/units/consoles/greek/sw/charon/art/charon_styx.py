@@ -28,6 +28,8 @@ def textures(tex):
     for r in range(4):
         for c in range(-1, 2): v = g.integers(0, 3) * 7; q = 32 * c + 16 * (r % 2); b[16 * r + 1:16 * r + 16, max(0, q + 1):max(0, q + 32)] = (74 + v, 68 + v, 78 + v); b[16 * r + 1, max(0, q + 1):max(0, q + 32)] = (106, 98, 108)
     out = {"water": tex.add(w), "brick": tex.add(b)}
+    a = np.full((64, 128, 3), (192, 184, 160), np.uint8); a[:3] = a[-3:] = a[:, :3] = a[:, -3:] = (48, 40, 40); gh.letters(a, 16, 8, "DELIVERIES", (120, 24, 24), 2)      # Where all five of them live
+    gh.letters(a, 24, 27, "ALL FIVE", (48, 40, 40), 2); gh.letters(a, 32, 48, "ONE OVERHEAD WAY", (48, 40, 40), 1); out["street"] = tex.add(a)
     for n in ("lethe", "lyssa2", "ate2", "ker2", "ara"): p = np.asarray(gh.poster(n).convert("RGB").resize((128, 64), Image.NEAREST)) // 24 * 24; out[n] = tex.add(p.astype(np.uint8))
     return out
 
@@ -99,7 +101,7 @@ def river(tex, Shapes, TEXTURE, ADD, BOTH):
             (self.light if flags & ADD else self.solid).append((flags | (TEXTURE if image is not None else 0) | 1 << 8 | len(p), image or 0, p, c, np.zeros((len(p), 2)) if uv is None else np.array(uv, float))); (self.tag_light if flags & ADD else self.tag_solid).append(self.pipe)
     s = All(); s.tag_solid, s.tag_light, s.pipe = [], [], 0; t = ts.Texture(); textures(t)
     im = {}; h = {"water": (64, 64), "brick": (64, 64)}; at = 0; pal = np.array(t.pal, np.uint8)
-    for n in ("water", "brick", "lethe", "lyssa2", "ate2", "ker2", "ara"): a, b = h.get(n, (64, 128)); im[n] = tex.add(pal[np.frombuffer(bytes(t.data[at:at + a * b]), np.uint8).reshape(a, b)]); at += a * b
+    for n in ("water", "brick", "street", "lethe", "lyssa2", "ate2", "ker2", "ara"): a, b = h.get(n, (64, 128)); im[n] = tex.add(pal[np.frombuffer(bytes(t.data[at:at + a * b]), np.uint8).reshape(a, b)]); at += a * b
     W, B = im["water"], im["brick"]; g = lambda v: (v, v, v + 6); F = BOTH; e_, uv = WIDE + 1.6, [(0, 0), (64, 0), (64, 128), (0, 128)]
     for k in range(-2, 12):
         a, b = 4 * k, 4 * k + 4
@@ -122,6 +124,6 @@ def river(tex, Shapes, TEXTURE, ADD, BOTH):
         x = px - side * .8; r = 1.6
         for i in range(3): v, w, u = (math.pi * (2 * i + d) / 6 * side + math.pi / 2 * side for d in (0, 1, 2)); s.poly([(x, .03, c)] + [(x + r * math.cos(q) * -1 * 1.0, .03, c + 1.6 * r * math.sin(q)) for q in (v, w, u)], [(190,) * 3, (0,) * 3, (0,) * 3, (0,) * 3], flags=F | ADD)
         s.pipe = 0
-    return s, s.tag_solid + s.tag_light, im["lethe"]
+    return s, s.tag_solid + s.tag_light, (im["lethe"], W, im["street"])
 
 if __name__ == "__main__": ts.SCENES = {"styx": (styx, 120)}; ts.main()

@@ -13,7 +13,7 @@ Author: Kyle D. Gilsdorf. A draft. It gives away the end. The game tells it bit 
    At its end waits the laboratory on wheels: somebody who isn't from here floats in one of its tanks, and its business plan has a page for the other planets.
 5. **There has to be a river Styx,** and it lies between every two levels. What the makers pour away ends up in it. The ferry takes a fare, from the
    score, as the hospital does. The last crossing goes up instead of across, into space. On the title he crosses it already.
-   The first crossing can be played: [CHARON.md](CHARON.md#playing-it).
+   The first two crossings can be played: [CHARON.md](CHARON.md#playing-it). On the second, after the road, the river burns, and each crossing costs more than the last.
 6. **To get to the river he has to take a Ker,** "one pill a lifetime", as others had a coin under the tongue. So nobody knows whether the river is
    real or a side effect.
 7. **He is an anti-hero: a salesman.** He used to sell for all five makers, Lethe to people who then needed Lyssa, and was employee of the month. He doesn't
@@ -50,6 +50,7 @@ The five makers that are already on every crate and wall, each with the next one
 | --- | --- | --- |
 | Asclepius Hospital | The end of the world runs on time. Each cure is the next one's illness | "The owners could not be reached. They are above this kind of thing." |
 | The road | The makers' trucks deliver to each other. Nobody else is left to buy | All five have the same address on their trucks |
+| The second crossing | All five deliver to one address, ONE OVERHEAD WAY, and he takes his second Ker of a lifetime | How one can take it twice |
 | The laboratory on wheels | The outbreak is in the business plan | The plan has a column for another planet |
 | Near the end | Who the owners are | |
 | Space | The bill, this time for them | |

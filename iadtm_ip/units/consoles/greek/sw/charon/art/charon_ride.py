@@ -126,7 +126,7 @@ def shapes():
     return tex, s, fires
 
 def write(put, words, say):
-    tex, s, fires = shapes(); rgb = lambda c: int(c[0]) << 16 | int(c[1]) << 8 | int(c[2]); water, tags, poster = charon_styx.river(tex, Shapes, TEXTURE, ADD, BOTH); at = put(bytes(tex.data), 64); rides = [s.table(r) for r in range(3)] + [water.table(0)]
+    tex, s, fires = shapes(); rgb = lambda c: int(c[0]) << 16 | int(c[1]) << 8 | int(c[2]); water, tags, (poster, wet, street) = charon_styx.river(tex, Shapes, TEXTURE, ADD, BOTH); at = put(bytes(tex.data), 64); rides = [s.table(r) for r in range(3)] + [water.table(0)]
     say("/* The rides in the lift: charon_ride.py describes these */")
     say("static const u32 RIDE_TEXTURE[] = {" + ", ".join(f"TE_TEXTURE(0x{at + a:X}, {w}, {h})" for a, w, h in tex.at) + "};"); say("static const u32 RIDE_COLOR[] = {" + ", ".join(f"0x{rgb(c):06X}" for c in tex.pal) + "};")
     back = ts.shades((0, (12, 8, 16)), (60, (44, 14, 24)), (110, (128, 38, 22)), (150, (226, 112, 38)), (240, (120, 40, 24))); say("static const u32 RIDE_BACK[] = {" + ", ".join(f"0x{rgb(np.rint(c)):06X}" for c in back) + "};")
@@ -142,6 +142,6 @@ def write(put, words, say):
     say(f"enum {{ RIDE_DOOR_0 = 0x{rgb(ink('teal', 1)):06X}, RIDE_DOOR_1 = 0x{rgb(ink('teal', 2)):06X} }};")
     say("/* What burns: the roof's left side, height, depth, width, in 1/512 m */"); say("static const s16 RIDE_FIRE[][4] = {" + ", ".join("{%s}" % ", ".join(str(round(512 * v)) for v in f) for f in fires) + "};")
     say(f"enum {{ RIDE_LASTS = {2 * LASTS}, RIDE_RISES = {2 * RISES[0]}, RIDE_THERE = {2 * RISES[1]} }};")
-    say("/* The Styx, charon_styx.py: which of its shapes belong to which pipe, the first of the five makers' posters, and what each pours away */"); say(f"static const u8 STYX_PIPE[] = {{{', '.join(map(str, tags))}}};"); say(f"#define STYX_POSTER {poster}"); say("static const u32 STYX_POURS[5] = {" + ", ".join(f"0x{rgb(c):06X}" for _, c in charon_styx.POURS) + "};")
+    say("/* The Styx, charon_styx.py: which of its shapes belong to which pipe, the first of the five makers' posters, and what each pours away */"); say(f"static const u8 STYX_PIPE[] = {{{', '.join(map(str, tags))}}};"); say(f"enum {{ STYX_POSTER = {poster}, STYX_WATER = {wet}, STYX_STREET = {street} }};        /* STREET: the address of all five, seen on the second crossing */"); say("static const u32 STYX_POURS[5] = {" + ", ".join(f"0x{rgb(c):06X}" for _, c in charon_styx.POURS) + "};")
     say("static const u32 STYX_BACK[] = {" + ", ".join(f"0x{rgb(np.rint(c)):06X}" for c in ts.shades((0, (6, 5, 12)), (60, (0, 0, 0)), (240, (0, 0, 0)))) + "};")
     print(f"the rides: {len(tex.at)} textures, {len(tex.data)} bytes, {len(tex.pal)} colours; of each: points that stand still, points, solid shapes, shapes, corners {[n for _, n in rides]}, fires {[f.bit_count() for f in seen]}")

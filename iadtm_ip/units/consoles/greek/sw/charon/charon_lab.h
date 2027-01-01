@@ -138,6 +138,14 @@ static void lab_draw(void)
     if (lab.state == LAB_HORN && lab.t / 6 % 2 == 0) { draw_sized(E_LAMP, x - F(84), lab.y + F(2), LIGHT, 420, 420); draw_sized(E_LAMP, x - F(112), lab.y + F(3), LIGHT, 640, 420); }
 }
 static s32 lab_y(void) { return lab.state ? lab.y : 0; }
+static u32 lab_past(u32 up, u32 down, u32 left, u32 right)     /* For the demonstration: its wreck is in his way. Below it; or above, where the army's lorry is, and at the end of the road, which it closes */
+{
+    s32 end = lab.x > F(940);
+    if (lab.state != LAB_WRECK || g.x < (end ? F(740) : lab.x - LAB_HALF - F(12)) || g.x > (end ? KER2_X - F(14) : lab.x + LAB_HALF + F(10))) return 0;
+    if (lab.x > F(800) && !end) return g.y > lab.y + F(6) ? right : down;
+    if (g.y < U(ROAD_Y + 208)) return right;
+    return end && g.x > F(766) && g.x < F(882) ? left : up;     /* The burnt ambulance is there */
+}
 static s32 lab_look(s32 x) { return max_(x - F(90), min_(x + F(90), (g.x >> 1) + (lab.x >> 1))); }      /* Where the camera looks: at both */
 static s32 lab_help(s32 x, s32 y, s32 t, s32 *best)  /* He aims at it as at anybody: -1, or the angle to where it is nearest */
 {
