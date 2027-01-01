@@ -54,3 +54,17 @@ _unexpected:
 8:  .long   _fast_start
 9:  .long   _fast_end
 10: .long   _fast_from
+
+! What the compiler calls for a signed division, r4 / r5 to r0, instead of the one in libgcc: the SH-2's divider takes 39
+! clocks, 32 steps of div1 about 75. Changes only r0 and r1. An interrupt must not divide: it would take the divider away.
+! A division by 0 gives the largest or smallest number, not 0 as in libgcc
+    .section .text.divide, "ax"
+    .align  2
+    .global ___sdivsi3
+___sdivsi3:
+    mov     #-1, r1
+    shll8   r1                              ! H'FFFFFF00: DVSR, then DVDNT, which starts it
+    mov.l   r5, @r1
+    mov.l   r4, @(4, r1)
+    rts
+    mov.l   @(4, r1), r0                    ! Waits until it is done

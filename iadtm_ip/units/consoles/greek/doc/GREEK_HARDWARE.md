@@ -89,6 +89,8 @@ The work RAM has its own copy of the SH-2's address register, `o_ram_adr` in `gr
 If the DDR begins with H'47524B50 ("GRKP"), the boot ROM jumps to the address in the word after it. The program brings its own stack, vectors (it sets VBR) and
 variables: `sw/greek_game_crt0.S` and `sw/greek_game.ld`. What the linker script lists in `.fast` is loaded with the program and copied to the bottom of the work RAM at the start: for Charon 22 KB of the code and tables that wait most for the DDR for their size, by measure in 12 places. A line of the cache takes about 5 of the SH-2's clocks from there, and 23 from the DDR. About 10 KB of the work RAM stay free, of which the stack took about 1 KB at most in those places. A listed function that is renamed falls back to the DDR without a word from the linker. `sw/greek_game_bin.py` turns each word round for the little-endian DDR.
 
+A signed division in such a program uses the SH-2's own divider (`___sdivsi3` in `sw/greek_game_crt0.S`), so an interrupt must not divide.
+
 ## Sound
 
 One pair of samples every 2,048 clocks: 48,828 a second. `sw/greek_sound.h` runs once a picture and starts what is due.

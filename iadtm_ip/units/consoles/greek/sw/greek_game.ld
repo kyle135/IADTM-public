@@ -8,10 +8,10 @@ SECTIONS
        size (doc/GREEK_HARDWARE.md); the start-up code brings them over */
     .fast 0x03000000 : AT(0x04000000 + SIZEOF(.text))
     {
-        *_sdivsi3*.o(.text .text.*) *_udivsi3*.o(.text .text.*) *_lshiftrt*.o(.text .text.*) *_ashiftrt*.o(.text .text.*)
+        *(.text.divide) *_udivsi3*.o(.text .text.*) *_lshiftrt*.o(.text .text.*) *_ashiftrt*.o(.text .text.*)
         *(.text.scene .text.act .text.hud .text.keep .text.place .text.field_more .text.bar .text.view .text.tinted .text.angle .text.wall
           .text.draw_at .text.draw .text.clear_way .text.foe_image .text.draw_fx .text.draw_sized .text.game_show .text.field_at .text.room_at .text.blocked)
-        *(.rodata.ROOM .rodata.DOOR .rodata.TILE .rodata.SINE)
+        *(.rodata.ROOM .rodata.DOOR .rodata.TILE .rodata.SINE .rodata.BIT)
         . = ALIGN(4);
     }
     _fast_start = ADDR(.fast);

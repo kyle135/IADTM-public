@@ -237,7 +237,9 @@ static void says(u32 image, s32 x, s32 y)
 static void title(u32 image) { g.title = image; g.title_t = 0; }
 
 /* ---- The building ---- */
-static s32 bit(const u32 *m, s32 words, s32 x, s32 y) { return m[y * words + (x >> 5)] >> (31 - (x & 31)) & 1; }
+#define BITS(n)         0x80000000u >> (n), 0x40000000u >> (n), 0x20000000u >> (n), 0x10000000u >> (n)
+static const u32 BIT[32] = { BITS(0), BITS(4), BITS(8), BITS(12), BITS(16), BITS(20), BITS(24), BITS(28) };     /* The SH-2 shifts by a variable slowly */
+static s32 bit(const u32 *m, s32 words, s32 x, s32 y) { return (m[y * words + (x >> 5)] & BIT[x & 31]) != 0; }
 static s32 wall(const u32 *m, s32 x, s32 y)
 {
     x >>= 17; y >>= 17;
