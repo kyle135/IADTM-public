@@ -1931,6 +1931,110 @@ module sprite_engine_tb
         drawable = 1'b1;
     endtask
 
+    // A search that ends in the very clock of the next line, or in those about it; one that a new
+    // frame stops; and a list that a new frame begins while another is loaded, when that frame has
+    // no list, or its line -2 comes before the other has ended. The bench has its own rule for each
+    task automatic limits_by_hand();
+        int unsigned status, want;
+        int          kept;
+        bit          err;
+        height    = 2;
+        pool      = 'h0038_0000;
+        bad_first = '1;
+        bad_last  = 0;
+        speed     = 3;
+        pace      = 0;
+        drawable  = 1'b0;                       // The model isn't asked
+        next_expected = 0;
+        next_stop = NEVER;
+        next_bg_stop = NEVER;
+        write(SCREEN, {16'd1, 16'd3});
+        write(CTRL, 1);
+        write(LIST_ADR, pool);
+
+        // No sprite on the line: the search goes through the whole table. Then all of them on it
+        // with a dot each, and it ends at the first that is too many
+        for (int all = 0; all < 2; all++) begin
+            automatic int ends_at = ((all != 0) ? LINE_SPRITES : MAX_SPRITES) + 3;
+            for (int i = 0; i < MAX_SPRITES; i++) begin
+                descriptor(slot(i), 'h400, 0);
+                poke(slot(i) + 8, (all != 0) ? 32'd0 : {16'd20, 16'd0});
+                poke(slot(i) + 12, 0);
+            end
+            descriptor(slot(MAX_SPRITES), 2, 0);
+            for (int d = ends_at - 4; d <= ends_at + 3; d++) begin
+                pulse_frame();
+                wait_loaded();
+                write(IRQ_STATUS, 'hFF);
+                pulse_line(-2);
+                repeat (d - 1) tick();
+                pulse_line(-1, 1'b1);
+                apb(1'b0, IRQ_STATUS, 0, 0, status, err);
+                want = (d < ends_at) ? I_LATE : (all != 0) ? I_OVER : 0;
+                check(status, want, $sformatf("the next line %0d clocks after a search began", d));
+                kept = (all == 0) ? 0 : (d - 3 < LINE_SPRITES) ? d - 3 : LINE_SPRITES;
+                check(32'(u_dut.u_sprite_engine_find.r_kept[0]), 32'(kept), "sprites found until then");
+                for (int i = 0; i < kept; i++)
+                    check(32'(u_dut.u_sprite_engine_find.u_lists.mem[i]), i, "and they are the first ones");
+                other_lines(0);
+                lost_lines((d < ends_at) ? 1 : (all != 0) ? 'h1_0000 : 0, "late or too many, never both");
+            end
+        end
+
+        // The same table, and a new frame in each clock about the search's end. What it stops
+        // raises nothing, and isn't counted in the frame that follows
+        for (int d = LINE_SPRITES - 1; d <= LINE_SPRITES + 6; d++) begin
+            pulse_frame();
+            wait_loaded();
+            write(IRQ_STATUS, 'hFF);
+            pulse_line(-2);
+            repeat (d - 2) tick();
+            pulse_frame();
+            sprite_engine_frame_go(model, -1);  // It counts the frames too; lost_lines has the other
+            repeat (4) tick();
+            apb(1'b0, IRQ_STATUS, 0, 0, status, err);
+            check(status & (I_OVER | I_LATE), (d >= LINE_SPRITES + 3) ? I_OVER : 0,
+                  $sformatf("a new frame %0d clocks after a search began", d));
+            wait_loaded();
+            pulse_line(-2);
+            other_lines(-1);
+            lost_lines('h1_0000, "only the new frame's own line");
+        end
+
+        // A list of three sprites is loaded when the next frame begins
+        for (int i = 0; i < 3; i++) poke(slot(i) + 8, 0);
+        descriptor(slot(3), 2, 0);
+        for (int after = 0; after < 100; after++)
+            for (int off = 0; off < 2; off++) begin
+                write(CTRL, 1);
+                pulse_frame();
+                if (off != 0) write(CTRL, 0);   // The next frame has no list
+                repeat (after) tick();
+                pulse_frame();
+                sprite_engine_frame_go(model, -1);
+                if (off != 0) sprite_engine_frame_go(model, -1);
+                if (off == 0) pulse_line(-2);   // Or it has no time for one
+                repeat (300) tick();
+                check(32'(u_dut.w_count), 0, (off != 0) ? "no list with CTRL bit 0 off"
+                                                        : "no list begins after line -2");
+                check(32'(u_dut.u_sprite_engine_list.r_state), 0, "and none is being loaded");
+                if (off == 0) begin
+                    apb(1'b0, IRQ_STATUS, 0, 0, status, err);
+                    check(status & I_LIST_ERR, I_LIST_ERR, "LIST_ERR for a list that had no time");
+                    other_lines(-1);
+                    lost_lines(0, "no line is lost for that");
+                end
+            end
+        write(CTRL, 1);
+        pulse_frame();
+        wait_loaded();
+        check(32'(u_dut.w_count), 3, "the next list is loaded as ever");
+        pulse_line(-2);
+        other_lines(-1);
+        lost_lines(0, "and its lines are drawn");
+        drawable = 1'b1;
+    endtask
+
     // The scenes of scripts/sprite_engine_budget.py that are upright, 16 lines of each, with its
     // three memory delays. DRAWING holds every line against line_clocks; this prints the busiest
     int          budget_n;
@@ -3269,6 +3373,7 @@ module sprite_engine_tb
         else begin
             clocks_by_hand();
             late_by_hand();
+            limits_by_hand();
             stops_by_hand();
             clearing_by_hand();
             late_reads_by_hand();

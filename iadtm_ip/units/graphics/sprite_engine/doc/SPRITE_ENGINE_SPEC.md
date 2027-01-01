@@ -1,13 +1,13 @@
 # Sprite engine: design specification
 
 `FEAT-057` ([GitHub #33](https://github.com/kyle135/IADTM-public/issues/33)). Author: Kyle D. Gilsdorf.
-**Status (2026-12-30): the line-buffer design with smooth scaling in hardware is confirmed (D1, D2),
+**Status (2026-12-31): the line-buffer design with smooth scaling in hardware is confirmed (D1, D2),
 and so are the levels of alpha (D11). The other choices stand as proposed. The [reference
-model](#14-verification) is written and passes its hand cases. The RTL has [steps 2 to 7](#15-build-order), all that
+model](#14-verification) is written and passes its hand cases. The RTL has [steps 2 to 8](#15-build-order), all that
 the engine draws: sprites of any size, turn or slant, sharp or smooth, opaque, see-through or added
 to what is behind them, cut off by a window or meshed, with textures of every format, which may repeat; it reports
 which groups of them touch, and puts them before or behind a picture from another unit. Every dot and every collision equals
-the model's in simulation, at every memory delay tried.** See
+the model's in simulation, at every memory delay tried, and it draws the games of Greek on the ZedBoard.** See
 [section 2](#2-decisions).
 
 This specifies a sprite engine for our own designs. It takes its ideas from the sprite hardware of
@@ -669,7 +669,7 @@ That takes one and a half block RAMs a buffer.
 
 ## 13. The old README's open questions
 
-The [unit README](../README.md) describes an earlier design: 16 sprites, Wishbone, a frame buffer, a
+[EARLIER_DESIGN.md](EARLIER_DESIGN.md), the unit's README until 2026-12-31, describes an earlier design: 16 sprites, Wishbone, a frame buffer, a
 Spartan-3 and a chain of four scalers. This proposal keeps its aims (true colour, separate X and Y
 scale, alpha, turning, flips, an interrupt a frame) and replaces its structure.
 
@@ -769,8 +769,25 @@ anything in their descriptors. Textures
   off each side, 0, 45 and 90 degrees, steps at both ends of the range; smooth sprites
   beside clear texels, at every edge with and without `EDGE`, and at size 1, where they must equal sharp
   ones), then random ones.
-- **Limits:** every row of [section 11](#11-at-the-limits). Late lines depend on memory timing, so there
-  the bench checks that what is shown is the model's picture of the sprites that were drawn.
+- **Limits:** every row of [section 11](#11-at-the-limits), checked on the RTL (2026-12-31). Late lines depend on memory
+  timing, so there the bench checks that what is shown is the model's picture of the sprites that were drawn. The random frames meet
+  all of these; each also has a test by hand, or a count at the end of the run that it came up:
+
+  | Row | Where in `sprite_engine_tb.sv` |
+  | --- | --- |
+  | More than `LINE_SPRITES` | `limits_by_hand`: the first ones are kept, in the clock that ends the search too. Random lists: who doesn't count |
+  | Not drawn in time | `late_by_hand`, and lines cut at a chosen dot, or in the clock that writes their last |
+  | Reads still on their way | `late_reads_by_hand`: cut at every dot, then the same by a new frame |
+  | Longer than `MAX_SPRITES`; never ends | Random lists, small bench, and the model's hand cases |
+  | `TYPE` 3, a format above 4 | The same |
+  | Not loaded by line -2 or a new frame | `stops_by_hand`: in every clock. `limits_by_hand`: a frame without a list, or without time for one, while another list is loaded |
+  | Next line before the search ends | `clocks_by_hand`; `limits_by_hand`: in each clock about its end |
+  | Read answered with an error | `errors_by_hand`, `late_reads_by_hand`, random frames |
+  | Slow display, slow background | One line in fifteen stops part of the way, in `sprite_engine_bg_tb` for either reason; in every clock the bench watches that a wipe is needed and no longer than a line |
+  | A frame begins early | One frame in twelve, `late_reads_by_hand`; `limits_by_hand`: in each clock about a search's end |
+  | Size 0 | Nothing to check |
+  | `SCREEN` wider than `LINE_WIDTH` | Random settings, small bench |
+  | A window that ends before it starts | `windows_by_hand` |
 - **Speed:** clocks a line against `sprite_engine_budget.py`; a large difference in either
   direction is a fault in one of them. The bench works out each line's clocks from its sprites,
   and the RTL takes exactly those; eight upright scenes of the budget give its numbers to the
@@ -816,6 +833,11 @@ anything in their descriptors. Textures
   `MIX` over clear, half and opaque texels, and boxes shifted to just on and just off either side of the screen, for both of which the bench has a rule of its
   own. More seeds showed one more mistake of the bench: when a frame ends early its last line is still being drawn for a while, with what software sets for the
   next frame, and the bench compared that line's clocks and groups. It no longer does.
+  For the limits, row by row: 48 planted in the list loader, the search, the cache, the line buffers and the registers. 42 were caught at
+  once. Five slipped through all three random benches: `LATE` for a search that ends in the very clock of the next line, `LATE` beside `OVER`
+  there, a search that a new frame doesn't stop, and a list that begins though its frame has none, or after its line -2. The bench
+  now has `limits_by_hand` for them, and the RTL passes it unchanged. The last changes nothing: a wipe that the next line cuts short
+  needn't be remembered, since lines are further apart than a wipe is long ([section 9](#9-interfaces)). None was found in the RTL, the model or this document.
 - **Synthesis:** Yosys for size and latches, Vivado for timing, once step 8 is through.
 
 ## 15. Build order
@@ -831,8 +853,8 @@ Each step ends with its own bench passing, the earlier ones still passing, and t
 | 5 | Scaling and turning, `WRAP` | Scaled and turned scenes match (2026-12-29: 9.5 million dots in two sizes and three whole scenes, every one equal, and every line's clocks) |
 | 6 | The filter: four texels a dot, the kept lines, `EDGE`; and from step 7 the blending of opaque sprites front to back, K and `PRI` in the line buffer and the mix with `BACKDROP`, since a soft edge covers a dot in part | Smooth scenes match, and at size 1 upright they equal the sharp ones (2026-12-29: 8.8 million dots in two sizes and four whole scenes, every one equal, and every line's clocks) |
 | 7 | Alpha of a sprite and of a texel, `ADD` of a sprite and of a palette entry; then windows, mesh, a background and priority against it, collision | Every blend and effect matches (blending, 2026-12-30: 13.4 million dots in two sizes and eleven whole scenes, every one equal, and every line's clocks; windows and mesh, 2026-12-30: 15.6 million dots in two sizes and fourteen whole scenes, the same; collision, 2026-12-30: 21.9 million dots in two sizes and fifteen whole scenes, the same, with every line's pairs and every dot's flags; the background, 2026-12-30: 35.3 million dots in two sizes, with and without a background, in sixteen whole scenes and in two engines at once, the same) |
-| 8 | The limits, counters and errors; planted faults; random scenes in quantity | [Section 11](#11-at-the-limits) is checked row by row |
-| 9 | Synthesis, timing, and a demo on a board: moving, turning, smooth and see-through sprites | It runs on the board, and `STAT_LINE` agrees with the budget |
+| 8 | The limits, counters and errors; planted faults; random scenes in quantity | [Section 11](#11-at-the-limits) is checked row by row (2026-12-31: 48 faults planted for it, 47 caught and one without effect; the table is in [section 14](#14-verification)) |
+| 9 | Synthesis, timing, and a demo on a board: moving, turning, smooth and see-through sprites | It runs on the board, and `STAT_LINE` agrees with the budget (2026-12-31: it runs in Greek on the ZedBoard; `STAT_LINE` hasn't been compared there) |
 
 After step 7 came `MIX` and the line table with `WAVE` (2026-12-31), the small effects.
 
