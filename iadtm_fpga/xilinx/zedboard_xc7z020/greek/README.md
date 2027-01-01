@@ -26,6 +26,7 @@ make program SCENE=../../../../iadtm_ip/units/consoles/greek/build/game/game.bin
 make program SCENE=../../../../iadtm_ip/units/consoles/greek/build/pill/pill.bin        # the 3D: a pill behind a figure (make pill there)
 make program SCENE=../../../../iadtm_ip/units/consoles/greek/build/corridor/corridor.bin   # the 3D with textures (make corridor there)
 make program SCENE=../../../../iadtm_ip/units/consoles/greek/build/salesman/salesman.bin   # the hero of Charon on show (make salesman there)
+make send SCENE=<as above>       # the same over Ethernet, in about two seconds: Greek keeps its bitstream. Without the loader on the board it starts that first, with BIT=<bitstream>
 make measure_board               # how much the SH-2 and the 3D slow the sprites in Charon (3 to 11 minutes to load, then 4); then it can be played, and
 make measure_read                # tells what it has counted by then. The game has to be loaded again after it
 make budget_board                # the sprite engine's own count of its clocks against its budget (about four minutes); the game has to be loaded again after it

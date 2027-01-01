@@ -22,7 +22,7 @@ hardware doesn't change.
 | --- | --- | --- | --- |
 | 1 | The loader and the PC's tool, in QEMU | Files arrive right with lost, doubled, late and damaged packets | Done, 2027-01-01 |
 | 2 | First time on the board, started over JTAG | The link is up at 1 Gbit/s, 64 MB arrive with the right CRC; the speed is measured | Done, 2027-01-01: 28 to 59 MB/s while the PC was busy |
-| 3 | `make send`: a game over Ethernet, and Greek starts again | Charon plays after it, and after 100 loads in the middle of play | Open |
+| 3 | `make send`: a game over Ethernet, and Greek starts again | Charon plays after it, and after 100 loads in the middle of play | `make send` is there (in QEMU, 2027-01-01); the board is open |
 | 4 | Bitstreams, and reading the DDR while a game runs | `make measure_board` and `make budget_board` work over it | Open |
 | 5 | The loader in a `BOOT.BIN` on the SD card in J12 | The board takes a game after power-up without JTAG | Open |
 

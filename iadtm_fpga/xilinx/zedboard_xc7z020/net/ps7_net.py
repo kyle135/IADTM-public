@@ -6,7 +6,8 @@
   ps7_net.py send FILE@ADDRESS [...]      hold the console in reset, write, check by CRC-32, let the console start
   ps7_net.py run                          reset the console and let it start
       --board ADDRESS[:PORT]              192.168.77.2:18258 unless given
-      --stay                              with send: leave the console in reset"""
+      --stay                              with send: leave the console in reset
+      --patience SECONDS                  how long to wait for an answer, 5 unless given"""
 import argparse, mmap, os, random, select, socket, struct, sys, time, zlib
 
 MAGIC, VERSION, PORT = 0x4C4B5247, 1, 18258
@@ -114,10 +115,10 @@ class Board:
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("what", choices=("hello", "send", "run")); p.add_argument("files", nargs="*", metavar="FILE@ADDRESS")
-    p.add_argument("--board", default="192.168.77.2"); p.add_argument("--stay", action="store_true"); a = p.parse_args()
+    p.add_argument("--board", default="192.168.77.2"); p.add_argument("--stay", action="store_true"); p.add_argument("--patience", type=float, default=5); a = p.parse_args()
     if (a.what == "send") != bool(a.files): p.error("send takes files, the others none")
     try:
-        b = Board(a.board)
+        b = Board(a.board, a.patience)
         if a.what == "hello":
             h = b.hello(); print(f"the loader at {a.board}: link {h['link']} Mbit/s, {h['frames']} frames, {h['bad_sum']} damaged, {h['no_sum']} without a sum, {h['rx_lost']} lost for want of room, "
                                  f"{h['refused']} refused; it writes {h['low']:08X}h to {h['low'] + h['size'] - 1:08X}h" + ("; what is there is incomplete" if h["unsafe"] else ""))

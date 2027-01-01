@@ -5,6 +5,9 @@
 #   make bit        synthesis, place and route, bitstream
 #   make program    ps7_init (the DDR), the scene into the DDR, the bitstream, over the J17
 #                   ("PROG") USB-JTAG port (xsdb)
+#   make send       the scene over Ethernet, in about two seconds (../net): Greek is held in reset meanwhile, keeps its bitstream and
+#                   starts again. If the loader isn't running on the board's ARM, make loader comes first
+#   make loader     resets the board and starts the loader and the bitstream over J17; Greek waits in reset. About 20 s
 #   make budget_board   the sprite engine's own count of its clocks, in 101 scenes of its clock budget, held against
 #                   the budget: loads sw/budget, waits for a minute and reads the results back. BIT=<file> for another bitstream
 #   make measure_board  Charon as it measures how much the SH-2 and the triangle engine slow the sprites: loads it, waits for the end
@@ -60,7 +63,7 @@ SOURCES    := $(sort $(ALL_VERILOG_HDL_FILES)) $(addprefix $(ZED_ROOT)/hdl/, zed
               $(addprefix $(IP_ROOT)/units/peripheral/pmod/iCESugar_usbhost/hdl/, usbh_phy.sv usbh_xact.sv usbh_hid_host.sv) $(BOARD_ROOT)/hdl/$(TOP).sv
 INCLUDES   := $(BUILD_DIR) $(sort $(ALL_VERILOG_INCLUDE))
 
-.PHONY: bit program budget_board measure_board measure_read sim clean FORCE
+.PHONY: bit program send loader budget_board measure_board measure_read sim clean FORCE
 
 $(BUILD_DIR)/greek_zedboard_hex.svh: $(HEX) FORCE
 	mkdir -p $(RUN_DIR)
@@ -78,6 +81,16 @@ $(SCENE):
 
 program: $(SCENE)
 	$(call load_ddr,$(SCENE)@0x10000000)
+
+# BOARD=<address>[:<port>] if it isn't at its usual address
+BOARD      ?= 192.168.77.2
+NET         = python3 $(ZED_ROOT)/net/ps7_net.py --board $(BOARD)
+send: $(SCENE)
+	@$(NET) --patience 1 hello 2> /dev/null || { echo "no loader at $(BOARD): starting it over JTAG"; $(MAKE) --no-print-directory loader; }
+	$(NET) send $(SCENE)@10000000
+loader:
+	$(MAKE) --no-print-directory -C $(ZED_ROOT)/net
+	$(XSDB) $(ZED_ROOT)/tcl/ps7_net.tcl $(ZED_ROOT)/net/build/ps7_net.elf $(PS7_INIT) $(HW_SERVER) $(BIT)
 
 # 4 words, then 2 for each of 101 scenes' 32 pictures
 budget_board:
