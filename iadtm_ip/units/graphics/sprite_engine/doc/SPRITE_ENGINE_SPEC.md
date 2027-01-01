@@ -611,8 +611,23 @@ the first table, the turned and the scaled ones of the other two, and five of bo
 - The fullest, a background and 64 sprites of 32 x 32, took 3,027 of 3,200 clocks at most. No line in any scene was late.
 
 So the first column of the first table, for 25 clocks, holds for Greek as well. The triangle engine drew nothing meanwhile, and the SH-2
-did little: how much they slow the sprites when all share the memory is not measured. `make budget_board` in
+did little; the next table has both at work. `make budget_board` in
 [Greek's ZedBoard directory](../../../../../iadtm_fpga/xilinx/zedboard_xc7z020/greek/README.md) does it again.
+
+**With all engines on the same memory** (*measured*, 2027-01-01): Charon's measuring version, `make measure_board`, plays five places twice in
+the same way, with the 3D and without it, and shows each picture twice, the SH-2 at work and at rest. `STAT_LINE` of the same 301 pictures each:
+
+| Place | Sprites alone: mean, most | SH-2 at work | Triangle engine | Both |
+| --- | ---: | ---: | ---: | ---: |
+| The road, early | 2,310, 2,795 | +0.0, +21 | -0.1, +20 | +0.2, +18 |
+| The road, late | 2,404, 2,816 | +0.3, +17 | +8.4, +42 | +8.9, +42 |
+| The road's boss | 2,457, 2,800 | +0.0, +17 | +2.2, +45 | +2.5, +32 |
+| The burning Styx | 1,103, 1,663 | -0.0, +21 | +0.2, +21 | +0.1, +21 |
+| A lift ride (the 3D is on in 290) | 397, 1,406 | -0.0, +16 | -0.1, +15 | +0.2, +17 |
+
+The last three columns are the difference from the same picture with the sprites alone, on average and at most. About 20 clocks either way are the memory's own
+changes. Where a line takes 2,400 clocks and more there is no difference on average: the reads asked for ahead hide the wait. The busiest line
+of all, the hospital and the play after the tour included, took 2,827 of 3,200, and none was late.
 
 **Loading the list:** one descriptor is read at a time. With 30 clocks to a read's first beat a sprite
 takes 45 clocks (*RTL*), 5 of them for the animation frame, and one that isn't drawn 40. So 256 sprites
@@ -888,7 +903,7 @@ halves as in `ng_sprite.sv`, tile maps, mosaic, and ending a line early once eve
   `BG_IN` there is one from `i_pix_ready` through `o_bg_ready` into the source, longer with each engine in a chain.
 - **The Kintex-7's memory.** Its 300 ns rests on an assumed delay inside AMD's controller, and the
   board has not run. The table in [section 10](#10-memory-clocks-and-budget) shows that 385 ns changes little.
-- **Sharing the memory** with a busy CPU, the triangle engine or a console: `STAT_LINE` was compared with the sprites nearly alone on it.
+- **Sharing the memory** with a console, or with a program that reads much more than Charon does. With Charon, its SH-2 and the triangle engine it is measured, [section 10](#10-memory-clocks-and-budget).
 - **Single dots on a board.** They were compared in simulation; on the ZedBoard the picture has only been looked at.
 - **Sizes** in [section 12](#12-size-and-boards) are estimates by part, not synthesis.
 - **The consoles** were read as RTL. Several were written from documents or other models rather than
