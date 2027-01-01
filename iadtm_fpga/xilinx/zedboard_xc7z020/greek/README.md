@@ -33,6 +33,9 @@ make sim                         # Verilator: the board's top with the demo, the
 make bit PROGRAM=demo            # the first demo instead, all on chip
 ```
 
+What goes into the DDR is packed first and unpacked on the board ([`../unpack`](../unpack/README.md)): Charon's 60 MB are 14 MB then, loaded in
+three minutes. `PACK=0` sends the files as they are.
+
 The boot jumpers JP7 to JP11 are at JTAG (all to GND). The image is lost when the board is switched off. From WSL 2 the
 programmer has to be handed over by Windows first: `usbipd bind --busid <id>` once as administrator, then
 `usbipd attach --wsl --busid <id>`; `usbipd list` shows it as `0403:6014`.

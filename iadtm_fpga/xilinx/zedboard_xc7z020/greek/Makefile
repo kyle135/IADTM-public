@@ -41,6 +41,19 @@ PS7_INIT   ?= $(XILINX_VIVADO_HOME)/data/embeddedsw/sample_sdt/zed/sdt/ps7_init.
 RUN_DIR    := $(BUILD_DIR)/$(TOP)
 BIT        := $(RUN_DIR)/$(TOP).bit
 
+# What goes into the DDR is packed first and unpacked on the board, which takes the cable about a quarter of the time.
+# PACK=0: as it is
+PACK       ?= 1
+ifeq ($(PACK),0)
+load_ddr    = $(XSDB) $(ZED_ROOT)/tcl/ps7_program.tcl $(BIT) $(PS7_INIT) $(HW_SERVER) $(1)
+else
+define load_ddr
+	$(MAKE) --no-print-directory -C $(ZED_ROOT)/unpack
+	python3 $(ZED_ROOT)/unpack/ps7_pack.py $(BUILD_DIR)/ddr.packed $(1)
+	$(XSDB) $(ZED_ROOT)/tcl/ps7_program.tcl $(BIT) $(PS7_INIT) $(HW_SERVER) $(BUILD_DIR)/ddr.packed@0x0
+endef
+endif
+
 include $(CORE)/inc/greek_filelist.mk
 include $(IP_ROOT)/units/peripheral/adau1761/inc/adau1761_filelist.mk
 SOURCES    := $(sort $(ALL_VERILOG_HDL_FILES)) $(addprefix $(ZED_ROOT)/hdl/, zedboard_ps7_hp0.sv zedboard_volume.sv zedboard_scanlines.sv zedboard_dither.sv zedboard_usb_pad.sv) \
@@ -64,12 +77,12 @@ $(SCENE):
 	$(MAKE) --no-print-directory -C $(CORE) scene
 
 program: $(SCENE)
-	$(XSDB) $(ZED_ROOT)/tcl/ps7_program.tcl $(BIT) $(PS7_INIT) $(HW_SERVER) $(SCENE)@0x10000000
+	$(call load_ddr,$(SCENE)@0x10000000)
 
 # 4 words, then 2 for each of 101 scenes' 32 pictures
 budget_board:
 	$(MAKE) --no-print-directory -C $(CORE) budget
-	$(XSDB) $(ZED_ROOT)/tcl/ps7_program.tcl $(BIT) $(PS7_INIT) $(HW_SERVER) $(CORE)/build/budget/budget.bin@0x10000000
+	$(call load_ddr,$(CORE)/build/budget/budget.bin@0x10000000)
 	sleep 75
 	mkdir -p $(BUILD_DIR)
 	$(XSDB) $(ZED_ROOT)/tcl/ps7_read_ddr.tcl $(BUILD_DIR)/budget_board.bin 0x10080000 6468 $(HW_SERVER)
@@ -80,7 +93,7 @@ MEASURE_HEAD = $(XSDB) $(ZED_ROOT)/tcl/ps7_read_ddr.tcl $(BUILD_DIR)/measure_hea
 measure_board:
 	$(MAKE) --no-print-directory -C $(CORE) measure
 	mkdir -p $(BUILD_DIR)
-	$(XSDB) $(ZED_ROOT)/tcl/ps7_program.tcl $(BIT) $(PS7_INIT) $(HW_SERVER) $(CORE)/build/measure/measure.bin@0x10000000
+	$(call load_ddr,$(CORE)/build/measure/measure.bin@0x10000000)
 	for n in $$(seq 20); do sleep 15; $(MEASURE_HEAD) || exit 1; [ "$$(od -An -tu4 -j8 -N4 $(BUILD_DIR)/measure_head.bin | tr -d ' ')" = 0 ] || break; done
 	$(MAKE) --no-print-directory measure_read
 measure_read:
