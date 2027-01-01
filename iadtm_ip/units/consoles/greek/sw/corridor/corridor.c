@@ -126,14 +126,14 @@ static void triangles(s32 t)
 static void sprites(sprite_t *s, s32 t)
 {
     static point_t at[STAFF]; static u8 order[STAFF]; s32 i, j, n = 0, all = options & 2 ? STAFF : STAFF / 5, back = co(yaw) < 0;
-    for (i = 0; i < all; i++) {                     /* The farthest first */
+    for (i = 0; i < all; i++) {                     /* The nearest first: the sprite engine shows the first in a list in front */
         s32 z = around(i * (ROUND / all) + (i * 7 % 5) * M(.4) - t % 4608 * (ROUND / 4608)) - eye_z; point_t p;
         if (z > ROUND / 2) z -= ROUND;
         if (z < -ROUND / 2) z += ROUND;
         p = seen((i * 5 % 7 - 3) * M(.33), 0, eye_z + z);
         if (p.z < M(1.1) || !p.light) continue;
         p.u = i;
-        for (j = n++; j && at[order[j - 1]].z < p.z; j--) order[j] = order[j - 1];
+        for (j = n++; j && at[order[j - 1]].z > p.z; j--) order[j] = order[j - 1];
         order[j] = (u8)(n - 1); at[n - 1] = p;
     }
     for (i = 0; i < n; i++) {
