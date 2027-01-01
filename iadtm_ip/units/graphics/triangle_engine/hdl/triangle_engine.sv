@@ -84,10 +84,39 @@ module triangle_engine
     wire                w_show_go;              // A line is to be shown, from its first dot
     wire                w_double;               // Each dot twice, each line twice
     wire  [9:0]         w_last;                 // The last dot of a line
-    wire                w_corner_wr;            // Write
+    wire                w_corner_wr;            // The program writes a corner
+    wire                w_space_wr;             // or one in space
+    wire                w_matrix_wr;            // or a matrix
     wire  [12:0]        w_corner_adr;           // {corner, word}
     wire  [31:0]        w_corner_dat;           // Data
     wire  [3:0]         w_corner_strb;          // Byte strobes
+    wire                w_ask_valid;            // A triangle or corners to be turned wait
+    wire                w_ask_ready;            // They are taken
+    wire                w_ask_run;              // They are corners
+    wire  [31:0]        w_ask_a;                // TRI_A
+    wire  [31:0]        w_ask_b;                // TRI_B or RUN
+    wire                w_run_valid;            // Corners to be turned
+    wire                w_run_ready;            // are taken
+    wire  [31:0]        w_run;                  // RUN
+    wire                w_run_busy;             // Some aren't done
+    wire                w_geo_busy;             // or a triangle isn't looked at
+    wire                w_queued;               // Triangles wait for setup
+    wire                w_geo_flags_wr;         // A corner has been turned: its six bits
+    wire  [5:0]         w_geo_flags;            // {CUT, below, above, right, left, too near}
+    wire                w_geo_wr;               // and its place
+    wire  [12:0]        w_geo_adr;              // {corner, word}
+    wire  [31:0]        w_geo_dat;              // Data
+    wire  [31:0]        w_focal;                // FOCAL
+    wire  [31:0]        w_middle;               // MIDDLE
+    wire  [15:0]        w_nearest;              // NEAREST
+    wire                w_double_set;           // CTRL bit 1 as it was written last
+    wire                w_cut_take;             // CUT_B has been read
+    wire  [6:0]         w_cuts;                 // Triangles on the list
+    wire  [31:0]        w_cut_a;                // The first one
+    wire  [31:0]        w_cut_b;
+    wire                w_cut_over;             // Pulse: the list was full
+    wire  [10:0]        w_outside;              // Triangles that can't be seen
+    wire  [10:0]        w_cut;                  // Triangles that had to be cut
     wire                w_tri_valid;            // A triangle waits
     wire  [31:0]        w_tri_a;                // TRI_A
     wire  [31:0]        w_tri_b;                // TRI_B
@@ -209,16 +238,32 @@ module triangle_engine
         .o_double           ( w_double          ), // [O][1] Each dot twice, each line twice
         .o_last             ( w_last            ), // [O][10] The last dot of a line
         .o_corner_wr        ( w_corner_wr       ), // [O][1] Write
+        .o_space_wr         ( w_space_wr        ), // [O][1] or one in space
+        .o_matrix_wr        ( w_matrix_wr       ), // [O][1] or a matrix
         .o_corner_adr       ( w_corner_adr      ), // [O][13] {corner, word}
         .o_corner_dat       ( w_corner_dat      ), // [O][32] Data
         .o_corner_strb      ( w_corner_strb     ), // [O][4] Byte strobes
-        .o_tri_valid        ( w_tri_valid       ), // [O][1] A triangle waits
-        .i_tri_ready        ( w_tri_ready       ), // [I][1] It is taken
-        .o_tri_a            ( w_tri_a           ), // [O][32] TRI_A
-        .o_tri_b            ( w_tri_b           ), // [O][32] TRI_B
+        .o_tri_valid        ( w_ask_valid       ), // [O][1] A triangle waits, or corners to be turned
+        .o_tri_run          ( w_ask_run         ), // [O][1] It is the latter
+        .i_tri_ready        ( w_ask_ready       ), // [I][1] It is taken
+        .o_tri_a            ( w_ask_a           ), // [O][32] TRI_A
+        .o_tri_b            ( w_ask_b           ), // [O][32] TRI_B, or RUN
+        .i_geo_busy         ( w_geo_busy        ), // [I][1] Corners or a triangle are in the geometry unit
+        .i_queued           ( w_queued          ), // [I][1] Triangles wait for setup
         .i_setup_busy       ( w_setup_busy      ), // [I][1] One is being worked out
         .i_kept             ( w_kept            ), // [I][11] So many of this set are kept
         .i_over             ( w_over            ), // [I][1] Pulse: one too many
+        .o_focal            ( w_focal           ), // [O][32] FOCAL
+        .o_middle           ( w_middle          ), // [O][32] MIDDLE
+        .o_nearest          ( w_nearest         ), // [O][16] NEAREST
+        .o_double_set       ( w_double_set      ), // [O][1] CTRL bit 1 as it was written last
+        .o_cut_take         ( w_cut_take        ), // [O][1] Pulse: CUT_B has been read
+        .i_cuts             ( w_cuts            ), // [I][7] Triangles on the list
+        .i_cut_a            ( w_cut_a           ), // [I][32] The first one's TRI_A
+        .i_cut_b            ( w_cut_b           ), // [I][32] and TRI_B
+        .i_cut_over         ( w_cut_over        ), // [I][1] Pulse: the list was full
+        .i_outside          ( w_outside         ), // [I][11] Triangles that can't be seen
+        .i_cut              ( w_cut             ), // [I][11] Triangles that had to be cut
         .o_swap             ( w_swap            ), // [O][1] With i_frame_go: the other set is shown now
         .o_front            ( w_front           ), // [O][1] The set that is shown
         .o_enable           ( w_enable          ), // [O][1] CTRL bit 0 in this picture
@@ -237,6 +282,68 @@ module triangle_engine
         .i_fetch            ( w_fetch           ), // [I][1] Pulse: a row is fetched for a texture
         .i_bus_error        ( w_bus_error       )); // [I][1] Pulse: a read was answered with an error
 
+    triangle_engine_geometry
+    u_geometry                                 //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1] Clock
+        .i_rst_n            ( i_rst_n           ), // [I][1] Active-low synchronous reset
+        .i_space_wr         ( w_space_wr        ), // [I][1] Write a corner in space
+        .i_matrix_wr        ( w_matrix_wr       ), // [I][1] Write a matrix
+        .i_adr              ( w_corner_adr[11:0]), // [I][12] {corner, word}, or {matrix, word} in 7:0
+        .i_dat              ( w_corner_dat      ), // [I][32] Data
+        .i_strb             ( w_corner_strb     ), // [I][4] Byte strobes
+        .i_focal            ( w_focal           ), // [I][32] FOCAL
+        .i_middle           ( w_middle          ), // [I][32] MIDDLE
+        .i_nearest          ( w_nearest         ), // [I][16] NEAREST
+        .i_double           ( w_double_set      ), // [I][1] The picture is 320 x 240
+        .i_run_valid        ( w_run_valid       ), // [I][1] Corners wait
+        .o_run_ready        ( w_run_ready       ), // [O][1] They are taken
+        .i_run              ( w_run             ), // [I][32] RUN
+        .o_busy             ( w_run_busy        ), // [O][1] Some aren't done
+        .i_hold             ( w_corner_wr       ), // [I][1] The corners' memory is in use: wait
+        .o_flags_wr         ( w_geo_flags_wr    ), // [O][1] Write the six bits
+        .o_corner_wr        ( w_geo_wr          ), // [O][1] Write a word of the corner
+        .o_corner_adr       ( w_geo_adr         ), // [O][13] {corner, word}
+        .o_corner_dat       ( w_geo_dat         ), // [O][32] Data
+        .o_flags            ( w_geo_flags       )); // [O][6] {CUT, below, above, right, left, too near}
+
+    // A corner that the program writes by its place on the screen has nothing against it
+    triangle_engine_gate
+    u_gate                                     //------------------------------------
+    (   //-----------------------------------------//------------------------------------
+        // Ports                                   // Direction, width, description
+        //-----------------------------------------//------------------------------------
+        .i_clk              ( i_clk             ), // [I][1] Clock
+        .i_rst_n            ( i_rst_n           ), // [I][1] Active-low synchronous reset
+        .i_swap             ( w_swap            ), // [I][1] The set is shown from now on: begin the other
+        .i_valid            ( w_ask_valid       ), // [I][1] Something waits
+        .o_ready            ( w_ask_ready       ), // [O][1] It is taken
+        .i_run              ( w_ask_run         ), // [I][1] Corners to be turned, not a triangle
+        .i_tri_a            ( w_ask_a           ), // [I][32] TRI_A
+        .i_tri_b            ( w_ask_b           ), // [I][32] TRI_B, or RUN
+        .o_run_valid        ( w_run_valid       ), // [O][1] Corners wait
+        .i_run_ready        ( w_run_ready       ), // [I][1] They are taken
+        .o_run              ( w_run             ), // [O][32] RUN
+        .i_run_busy         ( w_run_busy        ), // [I][1] Some aren't done
+        .i_flags_wr         ( (w_corner_wr && !w_corner_adr[1]) || w_geo_flags_wr ), // [I][1] Write
+        .i_flags_adr        ( w_corner_wr ? w_corner_adr[12:2] : w_geo_adr[12:2] ), // [I][11] The corner
+        .i_flags            ( w_corner_wr ? 6'd0 : w_geo_flags ), // [I][6] {CUT, below, above, right, left, too near}
+        .o_tri_valid        ( w_tri_valid       ), // [O][1] A triangle waits
+        .i_tri_ready        ( w_tri_ready       ), // [I][1] It is taken
+        .o_tri_a            ( w_tri_a           ), // [O][32] TRI_A
+        .o_tri_b            ( w_tri_b           ), // [O][32] TRI_B
+        .o_busy             ( w_geo_busy        ), // [O][1] Corners or a triangle are at work here
+        .o_queued           ( w_queued          ), // [O][1] Triangles wait for setup
+        .i_cut_take         ( w_cut_take        ), // [I][1] The first on the list has been read
+        .o_cuts             ( w_cuts            ), // [O][7] Triangles on the list
+        .o_cut_a            ( w_cut_a           ), // [O][32] TRI_A of the first
+        .o_cut_b            ( w_cut_b           ), // [O][32] Its TRI_B
+        .o_cut_over         ( w_cut_over        ), // [O][1] Pulse: the list was full
+        .o_outside          ( w_outside         ), // [O][11] Triangles of this set that can't be seen
+        .o_cut              ( w_cut             )); // [O][11] that had to be cut
+
     triangle_engine_setup
     u_setup                                    //------------------------------------
     (   //-----------------------------------------//------------------------------------
@@ -244,10 +351,10 @@ module triangle_engine
         //-----------------------------------------//------------------------------------
         .i_clk              ( i_clk             ), // [I][1] Clock
         .i_rst_n            ( i_rst_n           ), // [I][1] Active-low synchronous reset
-        .i_corner_wr        ( w_corner_wr       ), // [I][1] Write
-        .i_corner_adr       ( w_corner_adr      ), // [I][13] {corner, word}
-        .i_corner_dat       ( w_corner_dat      ), // [I][32] Data
-        .i_corner_strb      ( w_corner_strb     ), // [I][4] Byte strobes
+        .i_corner_wr        ( w_corner_wr || w_geo_wr ), // [I][1] Write: the program first, the geometry unit waits
+        .i_corner_adr       ( w_corner_wr ? w_corner_adr : w_geo_adr ), // [I][13] {corner, word}
+        .i_corner_dat       ( w_corner_wr ? w_corner_dat : w_geo_dat ), // [I][32] Data
+        .i_corner_strb      ( w_corner_wr ? w_corner_strb : 4'hF ), // [I][4] Byte strobes
         .i_swap             ( w_swap            ), // [I][1] The set is shown from now on: begin the other
         .i_tri_valid        ( w_tri_valid       ), // [I][1] A triangle waits
         .o_tri_ready        ( w_tri_ready       ), // [O][1] It is taken

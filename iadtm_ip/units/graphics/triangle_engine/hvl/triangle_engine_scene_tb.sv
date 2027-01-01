@@ -49,11 +49,20 @@ module triangle_engine_scene_tb;
         logic [31:0] got;
         n = triangle_engine_scene({lists, "/", name, ".lst"}, picture);
         check(n > 0, {"no list for ", name}, 64'(n), 1);
+        if (n == 0) begin
+            $display("FAIL: make the lists first, with make verilator_all or questa_all");
+            $finish;
+        end
         lates_then = lates;
         start  = $time;
         for (int i = 0; i < n; i++) put(16'(triangle_engine_scene_adr(i)), triangle_engine_scene_dat(i));
         do get(16'h0024, got); while (!got[1]);
         $display("%s, picture %0d: %0d triangles handed over, %0d kept; ready after %0d clocks", name, picture, triangle_engine_handed(), triangle_engine_kept(), ($time - start) / 10);
+        see(name, picture, lates_then);
+    endtask
+
+    task automatic see(input string name, input int picture, input int lates_then);
+        logic [31:0] got;
         frame(1'b1);
         frame_go <= 1'b1;
         @(posedge clk);
@@ -65,6 +74,57 @@ module triangle_engine_scene_tb;
         $display("%s, picture %0d: %0d rows fetched", name, picture, got);
         check(lates == lates_then, "lines late", 64'(lates - lates_then), 0);
         if (save != "") check(triangle_engine_save($sformatf("%s/%s_%0d_rtl.bmp", save, name, picture), 640, 480) == 1, "a picture can't be saved", 0, 1);
+    endtask
+
+    // The road, as a program with the geometry unit writes it. It cuts what is handed back to it
+    task automatic road(input int picture);
+        int          n, m, lates_then, runs, words;
+        longint      start, waited, busy;
+        logic [31:0] got, adr, dat, spare, list;
+        n = triangle_engine_program({lists, "/road.geo"}, picture);
+        check(n > 0, "no writes for the road", 64'(n), 1);
+        if (n == 0) begin
+            $display("FAIL: make the lists first, with make verilator_all or questa_all");
+            $finish;
+        end
+        lates_then = lates;
+        spare  = 32'd2047;
+        runs   = corners;
+        list   = 0;
+        waited = 0;
+        words  = 0;
+        start  = 0;
+        for (int i = 0; i < n; i++) begin
+            adr = triangle_engine_scene_adr(i);
+            dat = triangle_engine_scene_dat(i);
+            if ((adr == 32'h7C) && (start == 0)) start = $time;
+            if (adr == 32'hFFFF_FFFC) spare = dat;
+            else if (adr == 32'hFFFF_FFFD) begin
+                busy = $time;
+                do get(16'h0024, got); while (got[3]);
+                waited += ($time - busy) / 10;
+                get(16'h0080, got);
+                check(got == triangle_engine_cut(0), "CUT_STAT", 64'(got), 64'(triangle_engine_cut(0)));
+                list += got;
+                m = triangle_engine_cutter(spare);
+                while (triangle_engine_cut(0) != 0) begin
+                    get(16'h0084, got);
+                    check(got == triangle_engine_cut(1), "CUT_A", 64'(got), 64'(triangle_engine_cut(1)));
+                    get(16'h0088, got);
+                    check(got == triangle_engine_cut(2), "CUT_B", 64'(got), 64'(triangle_engine_cut(2)));
+                    void'(triangle_engine_cut(3));
+                end
+                for (int k = 0; k < m; k++) put(16'(triangle_engine_piece_adr(k)), triangle_engine_piece_dat(k));
+                spare = triangle_engine_spare();
+            end
+            else put(16'(adr), dat);
+            words++;
+        end
+        do get(16'h0024, got); while (!got[1]);
+        check(triangle_engine_to_come() == 0, "corners or triangles not done", 64'(triangle_engine_to_come()), 0);
+        $display("road, picture %0d: %0d corners turned, %0d triangles handed over, %0d outside, %0d to be cut, %0d kept; %0d clocks waited for the lists; ready %0d clocks after the first RUN",
+                 picture, corners - runs, triangle_engine_handed(), triangle_engine_outside(), list, triangle_engine_kept(), waited, ($time - start) / 10);
+        see("road", picture, lates_then);
     endtask
 
     initial begin : MAIN
@@ -79,6 +139,10 @@ module triangle_engine_scene_tb;
         scene("lift", 8);
         scene("lift", 100);
         scene("corridor", 40);
+        road(0);
+        road(60);
+        road(120);
+        road(170);
         if (errors == 0) $display("PASS: %0d checks", checks);
         else $display("FAIL: %0d of %0d checks", errors, checks);
         $finish;

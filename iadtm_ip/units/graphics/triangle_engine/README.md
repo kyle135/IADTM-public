@@ -7,9 +7,9 @@ It is the 3D engine of [Greek](../../consoles/greek/README.md), where a [pill](.
 without a frame buffer, 320 x 240, behind the sprites of the [sprite engine](../sprite_engine/README.md). The
 [plan](../../consoles/greek/doc/GREEK_3D_PLAN.md) has the reasons and the steps, the [specification](doc/TRIANGLE_ENGINE_SPEC.md) says how it works.
 
-Next may come a [geometry unit](doc/GEOMETRY_UNIT_SPEC.md) that turns and projects corners instead of the SH-2: so far a draft, a model in C++ and a road drawn by it, no RTL.
+Since then it has a [geometry unit](doc/GEOMETRY_UNIT_SPEC.md) that turns and projects corners instead of the SH-2: in RTL, the same as its model bit for bit, and in Greek's bitstream, where no program uses it yet.
 
-Alone in Vivado 2024.2 for the ZedBoard's xc7z020-1 it meets 100 MHz with 0.31 ns to spare: 4,751 LUTs, 4,867 registers, 51 block RAMs, 10 DSPs. In Greek, with everything else, 0.340 ns are left.
+Alone in Vivado 2024.2 for the ZedBoard's xc7z020-1 it meets 100 MHz with 0.29 ns to spare: 6,315 LUTs, 5,661 registers, 56.5 block RAMs, 17 DSPs. In Greek, with everything else, 0.326 ns are left.
 
 | File | What it is |
 | --- | --- |
@@ -17,7 +17,7 @@ Alone in Vivado 2024.2 for the ZedBoard's xc7z020-1 it meets 100 MHz with 0.31 n
 | [triangle_engine_model.cpp](hvl/c_model/triangle_engine_model.cpp) | The model: by the engine's register writes, in whole numbers, dot for dot. Textures also `affine`, bent as on a PS1. Counts clocks a line |
 | [triangle_engine_main.cpp](hvl/c_model/triangle_engine_main.cpp) | Lists of triangles to pictures; the format of a list is at its top |
 | [triangle_engine_tb.sv](hvl/triangle_engine_tb.sv) | Random pictures: each plane, each dot and each late line against the model, with a memory of random speed. `+SEED=`, `+PICTURES=` |
-| [triangle_engine_scene_tb.sv](hvl/triangle_engine_scene_tb.sv) | Four pictures of the scenes, at Greek's pace; `+SAVE=<directory>` writes them, `+LATENCY=<clocks>` makes the memory slower |
+| [triangle_engine_scene_tb.sv](hvl/triangle_engine_scene_tb.sv) | Four pictures of the scenes and four of the road, at Greek's pace; `+SAVE=<directory>` writes them, `+LATENCY=<clocks>` makes the memory slower |
 | [triangle_engine_scenes.py](scripts/triangle_engine_scenes.py) | Four scenes, with Greek's sprites in front |
 | [triangle_engine_geometry.cpp](hvl/c_model/triangle_engine_geometry.cpp) | The geometry unit's model, in front of the engine's; [triangle_engine_cutter.cpp](hvl/c_model/triangle_engine_cutter.cpp) stands in for the program that cuts triangles |
 | [triangle_engine_road.py](scripts/triangle_engine_road.py) | A road for it, as register writes |

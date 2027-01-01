@@ -10,7 +10,7 @@
 
 namespace triangle_engine {
 constexpr int MATRICES = 32, CUT_LIST = 64;                 // Matrices, and triangles that can wait to be cut by the program
-constexpr int RUN_CLOCKS = 24;                              // What a corner may cost, in clocks (an estimate: 18 of them are the division)
+constexpr int RUN_CLOCKS = 21;                              // What a corner costs, in clocks (measured)
 
 struct Matrix { int32_t m[3][3], t[3]; };                   // m: 14 bits after the point; t: 8
 struct View { s64 x, y, z; };                               // As the camera sees a corner: x right, y up, z away; 32 bits, 8 after the point
@@ -19,7 +19,7 @@ enum { NEAR_ = 1, LEFT = 2, RIGHT = 4, ABOVE = 8, BELOW = 16, CUT = 32 };       
 struct Lens { int fx = 0, fy = 0, mx = 0, my = 0, near_ = 1, width = 640, height = 480; };      // fx to my in 1/16 dot
 View turn(const Matrix &m, int x, int y, int z);            // Section 4, step 1
 struct Place { int x = 0, y = 0, w = 0, flags = 0; };       // x, y, w hold only without CUT
-Place project(const Lens &l, const View &v);                // Section 4, steps 2 to 4
+Place project(const Lens &l, const View &v, bool limit = true);     // Section 4, steps 2 to 4; without limit, W as it comes
 
 class Geometry {
 public:
@@ -29,6 +29,7 @@ public:
     struct Cut { u32 a, b; };
     std::vector<Cut> cuts;                                  // The list that the program reads
     struct Stat { int corners = 0, handed = 0, outside = 0, cut = 0, lost = 0, words = 0; } stat;      // Of the set being written; words: all writes
+    std::vector<std::pair<u32, u32>> *log = nullptr;        // If it is there, all writes are noted in it
     // What a program knows itself, for the one that stands in for it (triangle_engine_cutter.cpp)
     Lens lens() const;
     View view(u32 n) const { const int16_t *p = place[n]; return turn(matrix[used[n]], p[0], p[1], p[2]); }

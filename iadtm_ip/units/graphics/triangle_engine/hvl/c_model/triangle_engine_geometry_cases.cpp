@@ -38,6 +38,8 @@ int geometry_cases(int &checks)
         is(f(-640, 0, 1024), 0, "left edge"); is(f(-641, 0, 1024), LEFT, "left"); is(f(639, 0, 1024), 0, "right"); is(f(640, 0, 1024), RIGHT, "right edge"); is(f(0, 480, 1024), 0, "upper edge"); is(f(0, 481, 1024), ABOVE, "above"); is(f(0, -480, 1024), BELOW, "lower edge"); is(f(0, -479, 1024), 0, "below");
         is(f(0, 0, 255), NEAR_ | CUT, "near"); is(f(0, 0, 256), 0, "nearest"); is(f(0, 0, 0) & (NEAR_ | CUT), NEAR_ | CUT, "at the eye"); is(f(8192, 0, 1024), RIGHT | CUT, "8 across"); is(f(7000, 0, 1024) & CUT, 0, "just within");
         l.fx = 8192; is(f(7000, 0, 1024) & CUT, CUT, "too far for 16 bits");
+        // At the nearest depth itself W is the most there is, and it fits into 16 bits by itself: the hardware has no limit there
+        s64 most = 0; for (int n = 1; n < 65536; n++) { Lens k = l; k.near_ = n; const View v = {0, 0, n}; most = std::max<s64>(most, project(k, v, false).w); } is(most, 65535, "W at the nearest depth");
         l.fx = l.fy = 1600; is(f(8191, 0, 1024) & CUT, 0, "a small lens"); is(f(8192, 0, 1024) & CUT, CUT, "8 across, a small lens"); is(f(0, -8191, 1024) & CUT, 0, "down"); is(f(0, -8192, 1024) & CUT, CUT, "8 down, a small lens");
     }
     {   // The gate: outside, cut, through; the list's end; and a corner by its place on the screen is never held back

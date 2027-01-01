@@ -145,16 +145,16 @@ of what is behind them.
 
 | Offset | Name | | Meaning |
 | --- | --- | --- | --- |
-| 0x0000 | `ID` | RO | 0x54450001: "TE", version 1 |
+| 0x0000 | `ID` | RO | 0x54450002: "TE", version 2, with the geometry unit |
 | 0x0004 | `CAP` | RO | 31:16 corners, 15:0 triangles |
-| 0x0008 | `IRQ_STATUS` | W1C | 0 `READY`, 1 `FREE`, 2 `LATE` a line wasn't finished, 3 `OVER` too many triangles, 4 `BUS_ERR`, 5 `MISUSE` written while not `FREE` |
+| 0x0008 | `IRQ_STATUS` | W1C | 0 `READY`, 1 `FREE`, 2 `LATE` a line wasn't finished, 3 `OVER` too many triangles, 4 `BUS_ERR`, 5 `MISUSE` written while not `FREE`, 6 `CUT_OVER` |
 | 0x000C | `IRQ_ENABLE` | RW | |
 | 0x0010 | `IRQ_RAW` | RO | |
 | 0x0020 | `CTRL` | RW | 0 enable, 1 double: 320 x 240. Taken over at `i_frame_go`. Not enabled, `o_bg_on` is 0, so that the sprite engine shows its own `BACKDROP`; the picture has this engine's backdrop only |
-| 0x0024 | `STATE` | RO | 0 `FREE`, 1 `READY`, 2 setup is at work |
+| 0x0024 | `STATE` | RO | 0 `FREE`, 1 `READY`, 2 triangles wait or are worked out, 3 corners or triangles wait for the geometry unit |
 | 0x0028 | `COMMIT` | WO | The set is complete |
 | 0x0030 | `TRI_A` | WO | This and `TRI_B` take whole words only; corners go by the byte strobes |
-| 0x0034 | `TRI_B` | WO | Hands the triangle over. While 16 wait for setup, the write waits |
+| 0x0034 | `TRI_B` | WO | Hands the triangle over. 1,024 can wait for setup; while 16 wait before that, the write waits |
 | 0x0040 | `TEX_NUM` | RW | 5:0 texture for the next write |
 | 0x0044 | `TEX_DAT` | WO | 31:6 address, 5:3 log2 of the width less 3, 2:0 log2 of the height less 3; then the next one |
 | 0x0048 | `PAL_ADR` | RW | 7:0 |
@@ -165,6 +165,7 @@ of what is behind them.
 | 0x0064 | `STAT_LINE` | RO | 31:16 the busiest line, 15:0 its clocks; last picture |
 | 0x0068 | `STAT_LATE` | RO | 15:0 lines not finished; last picture |
 | 0x006C | `STAT_READS` | RO | 31:0 rows fetched for textures; last picture |
+| 0x0070-0x008C, 0x1000-0x13FF, 0x4000-0x7FFF | | | Corners in space and matrices: the [geometry unit](GEOMETRY_UNIT_SPEC.md#3-registers) |
 | 0x8000-0xFFFF | `CORNER` | WO | 2,048 corners of 4 words |
 
 Textures, palette and backdrop have one set only: a change shows at once, so it belongs right after `i_frame_go`. The same goes for the texels in memory: the engine forgets all rows at `i_frame_go`, and keeps those that it reads after it.
@@ -174,7 +175,7 @@ Textures, palette and backdrop have one set only: a change shows at once, so it 
 | Group | Signals | Notes |
 | --- | --- | --- |
 | Clock, reset | `i_clk`, `i_rst_n` | 100 MHz, one clock for everything; reset is synchronous |
-| Registers | APB4 slave, 16-bit address, `o_irq` | `o_pready` low while `TRI_B` waits |
+| Registers | APB4 slave, 16-bit address, `o_irq` | `o_pready` low while `TRI_B` or `RUN` waits |
 | Memory | AXI read master, 64 bits | Aligned INCR bursts of 8 beats, one row of 64 texels; one ID, up to 8 on their way; `o_rready` is always 1 |
 | Raster | `i_frame_go`, `i_line_go`, `i_line` | The display's lines, from -2, as the sprite engine's when that one doesn't show its lines twice. In Greek a line is 3,200 clocks |
 | Picture | `o_bg_on`, `o_bg_valid`, `i_bg_ready`, `o_bg_rgb`, `o_bg_pri` | To the sprite engine's [background](../../sprite_engine/doc/SPRITE_ENGINE_SPEC.md#9-interfaces), with `BG_IN` = 1, by its rules: what is left of a line at `i_line_go` is dropped |
@@ -194,6 +195,7 @@ Line 0 is drawn during lines -2 and -1, which the raster already has. In the 640
 | Block | What it does |
 | --- | --- |
 | `triangle_engine_regs` | APB, the queue of triangles, the tables |
+| `triangle_engine_geometry`, `triangle_engine_gate` | The [geometry unit](GEOMETRY_UNIT_SPEC.md#8-blocks-and-size): turns corners, and decides which triangles go on |
 | `triangle_engine_setup` | Section 4, with one divider of a bit a clock |
 | `triangle_engine_find` | Goes through all triangles of the set for each line, one a clock, and queues those on it |
 | `triangle_engine_edges` | Section 5: a divider of 10 steps in a row, which takes an edge a clock, so a triangle every 3 |
@@ -269,7 +271,8 @@ All *model*; a read is taken as 40 clocks.
 | First and last line of each triangle | 2,048 x 18 | 1 |
 | Cache, with tags | 1,024 x 64, and tags | 2.5 |
 | Lines, depth, palette, backdrop | | 3 |
-| **All** | | **about 49** |
+| The [geometry unit](GEOMETRY_UNIT_SPEC.md#8-blocks-and-size)'s | | 5.5 |
+| **All** | | **about 54** |
 
 **Alone** in Vivado 2024.2, xc7z020-1, 100 MHz, between registers (*measured*):
 
@@ -277,6 +280,7 @@ All *model*; a read is taken as 40 clocks.
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Step 2, no textures | 2,377 | 2,659 | 34 | 10 | 0.70 ns |
 | Step 5, everything | 4,751 | 4,867 | 51 | 10 | 0.31 ns |
+| With the geometry unit | 6,315 | 5,661 | 56.5 | 17 | 0.29 ns |
 
 The slowest path is in `triangle_engine_line`: what is in the line, weighed and added to the dot. The 512 LUTs of memory in it are the queues and the tags.
 

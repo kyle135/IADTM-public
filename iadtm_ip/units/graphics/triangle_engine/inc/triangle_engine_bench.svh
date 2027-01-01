@@ -148,11 +148,37 @@
     int                 lates = 0, lines = 0, swaps = 0, pictures = 0, planes = 0, stats_lates = 0;
     logic [15:0]        slowest = '0, stats_slowest = '0;
     longint             all_dots = 0;
+    int                 corners = 0, placed = 0, held = 0;      // Turned, of those with a place, and clocks that one waited for the program
+    int                 judged [0:3] = '{0, 0, 0, 0};           // Triangles to setup, outside, on the list, lost
     always @(posedge clk) if (rst_n) begin : COMPARE
         int           width, n;
         longint       mask;
         bit           late;
         width = triangle_engine_width();
+        // The geometry unit: every corner it turns, every word it writes, and what becomes of every triangle
+        if (dut.w_geo_flags_wr) begin
+            corners++;
+            check(32'(dut.w_geo_adr[12:2]) == triangle_engine_turned(0), "a corner out of turn", 64'(dut.w_geo_adr[12:2]), 64'(triangle_engine_turned(0)));
+            check(32'(dut.w_geo_flags) == triangle_engine_turned(1), $sformatf("corner %0d, what it is outside of", dut.w_geo_adr[12:2]), 64'(dut.w_geo_flags), 64'(triangle_engine_turned(1)));
+            check(dut.w_geo_wr == !dut.w_geo_flags[5], "whether a corner gets a place", 64'(dut.w_geo_wr), 64'(!dut.w_geo_flags[5]));
+            if (dut.w_geo_wr) check((dut.w_geo_dat == triangle_engine_turned(2)) && (dut.w_geo_adr[1:0] == 2'd0), $sformatf("corner %0d, X and Y", dut.w_geo_adr[12:2]), 64'(dut.w_geo_dat), 64'(triangle_engine_turned(2)));
+            else void'(triangle_engine_turned(4));
+        end
+        else if (dut.w_geo_wr) begin
+            placed++;
+            check((dut.w_geo_dat == triangle_engine_turned(3)) && (32'(dut.w_geo_adr) == triangle_engine_turned(0) * 4 + 1), $sformatf("corner %0d, W", dut.w_geo_adr[12:2]), 64'(dut.w_geo_dat), 64'(triangle_engine_turned(3)));
+            void'(triangle_engine_turned(4));
+        end
+        if (dut.w_corner_wr && dut.u_geometry.rp_on && (dut.u_geometry.c_place || dut.u_geometry.c_depth)) held++;
+        if (dut.u_gate.c_decide) begin
+            n = dut.u_gate.c_outside ? 1 : dut.u_gate.c_list ? 2 : dut.w_cut_over ? 3 : 0;
+            judged[n]++;
+            check((32'(n) == triangle_engine_judged(0)) && (dut.u_gate.c_queue == (n == 0)), "what becomes of a triangle", 64'(n), 64'(triangle_engine_judged(0)));
+            check({dut.u_gate.r_a, dut.u_gate.r_b} == {triangle_engine_judged(1), triangle_engine_judged(2)}, "a triangle out of turn", {dut.u_gate.r_a, dut.u_gate.r_b}, {triangle_engine_judged(1), triangle_engine_judged(2)});
+            void'(triangle_engine_judged(3));
+        end
+        // READY: nothing is still to come
+        if (dut.u_regs.c_done) check((triangle_engine_to_come() == 0) && (int'(dut.w_kept) == triangle_engine_kept()), "READY too early", 64'(dut.w_kept), 64'(triangle_engine_kept()));
         // Setup
         if (dut.w_edge_wr) begin
             check(64'(dut.w_y0) == triangle_engine_plane(int'(dut.w_setup_num), 6, 0), "first line", 64'(dut.w_y0), triangle_engine_plane(int'(dut.w_setup_num), 6, 0));

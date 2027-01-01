@@ -4,7 +4,7 @@
 #   make model       build/triangle_engine_model
 #   make model_test  its hand cases
 #   make pictures    build/pictures/<scene>.gif and .png; SCENES="pill lift" for some of them
-#   make geometry_test, make road_pictures   the geometry unit's model (doc/GEOMETRY_UNIT_SPEC.md, no RTL yet): its cases, and a road
+#   make geometry_test, make road_pictures   the geometry unit's model (doc/GEOMETRY_UNIT_SPEC.md): its cases, and a road
 #   make rtl_pictures  the engine itself draws some of the scenes, to build/pictures/<scene>_<picture>_rtl.bmp
 #   make vivado_project  a Vivado project of the engine alone, for its timing at 100 MHz
 SHELL                   := /bin/bash
@@ -49,8 +49,12 @@ LISTS := $(addprefix build/pictures/,$(addsuffix .lst,pill lift corridor))
 $(LISTS) &: $(MODEL) scripts/triangle_engine_scenes.py
 	python3 scripts/triangle_engine_scenes.py $(MODEL) build/pictures pill lift corridor
 	touch $(LISTS)
-.verilator.simulate.timestamp .questa.simulate.timestamp: $(LISTS)
-rtl_pictures: .verilator.compile.timestamp $(LISTS)
+ROAD := build/pictures/road.geo
+$(ROAD): $(GEOMETRY) $(MODEL) scripts/triangle_engine_road.py
+	python3 scripts/triangle_engine_road.py $(GEOMETRY) $(MODEL) build/pictures
+	touch $(ROAD)
+.verilator.simulate.timestamp .questa.simulate.timestamp: $(LISTS) $(ROAD)
+rtl_pictures: .verilator.compile.timestamp $(LISTS) $(ROAD)
 	./obj_dir_triangle_engine_scene/Vtriangle_engine_scene_tb +SAVE=build/pictures | tee build/rtl_pictures.log
 	@grep -q '^PASS' build/rtl_pictures.log
 

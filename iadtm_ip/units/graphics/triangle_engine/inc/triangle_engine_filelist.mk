@@ -18,6 +18,8 @@ ALL_VERILOG_INCLUDE += $(TRIANGLE_ENGINE_INCLUDE)
 ALL_VERILOG_HDL_FILES += \
 	$(TRIANGLE_ENGINE_HDL_DIRECTORY)/triangle_engine.sv \
 	$(TRIANGLE_ENGINE_HDL_DIRECTORY)/triangle_engine_regs.sv \
+	$(TRIANGLE_ENGINE_HDL_DIRECTORY)/triangle_engine_geometry.sv \
+	$(TRIANGLE_ENGINE_HDL_DIRECTORY)/triangle_engine_gate.sv \
 	$(TRIANGLE_ENGINE_HDL_DIRECTORY)/triangle_engine_setup.sv \
 	$(TRIANGLE_ENGINE_HDL_DIRECTORY)/triangle_engine_find.sv \
 	$(TRIANGLE_ENGINE_HDL_DIRECTORY)/triangle_engine_edges.sv \
@@ -39,4 +41,6 @@ ALL_C_INCLUDE += $(TRIANGLE_ENGINE_HVL_DIRECTORY)/c_model
 # Specify all C-Model (DPI) files
 ALL_C_FILES += \
 	$(TRIANGLE_ENGINE_HVL_DIRECTORY)/c_model/triangle_engine_model.cpp \
+	$(TRIANGLE_ENGINE_HVL_DIRECTORY)/c_model/triangle_engine_geometry.cpp \
+	$(TRIANGLE_ENGINE_HVL_DIRECTORY)/c_model/triangle_engine_cutter.cpp \
 	$(TRIANGLE_ENGINE_HVL_DIRECTORY)/c_model/triangle_engine_dpi.cpp

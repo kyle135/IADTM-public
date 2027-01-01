@@ -35,7 +35,7 @@ module triangle_engine_regs
     input  wire  [15:0]    i_paddr,             // Byte address
     input  wire  [31:0]    i_pwdata,            // Write data
     input  wire  [3:0]     i_pstrb,             // Write byte strobes; only corners look at them
-    output logic           o_pready,            // 0 while TRI_B waits
+    output logic           o_pready,            // 0 while TRI_B or RUN waits
     output logic [31:0]    o_prdata,            // Read data
     output logic           o_pslverr,           // No register there
     output logic           o_irq,               // An enabled interrupt is pending
@@ -54,17 +54,36 @@ module triangle_engine_regs
     //------------------------------------------//---------------------------------------
     // Corners and triangles                    // Descriptions
     //------------------------------------------//---------------------------------------
-    output logic           o_corner_wr,         // Write
-    output logic [12:0]    o_corner_adr,        // {corner, word}
+    output logic           o_corner_wr,         // Write a corner, a clock after the access
+    output logic           o_space_wr,          // or one in space
+    output logic           o_matrix_wr,         // or a matrix
+    output logic [12:0]    o_corner_adr,        // {corner, word}; in space 11:0, of a matrix 7:0
     output logic [31:0]    o_corner_dat,        // Data
     output logic [3:0]     o_corner_strb,       // Byte strobes
-    output logic           o_tri_valid,         // A triangle waits
+    output logic           o_tri_valid,         // A triangle waits, or corners to be turned
+    output logic           o_tri_run,           // It is the latter
     input  wire            i_tri_ready,         // It is taken
     output logic [31:0]    o_tri_a,             // TRI_A
-    output logic [31:0]    o_tri_b,             // TRI_B
+    output logic [31:0]    o_tri_b,             // TRI_B, or RUN
+    input  wire            i_geo_busy,          // Corners or a triangle are in the geometry unit
+    input  wire            i_queued,            // Triangles wait for setup
     input  wire            i_setup_busy,        // One is being worked out
     input  wire  [10:0]    i_kept,              // So many of this set are kept
     input  wire            i_over,              // Pulse: one too many
+    //------------------------------------------//---------------------------------------
+    // Geometry unit                            // Descriptions
+    //------------------------------------------//---------------------------------------
+    output logic [31:0]    o_focal,             // FOCAL
+    output logic [31:0]    o_middle,            // MIDDLE
+    output logic [15:0]    o_nearest,           // NEAREST
+    output logic           o_double_set,        // CTRL bit 1 as it was written last
+    output logic           o_cut_take,          // Pulse: CUT_B has been read
+    input  wire  [6:0]     i_cuts,              // Triangles on the list
+    input  wire  [31:0]    i_cut_a,             // The first one's TRI_A
+    input  wire  [31:0]    i_cut_b,             // and TRI_B
+    input  wire            i_cut_over,          // Pulse: the list was full
+    input  wire  [10:0]    i_outside,           // Triangles that can't be seen
+    input  wire  [10:0]    i_cut,               // Triangles that had to be cut
     //------------------------------------------//---------------------------------------
     // Sets                                     // Descriptions
     //------------------------------------------//---------------------------------------
@@ -99,8 +118,8 @@ module triangle_engine_regs
     //-----------------------------------------------------------------------------------
     // Local parameters
     //-----------------------------------------------------------------------------------
-    localparam int NREG = 20;                   // Words from 0x20 to 0x6C
-    localparam int NIRQ = 6;
+    localparam int NREG = 28;                   // Words from 0x20 to 0x8C
+    localparam int NIRQ = 7;
 
     // Places in the bank: (offset - 0x20) / 4
     localparam int CTRL      = 0;
@@ -118,15 +137,28 @@ module triangle_engine_regs
     localparam int STAT_LINE = 17;
     localparam int STAT_LATE = 18;
     localparam int STAT_READS = 19;
+    localparam int FOCAL     = 20;
+    localparam int MIDDLE    = 21;
+    localparam int NEAREST   = 22;
+    localparam int RUN       = 23;
+    localparam int CUT_STAT  = 24;
+    localparam int CUT_A     = 25;
+    localparam int CUT_B     = 26;
+    localparam int STAT_GEO  = 27;
 
     localparam logic [11:0] ADR_TRI_B = 12'h034;
-    localparam logic [31:0] ID  = 32'h5445_0001;                // "TE", version 1
+    localparam logic [11:0] ADR_RUN   = 12'h07C;
+    localparam logic [11:0] ADR_CUT_B = 12'h088;
+    localparam logic [31:0] ID  = 32'h5445_0002;                // "TE", version 2: with the geometry unit
     localparam logic [31:0] CAP = {16'd2048, 16'd1024};
 
     typedef logic [NREG-1:0][31:0] bank_t;
     function automatic bank_t wmask();
         bank_t m = '0;
-        m[CTRL] = 32'h0000_0003;
+        m[CTRL]    = 32'h0000_0003;
+        m[FOCAL]   = 32'hFFFF_FFFF;
+        m[MIDDLE]  = 32'hFFFF_FFFF;
+        m[NEAREST] = 32'h0000_FFFF;
         return m;
     endfunction
     localparam bank_t WMASK = wmask();
@@ -143,7 +175,12 @@ module triangle_engine_regs
     logic               r_double;
     logic [31:0]        r_wdat;                 // The last access's data
     logic [31:0]        r_tri_a;                // TRI_A
-    logic [63:0]        r_queue [0:15];         // Triangles that wait
+    logic [12:0]        r_wadr;                 // and its address
+    logic [3:0]         r_wstrb;                // and its strobes
+    logic               r_corner_wr;            // It was a write to a corner
+    logic               r_space_wr;             // to one in space
+    logic               r_matrix_wr;            // to a matrix
+    logic [64:0]        r_queue [0:15];         // Triangles and corners that wait: {corners, TRI_A, TRI_B or RUN}
     logic [3:0]         r_put;                  // The next place
     logic [3:0]         r_take;                 // The oldest
     logic [4:0]         r_wait;                 // How many
@@ -164,7 +201,12 @@ module triangle_engine_regs
     // Combinational signals
     bank_t              c_hw;                   // What the bank reads and doesn't keep
     logic               c_corner;               // The access is to the corners' window
-    logic               c_high;                 // or to none
+    logic               c_space;                // to the one of corners in space
+    logic               c_matrix;               // to the matrices
+    logic               c_window;               // to one of the three
+    logic               c_window_wr;            // which is written
+    logic               c_high;                 // or to nothing
+    logic               c_waits;                // What it writes goes to the queue
     logic               c_stall;                // It has to wait
     logic               c_sel;                  // It is for the bank
     logic signed [10:0] c_line;                 // The engine's line that i_line belongs to
@@ -172,7 +214,8 @@ module triangle_engine_regs
     logic signed [10:0] c_height;
     logic               c_even;                 // The first of its two on the screen
     logic               c_seen;                 // It is one of the picture's
-    logic               c_push;                 // A triangle comes
+    logic               c_push_tri;             // A triangle comes
+    logic               c_push;                 // It or corners to be turned
     logic               c_pop;                  // One is taken
     logic               c_done;                 // The set becomes READY
     logic [NIRQ-1:0]    c_event;                // Interrupt events
@@ -190,28 +233,40 @@ module triangle_engine_regs
     //-----------------------------------------------------------------------------------
     assign w_unused     = &{1'b0, w_reg, w_wr, w_pready};
 
-    // The bus. Above the bank's 4 KB there is nothing but the corners
+    // The bus. Above the bank's 4 KB there are only the three windows, all to be written only
     assign c_corner     = i_paddr[15];
-    assign c_high       = !c_corner && (i_paddr[14:12] != 3'd0);
-    assign c_stall      = i_psel && i_pwrite && !c_corner && !c_high && r_free && (r_wait >= 5'd15)
-                       && ({i_paddr[11:2], 2'b00} == ADR_TRI_B);
-    assign c_sel        = i_psel && !c_corner && !c_high && !c_stall;
+    assign c_space      = (i_paddr[15:14] == 2'b01);
+    assign c_matrix     = (i_paddr[15:10] == 6'b000100);
+    assign c_window     = c_corner || c_space || c_matrix;
+    assign c_high       = !c_window && (i_paddr[14:12] != 3'd0);
+    assign c_waits      = ({i_paddr[11:2], 2'b00} == ADR_TRI_B) || ({i_paddr[11:2], 2'b00} == ADR_RUN);
+    assign c_stall      = i_psel && i_pwrite && !c_window && !c_high && r_free && (r_wait >= 5'd15) && c_waits;
+    assign c_sel        = i_psel && !c_window && !c_high && !c_stall;
     assign o_pready     = !c_stall;
-    assign o_prdata     = (c_corner || c_high) ? '0 : w_prdata;
+    assign o_prdata     = (c_window || c_high) ? '0 : w_prdata;
     assign o_pslverr    = w_pslverr || (i_psel && i_penable && c_high);
-    assign o_corner_adr  = i_paddr[14:2];
-    assign o_corner_dat  = i_pwdata;
-    assign o_corner_strb = i_pstrb;
-    assign o_corner_wr   = i_psel && i_penable && i_pwrite && c_corner && r_free;
+    assign c_window_wr  = i_psel && i_penable && i_pwrite && c_window;
+    assign o_corner_adr  = r_wadr;
+    assign o_corner_dat  = r_wdat;
+    assign o_corner_strb = r_wstrb;
+    assign o_corner_wr   = r_corner_wr;
+    assign o_space_wr    = r_space_wr;
+    assign o_matrix_wr   = r_matrix_wr;
+    assign o_cut_take    = c_sel && i_penable && !i_pwrite && ({i_paddr[11:2], 2'b00} == ADR_CUT_B);
+    assign o_focal       = w_reg[FOCAL];
+    assign o_middle      = w_reg[MIDDLE];
+    assign o_nearest     = w_reg[NEAREST][15:0];
+    assign o_double_set  = w_reg[CTRL][1];
 
     // The queue
-    assign c_push       = w_wr[TRI_B] && r_free;
+    assign c_push_tri   = w_wr[TRI_B] && r_free;
+    assign c_push       = c_push_tri || (w_wr[RUN] && r_free);
     assign c_pop        = o_tri_valid && i_tri_ready;
     assign o_tri_valid  = (r_wait != 5'd0);
-    assign {o_tri_a, o_tri_b} = r_queue[r_take];
+    assign {o_tri_run, o_tri_a, o_tri_b} = r_queue[r_take];
 
     // The sets
-    assign c_done       = r_commit && !r_ready && (r_wait == 5'd0) && !i_setup_busy;
+    assign c_done       = r_commit && !r_ready && (r_wait == 5'd0) && !i_geo_busy && !i_queued && !i_setup_busy;
     assign o_swap       = i_frame_go && r_ready;
     assign o_front      = r_front;
     assign o_enable     = r_enable;
@@ -242,13 +297,13 @@ module triangle_engine_regs
     assign o_color_adr  = r_pal_adr;
     assign o_color_dat  = r_wdat[23:0];
 
-    // Interrupts, bit 0 first: READY, FREE, LATE, OVER, BUS_ERR, MISUSE
-    assign c_event      = {r_misuse || (!r_free && (w_wr[TRI_A] || w_wr[TRI_B] || w_wr[COMMIT])), i_bus_error, i_over,
+    // Interrupts, bit 0 first: READY, FREE, LATE, OVER, BUS_ERR, MISUSE, CUT_OVER
+    assign c_event      = {i_cut_over, r_misuse || (!r_free && (w_wr[TRI_A] || w_wr[TRI_B] || w_wr[RUN] || w_wr[COMMIT])), i_bus_error, i_over,
                            i_drawn && i_late, o_swap, c_done};
 
     always_comb begin : HARDWARE_WORDS
         c_hw            = '0;
-        c_hw[STATE]     = {29'd0, i_setup_busy || (r_wait != 5'd0), r_ready, r_free};
+        c_hw[STATE]     = {28'd0, i_geo_busy || (r_wait != 5'd0), i_setup_busy || i_queued || i_geo_busy || (r_wait != 5'd0), r_ready, r_free};
         c_hw[TRI_A]     = r_tri_a;
         c_hw[BACK_ADR]  = 32'(r_back_adr);
         c_hw[TEX_NUM]   = 32'(r_tex_num);
@@ -257,6 +312,10 @@ module triangle_engine_regs
         c_hw[STAT_SET]  = {5'd0, i_kept, 5'd0, r_handed};
         c_hw[STAT_LINE] = r_stat_line;
         c_hw[STAT_LATE] = 32'(r_stat_late);
+        c_hw[CUT_STAT]  = 32'(i_cuts);
+        c_hw[CUT_A]     = i_cut_a;
+        c_hw[CUT_B]     = i_cut_b;
+        c_hw[STAT_GEO]  = {5'd0, i_outside, 5'd0, i_cut};
     end : HARDWARE_WORDS
 
     //-----------------------------------------------------------------------------------
@@ -278,7 +337,7 @@ module triangle_engine_regs
                 r_commit <= 1'b1;
             end
             if (c_done) r_ready <= 1'b1;
-            if (c_push && (r_handed != '1)) r_handed <= r_handed + 11'd1;
+            if (c_push_tri && (r_handed != '1)) r_handed <= r_handed + 11'd1;
             if (i_frame_go) begin
                 r_enable <= w_reg[CTRL][0];
                 r_double <= w_reg[CTRL][1];
@@ -295,20 +354,28 @@ module triangle_engine_regs
 
     // The bank's o_wr comes a clock after the access, so the data is kept that long
     always_ff @(posedge i_clk) begin : WRITES
-        r_wdat <= i_pwdata;
-        if (c_push) r_queue[r_put] <= {r_tri_a, r_wdat};
+        r_wdat  <= i_pwdata;
+        r_wadr  <= i_paddr[14:2];
+        r_wstrb <= i_pstrb;
+        if (c_push) r_queue[r_put] <= {!c_push_tri, r_tri_a, r_wdat};
         if (!i_rst_n) begin
             r_tri_a    <= '0;
             r_back_adr <= '0;
             r_tex_num  <= '0;
             r_pal_adr  <= '0;
             r_misuse   <= 1'b0;
+            r_corner_wr <= 1'b0;
+            r_space_wr  <= 1'b0;
+            r_matrix_wr <= 1'b0;
             r_put      <= '0;
             r_take     <= '0;
             r_wait     <= '0;
         end
         else begin
-            r_misuse <= i_psel && i_penable && i_pwrite && c_corner && !r_free;
+            r_misuse    <= c_window_wr && !r_free;
+            r_corner_wr <= c_window_wr && c_corner && r_free;
+            r_space_wr  <= c_window_wr && c_space && r_free;
+            r_matrix_wr <= c_window_wr && c_matrix && r_free;
             if (w_wr[TRI_A] && r_free) r_tri_a <= r_wdat;
             if (w_wr[BACK_ADR]) r_back_adr <= r_wdat[8:0];
             else if (o_back_wr) r_back_adr <= r_back_adr + 9'd1;

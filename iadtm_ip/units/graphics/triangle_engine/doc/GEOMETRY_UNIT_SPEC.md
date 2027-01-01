@@ -1,11 +1,11 @@
 # Geometry unit: design specification
 
-Author: Kyle D. Gilsdorf. **Status (2026-12-31): a model in C++ and a road drawn by it; the author has approved the pictures and the decisions G1 to G5. No RTL yet.**
+Author: Kyle D. Gilsdorf. **Status (2026-12-31): in RTL, the same as its model bit for bit in Questa and Verilator, and alone in Vivado at 100 MHz. Not in a bitstream yet. The author has approved the road's pictures and the decisions G1 to G5.**
 
 A new first stage of the [triangle engine](TRIANGLE_ENGINE_SPEC.md): it turns, moves and projects corners, which the SH-2 does today. The program writes a corner's place in space once, and for each picture
 one matrix for each thing that moves.
 
-*Model* marks figures counted by the [model](../hvl/c_model/triangle_engine_geometry.cpp) in the scene `road`. All others are *estimates* unless they say *measured*.
+*Measured* comes from simulation of the RTL or from Vivado. *Model* marks figures counted by the [model](../hvl/c_model/triangle_engine_geometry.cpp) in the scene `road`. All others are *estimates*.
 
 1. [Decisions](#1-decisions)
 2. [What the program does](#2-what-the-program-does)
@@ -23,7 +23,7 @@ one matrix for each thing that moves.
 
 | # | Question | Decision | Why |
 | --- | --- | --- | --- |
-| G1 | Points or corners | **Every corner is turned,** also where several share a point | No table from points to corners. 1,736 corners take 42,000 clocks, 2.5% of a picture |
+| G1 | Points or corners | **Every corner is turned,** also where several share a point | No table from points to corners. 1,736 corners take 36,500 clocks, 2.2% of a picture |
 | G2 | Matrices | **32** | The road uses 19 at most (*model*) |
 | G3 | Who cuts at the nearest depth | **The SH-2.** The unit drops what is outside and hands back a list of what has to be cut | On the road that is 11 triangles at most, of 907 (*model*) |
 | G4 | Light | **None.** Colours of corners stay as written | It would need a direction for each corner, 3 more block RAMs |
@@ -45,7 +45,7 @@ Programs that write corners on the screen, as all do today, work as before: such
 
 ## 3. Registers
 
-New ones; the rest is as in the [triangle engine](TRIANGLE_ENGINE_SPEC.md#7-registers). `ID` becomes 0x54450002.
+These came with it; the rest is as in the [triangle engine](TRIANGLE_ENGINE_SPEC.md#7-registers). `ID` becomes 0x54450002.
 
 | Offset | Name | | Meaning |
 | --- | --- | --- | --- |
@@ -58,7 +58,7 @@ New ones; the rest is as in the [triangle engine](TRIANGLE_ENGINE_SPEC.md#7-regi
 | 0x0080 | `CUT_STAT` | RO | 6:0 triangles on the list |
 | 0x0084 | `CUT_A` | RO | `TRI_A` of the first |
 | 0x0088 | `CUT_B` | RO | Its `TRI_B`; reading it takes the triangle off the list |
-| 0x008C | `STAT_GEO` | RO | 26:16 triangles outside, 10:0 to be cut; last set |
+| 0x008C | `STAT_GEO` | RO | 26:16 triangles outside, 10:0 to be cut; of the set being written, as `STAT_SET` |
 | 0x1000-0x13FF | `MATRIX` | WO | 32 of 8 words |
 | 0x4000-0x7FFF | `SPACE` | WO | 2,048 corners of 2 words: {x, y}, {z, 0}, each signed, 16 bits |
 
@@ -121,6 +121,8 @@ The program has the corners and the matrix, so it turns the three again and cuts
 
 ## 7. Rules for programs
 
+- **`RUN`, `MATRIX` and `SPACE` are ignored while the engine isn't `FREE`,** as `CORNER` is; `MISUSE` tells.
+- `FOCAL`, `MIDDLE`, `NEAREST` and *double* in `CTRL` stay as they are until `STATE` bit 3 is 0.
 - **Solid triangles that were cut have to be handed over before glass and light** (steps 3 and 4 above); a solid one that comes after glass would cover it.
 - Matrices and corners stay as they are from `RUN` to `FREE`.
 - Things with different matrices that touch, such as two pieces of a road, **overlap by a few units**. Their common edge is rounded twice and can differ by 1/16 dot.
@@ -147,7 +149,22 @@ The program has the corners and the matrix, so it turns the three again and cuts
 
 Greek has 103 of 140 now (*measured*), so about 109. That is a little more than the 4 to 5 first thought, because of G5.
 
-A corner is taken as 24 clocks: 18 for a divider of a bit a clock, while the next one is being turned. 2,000 to 3,000 LUTs and 6 to 10 DSPs.
+| Block | What it does |
+| --- | --- |
+| [triangle_engine_geometry](../hdl/triangle_engine_geometry.sv) | Section 4. Three corners at once: one is turned (10 clocks), one divided and compared (21), one projected and written (9). **A corner takes 21 clocks** when there are many |
+| [triangle_engine_gate](../hdl/triangle_engine_gate.sv) | Section 5, the list and the queue. A triangle takes 6 clocks |
+
+Two things need no hardware, though section 4 names them. The quotient's first bit is always 1, and a depth of a power of two gives 17 of them, which is the limit of 131,071. And `W` can't be more than 65,535,
+because `NEAREST` is at most the depth.
+
+**Alone** in Vivado 2024.2, xc7z020-1, 100 MHz (*measured*):
+
+| | LUTs | Registers | Block RAMs | DSPs | To spare |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| The two blocks | 1,397 | 991 | 5.5 | 7 | 1.6 ns |
+| The whole engine with them | 6,315 | 5,661 | 56.5 | 17 | 0.29 ns; 0.54 in a build before |
+
+The engine's slowest path is an older one, in `triangle_engine_line`; what it has left depends on the placement.
 
 ## 9. What the road takes
 
@@ -156,7 +173,7 @@ A corner is taken as 24 clocks: 18 for a divider of a bit a clock, while the nex
 | | At most | Limit |
 | --- | ---: | ---: |
 | Corners in the engine | 1,764 | 2,048 |
-| Corners turned | 1,736, about 42,000 clocks | |
+| Corners turned | 1,736, about 36,500 clocks | |
 | Triangles handed over | 907 | |
 | Dropped as outside | 507 | |
 | To be cut | 11, into 21 | 64 |
@@ -180,13 +197,18 @@ A full fight takes up to 1,030,000 (*measured*), so by this estimate a road and 
 
 ## 10. Verification
 
-- **The model's cases,** `make geometry_test`: 200,046 checks. By hand: places, `W`, turning, moving, every edge of the picture, the gate, the full list, old-style corners. Random: 200,000 corners against floating point.
+- **The model's cases,** `make geometry_test`: 200,047 checks. By hand: places, `W`, turning, moving, every edge of the picture, the gate, the full list, old-style corners. Random: 200,000 corners against floating point.
 - **Planted faults:** 12 in the model, all found; two of them only after cases were added for them.
-- **For the RTL, still to come:** every write to `CORNER`, every decision of the gate and every dot against the model, in Questa and Verilator, with random matrices of the whole range; then alone in Vivado with at least 0.5 ns to spare.
+- **The RTL against the model:** every corner's six bits and words, every triangle's fate, the list as the program reads it, every plane and every dot. Half of the random sets use the unit: things as a game has them,
+  some so near that they have to be cut, and then the program's part is played too; numbers of the whole range; corners exactly on the edges and one step beside them; more to be cut than the list holds; the program writing
+  while the unit does. Six seeds pass in Verilator, 999 million checks, and three in Questa, 501 million.
+- **The road through the RTL:** four of its pictures, dot for dot (`make rtl_pictures` saves them). The fullest: 1,700 corners, 889 triangles, 6 to be cut. The program waits 1,154 clocks for the two lists; the set is ready
+  154,575 clocks after its first `RUN`, most of them setup's; busiest line 1,836 of 6,400 (*measured*), with a memory that answers after 40.
+- **Planted faults in the RTL:** 24, all found, in the turning, the dividing, the gate and the registers. Three were missed at first: for one a case was added, for one the bench now commits without waiting and looks at the moment of `READY`, and the third showed a limit that no corner can reach, which is gone.
 
 ## 11. Open
 
 - The author approved the road's pictures and G1 to G5 (2026-12-31).
-- **Timing in Greek:** 0.340 ns are left after a pass over it (*measured*), with the placement that suits it best of six; the others leave 0.046 to 0.269. What is slowest then is inside the SH-2.
+- **In Greek** the unit is in the bitstream, 0.326 ns to spare, hold 0.009 ns: 26,825 LUTs (50%), 17,172 registers, 109 of 140 block RAMs, 62 DSPs (*Vivado*). No program uses it yet; the lift ride is to be the first. That bitstream hasn't been on the board.
 - What a cut costs on the SH-2, *measured*.
 - Far things appear all at once at 128 m, and small ones at 64 m. Fog would hide it.

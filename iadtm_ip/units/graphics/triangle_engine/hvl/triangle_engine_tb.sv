@@ -12,6 +12,10 @@
 //      from behind; with depths that are often equal. Most lines begin when the one before is
 //      finished, some earlier, so that it is late. The display takes dots at its own pace.
 //
+//      In half of the sets corners come from the geometry unit as well: things as a game has them, some so
+//      near that the program has to cut them; numbers of the whole range; corners exactly on the edges of
+//      what can be seen; and more to be cut than the list has room for.
+//
 //      +SEED=n  +PICTURES=n (sets of triangles)
 //
 //  Date:        2026-12-31
@@ -25,7 +29,7 @@ module triangle_engine_tb;
     bit                 finished = 1'b0;        // The program has ended
     bit                 blank = 1'b0;           // A set was shown: the raster waits for the program
     int                 pace = 0;               // How the display takes dots
-    bit                 misused = 1'b0, overed = 1'b0;
+    bit                 misused = 1'b0, overed = 1'b0, lost = 1'b0;
     int                 cuts = 0;
 
     function automatic int below(input int n);
@@ -230,6 +234,160 @@ module triangle_engine_tb;
         endcase
     endtask
 
+    // ---- The geometry unit ----
+    int                 stands = 0;             // Which kind of camera
+    int                 fx = 0, fy = 0, mx = 0, my = 0, nearest = 0;
+    function automatic logic [15:0] any16();
+        case (below(6))
+            0:       any16 = 16'h7FFF;
+            1:       any16 = 16'h8000;
+            2:       any16 = 16'(below(5) - 2);
+            default: any16 = 16'($urandom);
+        endcase
+    endfunction
+    task automatic matrix(input int n, input int m00, input int m01, input int m02, input int m10, input int m11, input int m12, input int m20, input int m21, input int m22,
+                          input int tx, input int ty, input int tz);
+        put(16'(4096 + 32 * n),      {16'(m00), 16'(m01)});
+        put(16'(4096 + 32 * n + 4),  {16'(m02), 16'(m10)});
+        put(16'(4096 + 32 * n + 8),  {16'(m11), 16'(m12)});
+        put(16'(4096 + 32 * n + 12), {16'(m20), 16'(m21)});
+        put(16'(4096 + 32 * n + 16), {16'(m22), 16'($urandom)});
+        put(16'(4096 + 32 * n + 20), tx);
+        put(16'(4096 + 32 * n + 24), ty);
+        put(16'(4096 + 32 * n + 28), tz);
+    endtask
+    task automatic space(input int n, input logic [15:0] x, input logic [15:0] y, input logic [15:0] z);
+        put(16'(16384 + 8 * n), {x, y});
+        put(16'(16388 + 8 * n), {z, 16'($urandom)});
+    endtask
+    task automatic run(input int m, input int first, input int last);
+        put(16'h007C, {5'(m), 5'($urandom), 11'(last), 11'(first)});
+    endtask
+    // How they look, while others are being turned
+    task automatic paint(input int n);
+        put(16'(32776 + 16 * n), $urandom);
+        put(16'(32780 + 16 * n), $urandom);
+    endtask
+    // What has to be cut: as the program would, or only taken off the list, or left there
+    task automatic cutting(input int spare);
+        logic [31:0] got;
+        int          n, how;
+        how = below(8);
+        do get(16'h0024, got); while (got[3]);
+        get(16'h0080, got);
+        check(got == triangle_engine_cut(0), "CUT_STAT", 64'(got), 64'(triangle_engine_cut(0)));
+        if (how == 0) return;
+        n = (how == 1) ? 0 : triangle_engine_cutter(32'(spare));
+        while (triangle_engine_cut(0) != 0) begin
+            get(16'h0084, got);
+            check(got == triangle_engine_cut(1), "CUT_A", 64'(got), 64'(triangle_engine_cut(1)));
+            get(16'h0088, got);
+            check(got == triangle_engine_cut(2), "CUT_B", 64'(got), 64'(triangle_engine_cut(2)));
+            void'(triangle_engine_cut(3));
+            if (how == 2 && below(20) == 0) return;
+        end
+        get(16'h0080, got);
+        check(got == 0, "CUT_STAT, all taken", 64'(got), 0);
+        if (how == 2) get(16'h0088, got);       // From an empty list: nothing happens
+        for (int i = 0; i < n; i++) put(16'(triangle_engine_piece_adr(i)), triangle_engine_piece_dat(i));
+    endtask
+
+    task automatic things(input int style);
+        int n, m, first, a, b, c, s, m0;
+        real u, v, k;
+        logic [31:0] got;
+        n = 0;
+        // The camera. In style 2 its numbers are such that corners lie exactly on the edges
+        fx = (style == 1) ? int'(any16()) : (style == 2) ? 1024 << below(4) : 1000 + below(8000);
+        fy = (style == 1) ? int'(any16()) : (style == 2) ? 1024 << below(4) : 1000 + below(8000);
+        mx = (style == 1) ? int'(any16()) : (style == 2) ? 512 * below(20) : 2560 * (1 + below(2)) + below(200);
+        my = (style == 1) ? int'(any16()) : (style == 2) ? 512 * below(15) : 1920 * (1 + below(2)) + below(200);
+        nearest = (style == 1) ? int'(any16()) : (style == 2) ? ((below(4) == 0) ? 0 : 1 << below(16)) : 2000 + below(30000);
+        put(16'h0070, {16'(fx), 16'(fy)});
+        put(16'h0074, {16'(mx), 16'(my)});
+        put(16'h0078, {16'($urandom), 16'(nearest)});
+        case (style)
+            // Boxes that turn, some around the viewer. Each has a matrix of its own, which stays until the set is shown
+            0, 3: begin
+                m0 = below(32);
+                for (int t = 0; t < ((style == 3) ? 6 : 4 + below(24)); t++) begin
+                    u = real'(below(6283)) / 1000.0;
+                    v = real'(below(6283)) / 1000.0;
+                    k = 16384.0 * (0.3 + real'(below(1600)) / 1000.0);
+                    m = (m0 + t) % 32;
+                    s = (style == 3) ? 3000 : 50 + below(800);
+                    matrix(m, int'(k * $cos(u)), 0, int'(-k * $sin(u)), int'(-k * $sin(v) * $sin(u)), int'(k * $cos(v)), int'(-k * $sin(v) * $cos(u)),
+                           int'(k * $cos(v) * $sin(u)), int'(k * $sin(v)), int'(k * $cos(v) * $cos(u)),
+                           (below(2001) - 1000) * 256, (below(1601) - 800) * 256, (style == 3) ? 0 : (below(4000) - 300) * 256);
+                    first = n;
+                    for (int i = 0; i < 8; i++) begin
+                        space(n + i, 16'(i[0] ? s : -s), 16'(i[1] ? s : -s), 16'(i[2] ? s : -s));
+                        if (below(2) == 0) paint(n + i);
+                    end
+                    n += 8;
+                    run(m, first, n - 1);
+                    if (below(3) == 0) for (int i = 0; i < 8; i++) paint(first + i);
+                    // Its faces and others: any three of its corners. In style 3 so many that the list is full
+                    for (int i = 0; i < ((style == 3) ? 40 : 12); i++) triangle(first + below(8), first + below(8), first + below(8), kind(1'b1));
+                end
+            end
+            // Anything
+            1: begin
+                n = 200 + below(400);
+                for (int i = 0; i < 32; i++) matrix(i, int'(any16()), int'(any16()), int'(any16()), int'(any16()), int'(any16()), int'(any16()), int'(any16()), int'(any16()), int'(any16()),
+                                                    int'($urandom) >>> below(24), int'($urandom) >>> below(24), int'($urandom) >>> below(24));
+                for (int i = 0; i < n; i++) space(i, 16'($signed(any16()) >>> below(12)), 16'($signed(any16()) >>> below(12)), 16'($signed(any16()) >>> below(12)));
+                // Again and again, before a triangle has them
+                if (below(6) == 0) run(below(32), 0, 2047);
+                for (int t = 0; t < 20; t++) begin
+                    a = below(n);
+                    b = a + below(40);
+                    if (b >= n) b = n - 1;
+                    if (below(8) == 0) run(below(32), a + 1, a);        // None at all
+                    run(below(32), a, b);
+                end
+                // Then bit by bit, each with triangles of all there are by then
+                a = 0;
+                while (a < n) begin
+                    b = a + below(40);
+                    if (b >= n) b = n - 1;
+                    run(below(32), a, b);
+                    if (below(2) == 0) put(16'(32768 + 16 * (a + below(b - a + 1)) + 8), $urandom);
+                    for (int i = 0; i < 6; i++) triangle(below(b + 1), below(b + 1), a + below(b - a + 1), kind(1'b1));
+                    a = b + 1;
+                end
+            end
+            // On the edges, or one step beside them. Nothing is turned, so that the numbers stay as they are
+            default: begin
+                n = 300;
+                matrix(5, 16384, 0, 0, 0, 16384, 0, 0, 0, 16384, 0, 0, 0);
+                matrix(6, 64, 0, 0, 0, 64, 0, 0, 0, 64, 0, 0, 0);       // A 256th: every step of the depth
+                for (int i = 0; i < n; i++) begin
+                    c = (below(3) == 0) ? 1 << below(15) : (below(3) == 0) ? nearest / 256 + below(3) - 1 : 1 + below(2000);
+                    if (i >= n / 2) c = (below(2) == 0) ? nearest + below(3) - 1 : 1 << below(15);
+                    a = (below(4) == 0) ? 8 * c * (2 * below(2) - 1) : -(mx - ((below(2) == 0) ? 0 : dut.w_double_set ? 5120 : 10240)) * c / fx;
+                    b = (below(4) == 0) ? 8 * c * (2 * below(2) - 1) : (my - ((below(2) == 0) ? 0 : dut.w_double_set ? 3840 : 7680)) * c / fy;
+                    space(i, 16'(a + below(3) - 1), 16'(b + below(3) - 1), 16'(c));
+                end
+                run(5, 0, n / 2 - 1);
+                run(6, n / 2, n - 1);
+                for (int i = 0; i < 150; i++) triangle(below(n), below(n), below(n), kind(1'b1));
+            end
+        endcase
+        // The next ones may have been among those to be turned
+        if (style == 1) do get(16'h0024, got); while (got[3]);
+        // Some by their place on the screen, among the others: they are never held back
+        for (int i = 0; i < 20; i++) begin
+            a = 1900 + 3 * i;
+            for (int j = 0; j < 3; j++) corner(a + j, 16'(below(9000)), 16'(below(7000)), 3);
+        end
+        for (int i = 0; i < 20; i++) begin
+            a = 1900 + 3 * i;
+            triangle(a, a + 1, a + 2, kind(1'b1));
+        end
+        cutting(1000);
+    endtask
+
     logic [31:0] tex_base = '0;
     int          bad_then = 0;
     logic [31:0] pair;
@@ -248,27 +406,38 @@ module triangle_engine_tb;
     task automatic program_();
         logic [31:0] got;
         bit          err;
-        logic [5:0]  want;
+        logic [6:0]  want;
         int          style;
         for (int s = 0; s < sets; s++) begin
             style = (s % 30 == 29) ? 8 : below(8);
-            picture(style);
+            if (below(2) == 0) things(below(4));
+            else picture(style);
             repeat (2) @(posedge clk);
             get(16'h0060, got);
             overed = (triangle_engine_over() != 0);
-            // The last ones may still be in the queue
-            do get(16'h0024, got); while (got[2]);
-            check(got == 32'h1, "STATE before COMMIT", 64'(got), 1);
-            get(16'h0060, got);
-            check(got == {5'd0, 11'(triangle_engine_kept()), 5'd0, 11'(triangle_engine_handed())}, "STAT_SET", 64'(got), 64'(triangle_engine_kept() * 65536 + triangle_engine_handed()));
+            lost   = (triangle_engine_lost() != 0);
+            // Half of the programs wait until all is worked out, and look at the counts; the others don't
+            if (below(2) == 0) begin
+                // The last ones may still be in the queue
+                do get(16'h0024, got); while (got[2]);
+                check(got == 32'h1, "STATE before COMMIT", 64'(got), 1);
+                get(16'h0060, got);
+                check(got == {5'd0, 11'(triangle_engine_kept()), 5'd0, 11'(triangle_engine_handed())}, "STAT_SET", 64'(got), 64'(triangle_engine_kept() * 65536 + triangle_engine_handed()));
+                get(16'h008C, got);
+                check(got == 32'(triangle_engine_outside() * 65536 + triangle_engine_to_cut()), "STAT_GEO", 64'(got), 64'(triangle_engine_outside() * 65536 + triangle_engine_to_cut()));
+                check(triangle_engine_to_come() == 0, "corners or triangles not done", 64'(triangle_engine_to_come()), 0);
+            end
             put(16'h0028, 32'h1);
             // What isn't FREE can't be written
             misused = (below(3) == 0);
             if (misused) begin
-                case (below(4))
+                case (below(7))
                     0: bus(1'b1, 16'h8000, 32'h12345678, got, err);
                     1: bus(1'b1, 16'h0034, 32'h1, got, err);
                     2: bus(1'b1, 16'h0028, 32'h1, got, err);
+                    3: bus(1'b1, 16'h007C, 32'h1, got, err);
+                    4: bus(1'b1, 16'h4008, 32'h1, got, err);
+                    5: bus(1'b1, 16'h1008, 32'h1, got, err);
                     default: bus(1'b1, 16'h0030, 32'h1, got, err);
                 endcase
                 repeat (2) @(posedge clk);
@@ -287,10 +456,10 @@ module triangle_engine_tb;
             get(16'h006C, got);
             check(got == 32'(last_fetched), "STAT_READS", 64'(got), 64'(last_fetched));
             get(16'h0008, got);
-            want = {misused, bad_beats != bad_then, overed, 1'b0, 2'b11};
-            check((got[5:0] & 6'b111011) == want, "IRQ_STATUS", 64'(got[5:0]), 64'(want));
+            want = {lost, misused, bad_beats != bad_then, overed, 1'b0, 2'b11};
+            check((got[6:0] & 7'b1111011) == want, "IRQ_STATUS", 64'(got[6:0]), 64'(want));
             check(irq == |(got[5:0] & 6'b000010), "the interrupt", 64'(irq), 64'(got[1]));
-            bus(1'b1, 16'h0008, 32'h3F, got, err);
+            bus(1'b1, 16'h0008, 32'h7F, got, err);
             get(16'h0008, got);
             check(got == 0, "IRQ_STATUS cleared", 64'(got), 0);
             bad_then = bad_beats;
@@ -338,13 +507,18 @@ module triangle_engine_tb;
         rst_n <= 1'b1;
         repeat (2) @(posedge clk);
         get(16'h0000, got);
-        check(got == 32'h5445_0001, "ID", 64'(got), 64'h54450001);
+        check(got == 32'h5445_0002, "ID", 64'(got), 64'h54450002);
         get(16'h0004, got);
         check(got == 32'h0800_0400, "CAP", 64'(got), 64'h08000400);
-        bus(1'b0, 16'h0070, '0, got, err);
-        check(err, "no register at 0x70", 64'(err), 1);
-        bus(1'b1, 16'h1034, '0, got, err);
-        check(err, "no register at 0x1034", 64'(err), 1);
+        bus(1'b0, 16'h0090, '0, got, err);
+        check(err, "no register at 0x90", 64'(err), 1);
+        bus(1'b1, 16'h1434, '0, got, err);
+        check(err, "no register at 0x1434", 64'(err), 1);
+        bus(1'b0, 16'h2000, '0, got, err);
+        check(err, "no register at 0x2000", 64'(err), 1);
+        put(16'h0070, 32'h1234_5678);
+        get(16'h0070, got);
+        check(got == 32'h1234_5678, "FOCAL", 64'(got), 64'h12345678);
         bus(1'b1, 16'h000C, 32'h2, got, err);
         put(16'h0050, 0);
         for (int i = 0; i < 480; i++) put(16'h0054, $urandom);
@@ -360,6 +534,9 @@ module triangle_engine_tb;
         check(swaps == sets, "sets shown", 64'(swaps), 64'(sets));
         check(lates > 0, "lines that were late", 64'(lates), 1);
         $display("seed %0d: %0d sets in %0d pictures, %0d planes, %0d lines drawn, %0d of them late, %0d dots shown, %0d reads, %0d beats with an error", seed, swaps, pictures, planes, lines, lates, all_dots, reads, bad_beats);
+        $display("geometry: %0d corners turned, %0d of them with a place, %0d clocks held up; triangles: %0d to setup, %0d outside, %0d to be cut, %0d lost", corners, placed, held, judged[0], judged[1], judged[2], judged[3]);
+        for (int i = 0; i < 4; i++) check((judged[i] > 0) || (sets < 40), "a kind of triangle that never came", 64'(i), 0);
+        check((held > 0) || (sets < 40), "the program and the unit never write a corner at once", 0, 1);
         if (errors == 0) $display("PASS: %0d checks", checks);
         else $display("FAIL: %0d of %0d checks", errors, checks);
         $finish;

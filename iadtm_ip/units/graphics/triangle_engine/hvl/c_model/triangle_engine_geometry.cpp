@@ -16,7 +16,7 @@ View turn(const Matrix &m, int x, int y, int z)
     return {v[0], v[1], v[2]};
 }
 
-Place project(const Lens &l, const View &v)
+Place project(const Lens &l, const View &v, bool limit)
 {
     Place p; const s64 fx = v.x * l.fx, fy = v.y * l.fy;
     // Each is a half of space, so a triangle whose corners are all in the same one can't be seen, wherever they are
@@ -29,7 +29,7 @@ Place project(const Lens &l, const View &v)
     const s64 rx = (norm(v.x) * q) >> 17, ry = (norm(v.y) * q) >> 17;           // Across and up at depth 1, 16 bits after the point
     const s64 x = l.mx + ((rx * l.fx + 32768) >> 16), y = l.my - ((ry * l.fy + 32768) >> 16);
     if (x != int16_t(x) || y != int16_t(y)) { p.flags |= CUT; return p; }
-    p.x = int(x); p.y = int(y); p.w = int(std::max<s64>(1, std::min<s64>(65535, (l.near_ * q) >> (17 + s))));
+    p.x = int(x); p.y = int(y); p.w = int(std::max<s64>(1, std::min<s64>(limit ? 65535 : 1 << 30, (l.near_ * q) >> (17 + s))));
     return p;
 }
 
@@ -41,7 +41,7 @@ Lens Geometry::lens() const
 
 void Geometry::write(u32 adr, u32 data)
 {
-    stat.words++;
+    stat.words++; if (log) log->push_back({adr, data});
     if (adr & 0x8000) {                                     // A corner by its place on the screen, as before: nothing is known against it
         const u32 n = adr >> 4 & 2047, k = adr >> 2 & 3; if (k < 2) flag[n] = 0;
         shadow[n][k] = data; engine.write(adr, data); return;

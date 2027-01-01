@@ -128,7 +128,7 @@ Each ends with something to look at, and each waits for the author's word before
 | 4 | Shaded colours; light (added) and see-through triangles | As step 2, then on the board. The first two came with step 2; see-through ones, in eighths, are built, and the pill's glass half is loaded on the ZedBoard (2026-12-31); 100 MHz met with 0.041 ns to spare. It runs there, and LD1 and LD2 stay off (reported by the author, 2026-12-31) |
 | 5 | Textures | As step 2, then a textured corridor on the board. Every dot is the model's, alone and in Greek with sprites that read the DDR at the same time (2026-12-31); 100 MHz met with 0.171 ns to spare; `sw/corridor` runs on the ZedBoard, LD1 and LD2 off (reported by the author, 2026-12-31) |
 | 6 | In the game: the lift ride | The author likes it. All three rides are in [Charon](../sw/charon/doc/CHARON.md#playing-it) and loaded on the ZedBoard (2026-12-31), with step 5's bitstream: 60 pictures a second, every dot the models' in simulation. LD1 and LD2 stay off, and the author loves it (2026-12-31) |
-| Next | A [geometry unit](../../../graphics/triangle_engine/doc/GEOMETRY_UNIT_SPEC.md), so that 3D fits beside a fight | A draft of its specification and a model are there (2026-12-31); the RTL waits for the author's word on the pictures of a road |
+| Next | A [geometry unit](../../../graphics/triangle_engine/doc/GEOMETRY_UNIT_SPEC.md), so that 3D fits beside a fight | In RTL, the same as its model, and in Greek's bitstream with 0.326 ns to spare (2026-12-31), not yet seen on the board. Next: the lift ride moves to it, then a 3D backdrop behind the road level's 2D fight |
 | Later | Fog, smooth textures | Only if a scene needs it |
 
 ## Risks
