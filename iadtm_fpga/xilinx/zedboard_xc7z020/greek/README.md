@@ -12,7 +12,7 @@ comes out of the headphone (black) and line-out (green) jacks. USB controllers o
 | Top level | [`hdl/greek_zedboard_top.sv`](hdl/greek_zedboard_top.sv) |
 | Constraints | [`syn/greek_zedboard.xdc`](syn/greek_zedboard.xdc) |
 | Clocks | The board's 100 MHz as it is; the SH-2 moves in every second clock (50 MHz; until CHANGELOG 9.28 every third, 33.3 MHz). A quarter of it, 25 MHz, for the audio codec |
-| Timing | **Not built yet as it stands on `main`**, with the SH-2 that fetches ahead and the triangle engine that passes over hidden dots. Each alone, 2027-01-01: the SH-2 at 50 MHz that fetches ahead (CHANGELOG 9.31) met by 0.231 ns, hold 0.021 ns, with `XILINX_IMPL_EXPLORE=1 XILINX_IMPL_PLACE=AltSpreadLogic_high`, hasn't run on the board (the one of 9.29, 0.282 ns, has); the new engine with the SH-2 at 33.3 MHz met by 0.310 ns, hold 0.035 ns, with `XILINX_IMPL_EXPLORE=1`, five other placements 0.065 to 0.294 ns, running on the board |
+| Timing | **Not built yet as it stands on `main`**, with the SH-2 that fetches ahead and the triangle engine that passes over hidden dots. Each alone, 2027-01-01: the SH-2 at 50 MHz that fetches ahead (CHANGELOG 9.31) met by 0.231 ns, hold 0.021 ns, with `XILINX_IMPL_EXPLORE=1 XILINX_IMPL_PLACE=AltSpreadLogic_high`, running on the board: Charon's road is smooth, LD1 and LD2 off; the new engine with the SH-2 at 33.3 MHz met by 0.310 ns, hold 0.035 ns, with `XILINX_IMPL_EXPLORE=1`, five other placements 0.065 to 0.294 ns, running on the board |
 | Resources | Each alone: 26,063 LUTs (49%), 17,576 registers (17%), 109 block RAM tiles (78%), 62 DSPs (28%) with the SH-2 that fetches ahead; 27,449 LUTs (52%), 17,513 registers (16%), 111 block RAM tiles (79%), 62 DSPs (28%) with the new engine |
 
 ## Build and run
