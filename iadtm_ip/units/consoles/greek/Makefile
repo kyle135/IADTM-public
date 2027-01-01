@@ -60,11 +60,11 @@ $(GAME_HOST): sw/charon/charon_host.c sw/charon/charon.c sw/greek.h sw/greek_sou
 	gcc -O2 -g -Wall -Wextra -Wno-unused-function -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast -fsanitize=undefined,bounds -fno-sanitize-recover=all -Isw -Ibuild/game -Ibuild/pill -c -o $@.o $<
 	g++ -std=c++14 -O2 -fsanitize=undefined -o $@ $@.o $(ENGINE_MODELS)
 # As in greek_game_tb: pictures played unseen : room, 256 times a gun, and 65536 for a ride in its lift : pad. Both engines' models draw the rides
-GAME_PLACES := 0:0:0 60:9:0 40:10:0 50:26:0 40:38:0 30:0:8028 70:1053:0 50:40:0 114:1034:0 60:42:0 90:2:0 60:65548:0 190:65538:0 250:65559:0 309:65559:0 0:65538:0 330:131073:0 700:0:0 60:524289:0 60:15:0 34:10:0 46:773:0 200:1048577:0 330:1048577:8080 640:1048577:0 90:2097152:1 330:4194304:0 108:8388609:0 80:536870922:0 100:16777216:0 260:83886080:0 200:150994944:0 200:1291845632:0 170:1291860992:0 130:1291846656:0 420:1048832:0 330:1069824:0 300:1089792:0 330:1091328:8080 130:318767104:1 115:318767104:5 170:285212672:9 120:822083584:1
+GAME_PLACES := 0:0:0 60:9:0 40:10:0 50:26:0 40:38:0 30:0:8028 70:1053:0 50:40:0 114:1034:0 60:42:0 90:2:0 60:65548:0 190:65538:0 250:65559:0 309:65559:0 0:65538:0 330:131073:0 700:0:0 60:524289:0 60:15:0 34:10:0 46:773:0 200:1048577:0 330:1048577:8080 640:1048577:0 90:2097152:1 330:4194304:0 108:8388609:0 80:536870922:0 100:16777216:0 260:83886080:0 200:150994944:0 200:1291845632:0 170:1291860992:0 130:1291846656:0 420:1048832:0 330:1069824:0 300:1089792:0 330:1091328:8080 130:318767104:1 115:318767104:5 170:285212672:9 120:822083584:1 50:0:8002 60:0:8100
 game_places: build/game/places.timestamp
 build/game/places.timestamp: $(GAME_HOST) build/game/game.bin sw/charon/art/charon_game_show.py Makefile
 	n=0; for p in $(GAME_PLACES); do IFS=: read u r k <<< $$p; $(GAME_HOST) build/game/art.bin list build/game/list_$$n $$u $$r 0 4 $$k build/game/writes_$$n.txt || exit 1; \
-	    if [ $$r -ge 65536 -o $$r = 0 -a $$k = 0 ]; then $(GAME_HOST) build/game/art.bin rgb build/game/want_$$n.rgb $$u $$r 4 $$k; else python3 sw/charon/art/charon_game_show.py build/game build/game/list_$$n rgb build/game/want_$$n.rgb; fi || exit 1; n=$$((n + 1)); done
+	    if [ $$r -ge 65536 -o $$r = 0 ]; then $(GAME_HOST) build/game/art.bin rgb build/game/want_$$n.rgb $$u $$r 4 $$k; else python3 sw/charon/art/charon_game_show.py build/game build/game/list_$$n rgb build/game/want_$$n.rgb; fi || exit 1; n=$$((n + 1)); done
 	touch $@
 game_soak: $(GAME_HOST)
 	$(GAME_HOST) build/game/art.bin rules

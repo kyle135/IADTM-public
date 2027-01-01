@@ -1208,6 +1208,8 @@ static void the_bill(void)
     if (t >= (s32)g.closes) { u32 last = g.mode == FARE ? g.score >= g.total ? B_REFUND : B_LATER : g.mode == OVER ? B_DECLINED : g.deaths > 1 ? B_LOYAL : B_THANKS; typed(last, 320 - wide(last) / 2, 412, t - (s32)g.closes + 1); }
     if (t >= (s32)g.done) { u32 last = (t - (s32)g.done) / 50 % 2 ? B_START : g.mode == FARE ? B_NEXT : g.mode == OVER ? B_OVER : B_DOUBLE; draw_at(last, 320 - wide(last) / 2, 442, STILL | MUST); }
 }
+static u32 pick;                                    /* Which of these, on the title */
+static const u16 PICKS[4] = { B_HOSPITAL, B_STYX, B_ROAD, B_BURNING };
 static void name(void)                              /* The title: he crosses the Styx, and a pill turns behind him */
 {
     s32 t = (s32)(g.t - g.since), i = t / 7 & 7, k, y = si(t * 3 / 2) * 5 >> 17; u32 start = PADS & PAD_THERE ? B_START : B_PAD;
@@ -1220,7 +1222,12 @@ static void name(void)                              /* The title: he crosses the
     }
     draw((u32)(HERO_LEGS[0][0] + 32 + i), F(160), F(199) + y * 32768, STILL | MUST); draw((u32)(HERO_TOP[0][RIFLE][0] + 32 + i), F(160), F(199) + y * 32768, STILL | MUST);
     draw_at(E_FERRY, 228, 354 + y, STILL | MUST); draw(E_LAMP + (u32)(t / 5 % 7 == 0), F(208), F(186), STILL | LIGHT);
-    if (t / 40 % 2) draw_at(start, 320 - wide(start) / 2, 442, STILL | MUST);
+    if (t / 40 % 2) draw_at(start, 320 - wide(start) / 2, 152, STILL | MUST);
+    for (k = 0; k < 4; k++) {                       /* Where to begin: on the water, two and two */
+        s32 w = wide(PICKS[k]), x = (k & 1 ? 484 : 140) - w / 2, v = k & 2 ? 446 : 420, n, me = k == (s32)pick;
+        if (me) block_(x - 8, v - 1, w + 16, 27, 0x784F17, (u32)(12 + (si(t * 6) >> 15)), STILL);
+        n = cmds; draw_at(PICKS[k], x, v, STILL | MUST); if (!me && n < cmds) cmd[n].alpha = 11;
+    }
 }
 #include "charon_waders.h"
 #include "charon_lab.h"
@@ -1356,22 +1363,34 @@ static void make_list(sprite_t *s)
 }
 
 /* ---- All of it, once a picture ---- */
-static void to_title(void) { begin(); wake(F(140), F(130)); g.demo = g.paused = 0; g.mode = TITLE; g.since = g.t; }
+static void to_title(void) { begin(); wake(F(140), F(130)); g.demo = g.paused = 0; g.mode = TITLE; g.since = g.t; g.idle = 0; }
 static void to_demo(void) { begin(); wake(F(140), F(130)); g.demo = 1; g.since = g.t; seed += now_; }       /* Not twice the same */
+static u32 pads_were;
+#define CROSS           (PAD_UP | PAD_DOWN | PAD_LEFT | PAD_RIGHT)
+static void start_at(u32 n)                         /* What the title offers: the hospital, the Styx, the road, the Styx on fire */
+{
+    begin(); g.demo = 0; g.idle = 0;
+    if (n < 2) { wake(F(140), F(130)); title(B_TITLE); } else road_begin();
+    if (n & 1) to_styx();
+}
 static void press(void)
 {
-    u32 now = PADS & 0xFFFF;
-    g.held = g.pad;
-    if (g.mode == TITLE && now & PAD_SELECT) { begin(); wake(F(140), F(130)); g.demo = 0; to_styx(); now = 0; g.idle = 0; }      /* Straight to the Styx, to try it */
-    else if (g.mode == TITLE && now & PAD_R) { begin(); g.demo = 0; road_begin(); now = 0; g.idle = 0; }                    /* And to the road */
-    else if (g.mode == TITLE && now & PAD_L) { begin(); g.demo = 0; road_begin(); to_styx(); now = 0; g.idle = 0; }         /* And to the river after it */
-    else if (now & 0xFFF) { if (g.demo || g.mode == TITLE) { g.demo = 0; begin(); wake(F(140), F(130)); title(B_TITLE); now = 0; } g.idle = 0; }
-    else if (g.mode != CROSSES && ++g.idle > 1800 && !g.demo && g.mode != TITLE) to_title();       /* A crossing ends by itself */
-    if (g.mode == TITLE && g.t - g.since >= TITLE_LASTS) to_demo();
-    else if (g.demo && !g.ride && !(OPTION(1) >> 18 & 1) && (g.t >= DEMO_LASTS || g.mode == CLEAR) && g.mode != BILL) to_title();
+    u32 now = PADS & 0xFFFF, on = now & ~pads_were & 0xFFF;                 /* on: what goes down in this picture */
+    pads_were = now; g.held = g.pad;
+    if (g.mode == TITLE) {
+        if (on & PAD_SELECT) pick = 1;
+        if (on & PAD_R) pick = 2;
+        if (on & PAD_L) pick = 3;
+        if (on & ~CROSS) { start_at(pick); now = on = 0; }
+        else pick = (pick + (on & PAD_RIGHT ? 1 : 0) + (on & PAD_LEFT ? 3 : 0) + (on & (PAD_UP | PAD_DOWN) ? 2 : 0)) & 3;
+        if (now & 0xFFF) g.idle = 0;
+        else if (g.mode == TITLE && ++g.idle >= TITLE_LASTS) { pick = 0; to_demo(); }
+    } else if (now & 0xFFF) { if (g.demo && on) { to_title(); now = on = 0; } g.idle = 0; }                 /* From the demonstration to the title, where he can choose */
+    else if (g.mode != CROSSES && ++g.idle > 1800 && !g.demo) to_title();   /* A crossing ends by itself */
+    if (g.demo && !g.ride && !(OPTION(1) >> 18 & 1) && (g.t >= DEMO_LASTS || g.mode == CLEAR) && g.mode != BILL) to_title();
     g.pad = g.demo ? (g.mode == PLAYS && !g.ride ? demo_pad() : g.mode == CROSSES ? (g.t / 90 % 4 == 0 ? PAD_LEFT : g.t / 90 % 4 == 2 ? PAD_RIGHT : 0) : 0) : now;
     if (g.out > 0) g.pad = (g.pad & 0xFF0) | PAD_DOWN;
-    if (!g.demo && (g.mode == PLAYS || g.mode == CROSSES) && g.pad & ~g.held & PAD_START) g.paused ^= 1;
+    if (!g.demo && (g.mode == PLAYS || g.mode == CROSSES) && on & PAD_START) g.paused ^= 1;
 }
 static void setup(void)
 {

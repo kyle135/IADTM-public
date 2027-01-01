@@ -239,7 +239,15 @@ static int rules(void)                              /* What a person can do, tri
     u32 s, t;
     setup(); sound_begin(SOUND, 0); snd.moods = &mood;
     frames(0, 200); T("first the title", g.mode == TITLE && !g.demo); frames(0, 750); T("then the demonstration", g.demo && g.mode == PLAYS); frames(0, 6000); T("and the two take turns", g.demo || g.mode == TITLE);
-    frames(PAD_A, 1); frames(0, 2); T("a button in the demonstration starts the game", !g.demo && g.mode == PLAYS && g.t < 9); setup(); frames(0, 60);
+    frames(PAD_A, 1); frames(0, 2); T("a button in the demonstration: the title", !g.demo && g.mode == TITLE);
+    frames(PAD_RIGHT, 30); T("held, right goes one on", pick == 1 && g.mode == TITLE); frames(0, 1); frames(PAD_DOWN, 1); frames(0, 1); T("down: the other row", pick == 3); frames(PAD_RIGHT, 1); frames(0, 1); T("and round", pick == 0); frames(PAD_LEFT, 1); frames(0, 1); T("left goes back", pick == 3);
+    frames(0, 600); frames(PAD_UP, 1); frames(0, 600); T("who chooses has time", g.mode == TITLE && pick == 1); frames(0, 320); T("nobody does: the demonstration", g.demo && pick == 0);
+    for (s = 0; s < 4; s++) {
+        to_title(); frames(0, 2); while (pick != s) { frames(PAD_RIGHT, 2); frames(0, 2); } frames(PAD_START, 20); frames(0, 2);
+        if (g.demo || g.paused) printf("choice %u: demo %u, on hold %u, mode %u, road %d, way %u, health %d\n", s, g.demo, g.paused, g.mode, ON_ROAD, g.way, g.health);
+        T("Start, held for a while: what was chosen, and not on hold", !g.demo && !g.paused && g.mode == (s & 1 ? CROSSES : PLAYS) && (ON_ROAD ? 1u : 0u) == (s > 1 ? 1u : 0u) && (!(s & 1) || g.way == s >> 1) && g.health == HEALTH);
+    }
+    pick = 0; setup(); frames(0, 60);
     frames(PAD_START, 1); frames(0, 2); T("a button starts the game", !g.demo && g.mode == PLAYS && !g.paused && g.score == 0 && g.health == HEALTH);
     s = (u32)g.x; frames(PAD_RIGHT, 20); T("right goes right", g.x > (s32)s + F(20)); frames(PAD_Y, 20); T("Y shoots left", g.aim == 6 && shot[0].vx < 0);
     frames(PAD_START, 1); frames(0, 1); t = g.t; frames(PAD_RIGHT, 30); T("Start holds it", g.paused && g.t == t); frames(PAD_START, 1); frames(0, 5); T("and lets it go on", !g.paused && g.t > t);

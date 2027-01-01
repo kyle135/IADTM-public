@@ -132,14 +132,16 @@ there is no second level yet that could take it over.
 
 `make game`, `sw/charon/charon.c`. The cross walks. Y, B, A and X shoot to the left, down, right and up, two together at a slant, so he can walk one
 way and shoot another. Start holds the game, pays the bill and begins again.
-**The title:** CHARON, with a coin for its O, "NOBODY CROSSES FOR FREE", and he crosses the Styx in the ferry while a pill half of glass turns behind him, in 3D. After 15 seconds the game plays itself
-for a minute, as a demonstration, and then the title comes again. Any button starts the game. After 30 seconds without a button in the game the title comes back.
+**The title:** CHARON, with a coin for its O, "NOBODY CROSSES FOR FREE", and he crosses the Styx in the ferry while a pill half of glass turns behind him, in 3D. Under the boat it offers four places to begin:
+THE HOSPITAL, THE RIVER STYX, THE ROAD and THE BURNING RIVER. The cross moves the choice (left and right step through all four, so the board's BTNL and BTNR do too), and Start or any other button begins there. It
+remembers what was played last. After 15 seconds without a button the game plays itself for a minute, as a demonstration, and then the title comes again, with the hospital chosen; a button in the demonstration
+brings the title back at once. Start can be held down for as long as one likes: the game doesn't go on hold by it. After 30 seconds without a button in the game the title comes back.
 
 **The hospital bill** is the full one from above, typed line by line, for what happened since the last one. Start types all of it at once; Start again pays. In the game Lyssa counts as a side effect. If he can't pay,
 the bill still comes, and his insurance is declined at its end. He wakes beside the nearest bed on that floor, in a room he has been in; if there is none, where he fell. A boss outlives the bill: before, one that
 stood close by was gone, and the doors to the street would never have opened.
 
-**The Ker:** with both bosses beaten, one lies in the doorway to the street. He has to take it: ONE PILL A LIFETIME, it gets dark, and he is on the river. *Select on the title goes straight there, to try it.*
+**The Ker:** with both bosses beaten, one lies in the doorway to the street. He has to take it: ONE PILL A LIFETIME, it gets dark, and he is on the river. *THE RIVER STYX on the title goes straight there, and so does Select.*
 
 **The river Styx:** a ferry goes down a tunnel into the screen, in 3D, past what the five makers pour into the water. A crossing takes 90 seconds. He keeps his health, his gun and its shots.
 
@@ -161,7 +163,7 @@ Played by a program that aims and steers, 12 crossings cost 1 to 11 of his 12 he
 
 **The fare:** 2,000 from his score, on a receipt: ONE CROSSING, LANTERN, SHARED, and LIFE JACKET, SOLD OUT. Without the money he crosses all the same, and it is on his next bill. The second crossing costs twice as much.
 
-**The second crossing, after the road.** ONE PILL A LIFETIME, says the Ker at the end of the road; THIS IS YOUR SECOND. *L on the title goes straight to this river, to try it.* THE STYX IS ON FIRE: the water glows,
+**The second crossing, after the road.** ONE PILL A LIFETIME, says the Ker at the end of the road; THIS IS YOUR SECOND. *THE BURNING RIVER on the title goes straight to it, and so does L.* THE STYX IS ON FIRE: the water glows,
 fires burn on both banks, and between the makers' posters hangs the address where all five deliver, ONE OVERHEAD WAY. It takes 100 seconds. Those in the water are from the road:
 
 | In the water | What it does | Hits | Points |
@@ -232,7 +234,7 @@ clothes, the Surgeon's saw and stitches, the hound's ribs.
 
 ## Level 2: the road
 
-From the far bank he comes out on a street in the rain (`charon_road.h`). *R on the title goes straight there, to try it.* It is the beginning of the end: some places are
+From the far bank he comes out on a street in the rain (`charon_road.h`). *THE ROAD on the title goes straight there, and so does R.* It is the beginning of the end: some places are
 open and lit, some are shut, one house burns. Behind the roofs trains pass, some with fire in their windows. A bridge crosses the street, and is seen through
 while somebody is under it. He keeps his score, his debt and the gun in his hand. Level 2 is clear when he is at the far end and nobody is left; after
 that, for now, the game begins again.
