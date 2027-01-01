@@ -15,14 +15,14 @@ static struct { const char *who; s32 wave, side, wait, walker, quiet, flash, see
 static void road_ends(void)                         /* The hospital's colours again */
 {
     if (!road.who) return;
-    colors_to(16 * DYE_ROAD, PALETTE + 16 * DYE_ROAD, 256); road.who = 0;
+    colors_to(16 * DYE_ROAD, PALETTE + 16 * DYE_ROAD, 256); road.who = 0; lab.state = LAB_NONE;
 }
 static void road_begin(void)                        /* From the river, with what he has on him */
 {
     s32 arm = g.arm, ammo = g.ammo; u32 score = g.score, debt = g.debt, cost = g.cost, demo = g.demo;
     begin(); g.arm = arm; g.ammo = ammo; g.score = g.shown = score; g.debt = debt; g.cost = cost; g.demo = demo;
     colors_to(16 * DYE_ROAD, ROAD_PALETTE, 256);
-    road.who = ""; road.wave = 0; road.side = 1; road.wait = 90; road.walker = 60; road.quiet = road.flash = 0; road.seen = 256;
+    lab.state = LAB_NONE; road.who = ""; road.wave = 0; road.side = 1; road.wait = 90; road.walker = 60; road.quiet = road.flash = 0; road.seen = 256;
     wake(F(40), U(ROAD_Y + 255)); g.aim = 2; fade[R_ROAD] = 0; g.lit_rooms[R_ROAD >> 5] |= 1u << (R_ROAD & 31); title(B_ROAD);
 }
 static void comes(s32 who, s32 side)                 /* From where nobody looks */
@@ -38,7 +38,7 @@ static void street(void)
 {
     s32 i, n = 0, left = alive();
     for (i = 0; i < FOES; i++) n += foe[i].on && foe[i].kind == BYSTANDER && foe[i].act != DIE;
-    if (--road.walker <= 0) {                       /* People who only want to get away */
+    if (--road.walker <= 0 && !lab_alive() && lab.state != LAB_DIES) {                       /* People who only want to get away */
         road.walker = 110 + below(150);
         i = below(2) ? 1 : -1; if (n < 4) comes(below(3) ? 'p' : 'w', i);
     }
@@ -50,7 +50,10 @@ static void street(void)
             road.who = WAVE[road.wave].who; road.side = WAVE[road.wave].side; road.wait = 1; if (road.wave == 3) title(B_HELP);
             road.wave++; road.quiet = 0;
         }
-    } else if (!left && g.x > ROAD_ENDS && g.mode == PLAYS) { g.mode = CLEAR; g.since = g.t; g.shake = 0; g.lids = 0; }
+    } else if (!lab.state) {
+        if (((left <= 2 && g.x >> 16 >= 780) || road.quiet > 420) && g.mode == PLAYS) lab_comes();
+    } else if (lab.state == LAB_WRECK && !left && g.x > ROAD_ENDS && g.mode == PLAYS) { g.mode = CLEAR; g.since = g.t; g.shake = 0; g.lids = 0; }
+    lab_step();
     if (g.t % 700 == 460 || g.t % 700 == 470) { road.flash = 6; if (g.t % 700 == 470) heard(S_STOMP, g.cx, g.cy); }
     else if (road.flash) road.flash--;
     if (g.t % 9 == 0) puff(E_FLAME, FLAMES, 4, U(WRECK_X - 20 + (s32)(g.t / 9 % 5) * 9), U(WRECK_Y - 8 - (s32)(g.t / 9 % 3) * 5), 0, F(-.35), 1, 0);

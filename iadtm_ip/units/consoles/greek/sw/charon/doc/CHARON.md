@@ -231,6 +231,18 @@ that, for now, the game begins again.
 Each side fights the others. If **he** kills a bystander it says "NOT COVERED", his row of kills is over, and the bill has a line more: BYSTANDERS, YOURS, 500 each.
 They come in twelve waves, from the right, the left or both, the further he goes; if he stays where he is, the next one comes after seven seconds of quiet.
 
+**The boss: the laboratory on wheels** (`charon_lab.h`, drawn by `art/charon_lab.py`). When the last wave is gone it drives in from the right, over whoever is there:
+THE LAB MAKES HOUSE CALLS. FREE SAMPLES is written on it, all five makers' marks, and, small, their one address. In its tanks float somebody, somebody who isn't from here, and a suit
+with nobody in it. Its bar is at the top right. It takes 170 hits:
+
+1. It stands, and the gun on its roof follows him and shoots three needles at a time.
+2. THIS VEHICLE IS REVERSING: it beeps, goes back, and into his lane. Then it sounds its horn, its headlights flash, and it rams as far as he is. That takes 5; it throws
+   him aside, so one charge hits him once. Scrappers, soldiers and crates in its way are gone. Two charges, then it stands again.
+3. Below 115 it smokes, and shoots five and two. Below 55 its back door opens, SAVE THE SAMPLES: one employee each of Lyssa, Lethe, Ker and Ara comes out. It shoots five and four, and its horn is shorter.
+4. It blows up, 5,000 points, and leaves a rocket launcher, armour and a Lyssa. Its business plan is read out: THE OUTBREAK IS ON SCHEDULE. AND UNDER BUDGET. PAGE 9: THE OTHER PLANETS.
+
+A barrel that explodes beside it takes 18. The level is clear when it is gone and he is at the end of the road. `greek_game_host art.bin boss 24` has the demonstration fight it 24 times: 23 won, about half a minute each.
+
 ## Level 1: Asclepius Hospital
 
 The survivor wakes up in a hospital that has turned. It has four floors with 41 rooms (45 in the game, with its bathrooms), corridors, lifts and stairs, each floor larger than the screen, with walls that
@@ -353,4 +365,4 @@ and the truck drive in and employees get out. All can be shot to wrecks.
 
 ## Open
 
-What comes after the road, whether it needs a boss, a river after it, a bonus for a wave, high scores, whether vehicles can be driven.
+What comes after the road, a river after it, a bonus for a wave, high scores, whether vehicles can be driven.

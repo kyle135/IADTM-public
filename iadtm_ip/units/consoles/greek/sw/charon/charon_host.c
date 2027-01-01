@@ -100,6 +100,23 @@ static void styx_rules(void)
     to_title(); frames(0, 9); frames(PAD_SELECT, 1); frames(0, 2); T("Select on the title: the Styx", g.mode == CROSSES && !g.demo); begin(); wake(F(140), F(130)); title(0); frames(0, 2);
 }
 static foe_t *stands(s32 who, s32 x, s32 y) { s32 i; for (i = 0; i < FOES; i++) foe[i].on = 0; come(who, x, y); foe[0].rest = 999; return &foe[0]; }
+static void lab_rules(void)                          /* The boss, from where it drives in */
+{
+    s32 i, k, n, hp; foe_t *a;
+    g.safe = 1 << 20; g.demo = 0; g.x = F(780); g.y = U(ROAD_Y + 210); for (i = 0; i < 400 && lab.state != LAB_STANDS; i++) frames(0, 1); T("it drives in and stands", lab.state == LAB_STANDS && abs_(lab.x - LAB_HOME) < F(70));
+    for (i = 0, n = 0; i < 90; i++) { frames(0, 1); for (k = 0; k < (s32)N(shot); k++) n |= shot[k].on && shot[k].side == 2; } T("and shoots needles", n);
+    g.x = F(800); g.y = lab.y - F(12); g.aim = 2; g.gun = 0; hp = lab.hp; for (i = 0; i < 40; i++) { g.y = lab.y - F(12); frames(PAD_A, 1); } T("his bullets count", lab.hp < hp);
+    g.y = lab.y - F(12); g.x = lab.x; frames(0, 1); T("nobody stands in it", !lab_in(g.x, g.y, F(4)));
+    for (i = 0; i < 600 && lab.state != LAB_HORN; i++) { g.x = F(760); g.y = U(ROAD_Y + 270); frames(0, 1); } T("it reverses, and sounds its horn", lab.state == LAB_HORN);
+    for (i = 0; i < FOES; i++) foe[i].on = 0;
+    come('s', F(700), lab.y - F(10)); a = &foe[0]; g.x = F(740); g.y = lab.y - F(10); g.safe = 0; g.health = HEALTH; g.armour = 0; for (i = 0; i < (s32)N(shot); i++) shot[i].on = 0;
+    for (i = 0; i < 300 && lab.state != LAB_STOPS; i++) { if (a->act != DIE) { a->x = F(700); a->y = lab.y - F(10); } frames(0, 1); } T("it runs him over, for 5", g.health == HEALTH - 5); T("and whoever else is in the way", a->act == DIE);
+    g.safe = 1 << 20; for (i = 0; i < 900 && lab.state != LAB_STANDS; i++) { g.x = F(780); g.y = U(ROAD_Y + 210); frames(0, 1); }
+    for (i = 0; i < FOES; i++) foe[i].on = 0;
+    lab.hp = LAB_DONE + 1; lab_takes(1, lab.x, lab.y); for (i = 0; i < 110; i++) { g.x = F(600); frames(0, 1); } for (i = 0, n = 0; i < FOES; i++) n += foe[i].on && foe[i].kind == HAZMAT; T("nearly done: four come out of its back door", n == 4);
+    for (i = 0; i < FOES; i++) foe[i].on = 0;
+    n = (s32)g.score; lab_takes(99, lab.x, lab.y); frames(0, 103); T("it blows up, for 5,000 at least", lab.state == LAB_WRECK && g.score >= (u32)n + 5000); frames(0, 420); T("and leaves its plan", lab.plan == 3);
+}
 static void road_rules(void)
 {
     s32 i, k, n, x, y; u32 s; foe_t *a;
@@ -115,9 +132,22 @@ static void road_rules(void)
     g.x = F(200); g.y = y; a = stands('f', g.x + F(60), y); g.health = HEALTH; for (i = 0; i < 500 && g.health == HEALTH; i++) { a->rest = 0; g.safe = 0; frames(0, 1); } T("and him", g.health == HEALTH - 2);
     a = stands('f', x, y); g.x = F(60); come('s', x + F(20), y); g.busy_by = 0; hurt(a, 99, x - F(9), y); for (i = 0; i < 80; i++) { g.safe = 9; frames(0, 1); } T("shot, he explodes, and takes who is near with him", foe[1].act == DIE);
     s = g.score; a = stands('g', x, y); hurt(a, 99, x - F(9), y); T("one of the tainted is worth 100", g.score >= s + 100 && !BLEEDS(GHOUL));
-    road_begin(); g.x = F(1015); road.wave = N(WAVE); road.who = ""; for (i = 0; i < FOES; i++) foe[i].on = 0; road.walker = 999; frames(0, 3); T("all of them gone, and he is at the end: level 2 is clear", g.mode == CLEAR); frames(0, 70); frames(PAD_START, 1); frames(0, 2); T("Start: from the beginning", g.mode == PLAYS && !ON_ROAD && g.score == 0);
+    road_begin(); g.x = F(1015); road.wave = N(WAVE); road.who = ""; for (i = 0; i < FOES; i++) foe[i].on = 0; road.walker = 999; frames(0, 3); T("all of them gone: the laboratory comes, and the level isn't over", g.mode == PLAYS && lab.state == LAB_COMES); lab_rules(); g.mode = PLAYS; g.x = F(1015); g.y = U(ROAD_Y + 200); for (i = 0; i < FOES; i++) foe[i].on = 0; lab.state = LAB_WRECK; g.safe = 1 << 20; frames(0, 3); T("it is gone too, and he is at the end: level 2 is clear", g.mode == CLEAR); frames(0, 70); frames(PAD_START, 1); frames(0, 2); T("Start: from the beginning", g.mode == PLAYS && !ON_ROAD && g.score == 0);
     for (i = 0, k = 0; i < (s32)N(WAVE); i++) { const char *w; for (w = WAVE[i].who; *w; w++) { stands(*w, x, y); k += foe[0].kind >= SOLDIER || (foe[0].kind == HAZMAT && foe[0].dye != DYE_ATE); } k -= (s32)strlen(WAVE[i].who); } T("everybody in the waves belongs on the road", !k);
     begin(); wake(F(140), F(130)); frames(0, 2);
+}
+/* The boss, played by the demonstration, as it is for somebody who comes with so much health: for each of n seeds */
+static int fights(int n)
+{
+    int i, won = 0; long all = 0;
+    setup(); sound_begin(SOUND, 0); snd.moods = &mood;
+    for (i = 1; i <= n; i++) {
+        s32 t, hp, least = HEALTH; u32 hits[3]; road_begin(); g.demo = 1; seed = (u32)(i * 7919); g.x = g.cx = F(800); g.y = U(ROAD_Y + 200 + 12 * (i % 8)); road.wave = N(WAVE); road.who = ""; view(); lab_comes();
+        for (t = 0; t < 6000 && lab.state != LAB_WRECK && g.mode == PLAYS; t++) { frames(0, 1); g.demo = 1; least = min_(least, g.health); }
+        hp = lab.hp; for (int k = 0; k < 3; k++) hits[k] = (u32)g.hits[k]; won += lab.state == LAB_WRECK; all += t;
+        printf("%d: %s after %d pictures; he has %d, it has %d; bullets %u, needles %u, all else %u\n", i, lab.state == LAB_WRECK ? "won" : g.mode == PLAYS ? "no end" : "lost", t, g.health, hp, hits[0], hits[1], hits[2]); (void)least;
+    }
+    printf("fights: %d of %d won, %ld pictures each\n", won, n, all / n); return !won;
 }
 /* A crossing, played by somebody who sees what comes near: how it goes, for each of n seeds */
 static int crossings(int n, int asleep)
@@ -252,6 +282,7 @@ int main(int c, char **a)
     fclose(f); (void)list;
     (void)sound_jump;
     if (!strcmp(a[2], "rules")) return rules();
+    if (!strcmp(a[2], "boss")) return fights(atoi(a[3]));
     if (!strcmp(a[2], "styx")) return crossings(atoi(a[3]), c > 4);
     if (!strcmp(a[2], "rgb") && c >= 7) {
         if (c > 7) host_pads = (u32)strtoul(a[7], 0, 16);

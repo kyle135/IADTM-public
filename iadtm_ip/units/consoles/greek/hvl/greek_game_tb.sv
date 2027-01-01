@@ -23,11 +23,11 @@
 `default_nettype none
 module greek_game_tb;
     // Pictures to play unseen first, the room to begin in (0: as the game does; 256 times a gun; 65536 for a ride in its lift, 131072 for the hospital bill, 524288 for an announcement, 1048576 for the river, 2097152 the Ker, 4194304 the fare, 8388608 left standing), the pad, and pictures to look at. The Makefile has them too
-    localparam int CASES = 32, PICTURES = 4;
+    localparam int CASES = 35, PICTURES = 4;
     int           places [CASES][3] = '{'{0, 0, 0}, '{60, 9, 0}, '{40, 10, 0}, '{50, 26, 0}, '{40, 38, 0}, '{30, 0, 32'h8028}, '{70, 1053, 0}, '{50, 40, 0}, '{114, 1034, 0}, '{60, 42, 0}, '{90, 2, 0},
                                     '{60, 65548, 0}, '{190, 65538, 0}, '{250, 65559, 0}, '{309, 65559, 0}, '{0, 65538, 0}, '{330, 131073, 0}, '{700, 0, 0}, '{60, 524289, 0},
                                     '{60, 15, 0}, '{34, 10, 0}, '{46, 773, 0}, '{200, 1048577, 0}, '{330, 1048577, 32'h8080}, '{640, 1048577, 0},
-                                    '{90, 2097152, 1}, '{330, 4194304, 0}, '{108, 8388609, 0}, '{80, 536870922, 0}, '{100, 16777216, 0}, '{260, 83886080, 0}, '{200, 150994944, 0}};    // The last three: the road
+                                    '{90, 2097152, 1}, '{330, 4194304, 0}, '{108, 8388609, 0}, '{80, 536870922, 0}, '{100, 16777216, 0}, '{260, 83886080, 0}, '{200, 150994944, 0}, '{200, 1291845632, 0}, '{170, 1291860992, 0}, '{130, 1291846656, 0}};    // The last six: the road, and its boss
 
     logic         clk = 1'b0, rst_n = 1'b0;
     wire          pix_ce, hs_n, vs_n, de, underflow, fault, retire;

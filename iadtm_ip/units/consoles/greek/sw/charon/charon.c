@@ -180,6 +180,16 @@ static void heard(u32 what, s32 x, s32 y)
     step_ = what == S_CHIME ? SOUND_STEP : what >= S_MOAN ? SOUND_STEP - 3600 + (s32)(rnd() & 8191) : SOUND_STEP - 1500 + (s32)(rnd() & 2047);     /* No two have the same voice */
     fx_on |= play(voice, what, (u32)step_, (u32)left << 16 | (u32)right);
 }
+static s32  lab_shot(s32 x, s32 y, s32 harm);              /* charon_lab.h: the boss of the road */
+static void lab_bar(void);
+static void lab_draw(void);
+static s32  lab_alive(void);
+static void lab_takes(s32 n, s32 x, s32 y);
+static s32  lab_in(s32 x, s32 y, s32 r);
+static s32  lab_help(s32 x, s32 y, s32 t, s32 *best);
+static s32  lab_look(s32 x);
+static s32  lab_y(void);
+static u32  lab_demo(u32 up, u32 down, u32 left, u32 right, u32 at_left, u32 at_right, u32 at_up, u32 at_down);
 static fx_t *puff(u32 image, u32 frames, u32 ticks, s32 x, s32 y, s32 vx, s32 vy, u32 light, u32 back)
 {
     fx_t *f = &fx[fxs++ % FXS];
@@ -435,6 +445,7 @@ static void burst(s32 x, s32 y, s32 big)
         hurt(a, big || d < F(34) ? (a->kind == BRUTE ? 18 : 60) : 1, x, y);
     }
     if (big && far(g.x - x, (g.y - y) * 5 / 4) < F(44) && sees(x, y, g.x, g.y)) hurt_him(4, 2);
+    if (big && lab_in(x, y, F(34))) lab_takes(18, x, y);
     for (i = 0; i < GOODS_N; i++) if (crate[i].hp > 0 && far((crate[i].x << 16) - x, (crate[i].y << 16) - y) < F(40)) { crate[i].hp = 1; if (big) smash(&crate[i], 1); }
 }
 
@@ -500,6 +511,7 @@ static void fire(void)
         dx = a->x + 6 * a->vx - x; dy = a->y + 6 * a->vy - U(a->kind == BRUTE ? 24 : a->kind == HOUND ? 8 : 15) - y; d = far(dx, dy); b = angle(dx, dy);
         if (d < best && abs_((s32)(signed char)(b - t)) < 20) { best = d; k = b; }
     }
+    i = lab_help(x, y, t, &best); if (i >= 0) k = i;
     for (i = 0; i < (g.arm == SCATTER ? 5 : 1); i++) {
         shot_t *s = 0; s32 j, a = k + fan[i] + (g.arm == REPEATER ? below(7) - 3 : below(3) - 1);
         if (g.lyssa > 0) a += below(19) - 9;
@@ -708,6 +720,7 @@ static void fly(shot_t *s)
     for (i = 0; i < GOODS_N && !hit; i++) if (crate[i].hp > 0 && abs_(s->x - (crate[i].x << 16)) < F(10) && abs_(s->y - ((crate[i].y - 12) << 16)) < F(11)) {
         g.busy_by = s->side; smash(&crate[i], harm); g.busy_by = 0; spark(s->x, s->y, E_STEEL); hit = 1;
     }
+    if (!hit && !s->side && lab_shot(s->x, s->y, harm)) { spark(s->x, s->y, E_STEEL); hit = 1; }
     if (!hit && wall(SIGHT, s->x, s->y + F(16))) { hit = 1; s->x -= 2 * s->vx; s->y -= 2 * s->vy; if (!rocket && !s->side) spark(s->x, s->y, E_STEEL); }
     if (hit && rocket) burst(s->x, s->y + F(12), 0);
     if (hit || s->left < 0) s->on = 0;
@@ -739,6 +752,7 @@ static u32 demo_pad(void)
         return out;
     }
     if (q && best < F(130) && q->kind != BRUTE) return out;
+    if (ON_ROAD && lab_alive()) return lab_demo(PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT, PAD_Y, PAD_A, PAD_X, PAD_B);
     for (i = 0, best = F(160); i < (s32)N(drop); i++) if (drop[i].on && drop[i].t > 26 && (d = far(drop[i].x - g.x, drop[i].y - g.y)) < best && field_at(drop[i].x, drop[i].y) >= 0) { best = d; g.goal_x = drop[i].x; g.goal_y = drop[i].y; g.goal_t = 60; }
     if (g.t % 64 == 0) {                            /* Behind something that the way there doesn't know: to somewhere else for a while */
         if (far(g.x - g.demo_x, g.y - g.demo_y) < F(6)) g.lost = 40;
@@ -817,6 +831,7 @@ static void camera(void)
         if (g.near > 12) goal = w < 228 || (g.z > F(1.4) && w < 246) ? F(1.5) : F(1.25);
     } else g.near = 0;
     if (ON_ROAD) { gy -= F(34); goal = min_(goal, F(1.25)); }       /* The houses and the trains are above him */
+    if (ON_ROAD && lab_alive()) { goal = min_(goal, F(1)); gx = lab_look(gx); }
     if (g.mode == FALLS) goal = F(1.5);
     dz = (goal - g.z) / 14; g.z += max_(-F(.012), min_(F(.016), dz)); if (abs_(goal - g.z) < F(.003)) g.z = goal;
     g.cx += (gx - g.cx) / 20; g.cy += (gy - g.cy) / 20; view();
@@ -1069,6 +1084,7 @@ static void hud(void)
     words(W_PATIENT, 24, 7); bar(8, 15, 98, 9, g.health, HEALTH, g.health > 8 ? 0x2C7038 : g.health > 4 ? 0x785018 : 0x781A14); number(g.shown, sx, sy);
     if (g.chain > 0) { if (times() > 1) { draw_at(E_TIMES, u, 2 * sy, STILL | MUST); draw_at((u32)(E_TIMES + times()), u + 14, 2 * sy, STILL | MUST); } bar(sx, sy + 11, 44, 4, g.chain, 150, 0x784F17); }
     words((u32)(E_ICON + g.arm), 18, 225); if (g.ammo) bar(6, 233, 24, 4, g.ammo, GUN[g.arm].shots, 0x784F17);
+    lab_bar();
     if (g.lyssa > 0) { words(E_ICON + LYSSA, x, 221); bar(x - 9, 233, 18, 4, g.lyssa, LYSSA_LASTS, 0x784F17); x -= 24; }
     if (g.lethe > 0) { words(E_ICON + LETHE, x, 221); bar(x - 9, 233, 18, 4, g.lethe, LETHE_LASTS, 0x784F17); x -= 24; }
     if (g.armour) words(E_ICON + ARMOUR, x, 224);
@@ -1098,6 +1114,7 @@ static void scene(void)
     for (i = 0; i < GOODS_N; i++) if (crate[i].hp > 0 && crate[i].y / FLOOR == floor_) { draw(E_SHADE30, (crate[i].x + 3) << 16, crate[i].y << 16, 0); PUT(crate[i].y << 16, 2, i); }
     for (i = 0; i < FXS; i++) if (fx[i].on && fx[i].back && fx[i].t >= 0) draw_fx(&fx[i]);
     for (i = 0; i < DOOR_N; i++) if (door[i] < 256 && DOOR[i].y0 / FLOOR == floor_) PUT((DOOR[i].y0 << 16) + F(11.9), 4, i);
+    if (floor_ == 4 && lab_y()) PUT(lab_y(), 6, 0);
     for (i = 0; i < (s32)N(CITY_Y); i++) if (CITY_Y[i] / FLOOR == floor_) PUT((CITY_Y[i] << 16) + F(11.8), 5, i);
     for (i = 1; i < n; i++) { order_t q = o[i]; for (k = i; k && o[k - 1].y > q.y; k--) o[k] = o[k - 1]; o[k] = q; }
     for (i = sort_at[floor_], k = 0; i < sort_at[floor_ + 1] || k < n; ) {
@@ -1122,6 +1139,7 @@ static void scene(void)
                 dye = 0;
                 if (g.lethe > 0 && a->act != DIE) draw(W_HUH, a->x, a->y - F(48), 0);
                 break; }
+            case 6: lab_draw(); break;
             case 2: draw((u32)(E_GOODS + crate[j].kind), crate[j].x << 16, crate[j].y << 16, MUST); break;
             case 3: { drop_t *d = &drop[j]; s32 f = min_(d->t, 26); draw((u32)(E_ICON + d->what), d->x, d->y - F(5) - (d->t > 26 ? F(3) + si((s32)d->t * 4) : F(136) / 676 * f * (26 - f)), MUST); break; }
             case 4: { const door_t *d = &DOOR[j]; s32 w = d->x1 - d->x0, open = w * door[j] >> 8, y = 2 * (d->y0 + 12) + ((s32)IMAGES[4 * d->panel + 3] >> 16); draw_at(d->panel, 2 * d->x0 - open, y, MUST); draw_at(d->panel, 2 * d->x0 + w + open, y, MUST); if (j == LIFT_DOOR[3] && !door[j]) draw(E_ORDER, F(272), U(d->y0 + 1), MUST); break; }
@@ -1200,6 +1218,7 @@ static void name(void)                              /* The title: he crosses the
     if (t / 40 % 2) draw_at(start, 320 - wide(start) / 2, 442, STILL | MUST);
 }
 #include "charon_waders.h"
+#include "charon_lab.h"
 #include "charon_road.h"
 static s32 road_flash(void) { return road.flash; }
 static s32 fallen(void) { return river.sinks ? ++river.sinks : 0; }
@@ -1356,7 +1375,7 @@ static void setup(void)
     if (OPTION(1) >> 22 & 1) { g.demo = 0; to_styx(); g.score = 12000; fare(); }                 /* At the fare */
     if (OPTION(1) >> 20 & 1) { g.demo = 0; to_styx(); }                                          /* On the Styx */
     if (OPTION(1) >> 19 & 1) { title(0); g.news_t = 150; }                                      /* An announcement */
-    if (OPTION(1) >> 24 & 1) { s32 x; g.demo = !(OPTION(1) >> 28 & 1); road_begin(); x = (s32)(OPTION(1) >> 25 & 7) * 130 + 40; g.x = g.cx = U(x); view(); field_begin(); }       /* On the road, and how far along it; and whether he is steered */
+    if (OPTION(1) >> 24 & 1) { s32 x; g.demo = !(OPTION(1) >> 28 & 1); road_begin(); x = (s32)(OPTION(1) >> 25 & 7) * 130 + 40; g.x = g.cx = U(x); if (OPTION(1) >> 30 & 1) { road.wave = N(WAVE); lab_comes(); if (OPTION(1) >> 8 & 255) { lab.x = LAB_HOME; lab.v = 0; lab.hp = (s32)(OPTION(1) >> 8 & 255); lab_is(LAB_STANDS); } } view(); field_begin(); }       /* On the road, and how far along it; whether he is steered; and bit 30: the boss comes */
     if (OPTION(1) >> 29 & 1) g.lethe = LETHE_LASTS;                                              /* On Lethe */
     if (OPTION(1) >> 17 & 1) { g.hits[0] = 7; g.hits[1] = 12; g.hits[2] = 3; g.heads = 9; g.lethes = g.effects = 1; g.score = 24680; charge(); }      /* A bill with all its lines */
     for (n = OPTION(0); n; n--) { press(); step(); view(); }

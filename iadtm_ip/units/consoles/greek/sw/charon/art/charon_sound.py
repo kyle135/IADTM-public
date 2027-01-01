@@ -135,6 +135,11 @@ def clank(): t = t_(.5); return sum(np.sin(2 * np.pi * f * t) * np.exp(-d * t) f
 def quack(): t = t_(.24); f = 300 - 330 * t; s = (np.cumsum(f) / RATE) % 1; x = np.where(s < .22, 1.0, -.28); return (low(x, 2600) - low(x, 700)) * (1 + .5 * np.sin(2 * np.pi * 31 * t)) * np.minimum(1, t / .008) * np.minimum(1, (.24 - t) / .07)       # Through the nose
 def buzz(): t = t_(.7); s = (120 * t) % 1; x = np.tanh(3 * low(2 * s - 1, 3200)); return (x + .4 * noise(t) * (np.sin(2 * np.pi * 60 * t) > .6)) * np.minimum(1, t / .004) * np.minimum(1, (.7 - t) / .3)                                             # The X-ray
 #          how, how much of the room, how loud
+def horn():
+    """Of a lorry: two notes that don't go together."""
+    t = t_(1.1); x = sum(np.tanh(3 * np.sin(2 * np.pi * f * t + .3 * np.sin(2 * np.pi * 5 * t))) for f in (233, 277, 349)); return low(x, 1700) * np.minimum(1, t / .03) * np.minimum(1, (1.1 - t) / .12)
+def beep(): t = t_(.3); return (np.sin(2 * np.pi * 1180 * t) + .3 * np.sin(2 * np.pi * 2360 * t)) * np.minimum(1, t / .008) * np.minimum(1, (.3 - t) / .03)
+ROAD = {"horn": (horn, .2, .5), "beep": (beep, .12, .3)}                     # Only in the game: the recordings stay as they are
 EFFECTS = {"rifle": (rifle, .1, .34), "scatter": (scatter, .14, .55), "repeater": (repeater, .08, .27), "pistol": (pistol, .12, .4), "flamer": (flamer, .05, .34), "rocket": (rocket, .12, .5), "blast": (blast, .16, .8), "swing": (swing, 0, .4),
            "dart": (dart, .08, .3), "pop": (pop, .15, .75), "swell": (swell, .05, .22), "pfft": (pfft, .08, .5), "take": (take, .15, .4), "ouch": (ouch, .1, .5), "groan": (groan, .25, .3), "bark": (bark, .15, .36), "stomp": (stomp, .16, .85), "ding": (ding, .2, .45), "clank": (clank, .2, .4), "quack": (quack, .12, .5), "buzz": (buzz, .15, .3)}
 
@@ -195,12 +200,12 @@ def moods(raw):
     for t, (lethe, lyssa, rot, vol) in enumerate(raw):
         bend = 2 ** ((lethe * (-2.2 + 1.5 * math.sin(t / 23) + .5 * math.sin(t / 9.1)) + rot * (.5 * math.sin(t / 37) - .5) + lyssa) / 12); speed = (1 - .34 * lethe) * (1 + .3 * lyssa) * (1 - .1 * rot)
         yield round(bend * 32768) << 16 | round(speed * 128) << 8 | min(15, round(vol * 16)) << 4 | (lyssa > .3) << 3 | round(rot * 7)
-def image(put, words, raw, effects, more={}):
-    """more: sounds after EFFECTS, for the game. Puts all of it into the scene with put(bytes) and returns where. effects: (picture, name, loudness, left to right)."""
+def image(put, words, raw, effects, more={}, first={}):
+    """first, more: sounds before and after EFFECTS, for the game. Puts all of it into the scene with put(bytes) and returns where. effects: (picture, name, loudness, left to right)."""
     table, where = [], {}
     def add(name, m, x, loop): where.setdefault(name, []).append((m, len(table) // 4)); table.extend((put(samples(x)), len(x), 3 << 30 if loop else 0, round(65536 * RATE / FS)))
     for n, q in instruments().items(): [add(n, *k) for k in q]
-    for n, (f, wet, _) in {**EFFECTS, **more}.items(): x = f(); add("fx " + n, 60, norm(fade(room(x, wet, .4) if wet else x)), 0)
+    for n, (f, wet, _) in {**first, **EFFECTS, **more}.items(): x = f(); add("fx " + n, 60, norm(fade(room(x, wet, .4) if wet else x)), 0)
     assert where["boom"][0][1] == BOOM, "sw/greek_sound.h has the boom elsewhere"
     score, end = tune(); out = []
     for at, n, m, v, pan, long in score: base, i = min(where[n], key=lambda q: abs(q[0] - m)); out += [at << 16 | min(15, long) << 12 | PARTS[n] << 8 | i, round(65536 * RATE / FS * 2 ** ((m - base) / 12)), loud(v * .56, pan)]
@@ -215,5 +220,5 @@ def image(put, words, raw, effects, more={}):
     print(f"sound: {len(fx) // 3} effects, {lost} more found no voice")
     return put(words([put(words(table)), put(words(out)), len(out) // 3, end, put(words(list(moods(raw)))), put(words(fx)), len(fx) // 3]))
 GUNS = ("rifle", "scatter", "repeater", "flamer", "rocket", "swing")
-MATTERS = {"blast": 3, "pop": 3, "pfft": 3, "stomp": 3, "ding": 3, "clank": 3, "take": 2, "swell": 2, "ouch": 2, "chime": 3, "news": 2, "news2": 2}        # All others 1
+MATTERS = {"blast": 3, "horn": 3, "beep": 2, "pop": 3, "pfft": 3, "stomp": 3, "ding": 3, "clank": 3, "take": 2, "swell": 2, "ouch": 2, "chime": 3, "news": 2, "news2": 2}        # All others 1
 BOOM = 20                                               # The instrument that the kick becomes on Lyssa
