@@ -17,7 +17,8 @@
 //        011 address array: the tag, LRU and valid bit of entry A9-A4 in the way
 //            CCR.W1-W0 picks (longwords);
 //        110 data array: the 4 KB as RAM, way A11-A10, entry A9-A4, byte A3-A0.
-//      The purge and array areas never reach the bus and answer at once.
+//      The purge and array areas never reach the bus. The arrays answer at once; a purge
+//      takes 2 clocks (HM 8.4.7).
 //
 //      Reads in the cache area with CE = 1 compare all four ways' tags (in two-way
 //      mode too, HM 8.4.5). A hit answers in the clock of the request, so the core
@@ -183,6 +184,7 @@ module hit_sh2_cache
     wire          w_whit   = w_cached && i_we && w_hit;
 
     logic [1:0]   r_beat;                       // fill longwords done
+    logic         r_purge;                      // a purge's second clock
     wire  [1:0]   w_bword  = i_adr[3:2] + 2'd1 + r_beat;   // wanted longword last
     wire          w_step   = i_ce && i_req;
     assign o_bus_more = i_req && w_fill && r_beat != 2'd3;
@@ -205,7 +207,7 @@ module hit_sh2_cache
         o_bus_wdat = i_wdat; o_bus_burst = 1'b0;
         if (i_req) begin
             if (w_inside) begin
-                o_ready = 1'b1;
+                o_ready = !(w_purge && i_we) || r_purge;
                 if (w_darr)      o_rdat = w_rword;
                 else if (w_aarr) o_rdat = {3'b000, r_tag[{w_ccrw, w_ent}], w_lru, 1'b0,
                                            w_v[w_ccrw], 2'b00};
@@ -276,7 +278,9 @@ module hit_sh2_cache
         if (!i_rst_n) begin
             r_ccr  <= 8'h00;
             r_beat <= 2'd0;
+            r_purge <= 1'b0;
         end else if (i_ce) begin
+            r_purge <= i_req && w_purge && i_we && !r_purge;
             if (w_ccr_wr) r_ccr <= ENABLE ? (i_pb_wdat[15:8] & 8'hCF) : 8'h00;
             if (w_step && w_fill && i_bus_ready) r_beat <= r_beat + 2'd1;
         end

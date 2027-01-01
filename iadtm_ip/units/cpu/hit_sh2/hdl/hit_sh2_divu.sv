@@ -24,10 +24,10 @@
 //      H'80000000 by the quotient's sign, the dividend's for a zero divisor (VERIFY F).
 //      OVF stays until written 0; OVF and OVFIE request OVFI.
 //
-//      A division takes 39 clocks (HM 10.3), one quotient bit per clock after a
-//      check that the quotient's magnitude fits 32 bits; any access to the unit waits
-//      until it ends (HM 10.4.1). An overflow's 6-clock end and the extra clock of a
-//      read right after a write are not modeled (Saturn Gate 13).
+//      A division takes 39 clocks (HM 10.3), one quotient bit per clock; any access to the
+//      unit waits until it ends (HM 10.4.1). One that overflows ends after 6: its first
+//      clock compares the dividend with the divisor. A read right after a write takes a
+//      clock more (HM 10.4.1).
 //
 //      Registers that the HM leaves undefined at reset start at 0, as in sh2_ref.py.
 //  Date:        2026-12-13
@@ -71,7 +71,9 @@ module hit_sh2_divu
     wire  [2:0]   w_reg  = i_pb_adr[4:2];
     wire          w_busy = r_cnt != 6'd0;
 
-    assign o_pb_ready = !(w_adr && w_busy);     // read with i_pb_req only
+    logic         r_wrote;                      // the clock after a write
+    // read with i_pb_req only
+    assign o_pb_ready = !(w_adr && (w_busy || (r_wrote && !i_pb_we)));
     assign o_req      = r_dvcr[0] && r_dvcr[1];
     assign o_vec      = r_vcrdiv[6:0];
 
@@ -111,23 +113,28 @@ module hit_sh2_divu
     // The end: |quotient| in r_q, |remainder| in r_rem
     wire  [31:0]  w_q   = r_qneg ? -r_q : r_q;
     wire  [31:0]  w_r   = r_rneg ? -r_rem[31:0] : r_rem[31:0];
-    wire          w_qovf = r_ovf || (r_qneg ? r_q > 32'h8000_0000 : r_q[31]);
+    // Overflow, in the first clock, when r_rem and r_q hold |dividend|: with T its bits 63-31
+    // and L its bits 30-0, |q| >= 2^31 when T >= |D|, and |q| > 2^31 when also T > |D| or
+    // L >= |D|. A zero divisor overflows by either.
+    wire  [32:0]  w_top  = {r_rem[31:0], r_q[31]};
+    wire          w_qovf = w_top > {1'b0, r_dm}
+                        || w_top == {1'b0, r_dm} && (!r_qneg || {1'b0, r_q[30:0]} >= r_dm);
 
     wire          w_wr = i_ce && w_sel && i_pb_we && !w_busy;
     always_ff @(posedge i_clk) begin
         if (!i_rst_n) begin
             r_dvsr <= '0; r_dvdnth <= '0; r_dvdntl <= '0; r_dvcr <= '0; r_vcrdiv <= '0;
             r_cnt <= '0; r_qneg <= 1'b0; r_rneg <= 1'b0; r_ovf <= 1'b0; r_dm <= '0;
-            r_rem <= '0; r_q <= '0;
+            r_rem <= '0; r_q <= '0; r_wrote <= 1'b0;
         end else if (i_ce) begin
+            r_wrote <= w_wr;
             if (w_wr) begin
                 unique case (w_reg)
                     3'd0: r_dvsr <= merge(r_dvsr, i_pb_be, i_pb_wdat);
                     3'd1, 3'd5: begin                               // start
                         r_dvdntl <= w_lo; r_dvdnth <= w_hi;
                         r_cnt  <= 6'd39;
-                        r_qneg <= w_nneg ^ w_dneg; r_rneg <= w_nneg;
-                        r_ovf  <= w_nm[63:32] >= w_dm;             // |q| >= 2^32, or D = 0
+                        r_qneg <= w_nneg ^ w_dneg; r_rneg <= w_nneg; r_ovf <= 1'b0;
                         r_dm   <= w_dm;
                         r_rem  <= {1'b0, w_nm[63:32]};
                         r_q    <= w_nm[31:0];
@@ -145,12 +152,16 @@ module hit_sh2_divu
             end
             if (w_busy) begin
                 r_cnt <= r_cnt - 6'd1;
-                if (r_cnt > 6'd7 && !r_ovf) begin                   // 32 quotient bits
+                if (r_cnt == 6'd39) begin
+                    r_ovf <= w_qovf;
+                    if (w_qovf) r_cnt <= 6'd5;                      // 6 clocks in all
+                end
+                if (r_cnt > 6'd6 && r_cnt < 6'd39) begin            // 32 quotient bits
                     r_rem <= w_nrem;
                     r_q   <= {r_q[30:0], w_qb};
                 end
                 if (r_cnt == 6'd1) begin                            // the end
-                    if (w_qovf) begin
+                    if (r_ovf) begin
                         r_dvcr[0] <= 1'b1;
                         // the quotient's sign (a zero divisor's is positive: the dividend's)
                         if (!r_dvcr[1]) r_dvdntl <= r_qneg ? 32'h8000_0000 : 32'h7FFF_FFFF;

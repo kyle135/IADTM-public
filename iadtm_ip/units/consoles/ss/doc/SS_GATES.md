@@ -363,3 +363,5 @@ console first (the measurement recorded in `SS_HARDWARE.md`); then the Gate 12 l
 
 **Closes when** every timing program's count matches, and no disc on the Gate 12 list
 fails for a timing reason.
+
+**State.** [`SS_GATE13.md`](SS_GATE13.md): the SH-2's divider and cache purge have the manual's clocks (2027-01-01).

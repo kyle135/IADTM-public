@@ -135,7 +135,8 @@ So far:
   the quotient truncated toward 0 and the remainder with the dividend's sign; overflow
   (a zero divisor, or a quotient outside 32 bits) sets OVF, saturates DVDNTL when
   OVFIE = 0, and with OVFIE requests OVFI. One quotient bit per clock, 39 clocks per
-  division; an access waits for the end (HM 10.4.1). The choices the manual leaves
+  division and 6 for one that overflows; an access waits for the end, and a read right after a
+  write takes a clock more (HM 10.4.1). `ss_divu_tb` (`consoles/ss`) checks these, and the results, with 200,000 divisions. The choices the manual leaves
   open are [the Gate 2 note's VERIFY D-F](doc/HIT_SH2_GATE2.md#decisions-marked-verify).
 
 - **FRT** (`hit_sh2_frt`): FRC at phi/8, /32 or /128 (the external clock never
@@ -170,7 +171,7 @@ remembers being read as 1 until the next write to its register.
   - **Areas** by A31-A29: the cache area (cached when CE = 1), cache-through and I/O
     (straight to the bus), the associative purge, the address array (tag, LRU and
     valid bit of the way CCR.W picks) and the data array (the 4 KB as RAM). The last
-    three never reach the bus.
+    three never reach the bus. A purge takes 2 clocks (HM 8.4.7; `ss_sh2cache_tb`).
   - **A hit** answers in the clock of the request, so the core sees Gate 1's
     one-clock memory. **A miss** fills the line with four longword reads marked
     `o_bus_burst`, the wanted longword last (HM figure 8.4), and hands it to the core
@@ -233,8 +234,7 @@ Rm), so a trace from the RTL lines up with the reference's.
 - Single address DMA. The caches in block RAM and a smaller DMAC (fit checkpoint 1's
   savings). MAC's memory operand from a register, for timing margin.
 - **Gate 13:** on-chip module access times (the HM's peripheral bus cycles), the
-  DIVU's 6-clock overflow end and its extra clock for a read right after a write, and
-  the cache's timing: a miss's cycles, a purge's two, and the fetches the real chip
+  the cache's timing: a miss's cycles and the fetches the real chip
   makes ahead of the program.
 - `MASTER`.
 

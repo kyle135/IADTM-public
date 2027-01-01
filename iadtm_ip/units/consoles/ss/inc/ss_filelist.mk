@@ -19,6 +19,8 @@ SS_TOPS := \
 	ss_cdblock \
 	ss_ddr \
 	ss_ddr_arb \
+	ss_divu \
+	ss_sh2cache \
 	ss_smem_axi \
 	ss_map \
 	ss_scu \
@@ -128,6 +130,8 @@ ALL_VERILOG_HDL_FILES += \
 # Verilog HVL files
 ALL_VERILOG_HVL_FILES += \
 	$(SS_HVL_DIRECTORY)/ss_map_tb.sv \
+	$(SS_HVL_DIRECTORY)/ss_divu_tb.sv \
+	$(SS_HVL_DIRECTORY)/ss_sh2cache_tb.sv \
 	$(SS_HVL_DIRECTORY)/ss_cbus_tb.sv \
 	$(SS_HVL_DIRECTORY)/ss_b16_tb.sv \
 	$(SS_HVL_DIRECTORY)/ss_backup_tb.sv \
