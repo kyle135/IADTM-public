@@ -7,7 +7,7 @@ It is the 3D engine of [Greek](../../consoles/greek/README.md), where a [pill](.
 without a frame buffer, 320 x 240, behind the sprites of the [sprite engine](../sprite_engine/README.md). The
 [plan](../../consoles/greek/doc/GREEK_3D_PLAN.md) has the reasons and the steps, the [specification](doc/TRIANGLE_ENGINE_SPEC.md) says how it works.
 
-Since then it has a [geometry unit](doc/GEOMETRY_UNIT_SPEC.md) that turns and projects corners instead of the SH-2: in RTL, the same as its model bit for bit, and in Greek's bitstream. Charon's lift rides use it.
+Since then it has a [geometry unit](doc/GEOMETRY_UNIT_SPEC.md) that turns and projects corners instead of the SH-2: in RTL, the same as its model bit for bit, and in Greek's bitstream. Charon's lift rides use it, and run smoothly on the ZedBoard (reported by the author, 2026-12-31).
 
 Alone in Vivado 2024.2 for the ZedBoard's xc7z020-1 it meets 100 MHz with 0.29 ns to spare: 6,315 LUTs, 5,661 registers, 56.5 block RAMs, 17 DSPs. In Greek, with everything else, 0.326 ns are left.
 
