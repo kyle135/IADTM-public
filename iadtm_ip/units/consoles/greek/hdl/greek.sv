@@ -22,7 +22,7 @@ module greek
     //------------------------------------------//---------------------------------------
     parameter              HEX_FILE = "greek_demo.hex", // The program (greek_bus)
     parameter int          CPU_DIV  = 2,        // Clocks for one of the SH-2's, 2 to 8
-    parameter logic [31:0] DDR_BASE = 32'h1000_0000 // Where Greek's 64 MB are on the DDR port
+    parameter logic [31:0] DDR_BASE = 32'h1000_0000 // Where Greek's 256 MB are on the DDR port: bits 27:0 are 0
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------

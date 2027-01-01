@@ -6,11 +6,12 @@
 //  File:        greek_ddr.sv
 //  Module:      greek_ddr
 //  Description:
-//      The way to the DDR, for the SH-2 and the sprite, triangle and sample engines. All see its 64 MB at H'4000000;
-//      on the AXI port they are at DDR_BASE.
+//      The way to the DDR, for the SH-2 and the sprite, triangle and sample engines. All see its first 64 MB at
+//      H'4000000; on the AXI port they are at DDR_BASE. The sprite engine alone sees 192 MB more behind them, to
+//      H'13FFFFFF: pictures, which nobody else has to read. DDR_BASE is a multiple of 256 MB.
 //
 //      The engine has one read port and no IDs, so its bursts have to come back in the order it
-//      asked. Those from H'4000000 to H'7FFFFFF go to the DDR, all others to greek_ram; one for the
+//      asked. Those from H'4000000 to H'13FFFFFF go to the DDR, all others to greek_ram; one for the
 //      other side waits until all on their way are back. The engine reads its list, then its
 //      textures, so that is rare.
 //
@@ -34,7 +35,7 @@ module greek_ddr
 #(  //------------------------------------------//---------------------------------------
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
-    parameter logic [31:0] DDR_BASE = 32'h1000_0000 // Where the 64 MB are on the AXI port
+    parameter logic [31:0] DDR_BASE = 32'h1000_0000 // Where the 256 MB are on the AXI port: bits 27:0 are 0
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -129,7 +130,7 @@ module greek_ddr
     logic            r_last;
     logic [1:0]      r_resp;
     logic [63:0]     r_dat;
-    wire             w_ddr   = (i_se_araddr[31:26] == 6'h01);
+    wire             w_ddr   = ((i_se_araddr[31:28] == 4'h0) && (i_se_araddr[27:26] != 2'd0)) || (i_se_araddr[31:26] == 6'h04);
     wire             w_free  = !o_arvalid || i_arready;
     wire             w_turn  = !r_out[3] && ((r_out == 4'd0) || (r_ddr == w_ddr));
     wire             w_took  = i_se_arvalid && o_se_arready;
@@ -186,7 +187,7 @@ module greek_ddr
                 o_arid   <= 2'd2;
             end
             else if (w_se_asks) begin
-                o_araddr <= {DDR_BASE[31:26], i_se_araddr[25:3], 3'd0};
+                o_araddr <= {DDR_BASE[31:28], i_se_araddr[27:26] - 2'd1, i_se_araddr[25:3], 3'd0};
                 o_arlen  <= i_se_arlen;
                 o_arid   <= 2'd0;
             end

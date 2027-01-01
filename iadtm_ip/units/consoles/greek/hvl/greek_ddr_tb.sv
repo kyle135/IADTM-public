@@ -83,7 +83,7 @@ module greek_ddr_tb;
         .i_wdat ( ram_wdat ), .o_rdat ( ram_rdat ),
         .i_araddr ( se_araddr ), .i_arlen ( se_arlen ), .i_arvalid ( ram_arvalid ), .o_arready ( ram_arready ),
         .o_rdata ( ram_rdata ), .o_rresp ( ram_rresp ), .o_rlast ( ram_rlast ), .o_rvalid ( ram_rvalid ), .i_rready ( ram_rready ));
-    greek_ddr_model u_model (
+    greek_ddr_model #( .BYTES ( 1 << 28 ) ) u_model (
         .i_clk ( clk ), .i_araddr ( araddr ), .i_arid ( arid ), .i_arlen ( arlen ), .i_arvalid ( arvalid ), .o_arready ( arready ),
         .o_rdata ( rdata ), .o_rid ( rid ), .o_rresp ( rresp ), .o_rlast ( rlast ), .o_rvalid ( rvalid ), .i_rready ( rready ),
         .i_awaddr ( awaddr ), .i_awvalid ( awvalid ), .o_awready ( awready ), .i_wdata ( wdata ), .i_wstrb ( wstrb ),
@@ -104,6 +104,13 @@ module greek_ddr_tb;
     logic [31:0] ddr [0:65535];
     logic [31:0] ram [0:32767];
     function automatic int place(input logic [31:0] a); return int'(a[16:2]) + (a[25] ? 32768 : 0); endfunction
+    // What only the sprite engine sees: of each of the three 64 MB behind the first, the first and the last 128 KB, which are alike
+    logic [31:0] far [0:98303];
+    int          fars [3];
+    function automatic bit in_ddr(input logic [31:0] a); return a >= 32'h0400_0000 && a < 32'h1400_0000; endfunction
+    function automatic logic [31:0] holds(input logic [31:0] a);
+        return (a < 32'h0800_0000) ? ddr[place(a)] : far[(int'(a[31:26]) - 2) * 32768 + int'(a[16:2])];
+    endfunction
     typedef struct { logic [31:0] adr; int len; } burst_t;
     burst_t      wants [$];
     int          beat, bursts;
@@ -114,11 +121,13 @@ module greek_ddr_tb;
             if (wants.size() == 0) check(1, 0, "a beat that nobody asked for");
             else begin
                 automatic logic [31:0] a = wants[0].adr + 8 * beat;
-                if (a[31:26] == 6'h01)
-                    check(se_rdata, {ddr[place(a) | 1], ddr[place(a)]}, "beat from the DDR");
+                if (in_ddr(a)) begin
+                    check(se_rdata, {holds(a | 32'd4), holds(a)}, "beat from the DDR");
+                    if (a >= 32'h0800_0000) fars[int'(a[31:26]) - 2]++;
+                end
                 else if (a[31:17] == 15'h0180)
                     check(se_rdata, {ram[a[16:2] | 15'd1], ram[a[16:2]]}, "beat from the RAM");
-                check(64'(se_rresp), (a[31:26] == 6'h01 || a[31:17] == 15'h0180) ? 0 : 3, "its answer");
+                check(64'(se_rresp), (in_ddr(a) || a[31:17] == 15'h0180) ? 0 : 3, "its answer");
                 check(64'(se_rlast), 64'(beat == wants[0].len), "its last beat");
                 beat++;
                 if (beat > wants[0].len) begin beat = 0; void'(wants.pop_front()); bursts++; end
@@ -200,6 +209,13 @@ module greek_ddr_tb;
             ddr[i] = $urandom; ram[i % 32768] = $urandom;
             for (int b = 0; b < 4; b++) u_model.mem[4 * (i % 32768) + (i / 32768) * (1 << 25) + b] = ddr[i][8*b +: 8];
         end
+        for (int i = 0; i < 98304; i++) begin
+            far[i] = $urandom;
+            for (int b = 0; b < 4; b++) begin
+                u_model.mem[(i / 32768 + 1) * (1 << 26) + 4 * (i % 32768) + b]                         = far[i][8*b +: 8];
+                u_model.mem[(i / 32768 + 2) * (1 << 26) - (1 << 17) + 4 * (i % 32768) + b] = far[i][8*b +: 8];
+            end
+        end
         repeat (5) @(posedge clk);
         rst_n <= 1'b1;
         for (int i = 0; i < 32768; i++) begin ram_ena <= 1'b1; ram_adr <= 15'(i); ram_wdat <= ram[i]; @(posedge clk); end
@@ -212,8 +228,10 @@ module greek_ddr_tb;
                 case ($urandom_range(15))
                     0:       ask(32'h0300_0000 + 32'($urandom_range(32'h7F0)) * 64, 7);
                     1:       ask(32'h0300_0000 + 32'($urandom_range(32'hFFF)) * 32, 3);
-                    2:       if (i % 8 == 0) ask(32'h0800_0000, 3);
+                    2:       if (i % 8 == 0) ask((i % 16 == 0) ? 32'h1400_0000 : (i % 32 == 8) ? 32'h4400_0000 : 32'h0000_0000, 3);
                     3:       ask(32'h0401_0000 + 32'($urandom_range(32'h3F0)) * 64 + up, 7);
+                    4, 5, 6: ask(32'h0800_0000 + 32'($urandom_range(2)) * (1 << 26) + (($urandom_range(1) == 1) ? 32'h03FE_0000 : 32'd0) + 32'($urandom_range(32'hFFF)) * 32, 3);
+                    7:       ask(32'h13FF_FFC0, 7);
                     default: ask(32'h0401_0000 + 32'($urandom_range(32'h7FF)) * 32 + up, 3);
                 endcase
                 if ($urandom_range(7) == 0) repeat ($urandom_range(60)) @(negedge clk);
@@ -235,6 +253,7 @@ module greek_ddr_tb;
         check(64'(lines > WORDS / 6), 1, "lines of the SH-2");
         check(64'(sounds.size()), 0, "sounds that never came back");
         check(64'(heard > 5000), 1, "sounds");
+        for (int i = 0; i < 3; i++) check(64'(fars[i] > 2000), 1, "beats from what only the sprite engine sees");
         check(64'(rows.size()), 0, "textures that never came back");
         check(64'(rows_back > 5000), 1, "textures");
         @(negedge clk);

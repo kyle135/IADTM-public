@@ -42,6 +42,7 @@ from, to and inside it have two clocks; `syn/greek_fit.tcl` tells Vivado so.
 | H'2010000 | 64 KB | The triangle engine's [registers](../../../graphics/triangle_engine/doc/TRIANGLE_ENGINE_SPEC.md#7-registers), corners from H'2018000 on | 3; longer while 16 triangles wait |
 | H'3000000 | 128 KB | Work RAM: variables, stack, sprite lists, textures | 3 |
 | H'4000000 | 64 MB | DDR, to H'7FFFFFF: textures, sounds, a scene | 10 to 20 |
+| H'8000000 | 192 MB | DDR, to H'13FFFFFF, for the sprite engine only: textures. The SH-2 can't reach it | |
 
 The clocks are for reading one word, without the cache.
 
@@ -67,7 +68,8 @@ files for Greek has to write words. This was the simplest choice for Gate 1 and 
 ## DDR
 
 `greek_ddr` takes the SH-2's words and lines and the engine's bursts to one AXI3 port of 64 bits. The engine sees
-the DDR at the same H'4000000 as the SH-2; `DDR_BASE` says where the 64 MB are on the port. The SH-2's
+the DDR at the same H'4000000 as the SH-2; `DDR_BASE` says where they are on the port. The sprite engine
+alone sees 192 MB more behind the SH-2's 64, so a game's pictures have 256 MB; whoever loads the game puts them there. The SH-2's
 reads and the engine's have different IDs, so neither waits for the other's answer. A write of the SH-2
 is over when the DDR has answered, so the engine reads what was written.
 
