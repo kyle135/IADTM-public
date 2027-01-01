@@ -15,7 +15,8 @@ All commands are run in Greek's folder, `iadtm_ip/units/consoles/greek`.
 | `charon_ride.h` | The rides in the lift, in 3D |
 | `charon_styx.h` | The river Styx and the ferry, in 3D |
 | `charon_waders.h` | Who and what is in the river, and shooting from the boat |
-| `charon_road.h` | Level 2, the road: who comes, bystanders, trains, bridge and rain |
+| `charon_road.h` | Level 2, the road: who comes, bystanders, houses, bridge and rain |
+| `charon_backdrop.h` | What is behind the road, in 3D: the first house, the gap beside it, the train, the city |
 | `salesman.c` | The hero on show, from all sides |
 | `../greek_pill.h` | The pills on the title, in 3D; `sw/pill` shows them too |
 | `charon_host.c` | The same on a PC: its rules checked, long runs, and what `greek_game_tb` compares with |
@@ -24,6 +25,7 @@ All commands are run in Greek's folder, `iadtm_ip/units/consoles/greek`.
 | `art/charon_hospital.py`, `charon_scene.py` | Level 1, and the fight in the street with the rules of both |
 | `art/charon_ride.py` | The rides: the hospital's front, the burning city, the lift, as textures and tables of flat shapes |
 | `art/charon_road.py`, `charon_street.py` | The road: its layout, and the materials it is made of |
+| `art/charon_backdrop.py` | What is behind the road: its textures, and its shapes as a table |
 | `art/charon_styx.py` | The river: its tunnel, water and pipes as a table, and pictures of it on a PC |
 | `art/charon_people.py`, `charon_cars.py`, `charon_drops.py`, `charon_art.py` | Characters, vehicles, weapons and upgrades, scenery |
 | `art/charon_salesman.py`, `charon_salesman_image.py` | The hero: drawn for the game, a sheet and a film of him, and what `salesman.c` needs |

@@ -300,4 +300,4 @@ Build steps 2 to 6 are the plan's. Setup and the planes' memory are laid out for
 ## 14. Open
 
 - How long a read from the ZedBoard's DDR takes with three engines. `STAT_READS` and `STAT_LINE` can tell; no program shows them yet.
-- Whether 640 x 480 is ever needed.
+- 640 x 480 is in use behind Charon's road since 2026-12-31, with lines of at most 2,604 of 3,200 clocks (*model*). How close to that the board comes is not measured.

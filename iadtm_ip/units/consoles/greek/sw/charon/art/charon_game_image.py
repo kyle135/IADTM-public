@@ -16,7 +16,7 @@ os.environ.update(LEVEL="charon_hospital", HI="2")
 import numpy as np
 from PIL import Image
 os.environ["CHARON_GAME"] = "1"                   # The hospital as it is in the game
-import charon_scene as gs, charon_hospital as gh, charon_people as gp, charon_drops as gd, charon_sound, charon_ride, charon_road, charon_lab
+import charon_scene as gs, charon_hospital as gh, charon_people as gp, charon_drops as gd, charon_sound, charon_ride, charon_road, charon_lab, charon_backdrop
 from charon_salesman import GUNS
 from charon_scene_image import fewer
 
@@ -150,8 +150,9 @@ def road():
     L = charon_road.layers(); K = gs.K; W, H = charon_road.W, charon_road.H; name = lambda n: A.get(("road", n), lambda: L[n][0], 0, 0, None, True); piece = W // 5; new = []
     def one(i): new.append(i); return add(i)
     say(f"enum {{ ROAD_Y = {RUNS}, ROAD_HIGH = {H // K}, ROAD_PIECE = {piece}, RAIL_Y = {charon_road.RAIL}, ROAD_KERB = {charon_road.KERB // K}, ROAD_NEAR = {charon_road.NEAR // K} }};")
-    for n in ("city", "house", "ground"): say(f"#define E_{n.upper()}_{'' if n != 'city' else 'BACK_'}ROAD {[one(A.get(('road', n, k), lambda: L[n][0].crop((k * piece, 0, (k + 1) * piece, L[n][0].height)), 0, 0, None, True)) for k in range(5)][0]}"); say(f"#define {n.upper()}_TOP {L[n][2]}")
-    say(f"enum {{ E_TRAIN = {one(name('train'))}, E_BURNS = {[one(name(f'burn{k}')) for k in range(4)][0]}, E_BRIDGE = {one(name('bridge'))}, BRIDGE_X0 = {charon_road.BRIDGE[0] // K}, BRIDGE_X1 = {charon_road.BRIDGE[1] // K}, BRIDGE_TOP = {L['bridge'][2]} }};")
+    house = np.array(L["house"][0]); house[:, :charon_backdrop.NEXT, 3] = 0; flat = {**L, "house": (Image.fromarray(house, "RGBA"), *L["house"][1:])}        # The first house and the gap are in space, charon_backdrop.py, and so are the city and the train
+    for n in ("house", "ground"): say(f"#define E_{n.upper()}_ROAD {[one(A.get(('road', n, k), lambda: flat[n][0].crop((k * piece, 0, (k + 1) * piece, L[n][0].height)), 0, 0, None, True)) for k in range(5)][0]}"); say(f"#define {n.upper()}_TOP {L[n][2]}")
+    say(f"enum {{ E_BRIDGE = {one(name('bridge'))}, BRIDGE_X0 = {charon_road.BRIDGE[0] // K}, BRIDGE_X1 = {charon_road.BRIDGE[1] // K}, BRIDGE_TOP = {L['bridge'][2]} }};")
     rain = Image.new("RGBA", (5, 16)); [rain.putpixel((4 - y // 4, y), (122, 136, 158, 255)) for y in range(16)]; say(f"#define E_RAIN {one(A.get('rain', lambda: rain, 0, 0, None, True))}")
     def flame(k):                              # Added to what is behind it: a tongue that rises, thins and is gone
         w, h = 26, 38; y, x = np.mgrid[0:h, 0:w].astype(float); up = 1 - y / h; q = k / 5; x += 2.6 * np.sin(y * .34 + k * 1.9) * up; wide = (10.5 - 5 * q) * np.sqrt(np.clip(1 - up, 0, 1)) * np.clip((1 - up) * 1.1 + .25, 0, 1); high = up < 1 - .35 * q
@@ -253,7 +254,7 @@ def main():
         ox, oy = A.off[i]; where[i] = kept[m] if flip else kept[t] if t in kept else kept.setdefault(t, put(t)), h - 1 << 16 | w - 1, flip << 31 | bank << 16 | row, (oy & 0xFFFF) << 16 | ox & 0xFFFF
     data[:16 * len(images)] = b"".join(words(where[i]) for i in images)
     for k, b in extra.items(): say(f"#define {k} ((u32 *)0x{put(b):08X}u)")
-    charon_ride.write(put, words, say)
+    charon_ride.write(put, words, say); charon_backdrop.write(put, words, say, charon_road.layers())
     pal = [(int(k & 255) << 24) | int(k >> 8) for k in colors]; pal += [0] * (256 - len(pal))
     shades = lambda name: gp.LONG[gp.NAMES.index(name)]; fine = np.linspace(0, 7, 71); between = lambda name: np.stack([np.interp(fine, range(8), shades(name)[:, k]) for k in range(3)], 1); teal, white = between("teal"), between("white"); turns = set()
     def dye(c, to, seen):

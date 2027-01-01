@@ -1225,6 +1225,7 @@ static void name(void)                              /* The title: he crosses the
 #include "charon_waders.h"
 #include "charon_lab.h"
 #include "charon_road.h"
+#include "charon_backdrop.h"
 static s32 road_flash(void) { return road.flash; }
 static s32 fallen(void) { return river.sinks ? ++river.sinks : 0; }
 static void styx_again(void)                        /* Paid: he is back in the boat where he fell */
@@ -1296,14 +1297,18 @@ static void on_the_styx(void)                       /* He stands in the boat, hi
     for (i = 0; i < (s32)N(label); i++) if (label[i].t < 45) draw(label[i].image, label[i].x, label[i].y - min_(label[i].t, 24) * F(.6), STILL | MUST);
     hud(); dark(river.dark);
 }
-static void make_list(sprite_t *s)
+static void tinted(void)                            /* What all that he sees is tinted with */
 {
-    s32 i, n = 0, must = 0, cx, cy, x0, y0, step_;
-    colors = 0x808080; cmds = 0; dye = 0;
+    colors = 0x808080;
     if (beamed(g.x, g.y)) colors = 0x3666AD;        /* As on a film */
     else if (g.lyssa > 0) { s32 q = (s32)g.t % 44, beat = q < 9 ? 9 - q : 0; colors = (u32)(0x90 + 6 * beat) << 16 | 0x5050; }
     else if (g.lethe > 0) colors = (u32)(0x80 + (si((s32)g.t * 2) >> 11)) << 16 | (u32)(0x80 + (si((s32)g.t * 2 + 85) >> 11)) << 8 | (u32)(0x80 + (si((s32)g.t * 2 + 170) >> 11));
     if (ON_ROAD && road_flash() && g.mode < BILL) colors = 0x808080 + 0x0E1012 * (u32)road_flash();         /* Lightning */
+}
+static void make_list(sprite_t *s)
+{
+    s32 i, n = 0, must = 0, cx, cy, x0, y0, step_;
+    cmds = 0; dye = 0; tinted();
     view(); cx = view_x; cy = view_y;
     if (g.mode == CROSSES) { colors = 0x808080; on_the_styx(); } else if (g.mode >= BILL) { colors = 0x808080; screen(); } else if (g.ride) riding(); else {
         if (g.ker) { u32 f = (u32)max_(0, 128 - (s32)g.ker * 2); colors = f << 16 | f << 8 | f; }      /* It gets dark */
@@ -1373,7 +1378,7 @@ static void setup(void)
     s32 i, f; u32 n;
     for (i = 0, f = 0; f < 6; f++) { while (i < THING_N && THING[i].sort < f * FLOOR * 16) i++; sort_at[f] = i; }
     sort_at[5] = THING_N; mood = 32768u << 16 | 128u << 8 | 9u << 4;
-    to_title(); ride_setup(); if (OPTION(1) >> 18 & 1) to_demo();
+    to_title(); ride_setup(); behind.tables = 1; if (OPTION(1) >> 18 & 1) to_demo();
     if (OPTION(1) & 255) g.demo = 1;                /* A room to begin in: he plays there by himself */
     if (OPTION(1) & 255) { const room_t *r = &ROOM[(OPTION(1) & 255) - 1]; s32 arm = (s32)(OPTION(1) >> 8 & 255); wake((r->x0 + r->x1) << 15, (r->y1 - 30) << 16); g.arm = arm ? arm : REPEATER; g.ammo = GUN[g.arm].shots; }
     title(B_TITLE); if (OPTION(1) >> 16 & 1) { g.ride = 1; g.lids = 256; title(B_RIDE); } g.later = 1;
@@ -1389,39 +1394,38 @@ static void setup(void)
     g.later = 0;
 }
 #define PILL_HIGH       1500
+static const u32 *back_is;
 static void backdrop(const u32 *of)                 /* Behind the triangles, if it isn't there yet: while the engine is off, nobody sees it change */
 {
-    static const u32 *is; u32 i;
-    if (is == of) return;
-    is = of; TE_PUT(TE_BACK_ADR, 0); for (i = 0; i < 240; i++) TE_PUT(TE_BACK_DAT, of[i]);
+    u32 i;
+    if (back_is == of) return;
+    back_is = of; TE_PUT(TE_BACK_ADR, 0); for (i = 0; i < 240; i++) TE_PUT(TE_BACK_DAT, of[i]);
 }
+#define ON_STREET       (ON_ROAD && g.mode < BILL)
+static u32 three(void) { return g.ride || g.mode == TITLE || g.mode == CROSSES ? 1 : ON_STREET ? 2 : 0; }        /* What the triangle engine has to draw: nothing, something of 320 x 240, or what is behind the road */
 static void game_picture(sprite_t *s)
 {
+    static u32 drew; u32 what;
     press(); if (!g.paused) step();
-    if (g.ride) {
+    what = three(); behind.off = what && what != behind.tables && drew;      /* Other textures: it is off for one picture, so that nobody sees them change */
+    if (what && !behind.off) {
 #ifndef HOST
         while (!(TE_STATE & TE_FREE)) ;             /* The set shown before is still there for a moment */
 #endif
-        backdrop(RIDE_BACK); ride_triangles(RIDE_OF((g.y >> 16) / FLOOR), g.ride);
-    } else {
-        if (g.mode != CROSSES) eye.ride = 0;
-        if (g.mode == CROSSES) {
-#ifndef HOST
-            while (!(TE_STATE & TE_FREE)) ;
-#endif
-            backdrop(STYX_BACK); styx_triangles();
-        }
-        if (g.mode == TITLE) {
-#ifndef HOST
-            while (!(TE_STATE & TE_FREE)) ;
-#endif
-            backdrop(TITLE_BACK); pill_triangles((s32)(g.t - g.since), PILL_HIGH);
-        }
+        if (what != behind.tables) { if (what == 1) { ride_setup(); behind.turns = 0; } else { behind_begin(); back_is = 0; } behind.tables = what; }
     }
+    if (!g.ride && g.mode != CROSSES) eye.ride = 0;
+    if (behind.off) eye.ride = 0;
+    else if (g.ride) { backdrop(RIDE_BACK); ride_triangles(RIDE_OF((g.y >> 16) / FLOOR), g.ride); }
+    else if (g.mode == CROSSES) { backdrop(STYX_BACK); styx_triangles(); }
+    else if (g.mode == TITLE) { backdrop(TITLE_BACK); pill_triangles((s32)(g.t - g.since), PILL_HIGH); }
+    else if (what) { view(); tinted(); behind_triangles(colors); }
+    drew = what && !behind.off;
     make_list(s);
 }
-#define THREE           (g.ride || g.mode == TITLE || g.mode == CROSSES)         /* The triangle engine draws */
-static void game_show(const sprite_t *s) { TE_PUT(TE_CTRL, THREE ? TE_CTRL_ON | TE_CTRL_DOUBLE : 0); show_list(s); }       /* Both from the next picture on */
+#define THREE           (three() && !behind.off)                                 /* The triangle engine draws */
+#define THREE_HOW       (!THREE ? 0 : three() == 1 ? TE_CTRL_ON | TE_CTRL_DOUBLE : TE_CTRL_ON)
+static void game_show(const sprite_t *s) { TE_PUT(TE_CTRL, THREE_HOW); show_list(s); }       /* Both from the next picture on */
 static void game_sound(void)
 {
     mood = 32768u << 16 | (g.lyssa > 0 ? 166u : g.lethe > 0 ? 84u : 128u) << 8 | (g.mode >= BILL || g.ride ? 15u : 9u) << 4 | (g.lyssa > 0) << 3 | (g.lethe > 0 ? 3u : 0u);
@@ -1442,7 +1446,7 @@ int main(void)
     irq_on();
     for (;;) {
         while (loaded == seen) ;                    /* The list that was shown last is on chip: the other one is free */
-        waves();
+        behind_colors(); waves();
         if (g.paused) sound_stop(); else game_sound();
         which ^= 1;
         game_picture(list[which]);

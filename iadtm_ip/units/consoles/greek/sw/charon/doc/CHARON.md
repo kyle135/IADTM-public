@@ -237,6 +237,12 @@ open and lit, some are shut, one house burns. Behind the roofs trains pass, some
 while somebody is under it. He keeps his score, his debt and the gun in his hand. Level 2 is clear when he is at the far end and nobody is left; after
 that, for now, the game begins again.
 
+**What is behind him is in space** (`charon_backdrop.h`, shapes from `art/charon_backdrop.py`), drawn by the triangle engine at 640 x 480 while the fight stays 2D. So far that is the first of five blocks: the
+pharmacy with its roof and sides, the gap beside it, and along the whole street the railway with its train and the city. The camera goes along with the 2D one. At the depth of the fronts a dot of
+the triangle engine is a dot of the sprites, so a front stands on the pavement as its picture did, and what is farther moves less. The other houses are still sprites. Lightning and the drugs tint the palette. On Lethe the
+houses that are sprites sway, and the first one doesn't. The SH-2 needs about 60,000 clocks a picture for it (*simulation*). `greek_game_host art.bin behind` looks at it from 3,150 places of the camera: nothing has to be cut, and a line takes at most
+2,604 of 3,200 clocks (*model*).
+
 | Who | What he does | Points |
 | --- | --- | --- |
 | A soldier, some in gas masks | Shoots, with the men in black's rules: "CURFEW" | 250 |
@@ -383,4 +389,4 @@ and the truck drive in and employees get out. All can be shot to wrecks.
 
 ## Open
 
-What comes after the second crossing, a bonus for a wave, high scores, whether vehicles can be driven.
+The road's other four blocks in 3D, if the author likes the first; what comes after the second crossing, a bonus for a wave, high scores, whether vehicles can be driven.
