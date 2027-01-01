@@ -6,6 +6,7 @@
 //---------------------------------------------------------------------------------------
 #include "triangle_engine_model.h"
 #include <algorithm>
+#include <deque>
 
 namespace triangle_engine {
 
@@ -64,13 +65,24 @@ bool span(const Kept &s, int y, int width, int &left, int &right)
 std::vector<u32> Painter::line(const std::vector<Kept> &set, int y, int width, u32 back, Count &count, s64 limit, s64 budget)
 {
     std::vector<u32> line(width, back & 0xFFFFFF); std::vector<s64> depth(width, 0);
-    count = Count();
+    count = Count(); count.line = ahead ? FLAGS : width;
+    struct Written { s64 when; int x; s64 w; }; std::deque<Written> coming; std::vector<s64> known(ahead ? width : 0, 0);      // Depths on their way, and those that the look ahead has
+    s64 found = 0;                                          // When the next triangle's edges can begin
     for (const Kept &s : set) {
         int left, right; const Flags &f = s.f; const bool textured = f.texture && texel; const Texture &im = table ? table[s.t.adr & 63] : s.t;
+        if (y >= s.y0 && y <= s.y1) found = std::max<s64>(found, &s - set.data()) + EDGES;
         if (!span(s, y, width, left, right)) continue;
+        count.line = std::max(count.line, found + FOUND);
         count.clocks += SETUP + right - left + 1; count.triangles++;
         if (budget && count.clocks > budget) break;         // What is left of the list isn't drawn on this line
-        for (int x = left; x <= right; x++) {
+        s64 steps = 0;
+        for (int x = left; x <= right; x++, steps++) {
+            if (ahead && x % ahead == 0) {                  // A group all of whose dots are hidden takes one clock, but not one that the triangle begins in the middle of. What is still on its way isn't known yet, and only costs time
+                while (!coming.empty() && coming.front().when <= count.line + steps) { known[coming.front().x] = coming.front().w; coming.pop_front(); }
+                const int end = std::min(right, x + ahead - 1); bool all = true;
+                for (int i = x; i <= end; i++) all = all && std::max<s64>(0, s.w(i, y)) >> (W_POINT - 4) <= known[i];
+                if (all && limit < 0) { count.dots += end - x + 1; count.passed += end - x + 1; x = end; continue; }
+            }
             if (count.dots == limit) return line;
             count.dots++;
             s64 w = std::max<s64>(0, s.w(x, y)) >> (W_POINT - 4); int c[3], t[3] = {128, 128, 128};      // 4 bits after the point, 20 in all
@@ -89,9 +101,11 @@ std::vector<u32> Painter::line(const std::vector<Kept> &set, int y, int width, u
             }
             const bool stays = f.add || f.clear;            // Light and glass leave depth and PRI as they are
             line[x] = (stays ? line[x] & 0x7000000 : u32(f.pri) << 24) | u32(c[0]) << 16 | u32(c[1]) << 8 | u32(c[2]);
-            if (!stays) depth[x] = w;
+            if (!stays) { depth[x] = w; if (ahead) coming.push_back({count.line + steps + on_way, x, w}); }
         }
+        count.line += std::max<s64>(steps, LEAST);
     }
+    count.line = std::max<s64>(count.line, found + FOUND); count.line = std::max<s64>(count.line, s64(set.size()));
     return line;
 }
 

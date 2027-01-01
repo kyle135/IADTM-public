@@ -35,7 +35,7 @@ package triangle_engine_model_pkg;
     import "DPI-C" function int triangle_engine_width();
     import "DPI-C" function int triangle_engine_height();
     import "DPI-C" function int triangle_engine_line(input int y, input int limit);
-    import "DPI-C" function int triangle_engine_budget(input int y);
+    import "DPI-C" function int triangle_engine_expected(input int y, input int way);
     import "DPI-C" function int unsigned triangle_engine_dot(input int x);
     import "DPI-C" function int triangle_engine_kept();
     import "DPI-C" function int triangle_engine_handed();

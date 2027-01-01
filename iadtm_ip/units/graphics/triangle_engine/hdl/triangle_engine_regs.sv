@@ -112,13 +112,14 @@ module triangle_engine_regs
     input  wire            i_late,              // With i_drawn: it wasn't finished
     input  wire  [15:0]    i_clocks,            // With i_drawn: clocks it took
     input  wire            i_fetch,             // Pulse: a row is fetched for a texture
+    input  wire  [2:0]     i_passed,            // Hidden dots that were passed over
     input  wire            i_bus_error          // Pulse: a read was answered with an error
 );
 
     //-----------------------------------------------------------------------------------
     // Local parameters
     //-----------------------------------------------------------------------------------
-    localparam int NREG = 28;                   // Words from 0x20 to 0x8C
+    localparam int NREG = 29;                   // Words from 0x20 to 0x90
     localparam int NIRQ = 7;
 
     // Places in the bank: (offset - 0x20) / 4
@@ -145,6 +146,7 @@ module triangle_engine_regs
     localparam int CUT_A     = 25;
     localparam int CUT_B     = 26;
     localparam int STAT_GEO  = 27;
+    localparam int STAT_PASSED = 28;
 
     localparam logic [11:0] ADR_TRI_B = 12'h034;
     localparam logic [11:0] ADR_RUN   = 12'h07C;
@@ -194,6 +196,8 @@ module triangle_engine_regs
     logic [8:0]         r_busiest;
     logic [15:0]        r_lates;
     logic [31:0]        r_reads;
+    logic [31:0]        r_passed;
+    logic [31:0]        r_stat_passed;
     logic [31:0]        r_stat_reads;           // The last picture's
     logic [31:0]        r_stat_line;
     logic [15:0]        r_stat_late;
@@ -309,6 +313,7 @@ module triangle_engine_regs
         c_hw[TEX_NUM]   = 32'(r_tex_num);
         c_hw[PAL_ADR]   = 32'(r_pal_adr);
         c_hw[STAT_READS] = r_stat_reads;
+        c_hw[STAT_PASSED] = r_stat_passed;
         c_hw[STAT_SET]  = {5'd0, i_kept, 5'd0, r_handed};
         c_hw[STAT_LINE] = r_stat_line;
         c_hw[STAT_LATE] = 32'(r_stat_late);
@@ -400,6 +405,8 @@ module triangle_engine_regs
             r_stat_late <= '0;
             r_reads      <= '0;
             r_stat_reads <= '0;
+            r_passed      <= '0;
+            r_stat_passed <= '0;
         end
         else begin
             if (o_draw_go) r_draw_line <= o_draw_line;
@@ -409,8 +416,11 @@ module triangle_engine_regs
             end
             if (i_drawn && i_late) r_lates <= r_lates + 16'd1;
             r_reads <= r_reads + 32'(i_fetch);
+            r_passed <= r_passed + 32'(i_passed);
             if (i_frame_go) begin
                 r_reads      <= '0;
+                r_passed      <= '0;
+                r_stat_passed <= r_passed + 32'(i_passed);
                 r_stat_reads <= r_reads + 32'(i_fetch);
                 r_stat_line <= (i_drawn && (i_clocks > r_slowest)) ? {7'd0, r_draw_line, i_clocks} : {7'd0, r_busiest, r_slowest};
                 r_stat_late <= r_lates + 16'(i_drawn && i_late);

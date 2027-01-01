@@ -18,6 +18,9 @@ using u32 = uint32_t;
 constexpr int LINES = 480;                                  // Of the larger mode: setup leaves out what is above or below these
 constexpr int CORNERS = 2048, TRIANGLES = 1024;             // The most of a picture
 constexpr int SETUP = 12;                                   // What a triangle may cost on a line besides its dots, in clocks
+constexpr int LEAST = 11;                                   // A triangle with a texture takes its dots, and at least so many clocks (measured in the RTL)
+constexpr int EDGES = 3, FOUND = 32;                        // The set is gone through a triangle a clock, those on the line's height take EDGES more, and FOUND later their dots can begin
+constexpr int AHEAD = 4, FLAGS = 40, ON_WAY = 72;           // doc/HIDDEN_DOTS_SPEC.md: dots looked at at once, clocks to clear a line's flags, and from a dot being walked to its depth being seen
 constexpr int CACHE = 128, MISS = 40;                       // Texture cache: rows of 64 texels, and clocks to fetch one (an estimate)
 constexpr int W_BITS = 35, W_POINT = 18, K_BITS = 21, K_POINT = 12, T_BITS = 37, T_POINT = 4;   // Of w, a colour, u * w: all, and after the point
 
@@ -38,8 +41,8 @@ bool setup(Kept &s, Flags f, Texture t, const Corner &p, const Corner &q, const 
 // Section 5: the dots of a triangle on line y, from left to right
 bool span(const Kept &s, int y, int width, int &left, int &right);
 
-// What a line took
-struct Count { s64 clocks = 0, dots = 0, triangles = 0, misses = 0; };
+// What a line took. line: with its wiping and all, but for waiting for texels; passed: hidden dots that were passed over, several in a clock
+struct Count { s64 clocks = 0, dots = 0, triangles = 0, misses = 0, line = 0, passed = 0; };
 
 // Section 6. Each word is {PRI 26:24, RGB 23:0}. Drawing stops after so many dots if limit isn't negative, hidden ones
 // counted, or when a triangle would begin that no longer fits into so many clocks if budget isn't 0
@@ -49,6 +52,7 @@ struct Painter {
     u32 palette[256] = {};
     std::vector<s64> cache = std::vector<s64>(CACHE, -1);
     bool affine = false;
+    int ahead = 0, on_way = ON_WAY;                         // So many dots are looked at ahead, 0: as the RTL is today. It changes no dot, only Count
     std::vector<u32> line(const std::vector<Kept> &set, int y, int width, u32 back, Count &count, s64 limit = -1, s64 budget = 0);
 };
 
@@ -66,6 +70,7 @@ public:
     int over = 0;                                           // Of those, how many were too many
     Count count;                                            // Of the last line
     Engine() { painter.table = table; }
+    void ahead(int n, int way = ON_WAY) { painter.ahead = n; painter.on_way = way; }
     void memory(std::function<uint8_t(u32)> f) { painter.texel = f; }     // What a read of a texel gives
 private:
     Corner corner(u32 n) const;

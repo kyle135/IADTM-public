@@ -11,6 +11,7 @@
 //      answers a read after +LATENCY=clocks (40).
 //
 //      +LISTS=dir (build/pictures)  +SAVE=dir writes each picture as a BMP file
+//      +ROAD=n  only the first n pictures of the road.geo that is there, whoever wrote it
 //
 //  Date:        2026-12-31
 //---------------------------------------------------------------------------------------
@@ -69,7 +70,7 @@ module triangle_engine_scene_tb;
         frame_go <= 1'b0;
         @(posedge clk);
         get(16'h0064, got);
-        $display("%s, picture %0d: busiest line %0d, %0d of 6400 clocks", name, picture, got[31:16], got[15:0]);
+        $display("%s, picture %0d: busiest line %0d, %0d of %0d clocks", name, picture, got[31:16], got[15:0], dut.w_double ? 6400 : 3200);
         get(16'h006C, got);
         $display("%s, picture %0d: %0d rows fetched", name, picture, got);
         check(lates == lates_then, "lines late", 64'(lates - lates_then), 0);
@@ -127,6 +128,7 @@ module triangle_engine_scene_tb;
         see("road", picture, lates_then);
     endtask
 
+    int only;
     initial begin : MAIN
         void'($value$plusargs("LISTS=%s", lists));
         void'($value$plusargs("SAVE=%s", save));
@@ -135,6 +137,8 @@ module triangle_engine_scene_tb;
         repeat (5) @(posedge clk);
         rst_n <= 1'b1;
         repeat (2) @(posedge clk);
+        if ($value$plusargs("ROAD=%d", only)) for (int i = 0; i < only; i++) road(i);
+        else begin
         scene("pill", 20);
         scene("lift", 8);
         scene("lift", 100);
@@ -143,6 +147,8 @@ module triangle_engine_scene_tb;
         road(60);
         road(120);
         road(170);
+        end
+        $display("%0d lines without a wait took %0d clocks, the model counts %0d; at most %0d more on one", free_lines, took, expected, excess);
         if (errors == 0) $display("PASS: %0d checks", checks);
         else $display("FAIL: %0d of %0d checks", errors, checks);
         $finish;

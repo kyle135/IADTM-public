@@ -5,6 +5,7 @@
 // The geometry unit with the triangle engine behind it, as a program: register writes in, pictures of 320 x 240 out, and what they cost.
 //
 //   triangle_engine_geometry <writes> <pictures> [<figures>]
+//   triangle_engine_geometry lines <writes>                what the lines take, as the engine is and with doc/HIDDEN_DOTS_SPEC.md
 //   triangle_engine_geometry test                          the cases
 //
 // In 32-bit words: "GEO1", pictures, bytes of textures (a multiple of 4); the textures; then for each picture the number of its writes and {address, data} of
@@ -18,8 +19,29 @@
 using namespace triangle_engine;
 constexpr int W = 320, H = 240, LINE = 6400;
 
+// Each picture's lines, as they are and with the look ahead
+static int lines(const char *name)
+{
+    FILE *in = fopen(name, "rb"); u32 head[3]; if (!in || fread(head, 4, 3, in) != 3 || head[0] != 0x314F4547) { fprintf(stderr, "not a list of writes\n"); return 1; }
+    std::vector<uint8_t> tex(head[2]); if (fread(tex.data(), 1, tex.size(), in) != tex.size()) return 1;
+    static Geometry g; g.engine.memory([&](u32 a) { return tex.at(a); }); const int way[4] = {0, 2, AHEAD, 8}; s64 most[4] = {}, all[4] = {}, n = 0, dots = 0, passed = 0;
+    for (u32 i = 0; i < head[1]; i++) {
+        u32 m, spare = CORNERS; int full = 0; if (fread(&m, 4, 1, in) != 1) return 1;
+        std::vector<u32> w(2 * m); if (fread(w.data(), 8, m, in) != m) return 1;
+        for (u32 k = 0; k < m; k++) { const u32 a = w[2 * k], d = w[2 * k + 1]; if (a == 0xFFFFFFFC) spare = d; else if (a == 0xFFFFFFFD) cut_by_program(g, spare, full); else g.write(a, d); }
+        g.frame_go(true);
+        for (int y = 0; y < g.engine.height(); y++, n++) for (int k = 0; k < 4; k++) {
+            g.engine.ahead(way[k]); g.engine.line(y, -1); const Count &c = g.engine.count; most[k] = std::max(most[k], c.line); all[k] += c.line; if (way[k] == AHEAD) { dots += c.dots; passed += c.passed; }
+        }
+    }
+    printf("%u pictures, %lld lines of %d clocks; %.0f%% of the dots are passed over\n", head[1], (long long)n, g.engine.width() == 320 ? 6400 : 3200, 100. * passed / dots);
+    for (int k = 0; k < 4; k++) printf("  %d dots ahead: busiest line %lld, average %lld%s\n", way[k], (long long)most[k], (long long)(all[k] / n), k ? "" : "   (as it is)");
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 3 && !strcmp(argv[1], "lines")) return lines(argv[2]);
     if (argc == 2 && !strcmp(argv[1], "test")) { int checks = 0, failed = geometry_cases(checks); printf("%s: %d checks, %d failed\n", failed ? "FAIL" : "PASS", checks, failed); return failed != 0; }
     if (argc < 3) { fprintf(stderr, "triangle_engine_geometry <writes> <pictures> [<figures>] | test\n"); return 1; }
     FILE *in = fopen(argv[1], "rb"), *out = fopen(argv[2], "wb"), *text = argc > 3 ? fopen(argv[3], "w") : nullptr; u32 head[3];

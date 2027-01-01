@@ -164,7 +164,10 @@ module triangle_engine
     wire  [5:0]         w_dot_tex;              // Which
     wire  [31:0]        w_dot_uw;               // U x W without its 4 lowest bits
     wire  [31:0]        w_dot_vw;               // V x W, the same
-    wire  [19:0]        w_there;                // The depth at w_dot_x, a clock later
+    wire  [7:0]         w_look;                 // Four dots that will come
+    wire  [79:0]        w_there;                // The depths there, a clock later
+    wire  [19:0]        w_first;                // The depth at w_dot_x, a clock later
+    wire  [2:0]         w_passed;               // So many dots were passed over
     wire                w_table_wr;             // Write a texture
     wire  [5:0]         w_table_num;            // Which
     wire  [31:0]        w_table_dat;            // TEX_DAT
@@ -182,7 +185,7 @@ module triangle_engine
     wire                w_tex_add;
     wire  [2:0]         w_tex_clear;
     wire  [2:0]         w_tex_pri;
-    wire                w_hold;                 // The line is being wiped: no dots yet
+    wire                w_hold;                 // The line's flags are being cleared
     wire                w_drawn;                // Pulse: the line has been drawn, or is late
     wire                w_late;                 // With o_drawn: it is late
     wire  [15:0]        w_clocks;               // With o_drawn: clocks it took
@@ -280,6 +283,7 @@ module triangle_engine
         .o_color_adr        ( w_color_adr       ), // [O][8] Which
         .o_color_dat        ( w_color_dat       ), // [O][24] {R, G, B}
         .i_fetch            ( w_fetch           ), // [I][1] Pulse: a row is fetched for a texture
+        .i_passed           ( w_passed          ), // [I][3] Hidden dots that were passed over
         .i_bus_error        ( w_bus_error       )); // [I][1] Pulse: a read was answered with an error
 
     triangle_engine_geometry
@@ -432,7 +436,7 @@ module triangle_engine
         .i_draw_go          ( w_draw_go         ), // [I][1] With i_stop: the next one begins
         .i_draw_line        ( w_draw_line       ), // [I][9] Its number
         .i_front            ( w_front           ), // [I][1] The set shown
-        .i_hold             ( w_hold            ), // [I][1] The line buffer isn't ready
+        .i_hold             ( w_hold            ), // [I][1] Nothing may be looked at yet
         .i_edge_wr          ( w_edge_wr         ), // [I][1] Write what follows
         .i_pri              ( w_flags[5:3]      ), // [I][3] PRI
         .i_add              ( w_flags[1]        ), // [I][1] ADD
@@ -451,6 +455,9 @@ module triangle_engine
         .i_num              ( w_span_num        ), // [I][10] Its number
         .i_left             ( w_span_left       ), // [I][10] Its first dot
         .i_right            ( w_span_right      ), // [I][10] Its last dot
+        .o_look             ( w_look            ), // [O][8] Four dots that will come: their columns over 4,
+        .i_there            ( w_there           ), // [I][80] and a clock later the depths that are there
+        .o_passed           ( w_passed          ), // [O][3] So many dots were passed over
         .i_ready            ( w_tex_ready       ), // [I][1] They may go on
         .o_busy             ( w_walk_busy       ), // [O][1] There are more to come
         .o_valid            ( w_dot_valid       ), // [O][1] A dot
@@ -495,7 +502,7 @@ module triangle_engine
         .i_texture          ( w_dot_texture     ), // [I][1] TEXTURE
         .i_holes            ( w_dot_holes       ), // [I][1] HOLES
         .i_tex              ( w_dot_tex         ), // [I][6] TEX
-        .i_there            ( w_there           ), // [I][20] A clock later: the depth in its column
+        .i_there            ( w_first           ), // [I][20] A clock later: the depth in its column
         .o_valid            ( w_tex_valid       ), // [O][1] A dot
         .o_x                ( w_tex_x           ), // [O][10] As they came,
         .o_w                ( w_tex_w           ), // [O][20]
@@ -529,10 +536,12 @@ module triangle_engine
         .i_back_wr          ( w_back_wr         ), // [I][1] Write
         .i_back_adr         ( w_back_adr        ), // [I][9] Line
         .i_back_dat         ( w_back_dat        ), // [I][24] {R, G, B}
-        .o_hold             ( w_hold            ), // [O][1] The line is being wiped: no dots yet
+        .o_hold             ( w_hold            ), // [O][1] The line's flags are being cleared: look at nothing yet
         .i_left             ( w_find_busy || w_edges_busy || w_walk_busy || w_tex_busy ), // [I][1] There are more to come
-        .i_look_x           ( w_dot_x           ), // [I][10] A dot that will come,
-        .o_there            ( w_there           ), // [O][20] and the depth that is there so far
+        .i_look             ( w_look            ), // [I][8] Four dots that will come: their columns over 4,
+        .o_there            ( w_there           ), // [O][80] and the depths that are there so far
+        .i_first_x          ( w_dot_x           ), // [I][10] A dot that comes,
+        .o_first            ( w_first           ), // [O][20] and the depth that is there so far
         .i_valid            ( w_tex_valid       ), // [I][1] A dot
         .i_x                ( w_tex_x           ), // [I][10] Its column
         .i_w                ( w_tex_w           ), // [I][20] Its depth, larger is nearer

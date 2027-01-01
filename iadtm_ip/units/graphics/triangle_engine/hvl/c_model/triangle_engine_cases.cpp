@@ -65,6 +65,25 @@ int cases(int &checks)
         std::vector<Kept> s; Flags f = PLAIN; f.texture = true; p.texel = [](u32 a) { return uint8_t(a); };
         put(s, f, at(0, 0, 60000, 0x808080, 0), at(200, 0, 20000, 0x808080, 4096), at(0, 200, 60000, 0x808080, 0), {0, 8, 0}); auto l = p.line(s, 0, 320, 0, n); s64 e = l[100] & 255; is(e >= 63 && e <= 66, 1, "perspective");
     }
+    {   // The look ahead: two walls, one behind the other. 200 dots; the second is passed over, 50 groups, once the first one's depth is known
+        std::vector<Kept> s; auto wall = [&](int w, u32 c) { put(s, PLAIN, at(0, 0, w, c), at(200, 0, w, c), at(0, 2000, w, c)); }; wall(700, 0x111111); wall(600, 0x222222);
+        p.line(s, 0, 320, 0, n); is(n.line, 320 + 400, "as built"); is(n.passed, 0, "as built"); p.ahead = AHEAD; p.on_way = 0;
+        p.line(s, 0, 320, 0, n); is(n.passed, 200, "passed over"); is(n.dots, 400, "passed over"); is(n.line, FLAGS + 200 + 50, "passed over");
+        p.on_way = ON_WAY; p.line(s, 0, 320, 0, n); is(n.passed, 168, "it runs four times as fast and catches up with what is on its way, where x + 72 = 200 + x / 4"); p.on_way = 5000; p.line(s, 0, 320, 0, n); is(n.passed, 0, "not known yet"); is(n.line, FLAGS + 400, "not known yet");
+        s.clear(); wall(600, 0x222222); wall(700, 0x111111); p.on_way = 0; p.line(s, 0, 320, 0, n); is(n.passed, 0, "far ones first: nothing to pass over");
+    }
+    {   // and it changes no dot, whatever comes in whichever order: solid, light, glass, holes; both modes
+        u32 r = 1; auto random = [&](int m) { r = r * 1664525u + 1013904223u; return int((r >> 8) % u32(m)); }; s64 passed = 0, differ = 0, slower = 0; p.texel = [](u32 a) { return uint8_t(a * 37 >> 2 & 3 ? a * 5 : 0); };
+        for (int i = 0; i < 400; i++) {
+            std::vector<Kept> s; const int width = i % 2 ? 640 : 320;
+            for (int k = 0; k < 24; k++) {
+                Flags f = PLAIN; f.both = true; f.texture = random(2); f.holes = random(3) == 0; f.add = k > 18 && random(2); f.clear = k > 18 ? random(8) : 0; auto c = [&] { return at(random(800) - 80, random(160) - 40, 1 + random(65000), u32(random(0xFFFFFF)), random(4096), random(4096)); };
+                put(s, f, c(), c(), c(), {64, 5, 5});
+            }
+            for (int y = 0; y < 80; y += 7) { p.ahead = 0; auto want = p.line(s, y, width, 0x334455, n); const s64 before = n.line; p.ahead = i % 3 ? AHEAD : 8; p.on_way = i % 5 * 40; auto got = p.line(s, y, width, 0x334455, n); differ += got != want; passed += n.passed; slower += n.line > before; }
+        }
+        is(differ, 0, "lines that the look ahead changes"); is(slower, 0, "lines that it slows"); is(passed > 100000, 1, "dots passed over"); p.ahead = 0;
+    }
     {   // The program's view: two sets, the limit, what is shown before the first one, and off
         Engine e; e.write(0x20, 3); e.write(0x50, 5); e.write(0x54, 0xABCDEF); auto corner = [&](int i, int x, int y) { u32 a = 0x8000 + 16 * i; e.write(a, u32(x * 16) << 16 | u32(y * 16)); e.write(a + 4, 1000 << 16); e.write(a + 12, 0x445566); };
         corner(0, 0, 0); corner(1, 50, 0); corner(2047, 0, 50); e.write(0x30, 5u << 25 | 1 << 11); for (int i = 0; i < 1030; i++) e.write(0x34, 2047);

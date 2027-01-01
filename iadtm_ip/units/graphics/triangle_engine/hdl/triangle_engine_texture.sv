@@ -9,7 +9,8 @@
 //      Between the walk and the line: gives a dot its texel's colour (specification, section 6, steps 2 and
 //      3). Dots without a texture pass through too, so all stay in order.
 //
-//      FIRST LOOK: a dot that is hidden already ends here and fetches nothing. The line compares again.
+//      FIRST LOOK: a dot that is hidden already ends here and fetches nothing. The walk has looked too, but that may be
+//      long ago if the dots had to wait. The line compares again.
 //
 //      DIVIDE: U x W and V x W over W, two dividers in a row of 12 steps. The specification's quotient has 16
 //      bits and drops the lowest 4; here the dividend drops them, which gives the same 12. r_far keeps to its

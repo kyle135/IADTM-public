@@ -138,7 +138,9 @@
     //-----------------------------------------------------------------------------------
     int                 drawn_line = -1;        // The line being drawn, -1 none
     int                 dots = 0;               // Its dots so far, up to the last one that has been written
-    int                 walked = 0;             // and those that the walk has given
+    int                 walked = 0;             // and those that the walk has come by, drawn, hidden or passed over
+    int                 coming = 0;             // The number of the last dot but one
+    int                 passed = 0, last_passed = 0;            // Passed over in this picture, and in the last
     int                 order [$];              // Which of them are in the texture block
     int                 leaving [0:8];          // and in its last clocks, which none can stop in
     int                 waits = 0;              // Clocks in which they waited there
@@ -150,6 +152,11 @@
     longint             all_dots = 0;
     int                 corners = 0, placed = 0, held = 0;      // Turned, of those with a place, and clocks that one waited for the program
     int                 judged [0:3] = '{0, 0, 0, 0};           // Triangles to setup, outside, on the list, lost
+    localparam int      SLACK = 48;             // A line's last dots on their way out, and a few clocks that the model doesn't count
+    // The clocks of the lines in which no dot waited
+    int                 excess = -1000, free_lines = 0; // More than the model counts: the most, and in how many lines
+    longint             all_passed = 0;
+    longint             took = 0, expected = 0;
     always @(posedge clk) if (rst_n) begin : COMPARE
         int           width, n;
         longint       mask;
@@ -205,7 +212,16 @@
         if (dut.w_drawn) begin
             stats_slowest = (dut.w_clocks > stats_slowest) ? dut.w_clocks : stats_slowest;
             if (!dut.w_late) check(!dut.u_line.r1_valid && !dut.u_line.rm_valid && (order.size() == 0), "a line is called finished with dots still on their way", 0, 0);
-            if (!dut.w_late) check(int'(dut.w_clocks) <= width + last_budget() + waits, "the line took too long", 64'(dut.w_clocks), 64'(width + last_budget() + waits));
+            if (!dut.w_late && (waits == 0)) begin
+                n = triangle_engine_expected(drawn_line, -1);
+                check(int'(dut.w_clocks) <= n + SLACK, "the line took longer than the model says", 64'(dut.w_clocks), 64'(n));
+                free_lines++;
+                took     += 64'(dut.w_clocks);
+                expected += 64'(n);
+                if (int'(dut.w_clocks) - n > excess) excess = int'(dut.w_clocks) - n;
+            end
+            // With waits the depths come later, at worst too late for any dot to be passed over
+            if (!dut.w_late && (waits != 0)) check(int'(dut.w_clocks) <= triangle_engine_expected(drawn_line, 1 << 30) + waits + SLACK, "the line took too long", 64'(dut.w_clocks), 64'(waits));
         end
         // A dot is known by its number on the line: hidden ones and those of texel 0 end on the way, all others are written
         if (leaving[8] != 0) dots = leaving[8];
@@ -216,10 +232,18 @@
             check(order.size() != 0, "a dot leaves that hasn't come", 0, 0);
             if (order.size() != 0) leaving[0] = order.pop_front();
         end
-        if (dut.u_texture.c_pass) order.push_back(walked);
+        if (dut.u_texture.c_pass) order.push_back(coming);
+        coming = walked;                                        // The dot that comes in the next clock, if one does
         if (dut.w_dot_valid) begin
-            walked++;
             check(dut.u_texture.r_room != 0, "a dot comes for which there is no room", 0, 0);
+        end
+        // The walk's groups come in time and in turn
+        if (dut.u_walk.c_pop) check(dut.u_walk.r_wait != 0, "the look ahead is late", 0, 0);
+        if (dut.u_walk.c_load) check(!dut.u_walk.r_on || dut.u_walk.c_done, "a triangle is cut short", 0, 0);
+        if (dut.u_walk.r_on && dut.w_tex_ready) begin
+            n = !dut.u_walk.r_pass ? 1 : dut.u_walk.r_final ? int'(dut.u_walk.r_last) + 1 : 4;
+            walked += n;
+            if (dut.u_walk.r_pass && !dut.c_stop) passed += n;
         end
         if ((dut.u_texture.rh_valid && !dut.u_texture.c_leave) || (dut.u_texture.rk_valid && !dut.u_texture.c_go)) waits++;
         if (dut.w_fetch) fetched++;
@@ -256,13 +280,10 @@
             last_slowest = stats_slowest;
             stats_lates   = 0;
             last_fetched  = fetched;
+            last_passed   = passed;
+            passed        = 0;
             fetched       = 0;
             stats_slowest = '0;
             triangle_engine_frame_go(int'(dut.w_swap));
         end
     end : COMPARE
-    // What the line being drawn may take besides its wiping: 12 clocks and its dots for each triangle, a clock to look at
-    // each of the set, and the way through
-    function automatic int last_budget();
-        last_budget = triangle_engine_budget(drawn_line) + int'(dut.c_count) + 80;
-    endfunction

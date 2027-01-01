@@ -42,7 +42,7 @@ It doesn't turn or project anything, and it doesn't cut triangles at the front o
 | E5 | Textures | **8 bits a texel, 256 colours of its own**, 8 to 1,024 texels each way, powers of two | One size keeps the cache small. The city, the hospital and the pill manage with it |
 | E6 | Corners stay in memory | **A program writes only the words that change** | Colour and texture place of a corner seldom change, so moving it is 2 words, not 4 |
 | E7 | Clear or see-through | **Both: added light, and see-through in eighths** (step 4, 2026-12-31) | Eighths need no multipliers of the DSP kind. The program has to hand glass over far before near; for a round body that is its far side, then its near one |
-| E8 | Emptying a line | **Each line is wiped before it is drawn:** 320 clocks, or 640 in the 640 x 480 mode | A mark for each dot instead would save them, and they are there: 320 of 6,400 |
+| E8 | Emptying a line | **A flag for each dot,** cleared in 20 clocks, or 40 in the 640 x 480 mode. Until 2027-01-01 each line was wiped dot by dot, in 320 or 640 | 640 of 3,200 clocks were too many: [Hidden dots](HIDDEN_DOTS_SPEC.md) |
 
 ## 3. What the program writes
 
@@ -166,6 +166,7 @@ of what is behind them.
 | 0x0068 | `STAT_LATE` | RO | 15:0 lines not finished; last picture |
 | 0x006C | `STAT_READS` | RO | 31:0 rows fetched for textures; last picture |
 | 0x0070-0x008C, 0x1000-0x13FF, 0x4000-0x7FFF | | | Corners in space and matrices: the [geometry unit](GEOMETRY_UNIT_SPEC.md#3-registers) |
+| 0x0090 | `STAT_PASSED` | RO | 31:0 [hidden dots](HIDDEN_DOTS_SPEC.md) that took no clock of their own; last picture. Few of many hidden ones: near triangles should come first |
 | 0x8000-0xFFFF | `CORNER` | WO | 2,048 corners of 4 words |
 
 Textures, palette and backdrop have one set only: a change shows at once, so it belongs right after `i_frame_go`. The same goes for the texels in memory: the engine forgets all rows at `i_frame_go`, and keeps those that it reads after it.
@@ -199,11 +200,11 @@ Line 0 is drawn during lines -2 and -1, which the raster already has. In the 640
 | `triangle_engine_setup` | Section 4, with one divider of a bit a clock |
 | `triangle_engine_find` | Goes through all triangles of the set for each line, one a clock, and queues those on it |
 | `triangle_engine_edges` | Section 5: a divider of 10 steps in a row, which takes an edge a clock, so a triangle every 3 |
-| `triangle_engine_walk` | The planes' values at the first dot, then a dot a clock |
+| `triangle_engine_walk` | The planes' values at the first dot, then a dot a clock, or [four that are hidden](HIDDEN_DOTS_SPEC.md#4-hidden-dots-four-at-a-time) |
 | `triangle_engine_texture` | Steps 2 and 3 of section 6. Two dividers in a row, 12 steps each, since the quotient's 4 lowest bits are not needed; then the cache, whose queue holds up to 64 dots while rows are on their way. A row goes straight into its place, so a miss waits while a dot in the queue still needs what is there; finding that out takes each miss a clock of its own. It also keeps two dots of one column four clocks apart |
-| `triangle_engine_line` | Steps 1, 3 and 4 of section 6. Two lines of colour and `PRI`, one shown while the other is drawn, and the depth. A dot takes four clocks from being read to being written, and `triangle_engine_texture` leaves just as many between two of the same column, so the next sees it |
+| `triangle_engine_line` | Steps 1, 3 and 4 of section 6. Two lines of colour and `PRI`, one shown while the other is drawn, the depth, and a [flag for each dot](HIDDEN_DOTS_SPEC.md#3-a-line-that-neednt-be-wiped) that says whether it has been drawn. A dot takes four clocks from being read to being written, and `triangle_engine_texture` leaves just as many between two of the same column, so the next sees it |
 
-Depth is compared twice: before the division, so that hidden dots fetch nothing, and again when the dot is drawn, which is the one that counts.
+Depth is compared three times: in front of the walk, so that four hidden dots can be passed over at once; before the division, so that hidden dots fetch nothing; and when the dot is drawn, which is the one that counts.
 
 ## 10. Clocks
 
@@ -215,7 +216,7 @@ only places and `W` are written again (E6); 3,400,000 when each corner was worke
 **Setup.** A plane's numerator has 57 bits for `W`, 43 for a colour and 59 for `U` x `W`, so the 12 divisions take 608 clocks, and with the rest about 650. 1,024 triangles: 670,000 clocks. It
 works while the SH-2 is still at the next ones.
 
-**The RTL of step 2,** without textures, *measured*: a line is wiped in 320 clocks, and a triangle on it takes its dots and 3.
+**The RTL of step 2,** without textures, *measured* when each line was still wiped: that takes 320 clocks, and a triangle on it takes its dots and 3.
 
 | Picture | Handed over, kept | Set ready after | Busiest line of 6,400 |
 | --- | ---: | ---: | ---: |
@@ -230,12 +231,14 @@ The bench hands triangles over as fast as the engine takes them; those that are 
 
 | Picture | Rows fetched | Busiest line of 6,400, at 0 | 40 | 100 | 200 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `pill`, 20 | 661 | 686 | 686 | 867 | 1,267 |
-| `lift`, 8 | 4,722 | 2,910 | 3,058 | 3,810 | 5,508 |
-| `lift`, 100 | 6,437 | 2,957 | 3,219 | 4,095 | 6,235 |
-| `corridor`, 40 | 893 | 902 | 982 | 1,324 | 2,024 |
+| `pill`, 20 | 661 | 537 | 537 | 606 | 1,006 |
+| `lift`, 8 | 4,761 | 2,546 | 2,698 | 3,534 | 5,132 |
+| `lift`, 100 | 6,453 | 2,567 | 2,896 | 3,647 | 6,075 |
+| `corridor`, 40 | 893 | 618 | 698 | 1,040 | 1,740 |
 
-So reading ahead does what it is for: at 40 clocks waiting costs the lift ride 9%, and at 200 it still finishes in time, but only just. A triangle costs its dots, and at least 11 clocks if it has a texture, 9 if it hasn't.
+With wiping it was 686, 3,058, 3,219 and 982 at 40.
+
+So reading ahead does what it is for: at 40 clocks waiting costs the lift ride 13%, and at 200 it still finishes in time, but only just. A triangle costs its dots, and at least 11 clocks if it has a texture, 9 if it hasn't.
 
 **In Greek** the corridor of `sw/corridor`, with up to 21 sprites that read the DDR at the same time, takes at most 1,428 of 6,400 clocks a line at 320 x 240 and 2,164 of 3,200 at 640 x 480,
 and fetches up to 10,945 rows a picture, 42 MB/s (*measured* in simulation).
@@ -254,7 +257,7 @@ All *model*; a read is taken as 40 clocks.
 
 | What | Then |
 | --- | --- |
-| A line isn't finished in time | It is shown as far as it got, later triangles missing; `LATE`. If not even wiping was done, the rest is from an older line. Reads on their way are waited for and not drawn, and the next line begins |
+| A line isn't finished in time | It is shown as far as it got, later triangles missing; `LATE`. If not even its flags were cleared, the rest is from an older line. Reads on their way are waited for and not drawn, and the next line begins |
 | The set isn't ready at `i_frame_go` | The last one is shown again |
 | More than 1,024 triangles kept | The rest is left out; `OVER` |
 | A corner number of one never written | What the memory has: a wrong triangle, nothing worse |
@@ -281,6 +284,7 @@ All *model*; a read is taken as 40 clocks.
 | Step 2, no textures | 2,377 | 2,659 | 34 | 10 | 0.70 ns |
 | Step 5, everything | 4,751 | 4,867 | 51 | 10 | 0.31 ns |
 | With the geometry unit | 6,315 | 5,661 | 56.5 | 17 | 0.29 ns |
+| With [flags and the look ahead](HIDDEN_DOTS_SPEC.md) | 6,960 | 6,001 | 58.5 | 17 | 0.45 ns |
 
 The slowest path is in `triangle_engine_line`: what is in the line, weighed and added to the dot. The 512 LUTs of memory in it are the queues and the tags.
 
@@ -299,5 +303,4 @@ Build steps 2 to 6 are the plan's. Setup and the planes' memory are laid out for
 
 ## 14. Open
 
-- How long a read from the ZedBoard's DDR takes with three engines. `STAT_READS` and `STAT_LINE` can tell; no program shows them yet.
-- 640 x 480 is in use behind Charon's road since 2026-12-31, with lines of at most 2,604 of 3,200 clocks (*model*). How close to that the board comes is not measured.
+- How long a read from the ZedBoard's DDR takes with three engines. What lines take there is measured: [Hidden dots, section 6](HIDDEN_DOTS_SPEC.md#6-what-it-gains), at most 2,726 of 3,200 clocks behind Charon's road and 3,569 of 6,400 in its lift ride, before hidden dots were passed over.

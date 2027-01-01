@@ -141,7 +141,12 @@ int triangle_engine_width() { return engine->width(); }
 int triangle_engine_height() { return engine->height(); }
 // Draws line y, stopping after so many dots if limit isn't negative; how many it drew
 int triangle_engine_line(int y, int limit) { shown = engine->line(y, limit); return int(engine->count.dots); }
-int triangle_engine_budget(int y) { engine->line(y, -1); return int(engine->count.clocks); }     // What the triangles of a line may cost
+int triangle_engine_budget(int y) { engine->line(y, -1); return int(engine->count.clocks); }     // What the triangles of a line may cost if none of their dots is passed over
+// What the line's clocks will be if no dot waits for a texel; way: clocks from a dot being walked to its depth being seen, -1 as it is
+int triangle_engine_expected(int y, int way)
+{
+    engine->ahead(AHEAD, way < 0 ? ON_WAY : way); engine->line(y, -1); engine->ahead(0); return int(engine->count.line);
+}
 unsigned triangle_engine_dot(int x) { return x >= 0 && size_t(x) < shown.size() ? shown[x] : 0xFFFFFFFF; }
 int triangle_engine_kept() { return int(engine->back_set().size()); }
 int triangle_engine_handed() { return geometry->stat.handed; }

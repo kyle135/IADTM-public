@@ -9,7 +9,9 @@ without a frame buffer, 320 x 240, behind the sprites of the [sprite engine](../
 
 Since then it has a [geometry unit](doc/GEOMETRY_UNIT_SPEC.md) that turns and projects corners instead of the SH-2: in RTL, the same as its model bit for bit, and in Greek's bitstream. Charon's lift rides use it, and run smoothly on the ZedBoard (reported by the author, 2026-12-31).
 
-Alone in Vivado 2024.2 for the ZedBoard's xc7z020-1 it meets 100 MHz with 0.29 ns to spare: 6,315 LUTs, 5,661 registers, 56.5 block RAMs, 17 DSPs. In Greek, with everything else, 0.326 ns are left.
+A line needn't be wiped any more before it is drawn, and [hidden dots](doc/HIDDEN_DOTS_SPEC.md) are passed over four at a time: behind Charon's road the busiest line takes 1,911 of 3,200 clocks instead of 2,865 (*measured* in simulation). That is in RTL and in Greek's bitstream; on the ZedBoard the title's pill and the road look as before and the lift ride is smooth, LD1 and LD2 off (reported by the author, 2027-01-01).
+
+Alone in Vivado 2024.2 for the ZedBoard's xc7z020-1 it meets 100 MHz with 0.450 ns to spare: 6,960 LUTs, 6,001 registers, 58.5 block RAMs, 17 DSPs. In Greek, with everything else, 0.310 ns are left.
 
 | File | What it is |
 | --- | --- |
@@ -42,4 +44,4 @@ What the scenes take, as the model counts it (its dots, and 12 clocks for each t
 | `corridor`: a flight through a corridor | 138 | 892 |
 
 These are the model's figures, with textures. They leave out waiting for them; the model prints that too. What the RTL takes, waiting included, is in
-[section 10](doc/TRIANGLE_ENGINE_SPEC.md#10-clocks) of the specification: at most 3,219 clocks a line in these scenes, with a memory that answers after 40.
+[section 10](doc/TRIANGLE_ENGINE_SPEC.md#10-clocks) of the specification: at most 2,896 clocks a line in these scenes, with a memory that answers after 40.
