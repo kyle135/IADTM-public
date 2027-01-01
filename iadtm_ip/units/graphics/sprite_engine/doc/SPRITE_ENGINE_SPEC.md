@@ -3,11 +3,11 @@
 `FEAT-057` ([GitHub #33](https://github.com/kyle135/IADTM-public/issues/33)). Author: Kyle D. Gilsdorf.
 **Status (2026-12-31): the line-buffer design with smooth scaling in hardware is confirmed (D1, D2),
 and so are the levels of alpha (D11). The other choices stand as proposed. The [reference
-model](#14-verification) is written and passes its hand cases. The RTL has [steps 2 to 8](#15-build-order), all that
+model](#14-verification) is written and passes its hand cases. The RTL has [all its steps](#15-build-order), all that
 the engine draws: sprites of any size, turn or slant, sharp or smooth, opaque, see-through or added
 to what is behind them, cut off by a window or meshed, with textures of every format, which may repeat; it reports
 which groups of them touch, and puts them before or behind a picture from another unit. Every dot and every collision equals
-the model's in simulation, at every memory delay tried, and it draws the games of Greek on the ZedBoard.** See
+the model's in simulation, at every memory delay tried, and it draws the games of Greek on the ZedBoard, where its clocks agree with the budget.** See
 [section 2](#2-decisions).
 
 This specifies a sprite engine for our own designs. It takes its ideas from the sprite hardware of
@@ -16,7 +16,8 @@ console's own sprite logic, and it copies no console's timing.
 
 Figures marked *estimate* are not measured. Figures marked *model* come from
 [`sprite_engine_budget.py`](../scripts/sprite_engine_budget.py), a model of the pipeline below and of
-its arithmetic; no RTL stands behind them. Figures marked *RTL* were measured in simulation or by Yosys.
+its arithmetic; no RTL stands behind them. Figures marked *RTL* were measured in simulation or by Yosys, those marked
+*measured* on the ZedBoard.
 
 1. [What it does](#1-what-it-does)
 2. [Decisions](#2-decisions)
@@ -600,6 +601,19 @@ A smooth 320 x 240 background at double size with 32 smooth sprites, 32 x 32 at 
 So sprites that turn belong in blocks. A turned box also has empty corners, and its dots there
 cost a clock each: at 45 degrees half the box.
 
+**On the ZedBoard** (*measured*, 2026-12-31) the engine's own `STAT_LINE` was held against the script in 101 scenes: those of
+the first table, the turned and the scaled ones of the other two, and five of boxes in one colour. Each was on for 32 pictures.
+
+- Boxes without a texture read nothing: all five took exactly the clocks of the script, 675 to 2,335, in every picture.
+- The 96 with textures depend on the memory, whose delay changes from read to read. One delay was fitted for all of them:
+  with 23 clocks to a read's first beat the script is 1.2% off on average and 3.5% at most. The largest differences, in percent, are in
+  short lines, where they are about 12 clocks. About two of the 23 are Greek's own path to the memory (*RTL*).
+- The fullest, a background and 64 sprites of 32 x 32, took 3,027 of 3,200 clocks at most. No line in any scene was late.
+
+So the first column of the first table, for 25 clocks, holds for Greek as well. The triangle engine drew nothing meanwhile, and the SH-2
+did little: how much they slow the sprites when all share the memory is not measured. `make budget_board` in
+[Greek's ZedBoard directory](../../../../../iadtm_fpga/xilinx/zedboard_xc7z020/greek/README.md) does it again.
+
 **Loading the list:** one descriptor is read at a time. With 30 clocks to a read's first beat a sprite
 takes 45 clocks (*RTL*), 5 of them for the animation frame, and one that isn't drawn 40. So 256 sprites
 take 0.12 ms, and 1,024 descriptors at most 0.46 ms. Vertical blank is 45 lines, 1.44 ms.
@@ -854,7 +868,7 @@ Each step ends with its own bench passing, the earlier ones still passing, and t
 | 6 | The filter: four texels a dot, the kept lines, `EDGE`; and from step 7 the blending of opaque sprites front to back, K and `PRI` in the line buffer and the mix with `BACKDROP`, since a soft edge covers a dot in part | Smooth scenes match, and at size 1 upright they equal the sharp ones (2026-12-29: 8.8 million dots in two sizes and four whole scenes, every one equal, and every line's clocks) |
 | 7 | Alpha of a sprite and of a texel, `ADD` of a sprite and of a palette entry; then windows, mesh, a background and priority against it, collision | Every blend and effect matches (blending, 2026-12-30: 13.4 million dots in two sizes and eleven whole scenes, every one equal, and every line's clocks; windows and mesh, 2026-12-30: 15.6 million dots in two sizes and fourteen whole scenes, the same; collision, 2026-12-30: 21.9 million dots in two sizes and fifteen whole scenes, the same, with every line's pairs and every dot's flags; the background, 2026-12-30: 35.3 million dots in two sizes, with and without a background, in sixteen whole scenes and in two engines at once, the same) |
 | 8 | The limits, counters and errors; planted faults; random scenes in quantity | [Section 11](#11-at-the-limits) is checked row by row (2026-12-31: 48 faults planted for it, 47 caught and one without effect; the table is in [section 14](#14-verification)) |
-| 9 | Synthesis, timing, and a demo on a board: moving, turning, smooth and see-through sprites | It runs on the board, and `STAT_LINE` agrees with the budget (2026-12-31: it runs in Greek on the ZedBoard; `STAT_LINE` hasn't been compared there) |
+| 9 | Synthesis, timing, and a demo on a board: moving, turning, smooth and see-through sprites | It runs on the board, and `STAT_LINE` agrees with the budget (2026-12-31: it draws Charon in Greek on the ZedBoard, and `STAT_LINE` agrees in 101 scenes, [section 10](#10-memory-clocks-and-budget)) |
 
 After step 7 came `MIX` and the line table with `WAVE` (2026-12-31), the small effects.
 
@@ -874,7 +888,8 @@ halves as in `ng_sprite.sv`, tile maps, mosaic, and ending a line early once eve
   `BG_IN` there is one from `i_pix_ready` through `o_bg_ready` into the source, longer with each engine in a chain.
 - **The Kintex-7's memory.** Its 300 ns rests on an assumed delay inside AMD's controller, and the
   board has not run. The table in [section 10](#10-memory-clocks-and-budget) shows that 385 ns changes little.
-- **Sharing the memory** with a CPU or a console.
+- **Sharing the memory** with a busy CPU, the triangle engine or a console: `STAT_LINE` was compared with the sprites nearly alone on it.
+- **Single dots on a board.** They were compared in simulation; on the ZedBoard the picture has only been looked at.
 - **Sizes** in [section 12](#12-size-and-boards) are estimates by part, not synthesis.
 - **The consoles** were read as RTL. Several were written from documents or other models rather than
   measured hardware (their own documents say which), so section 3 describes our versions of them.

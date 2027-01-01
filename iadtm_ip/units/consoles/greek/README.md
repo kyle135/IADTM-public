@@ -35,6 +35,7 @@ make game            # the game Charon, for the DDR; needs /NAS/tools/sh-elf too
 make pill            # the pill: build/pill/pill.bin for the DDR; the same needs as make game
 make corridor        # a corridor with textures: build/corridor/corridor.bin for the DDR; the same needs
 make salesman        # the hero of Charon on show: build/salesman/salesman.bin for the DDR; the same needs
+make budget          # scenes that count the sprite engine's clocks: build/budget/budget.bin for the DDR; needs /NAS/tools/sh-elf
 make sound           # level 1's sound as build/level1_sound.wav, as the sample engine plays it
 make sw              # builds the two programs again; needs /NAS/tools/sh-elf
 make fit             # Vivado 2024.2: size and speed on the XC7Z020
@@ -61,6 +62,7 @@ writes `/tmp/greek0.ppm` to `/tmp/greek2.ppm`.
 | `sw/charon/` | The first game, [Charon](sw/charon/README.md) |
 | `sw/pill/` | A pill, half of glass, that turns behind a figure, with smaller ones in front of it and behind, and two searchlights: both engines at once. Its 3D is `sw/greek_pill.h`, which is also Charon's title |
 | `sw/corridor/` | A walk along a corridor of the hospital, with textures; the staff comes towards us as sprites |
+| `sw/budget/` | The scenes of the sprite engine's clock budget, which write down `STAT_LINE`, and the script that holds the results against the budget |
 | `sw/engines_host.c` | Runs either of the two, or `sw/charon/salesman.c`, on a PC with the engines' models |
 | `hvl/greek_pill_tb.sv` | The bench of all three |
 | `hvl/greek_tb.sv` | The demo's bench |

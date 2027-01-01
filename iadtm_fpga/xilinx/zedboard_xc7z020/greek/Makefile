@@ -5,6 +5,8 @@
 #   make bit        synthesis, place and route, bitstream
 #   make program    ps7_init (the DDR), the scene into the DDR, the bitstream, over the J17
 #                   ("PROG") USB-JTAG port (xsdb)
+#   make budget_board   the sprite engine's own count of its clocks, in 101 scenes of its clock budget, held against
+#                   the budget: loads sw/budget, waits for a minute and reads the results back. BIT=<file> for another bitstream
 #   make sim        Verilator: the board's top for two pictures of the demo, which needs no DDR
 #
 # The console is iadtm_ip/units/consoles/greek. PROGRAM=scene (as it is) plays the recorded fight
@@ -42,7 +44,7 @@ SOURCES    := $(sort $(ALL_VERILOG_HDL_FILES)) $(addprefix $(ZED_ROOT)/hdl/, zed
               $(addprefix $(IP_ROOT)/units/peripheral/pmod/iCESugar_usbhost/hdl/, usbh_phy.sv usbh_xact.sv usbh_hid_host.sv) $(BOARD_ROOT)/hdl/$(TOP).sv
 INCLUDES   := $(BUILD_DIR) $(sort $(ALL_VERILOG_INCLUDE))
 
-.PHONY: bit program sim clean FORCE
+.PHONY: bit program budget_board sim clean FORCE
 
 $(BUILD_DIR)/greek_zedboard_hex.svh: $(HEX) FORCE
 	mkdir -p $(RUN_DIR)
@@ -60,6 +62,15 @@ $(SCENE):
 
 program: $(SCENE)
 	$(XSDB) $(ZED_ROOT)/tcl/ps7_program.tcl $(BIT) $(PS7_INIT) $(HW_SERVER) $(SCENE)@0x10000000
+
+# 4 words, then 2 for each of 101 scenes' 32 pictures
+budget_board:
+	$(MAKE) --no-print-directory -C $(CORE) budget
+	$(XSDB) $(ZED_ROOT)/tcl/ps7_program.tcl $(BIT) $(PS7_INIT) $(HW_SERVER) $(CORE)/build/budget/budget.bin@0x10000000
+	sleep 75
+	mkdir -p $(BUILD_DIR)
+	$(XSDB) $(ZED_ROOT)/tcl/ps7_read_ddr.tcl $(BUILD_DIR)/budget_board.bin 0x10080000 6468 $(HW_SERVER)
+	python3 $(CORE)/sw/budget/budget_scenes.py check $(BUILD_DIR)/budget_board.bin
 
 sim:
 	mkdir -p $(BUILD_DIR)/sim

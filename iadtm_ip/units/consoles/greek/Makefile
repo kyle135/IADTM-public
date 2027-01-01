@@ -15,6 +15,7 @@
 #   make pill             A pill that turns behind a figure (sw/pill): build/pill/pill.bin for the DDR; the same needs
 #   make corridor         A corridor with textures, and the staff in it (sw/corridor): build/corridor/corridor.bin for the DDR
 #   make salesman         The hero of Charon on show (sw/charon/salesman.c), from all sides: build/salesman/salesman.bin for the DDR
+#   make budget           The scenes of the sprite engine's clock budget, which count their own clocks (sw/budget): build/budget/budget.bin for the DDR
 #   make pill_places, make corridor_places, make salesman_places      What greek_pill_tb compares with, drawn by the engines' models on this PC
 #   make fit              Greek alone in the ZedBoard's part at 100 MHz (Vivado 2024.2); build/fit/fit.log
 SHELL                   := /bin/bash
@@ -73,6 +74,10 @@ game_soak: $(GAME_HOST)
 pill: build/pill/pill.bin
 corridor: build/corridor/corridor.bin
 salesman: build/salesman/salesman.bin
+budget: build/budget/budget.bin
+build/budget/art.bin: sw/budget/budget_scenes.py ../../graphics/sprite_engine/scripts/sprite_engine_budget.py
+	python3 $< art $(@D)
+build/budget/budget.bin: sw/budget/budget.c build/budget/art.bin
 build/salesman/art.bin: sw/charon/art/charon_salesman_image.py sw/charon/art/charon_salesman.py sw/charon/art/charon_people.py sw/charon/art/charon_art.py
 	python3 $< $(@D)
 build/salesman/salesman.bin: sw/charon/salesman.c build/salesman/art.bin
@@ -82,7 +87,7 @@ build/pill/art.bin: sw/pill/pill_data.py
 build/corridor/art.bin: sw/corridor/corridor_data.py
 build/pill/pill.bin: sw/pill/pill.c sw/greek_pill.h build/pill/art.bin
 build/corridor/corridor.bin: sw/corridor/corridor.c build/corridor/art.bin
-build/pill/pill.bin build/corridor/corridor.bin build/salesman/salesman.bin: sw/greek_game_crt0.S sw/greek_game.ld sw/greek.h sw/greek_game_bin.py
+build/pill/pill.bin build/corridor/corridor.bin build/salesman/salesman.bin build/budget/budget.bin: sw/greek_game_crt0.S sw/greek_game.ld sw/greek.h sw/greek_game_bin.py
 	$(SH_CROSS)gcc $(SH_FLAGS) -Isw -I$(@D) -T sw/greek_game.ld -o build/greek_$(basename $(@F)).elf sw/greek_game_crt0.S $(filter %/$(basename $(@F)).c, $^) -lgcc
 	$(SH_CROSS)objcopy -O binary -j .text build/greek_$(basename $(@F)).elf build/greek_$(basename $(@F)).bin
 	python3 sw/greek_game_bin.py build/greek_$(basename $(@F)).bin $(@D)/art.bin $@

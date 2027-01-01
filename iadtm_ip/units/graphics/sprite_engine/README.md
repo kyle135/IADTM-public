@@ -6,9 +6,10 @@ glowing, may be cut off by a window or meshed, and is before or behind a picture
 groups of sprites touch, and can shift sprites line by line or bring them to one flat colour.
 
 **Maturity:** **Hardware Verified** inside [Greek](../../consoles/greek/README.md), our own console, on the ZedBoard, where the
-game Charon is drawn with it; the board has not checked single dots or clocks. In simulation every dot equals the reference
+game Charon is drawn with it. There its own count of a line's clocks, `STAT_LINE`, agrees with the clock budget (*measured*,
+2026-12-31, [the figures](doc/SPRITE_ENGINE_SPEC.md#10-memory-clocks-and-budget)); single dots were not checked on the board. In simulation every dot equals the reference
 model's, and every limit of the [specification](doc/SPRITE_ENGINE_SPEC.md#11-at-the-limits) is checked row by row (2026-12-31).
-Of the nine build steps eight are done. Open from the ninth (`FEAT-057`): comparing `STAT_LINE` on the board with the clock budget.
+All nine build steps are done (`FEAT-057`).
 
 - [Specification](doc/SPRITE_ENGINE_SPEC.md): what it does, the sprite list, registers, interfaces, clocks, limits, verification
 - [RTL](#rtl), [Vivado project](#vivado-project) and [reference model](#reference-model)
