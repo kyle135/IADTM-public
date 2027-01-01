@@ -7,7 +7,7 @@
   ps7_net.py run                          reset the console and let it start
       --board ADDRESS[:PORT]              192.168.77.2:18258 unless given
       --stay                              with send: leave the console in reset"""
-import argparse, mmap, os, random, socket, struct, sys, time, zlib
+import argparse, mmap, os, random, select, socket, struct, sys, time, zlib
 
 MAGIC, VERSION, PORT = 0x4C4B5247, 1, 18258
 HELLO, BEGIN, DATA, CHECK, RUN, ANSWER = 1, 2, 3, 4, 5, 0x80
@@ -29,9 +29,9 @@ class Board:
         """The next answer of this kind to this session: (word, rest), or None"""
         end = time.monotonic() + wait
         while True:
-            self.s.settimeout(max(end - time.monotonic(), 0.0001))
-            try: d = self.s.recv(2048)
-            except (socket.timeout, BlockingIOError): return None
+            if not select.select((self.s,), (), (), max(end - time.monotonic(), 0))[0]: return None
+            try: d = self.s.recv(2048, socket.MSG_DONTWAIT)
+            except BlockingIOError: d = b""
             except ConnectionRefusedError: time.sleep(min(.05, wait)); d = b""      # Nothing listens there (yet)
             if len(d) >= 16:
                 m, k, n, w = struct.unpack_from("<4I", d)
@@ -39,9 +39,9 @@ class Board:
             if time.monotonic() > end: return None
 
     def ask(self, kind, session, more=b""):
-        end, wait = time.monotonic() + self.patience, .05
+        end, wait, n = time.monotonic() + self.patience, .05, 0
         while True:
-            try: self.s.send(struct.pack("<4I", MAGIC, kind, session, 0) + more)
+            try: n += 1; self.s.send(struct.pack("<4I", MAGIC, kind, session, n) + more)       # n: another UDP sum each time (README.md)
             except ConnectionRefusedError: pass
             a = self.answer(kind, session, wait)
             if a: return a
@@ -50,8 +50,8 @@ class Board:
 
     def hello(self):
         _, d = self.ask(HELLO, random.getrandbits(32))
-        names = "version window chunk low size state unsafe link frames bad_sum refused no_room rx_lost restarts".split()
-        h = dict(zip(names, struct.unpack_from("<14I", d)))
+        names = "version window chunk low size state unsafe link frames bad_sum refused no_room rx_lost restarts no_sum".split()
+        h = dict(zip(names, struct.unpack_from("<15I", d)))
         if h["version"] != VERSION: raise Error(f"the loader speaks version {h['version']}, this is {VERSION}")
         return h
 
@@ -76,7 +76,10 @@ class Board:
             print("the CRC is wrong, so once more", file=sys.stderr)
 
     def chunks(self, data, session, size, window):
-        view, total = memoryview(data), (len(data) + size - 1) // size
+        with memoryview(data) as view: self.chunks_of(view, session, size, window)
+
+    def chunks_of(self, view, session, size, window):
+        total = (len(view) + size - 1) // size
         out, lost = {}, []              # Sent but not answered for: chunk -> the packet's number, in the order sent
         base = new = number = 0; heard = time.monotonic(); asked = False; head = struct.Struct("<5I").pack
         while base < total:
@@ -105,10 +108,8 @@ class Board:
             lost = sorted({k for k in lost if k >= base and not there >> (k - base) & 1} | set(late), reverse=True)
 
     def packet(self, head, data):
-        while True:
-            try: self.s.sendmsg((head, data)); return
-            except ConnectionRefusedError: return                        # Counts as lost
-            except BlockingIOError: time.sleep(.0002)
+        try: self.s.sendmsg((head, data))               # Waits while the PC's own buffer is full
+        except ConnectionRefusedError: pass             # Counts as lost
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -118,7 +119,7 @@ def main():
     try:
         b = Board(a.board)
         if a.what == "hello":
-            h = b.hello(); print(f"the loader at {a.board}: link {h['link']} Mbit/s, {h['frames']} frames, {h['bad_sum']} damaged, {h['rx_lost']} lost for want of room, "
+            h = b.hello(); print(f"the loader at {a.board}: link {h['link']} Mbit/s, {h['frames']} frames, {h['bad_sum']} damaged, {h['no_sum']} without a sum, {h['rx_lost']} lost for want of room, "
                                  f"{h['refused']} refused; it writes {h['low']:08X}h to {h['low'] + h['size'] - 1:08X}h" + ("; what is there is incomplete" if h["unsafe"] else ""))
         files = []
         for f in a.files:

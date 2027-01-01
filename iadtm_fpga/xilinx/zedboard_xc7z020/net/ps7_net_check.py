@@ -7,7 +7,7 @@
 The cable turns the PC tool's packets into Ethernet frames for QEMU's port and back. It can lose, double, delay and damage
 them, in both directions. What the DDR holds afterwards is read through QEMU's monitor and compared. QEMU has no caches and no real
 PHY: those only the board can show. Its socket holds about 100 packets and drops the rest, so most runs have 48 on their way at once."""
-import os, random, select, socket, struct, subprocess, sys, tempfile, threading, time
+import mmap, os, random, select, socket, struct, subprocess, sys, tempfile, threading, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ps7_net as net
 
@@ -36,7 +36,7 @@ class Cable(threading.Thread):
         super().__init__(daemon=True); self.q = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); self.q.bind(("127.0.0.1", from_qemu)); self.to = ("127.0.0.1", to_qemu)
         self.p = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); self.p.bind(("127.0.0.1", 0)); self.where = "127.0.0.1:%d" % self.p.getsockname()[1]
         for s in (self.q, self.p): s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 21)
-        self.bad, self.r, self.seen, self.raw, self.late, self.cut = 0.0, random.Random(1), dict(lost=0, doubled=0, delayed=0, damaged=0), [], [], False; self.start()
+        self.bad, self.r, self.seen, self.raw, self.late, self.cut, self.blank, self.met = 0.0, random.Random(1), dict(lost=0, doubled=0, delayed=0, damaged=0), [], [], False, None, set(); self.start()
     def faults(self, f, go):
         x = self.r.random() / self.bad if self.bad else 9
         if self.cut: return
@@ -58,7 +58,10 @@ class Cable(threading.Thread):
                     try: d, a = s.recvfrom(2048, socket.MSG_DONTWAIT)
                     except BlockingIOError: break
                     if s is self.q: self.faults(d, self.down)
-                    else: self.faults(udp(d, mine=a[1]), self.up)
+                    else:
+                        f = udp(d, mine=a[1])
+                        if self.blank is not None and (d in self.blank or d[4:12] not in self.met): self.met.add(d[4:12]); self.blank.add(d); f = f[:40] + b"\0\0" + f[42:]
+                        self.faults(f, self.up)
             t = time.monotonic(); due = [l for l in self.late if l[0] <= t]; self.late = [l for l in self.late if l[0] > t]
             for _, f, go in due: go(f)
     def exchange(self, f, wait=.3):
@@ -114,6 +117,9 @@ def checks(z, file):
     for name, f in wrong.items(): assert c.exchange(f, .1) is None, name
     assert c.exchange(udp(hello)); say(f"{len(wrong)} kinds of wrong frames go unanswered")
 
+    c.blank = set(); n = board.hello()["no_sum"]; board.run(); board.send(bytes(5000), LOW); board.run(); gone = len(c.blank); c.blank = None; assert gone and board.hello()["no_sum"] >= n + gone - 1
+    say(f"{gone} packets whose sum is lost, and would be again if they were sent as they were: the next try gets through")
+
     board.run(); assert not z.held()
     for at, n in ((0, 32), (LOW - 32, 64), (LOW + 1, 32), (LOW + 4, 32), (LOW + ALL - 32, 33), (LOW + ALL, 32), (0xFFFFFFE0, 64), (LOW, ALL + 1)): refused(board, bytes(n), at)
     assert not z.held(); say("addresses outside Greek's 256 MB are refused, and the console goes on")
@@ -136,8 +142,9 @@ def checks(z, file):
     assert z.held(); put(r.randbytes(5000), LOW); board.run(); assert not z.held(); say("a file with the wrong CRC keeps the console in reset until a good one comes")
 
     other = net.Board(c.where); w, _ = board.ask(net.BEGIN, 1, struct.pack("<3I", LOW, 5000, 0)); assert w == net.GOOD; w, _ = board.ask(net.CHECK, 1); assert w == net.NOT_ALL; other.send(r.randbytes(100), LOW + 0x3000000)
-    try: board.chunks(bytes(5000), 1, 1408, 384); raise AssertionError("two at once")
-    except net.Error as e: assert "another PC" in str(e)
+    m = mmap.mmap(-1, 5000)
+    try: board.chunks(m, 1, 1408, 384); raise AssertionError("two at once")
+    except net.Error as e: assert "another PC" in str(e); m.close()
     say("a second PC that begins takes over, and the first is told")
 
     for bad in (.02, .1, .4):

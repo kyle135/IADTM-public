@@ -48,7 +48,7 @@ static void write_back(const u8 *p, u32 n) { (void)p; (void)n; }
 static void console_reset(int on) { held = on; }
 #endif
 
-static struct { u32 link, frames, bad_sum, refused, no_room, rx_lost, restarts; } counts;
+static struct { u32 link, frames, bad_sum, refused, no_room, rx_lost, restarts, no_sum; } counts;
 
 /* ---- Small things ---- */
 static u32 crc_of[8][256];
@@ -188,14 +188,15 @@ static void udp_in(const u8 *in, u32 n)                 /* n: of the UDP part, 8
     u8 pseudo[4] __attribute__((aligned(4))) = { 0, 17, udp[4], udp[5] };
     if (get16(udp + 2) != PORT || get16(udp + 4) < 24 || get16(udp + 4) > n) return;
     n = get16(udp + 4);
-    if (!(udp[6] | udp[7]) || sum(sum(0, pseudo, 4), in + 26, 8 + n) != 0xFFFF) { counts.bad_sum++; return; }
+    if (!(udp[6] | udp[7])) { counts.no_sum++; return; }        /* One in 65,536 comes so from WSL through Windows; the PC's next try has another sum */
+    if (sum(sum(0, pseudo, 4), in + 26, 8 + n) != 0xFFFF) { counts.bad_sum++; return; }
     n -= 24;
     if (h->magic != MAGIC) return;
     switch (h->kind) {
     case HELLO:
         a[0] = VERSION; a[1] = WINDOW; a[2] = CHUNK; a[3] = LOW; a[4] = SIZE; a[5] = job.state; a[6] = unsafe;
-        a[7] = counts.link; a[8] = counts.frames; a[9] = counts.bad_sum; a[10] = counts.refused; a[11] = counts.no_room; a[12] = counts.rx_lost; a[13] = counts.restarts;
-        answer(in, HELLO, h->session, GOOD, 14); break;
+        a[7] = counts.link; a[8] = counts.frames; a[9] = counts.bad_sum; a[10] = counts.refused; a[11] = counts.no_room; a[12] = counts.rx_lost; a[13] = counts.restarts; a[14] = counts.no_sum;
+        answer(in, HELLO, h->session, GOOD, 15); break;
     case BEGIN:
         if (n != 12) return;
         r = begin(h->session, w); counts.refused += r != GOOD; answer(in, BEGIN, h->session, r, 0); break;
