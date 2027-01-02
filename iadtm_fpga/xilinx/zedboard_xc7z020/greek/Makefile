@@ -10,7 +10,7 @@
 #   make send_bit   the bitstream BIT and the scene over Ethernet, without JTAG: what runs goes on until the bitstream is there and right.
 #                   SCENE= (empty): the bitstream alone, and the console starts with what the DDR has
 #   make loader     resets the board and starts the loader and the bitstream over J17; Greek waits in reset. About 20 s
-#   make reset_check   Greek's DDR test over Ethernet, TIMES times (100) while it runs: does a reset in the middle of a write do harm? After make loader
+#   make reset_check   Greek's DDR test over Ethernet, TIMES times (100) while it runs: does a reset in the middle of a write do harm? After make loader. RELOAD=1: the bitstream BIT each time too
 #   make budget_board   the sprite engine's own count of its clocks, in 101 scenes of its clock budget, held against
 #                   the budget: loads sw/budget, waits for a minute and reads the results back. BIT=<file> for another bitstream
 #   make measure_board  Charon as it measures how much the SH-2 and the triangle engine slow the sprites: loads it, waits for the end
@@ -100,7 +100,7 @@ loader:
 TIMES      ?= 100
 reset_check:
 	$(MAKE) --no-print-directory -C $(CORE) ddrtest
-	$(XSDB) $(ZED_ROOT)/tcl/ps7_net_resets.tcl $(CORE)/build/ddrtest/ddrtest.bin $(TIMES) $(BOARD) $(HW_SERVER)
+	$(XSDB) $(ZED_ROOT)/tcl/ps7_net_resets.tcl $(CORE)/build/ddrtest/ddrtest.bin $(TIMES) $(BOARD) $(HW_SERVER) $(if $(RELOAD),$(BIT))
 
 # 4 words, then 2 for each of 101 scenes' 32 pictures
 budget_board:

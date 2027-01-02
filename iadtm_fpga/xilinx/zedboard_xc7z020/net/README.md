@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | **On the board (2027-01-01):** 64 MB arrive right in 1.1 to 2.4 s, and a game of 60 MB was loaded with it. Loading while Greek runs was tried 1,000 times without harm. **Bitstreams over Ethernet: in tests only, not yet on the board.** `FEAT-119`, [plan](../../../../iadtm_ip/units/consoles/greek/doc/GREEK_ETHERNET_PLAN.md) |
+| Status | **On the board (2027-01-01):** 64 MB arrive right in 1.1 to 2.4 s, and a game of 60 MB was loaded with it. Loading while Greek runs was tried 1,000 times without harm. Bitstreams too: 0.3 s, 50 times without harm. `FEAT-119`, [plan](../../../../iadtm_ip/units/consoles/greek/doc/GREEK_ETHERNET_PLAN.md) |
 | Needs | The ARM GCC that Vivado brings, Python 3; QEMU for `make qemu` |
 
 A small program on the Zynq's own processor (CPU 0) takes files from the PC over the board's Ethernet port and writes them into the PS DDR.
@@ -69,7 +69,7 @@ A loader from before 2027-01-01's bitstreams says so; `make loader` in `../greek
 - `make check`: the loader's own code on the PC, under the address and undefined-behaviour sanitizers: 4,000 files in random order, with damaged, cut and made-up frames in between.
 - `make qemu`: the board's program in QEMU's Zynq. ARP and ping; wrong frames and addresses; files of 1 byte to 64 MB, compared byte for byte; 2, 10 and 40% of all packets hit; the cable out for 5 s. `IMAGE=<file>` takes a game.
   Bitstreams too, with the model: wrong ones, damaged cables, one that the PL doesn't take; `BITSTREAM=<file>` takes a real one.
-  **The model is written from AMD's sources, so it shows that the loader follows them, not that the real port behaves so.**
+  **The model is written from AMD's sources, so it shows that the loader follows them, not that the real port behaves so;** the board has shown that, below.
 - 21 planted faults, one at a time: each was found by at least one of the two (2027-01-01). 22 more in the bitstreams' part: all found by `make check`.
 
 - On the board (2027-01-01), from WSL over a straight cable: 64 MB of random data twelve times to ten places, every CRC right, in 1.1 to 2.4 s (28 to 59 MB/s) while the PC was
@@ -78,3 +78,6 @@ A loader from before 2027-01-01's bitstreams says so; `make loader` in `../greek
 
 - `make reset_check TIMES=1000` in [`../greek`](../greek/Makefile), 2027-01-01: a program that writes to the DDR without a pause was loaded 1,000 times while it ran, in 12 minutes.
   Every word it read back was right each time.
+- Bitstreams on the board (2027-01-01), Greek's 9.37: 0.3 s in all, 32 ms of them in the port; with a game of 62,788,244 bytes 1.2 to 1.5 s. Loaded 50 times while the same program wrote
+  to the DDR (`make reset_check TIMES=50 RELOAD=1`): every word right each time. One for another part was refused and the game went on. One with a wrong CRC inside was refused by the PL: the console
+  stayed in reset, and a good one over Ethernet started it again. The way over JTAG works after it as before.

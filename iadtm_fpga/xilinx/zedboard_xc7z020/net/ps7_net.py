@@ -84,7 +84,7 @@ class Board:
         h = self.hello()
         if "pl_low" not in h: raise Error("the loader on the board is an older one, without bitstreams: make loader starts this one")
         sent, checked = self.send(data, h["pl_low"]); w, d = self.ask(PL, self.session); stage, ints, status, time = struct.unpack_from("<4I", d)
-        if w == PL_FAILED: raise Error(f"the PL is empty now, or as it was: {STEPS.get(stage, stage)} (INT_STS {ints:08X}h, STATUS {status:08X}h)")
+        if w == PL_FAILED: raise Error(f"{'the PL is as it was' if stage == 1 else 'the PL is empty now'}: {STEPS.get(stage, stage)} (INT_STS {ints:08X}h, STATUS {status:08X}h)")
         if w != GOOD: raise Error(SAYS.get(w, w))
         return sent, checked, time / 1e5
 

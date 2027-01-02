@@ -2,8 +2,9 @@
 # Loads Greek's DDR test (consoles/greek/sw/ddrtest) over Ethernet again and again while it runs, so that each load resets Greek in the
 # middle of its writes, and looks over the USB-JTAG (J17) whether it says each time that every word is where it belongs. The
 # loader runs already, with the bitstream (make loader).
-#   xsdb ps7_net_resets.tcl <ddrtest.bin> <times> [<board> [<hw_server url>]]
-lassign $argv program times board hw_url
+#   xsdb ps7_net_resets.tcl <ddrtest.bin> <times> [<board> [<hw_server url> [<bitstream>]]]
+# With a bitstream: that too each time, before the program
+lassign $argv program times board hw_url bit
 if {$board eq ""} { set board 192.168.77.2 }
 if {$hw_url eq ""} { set hw_url "localhost:3121" }
 set tool [file join [file dirname [file normalize [info script]]] .. net ps7_net.py]
@@ -15,7 +16,7 @@ targets -set -nocase -filter {name =~ "*Cortex-A9*#0"}
 set bad 0
 set least 0
 for {set n 0} {$n <= $times} {incr n} {
-    exec python3 $tool --board $board send $empty@10080000 $program@10000000
+    exec python3 $tool --board $board send {*}$bit $empty@10080000 $program@10000000
     after [expr {100 + int(rand() * 100)}]
     stop
     set said [mrd -value 0x10080000 7]
@@ -34,5 +35,5 @@ for {set n 0} {$n <= $times} {incr n} {
 file delete $empty
 disconnect
 if {$bad} { puts "FAIL: $bad times not right; the board needs a new start (make loader)"; exit 1 }
-puts "PASS: $times resets in the middle of writes, every word right; at least $least rounds of 64 words each time"
+puts "PASS: $times [expr {$bit eq "" ? "resets" : "bitstreams"}] in the middle of writes, every word right; at least $least rounds of 64 words each time"
 exit 0

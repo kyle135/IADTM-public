@@ -27,7 +27,7 @@ make program SCENE=../../../../iadtm_ip/units/consoles/greek/build/pill/pill.bin
 make program SCENE=../../../../iadtm_ip/units/consoles/greek/build/corridor/corridor.bin   # the 3D with textures (make corridor there)
 make program SCENE=../../../../iadtm_ip/units/consoles/greek/build/salesman/salesman.bin   # the hero of Charon on show (make salesman there)
 make send SCENE=<as above>       # the same over Ethernet, in about two seconds: Greek keeps its bitstream. Without the loader on the board it starts that first, with BIT=<bitstream>
-make send_bit BIT=<bitstream> SCENE=<as above>   # the bitstream too, over Ethernet; SCENE= for the bitstream alone. In tests only so far, not yet on the board
+make send_bit BIT=<bitstream> SCENE=<as above>   # the bitstream too, over Ethernet; about 1.5 s; SCENE= for the bitstream alone
 make reset_check TIMES=1000      # a test program is loaded so many times while it writes to the DDR: does a reset in the middle do harm? After make loader BIT=<bitstream>; the game has to be loaded again
 make measure_board               # how much the SH-2 and the 3D slow the sprites in Charon (3 to 11 minutes to load, then 4); then it can be played, and
 make measure_read                # tells what it has counted by then. The game has to be loaded again after it
