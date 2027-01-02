@@ -85,12 +85,10 @@ def pieces():
     for k in range(5): x0,x1=max(106,320*k),min(1494,320*k+320); cut(f"rail{k}",solid,x0,270,x1,326); cut(f"roof{k}",solid,x0,24,x1,60)
     for i,x in enumerate((112,*POST,1488)): cut(f"post{i}",solid,max(106,x-12),0,min(1494,x+12),326)
     for i,x in enumerate((112,*POST)): cut(f"pane{i}",pane,x+6,40,(*POST,1490)[i]-4,276)
-    import charon_walkway_city as city
-    c=city.view(55.); c=np.pad(c,((0,0),(160,160),(0,0)),mode="edge") if 0 else c; c=np.clip(c,0,255).reshape(240,2,320,2,3).mean((1,3)); out["city"]=(np.dstack([c,np.full(c.shape[:2],255.)]),0,0)
     return out
 def main():
     P=pieces(); os.makedirs(HERE,exist_ok=True); [os.remove(f"{HERE}/{f}") for f in os.listdir(HERE)]
-    one=np.concatenate([a[...,:3][a[...,3]>250][::(1 if n!="city" else 2)] for n,(a,*_) in P.items() if not n.startswith("pane")]); one=one[:len(one)//600*600]
+    one=np.concatenate([a[...,:3][a[...,3]>250] for n,(a,*_) in P.items() if not n.startswith("pane")]); one=one[:len(one)//600*600]
     pal=Image.fromarray(one.reshape(-1,600,3).astype(np.uint8),"RGB").quantize(236,method=2,kmeans=1,dither=0); at={}; size=0
     for n,(a,x,y) in P.items():
         if n.startswith("pane"): q=a.astype(np.uint8); q[q[...,3]>0,:3]=(168,190,204); q[...,3]=np.where(q[...,3]>0,np.clip(np.round(q[...,3]/34)*34,34,136),0)
@@ -98,5 +96,5 @@ def main():
         q=q.copy(); q[q[...,3]==0]=0; Image.fromarray(q,"RGBA").save(f"{HERE}/{n}.png",optimize=True); at[n]=(int(x),int(y)); size+=q.shape[0]*q.shape[1]
     json.dump(at,open(f"{HERE}/where.json","w"),indent=0); print(len(P),"pictures,",size,"bytes")
     if len(sys.argv)>1:
-        im=Image.open(f"{HERE}/city.png").resize((640,480)); w=Image.new("RGBA",(L,480)); [w.paste(im,(k*640,0)) for k in range(3)]; [w.alpha_composite(Image.open(f"{HERE}/{n}.png"),xy) for n,xy in at.items() if n!="city"]; w.convert("RGB").save(sys.argv[1])
+        w=Image.new("RGBA",(L,480),(40,36,44,255)); [w.alpha_composite(Image.open(f"{HERE}/{n}.png"),xy) for n,xy in at.items()]; w.convert("RGB").save(sys.argv[1])
 if __name__=="__main__": main()

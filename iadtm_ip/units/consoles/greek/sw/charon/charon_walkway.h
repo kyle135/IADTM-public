@@ -1,8 +1,8 @@
 /* Author: Kyle D. Gilsdorf */
 /* The walkway from the hospital's second floor to its other building. Part of charon.c, after charon_backdrop.h.
    Nobody is on it and nobody speaks: he walks, it rains, and there is the city. art/charon_walkway.py draws it, 1,600 by 480 dots.
-   It is a place of its own, not on the map: g.x and g.y are units from its upper left corner. The city is a flat picture until the
-   triangle engine draws it. */
+   It is a place of its own, not on the map: g.x and g.y are units from its upper left corner. The city behind it is
+   charon_city.h's. */
 #define SPAN_LONG       800
 #define SPAN_UP         175                         /* How near to the railing he gets, and how near to the edge */
 #define SPAN_DOWN       212
@@ -70,7 +70,6 @@ static void on_the_span(void)                       /* Everything; what is drawn
 {
     s32 i, n, t = (s32)(g.t - g.since), x0, dim;
     g.cy = F(120); view_x = g.cx; view_y = F(120); g.z = F(1); x0 = (g.cx >> 15) - 320;
-    draw_sized(E_SPAN_CITY, 0, 0, STILL | MUST, 512, 512);
     for (i = 0; i < 3; i++) {                       /* Clouds, the lower the faster: they go with the wind */
         s32 w = 640, x = (i * 411 - t * (3 + 2 * i) / 8 - x0 * (i + 1) / 8) % (640 + w); if (x < 0) x += 640 + w;
         n = cmds; draw_sized(E_SPAN_CLOUD, U(x - w) / 2, U(8 + 46 * i) / 2, STILL, 512, 512); if (n < cmds) cmd[n].alpha = (u8)(14 - 2 * i);

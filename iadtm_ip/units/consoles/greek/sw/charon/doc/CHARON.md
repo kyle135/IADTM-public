@@ -397,7 +397,12 @@ The hospital has two buildings. From the second floor a lit door, THE BRIDGE, le
 reception and the street, which can't be reached from the first floor any more.
 
 It is 1,600 dots long, about ten seconds. Nobody is on it, nothing is said and no joke is made: it is there to show how large the damage is. Glass and roof are whole where he comes out and mostly gone where he goes in. Clouds, rain, and a wind that blows against him; the
-muzak is silent. `charon_walkway.h` has its rules, `art/charon_walkway.py` makes its pictures, which have a set of the palette of their own in place of Ara's people. **The city behind it is a flat stand-in** until the triangle engine draws it.
+muzak is silent. `charon_walkway.h` has its rules, `art/charon_walkway.py` makes its pictures, which have a set of the palette of their own in place of Ara's people.
+
+**The city behind it is in space,** drawn by the triangle engine at 640 x 480 with haze in the distance (`art/charon_city.py` has the shapes, `charon_city.h` hands them over). What stands closest, 51 to 84 m away, turns the most as he walks by: towers at an angle, round ones with an open crown,
+a steel frame that has burnt out, a water tank on legs, a clock tower. Few houses burn; in the others there is light in a window here and there. The clock says two minutes to twelve. One and a half seconds after he has come out, an airliner comes down burning right outside the windows, once.
+The engine has what happens the second time as well, and nothing in the game asks for it yet: the plane's wreck hangs in the steel frame, the clock's hands jump to twelve, and its tower falls past the windows. The city shares the road's place in the work RAM, since the two are never there together.
+`greek_game_host <art.bin> city` looks at 542 pictures of both crossings: nothing has to be cut, no dot is missing, and a line takes at most 2,843 of 3,200 clocks by the model. On the ZedBoard the way there runs with LD1 and LD2 off (reported by the author, 2027-01-01).
 
 ## To watch
 

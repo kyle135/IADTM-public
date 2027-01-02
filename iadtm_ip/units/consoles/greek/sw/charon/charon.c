@@ -1346,6 +1346,7 @@ static void name(void)                              /* The title: he crosses the
 #include "charon_road.h"
 #include "charon_works.h"
 #include "charon_backdrop.h"
+#include "charon_city.h"
 #include "charon_walkway.h"
 static s32 road_flash(void) { return road.flash; }
 static s32 fallen(void) { return river.sinks ? ++river.sinks : 0; }
@@ -1551,7 +1552,7 @@ static void backdrop(const u32 *of)                 /* Behind the triangles, if 
     back_is = of; TE_PUT(TE_BACK_ADR, 0); for (i = 0; i < 240; i++) TE_PUT(TE_BACK_DAT, of[i]);
 }
 #define ON_STREET       (ON_ROAD && g.mode < BILL)
-static u32 three(void) { return NO_3D ? 0 : g.ride || g.mode == TITLE || g.mode == CROSSES ? 1 : ON_STREET ? 2 : 0; }        /* What the triangle engine has to draw: nothing, something of 320 x 240, or what is behind the road */
+static u32 three(void) { return NO_3D ? 0 : g.ride || g.mode == TITLE || g.mode == CROSSES ? 1 : g.mode == SPANS ? 3 : ON_STREET ? 2 : 0; }        /* What the triangle engine has to draw: nothing, something of 320 x 240, what is behind the road, or the city behind the walkway */
 #ifdef MEASURE
 static void measure_camera(void) { measure.next.x = (u32)view_x; measure.next.y = (u32)view_y; measure.next.z = (u32)g.z; measure.next.now = now_; measure.next.shake = (u32)g.shake; measure.next.t = g.t; }
 #define WALKS           (ON_TOUR && TOUR[0] >> 1 == LOOKS_ALONG)
@@ -1571,13 +1572,14 @@ static void game_picture(sprite_t *s)
 #ifndef HOST
         while (!(TE_STATE & TE_FREE)) ;             /* The set shown before is still there for a moment */
 #endif
-        if (what != behind.tables) { if (what == 1) { ride_setup(); behind.turns = 0; } else { behind_begin(); back_is = 0; } behind.tables = what; }
+        if (what != behind.tables) { if (behind.tables == 3) city_ends(); if (what == 1) { ride_setup(); behind.turns = 0; } else { if (what == 3) city_begin(); else behind_begin(); back_is = 0; } behind.tables = what; }
     }
     if (!g.ride && g.mode != CROSSES) eye.ride = 0;
     if (behind.off) eye.ride = 0;
     else if (g.ride) { backdrop(RIDE_BACK); ride_triangles(RIDE_OF((g.y >> 16) / FLOOR), g.ride); }
     else if (g.mode == CROSSES) { backdrop(STYX_BACK); styx_triangles(); }
     else if (g.mode == TITLE) { backdrop(TITLE_BACK); pill_triangles((s32)(g.t - g.since), PILL_HIGH); }
+    else if (what == 3) city_triangles((g.cx >> 7) - 320 * 256, g.t - g.since, 0);
 #ifdef MEASURE
     else if (what && WALKS) { measure_walk(); view(); tinted(); behind_triangles(colors); }
 #endif

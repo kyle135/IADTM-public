@@ -7,6 +7,7 @@
      greek_game_host <art.bin> styx <crossings> [asleep]                          each played, by somebody who aims and steers, or not
      greek_game_host <art.bin> rules                                              buttons, health, the bill, the end: each tried
      greek_game_host <art.bin> behind                                             what is behind the road, from wherever the camera gets
+     greek_game_host <art.bin> city                                               what is behind the walkway, the same
      greek_game_host <art.bin> soak <pictures> [<seed of a wild pad> [road]]     what happened, and whether anything was wrong */
 #define _DEFAULT_SOURCE
 #include <stdio.h>
@@ -23,7 +24,7 @@ static FILE *host_log;
 typedef unsigned int u32;
 /* The models: hvl/c_model/..._dpi.cpp of units/graphics/triangle_engine and sprite_engine */
 void triangle_engine_write(u32 adr, u32 data), triangle_engine_frame_go(int ready), triangle_engine_reset(void), triangle_engine_poke(u32 adr, u32 data);
-int triangle_engine_on(void), triangle_engine_budget(int y), triangle_engine_width(void), triangle_engine_line(int y, int limit), triangle_engine_kept(void);
+int triangle_engine_on(void), triangle_engine_budget(int y), triangle_engine_expected(int y, int way), triangle_engine_width(void), triangle_engine_line(int y, int limit), triangle_engine_kept(void);
 u32 triangle_engine_dot(int x);
 void *sprite_engine_new(int max_sprites, int line_sprites, int line_width, int cache_kb, int bg_in);
 int sprite_engine_write(void *h, u32 adr, u32 data, u32 strobes);
@@ -58,21 +59,21 @@ static int drawn(const u32 *art, long size, const char *name, int n)
     if (!f) return 1;
     host_sprites = m; triangle_engine_reset(); host_draws = 1; behind.tables = 0;
     for (i = 0; i < size / 4; i++) sprite_engine_poke(m, 0x04040000u + 4 * (u32)i, art[i]);
-    for (k = 0; k < (int)(N(RIDE_TEXTURE) + N(BEHIND_TEXTURE)); k++) {     /* Only these: the triangle engine's model has 4 MB, and what lies further on would come to lie over them */
-        u32 t = k < (int)N(RIDE_TEXTURE) ? RIDE_TEXTURE[k] : BEHIND_TEXTURE[k - (int)N(RIDE_TEXTURE)], at = t & ~63u, bytes = 64u << (t >> 3 & 7) << (t & 7);
+    for (k = 0; k < (int)(N(RIDE_TEXTURE) + N(BEHIND_TEXTURE) + N(CITY_TEXTURE)); k++) {     /* Only these: the triangle engine's model has 4 MB, and what lies further on would come to lie over them */
+        u32 t = k < (int)N(RIDE_TEXTURE) ? RIDE_TEXTURE[k] : k < (int)(N(RIDE_TEXTURE) + N(BEHIND_TEXTURE)) ? BEHIND_TEXTURE[k - (int)N(RIDE_TEXTURE)] : CITY_TEXTURE[k - (int)(N(RIDE_TEXTURE) + N(BEHIND_TEXTURE))], at = t & ~63u, bytes = 64u << (t >> 3 & 7) << (t & 7);
         for (i = 0; i < (long)bytes; i += 4) triangle_engine_poke(at + (u32)i, art[(at - 0x04040000u + (u32)i) / 4]);
     }
     sprite_engine_write(m, 0x6C, 0, 15); for (i = 0; i < COLORS; i++) sprite_engine_write(m, 0x70, (ON_ROAD && i >= 16 * DYE_ROAD && i < 16 * DYE_ROAD + 256) || (ON_WORKS && i >= 16 * DYE_WORKS && i < 16 * DYE_WORKS + 256) || (g.mode == SPANS && i >= 16 * DYE_WALKWAY && i < 16 * DYE_WALKWAY + 256) ? host_colors[i] : PALETTE[i], 15);
     host_engine = m;
     sprite_engine_write(m, 0x20, SE_CTRL_ON, 15); sprite_engine_write(m, 0x24, 0x03000000, 15); sprite_engine_write(m, 0x28, SIZE(640, 480), 15); sprite_engine_write(m, 0x2C, 0x06060A, 15);
     while (n--) {
-        game_picture(list[0]); game_sound(); TE_PUT(TE_CTRL, THREE_HOW); wide = three() == 2;
+        game_picture(list[0]); game_sound(); TE_PUT(TE_CTRL, THREE_HOW); wide = three() > 1;
         if (THREE) { k = triangle_engine_kept(); if (k > most) most = k; if (eye.corner > corners) corners = eye.corner; lost += eye.lost + (u32)triangle_engine_lost(); }
         triangle_engine_frame_go(THREE);
         for (i = 0; i < (long)(sizeof list[0] / 4); i++) sprite_engine_poke(m, 0x03000000 + 4 * (u32)i, ((const u32 *)list[0])[i]);
         behind_colors(); waves(); sprite_engine_background_on(m, triangle_engine_on()); sprite_engine_frame_go(m, -1);
         for (y = -2; y < 480; y++) {
-            if (y >= 0 && triangle_engine_on()) { if (wide || y % 2 == 0) { triangle_engine_line(wide ? y : y / 2, -1); busy = triangle_engine_budget(wide ? y : y / 2) * (wide ? 2 : 1); if (busy > line) line = busy; } for (x = 0; x < 640; x++) { u32 d = triangle_engine_dot(wide ? x : x / 2); sprite_engine_background(m, x, y, d & 0xFFFFFF, (int)(d >> 24)); } }
+            if (y >= 0 && triangle_engine_on()) { if (wide || y % 2 == 0) { triangle_engine_line(wide ? y : y / 2, -1); busy = triangle_engine_expected(wide ? y : y / 2, -1) * (wide ? 2 : 1); if (busy > line) line = busy; } for (x = 0; x < 640; x++) { u32 d = triangle_engine_dot(wide ? x : x / 2); sprite_engine_background(m, x, y, d & 0xFFFFFF, (int)(d >> 24)); } }
             sprite_engine_line_go(m, y);
             if (y >= 0) for (x = 0; x < 640; x++) for (k = 0; k < 3; k++) dots[y][x][k] = (unsigned char)(sprite_engine_shown(m, x) >> (16 - 8 * k));
         }
@@ -96,6 +97,20 @@ static int seen_from_everywhere(const u32 *art)
     }
     printf("behind the road, %d pictures: %u had to be cut, at most %d of %d triangles handed over and %d kept, %d pictures in which one is missing, a line takes %d of 3200: line %d at %d, %d, %.3f times\n", n, behind.wrong, handed, BEHIND_TRIANGLES, most, missing, line, at[3], at[0], at[1], at[2] / 65536.);
     return behind.wrong || missing || triangle_engine_lost() || line > 2550;        /* The engine itself takes up to 430 more: it wipes a line first, 640 clocks, and waits for texels (measured in its RTL, where a read takes 30) */
+}
+/* The city behind the walkway, from everywhere on it, and on both crossings, with the plane and the clock tower at each place of their fall: the same dots as if all were handed over */
+static int city_from_everywhere(const u32 *art)
+{
+    static u32 dots[480][640]; int k, x, y, n = 0, busy, line = 0, most = 0, handed = 0, missing = 0, wrong = 0; long i; u32 t, back, at[4] = { 0, 0, 0, 0 };
+    triangle_engine_reset(); host_draws = 1; city_begin(); triangle_engine_write(TE_CTRL, TE_CTRL_ON);
+    for (k = 0; k < (int)N(CITY_TEXTURE); k++) { u32 a = CITY_TEXTURE[k] & ~63u, bytes = 64u << (CITY_TEXTURE[k] >> 3 & 7) << (CITY_TEXTURE[k] & 7); for (i = 0; i < (long)bytes; i += 4) triangle_engine_poke(a + (u32)i, art[(a - 0x04040000u + (u32)i) / 4]); }
+    for (back = 0; back < 2; back++) for (x = 0; x <= CITY_DOTS; x += 24) for (t = (u32)(x * 7 % 60); t < CITY_LEAVES + CITY_FLIGHT; t += 60) {
+        city_all = 1; city_triangles(x * 256, t, back); triangle_engine_frame_go(1); for (y = 0; y < 480; y += 3) { triangle_engine_line(y, -1); for (k = 0; k < 640; k++) dots[y][k] = triangle_engine_dot(k); }
+        host_handed = 0; city_all = 0; city_triangles(x * 256, t, back); wrong += (int)triangle_engine_cut(0); k = triangle_engine_kept(); if (k > most) most = k; if (host_handed > handed) handed = host_handed; triangle_engine_frame_go(1); n++;
+        for (y = 0; y < 480; y += 3) { triangle_engine_line(y, -1); for (k = 0; k < 640; k++) missing += (y < 338 || y >= 388) && dots[y][k] != triangle_engine_dot(k); if ((busy = triangle_engine_expected(y, -1)) > line) { line = busy; at[0] = (u32)x; at[1] = t; at[2] = (u32)y; at[3] = back; } }
+    }
+    printf("behind the walkway, %d pictures: %d had to be cut, at most %d of %d triangles handed over and %d kept, %d dots missing, a line takes %d of 3200: line %u at %u, picture %u, crossing %u\n", n, wrong, handed, CITY_TRIANGLES, most, missing, line, at[2], at[0], at[1], at[3] + 1);
+    return wrong || missing > 9 * n || triangle_engine_lost() || line > 2900;
 }
 static void frames(u32 pad, int n) { while (n--) { host_pads = 0x8000 | pad; game_picture(list[0]); game_sound(); } }
 static int wrong;
@@ -395,14 +410,14 @@ static int rules(void)                              /* What a person can do, tri
     {                                               /* From the second floor over the walkway into the other building, and down to the reception */
         s32 i, n, most = 0, line = 0, j, edge = 0; const sprite_t *q;
         begin(); wake(F(BRIDGE_DOOR_X), U(2 * FLOOR + 216)); frames(PAD_UP, 70); T("the walkway is shut while the surgeon has the key", g.mode == PLAYS && g.title == B_KEY);
-        g.beaten = 1; for (i = 0; i < 60 && g.mode == PLAYS; i++) { g.safe = 9; frames(PAD_UP, 1); } T("then it is open", g.mode == SPANS); frames(0, 40); T("the muzak is silent, and the wind blows", wind_on && !g.news_t && alive() == 0);
+        g.beaten = 1; for (i = 0; i < 60 && g.mode == PLAYS; i++) { g.safe = 9; frames(PAD_UP, 1); } T("then it is open", g.mode == SPANS); frames(0, 40); T("the city is behind it", behind.tables == 3 && !behind.off && THREE_HOW == TE_CTRL_ON); T("the muzak is silent, and the wind blows", wind_on && !g.news_t && alive() == 0);
         for (n = 0; n < 2000 && g.mode == SPANS; n++) {
             static s32 cl[481]; s32 k = 0; frames(span_demo() | (n % 200 > 100 && g.x < F(690) ? PAD_DOWN : 0), 1); edge |= g.mode == SPANS && g.y > max_(span_low(g.x), F(186)) + F(8); memset(cl, 0, sizeof cl);
             for (q = list[0]; q->ctrl != SPR_END; q++, k++) { cl[q->xy >> 16] += (s32)(q->box & 0xFFFF) + 13; cl[(q->xy >> 16) + (q->box >> 16 & 1023) + 1] -= (s32)(q->box & 0xFFFF) + 13; }
             for (j = 1; j < 480; j++) { cl[j] += cl[j - 1]; line = max_(line, cl[j]); } most = max_(most, k);
         }
         printf("    %d pictures over it, at most %d sprites, busiest line %d clocks\n", n, most, line); T("he keeps off the broken edge", !edge); T("every line in time", line <= 3200 && most <= MOST);
-        T("and he is in the other building", g.mode == PLAYS && g.y >= U(3 * FLOOR) && abs_(g.x - F(CAME_X)) < F(9) && !wall(WALK, g.x, g.y)); frames(0, 3); T("with its muzak", !wind_on);
+        T("and he is in the other building", g.mode == PLAYS && g.y >= U(3 * FLOOR) && abs_(g.x - F(CAME_X)) < F(9) && !wall(WALK, g.x, g.y)); frames(0, 3); T("with its muzak", !wind_on); T("and nothing in space behind", !THREE);
         begin(); wake(F(486), U(3 * FLOOR + 215)); g.beaten = 3; for (i = 0; i < 400 && g.y > U(FLOOR); i++) { g.safe = 9; frames(PAD_UP, 1); } T("signed for: down to the reception", g.y < U(FLOOR) && room_at(g.x, g.y) == R_RECEPTION && !wall(WALK, g.x, g.y));
         for (i = 0; i < 400; i++) { g.safe = 9; frames(PAD_LEFT | (i / 60 & 1 ? PAD_UP : PAD_DOWN), 1); } T("the wall to the corridor is shut", g.x > F(700) && g.mode == PLAYS);
         for (i = 0; i < 6; i++) {                       /* Along all of the corridor, from both sides */
@@ -450,7 +465,7 @@ static int rules(void)                              /* What a person can do, tri
 int main(int c, char **a)
 {
     FILE *f; long size, i, n; u32 *art;
-    if (c < 3 || (c < 4 && strcmp(a[2], "rules") && strcmp(a[2], "behind")) || !(f = fopen(a[1], "rb"))) return 1;
+    if (c < 3 || (c < 4 && strcmp(a[2], "rules") && strcmp(a[2], "behind") && strcmp(a[2], "city")) || !(f = fopen(a[1], "rb"))) return 1;
     fseek(f, 0, SEEK_END); size = ftell(f); rewind(f);
     art = mmap((void *)0x04040000ul, (size_t)size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
     if (art != (void *)0x04040000ul || fread(art, 1, (size_t)size, f) != (size_t)size) { perror("art"); return 1; }
@@ -459,6 +474,7 @@ int main(int c, char **a)
     if (!strcmp(a[2], "rules")) return rules();
     if (!strcmp(a[2], "watch")) return watched((u32)atoi(a[3]));
     if (!strcmp(a[2], "behind")) return seen_from_everywhere(art);
+    if (!strcmp(a[2], "city")) return city_from_everywhere(art);
     if (!strcmp(a[2], "boss")) return fights(atoi(a[3]));
     if (!strcmp(a[2], "works")) { sound_begin(SOUND, 0); snd.moods = &mood; }
     if (!strcmp(a[2], "works")) return shifts(atoi(a[3]));

@@ -16,7 +16,7 @@ os.environ.update(LEVEL="charon_hospital", HI="2")
 import numpy as np
 from PIL import Image
 os.environ["CHARON_GAME"] = "1"                   # The hospital as it is in the game
-import charon_scene as gs, charon_hospital as gh, charon_people as gp, charon_drops as gd, charon_sound, charon_ride, charon_road, charon_lab, charon_backdrop, charon_works, charon_walkway_image, charon_voice, charon_metal, charon_light
+import charon_scene as gs, charon_hospital as gh, charon_people as gp, charon_drops as gd, charon_sound, charon_ride, charon_road, charon_lab, charon_backdrop, charon_city, charon_works, charon_walkway_image, charon_voice, charon_metal, charon_light
 from charon_salesman import GUNS
 from charon_scene_image import fewer
 
@@ -203,9 +203,9 @@ def works():
 
 def walkway():
     """The walkway's pictures, in the order in which they are drawn: glass, then what holds it."""
-    P = charon_walkway_image.pictures(); order = sorted((n for n in P if n not in ("city", "cloud", "rain")), key=lambda n: (("pane", "roof", "rail", "deck", "post", "left", "right").index(n.rstrip("0123456789")), n))
+    P = charon_walkway_image.pictures(); order = sorted((n for n in P if n not in ("cloud", "rain")), key=lambda n: (("pane", "roof", "rail", "deck", "post", "left", "right").index(n.rstrip("0123456789")), n))
     def one(n): i = A.get(("walkway", n), lambda: P[n][0], 0, 0, None, True); on_walkway.add(i); return add(i)
-    say(f"enum {{ E_WALKWAY = {[one(n) for n in order][0]}, WALKWAY_N = {len(order)}, " + ", ".join(f"E_SPAN_{n.upper()} = {one(n)}" for n in ("city", "cloud", "rain")) + " };"); say("static const s16 WALKWAY_AT[][2] = { " + ", ".join(f"{{ {P[n][1]}, {P[n][2]} }}" for n in order) + " };")
+    say(f"enum {{ E_WALKWAY = {[one(n) for n in order][0]}, WALKWAY_N = {len(order)}, " + ", ".join(f"E_SPAN_{n.upper()} = {one(n)}" for n in ("cloud", "rain")) + " };"); say("static const s16 WALKWAY_AT[][2] = { " + ", ".join(f"{{ {P[n][1]}, {P[n][2]} }}" for n in order) + " };")
     say("enum { " + ", ".join(f"{n}_X = {x}" for n, (x, _) in zip(("BRIDGE_DOOR", "CAME", "LOBBY"), gh.WAYS)) + " };")
 def building(words):
     """The map: rooms, doors, what stands and hangs where, and where one can see and go."""
@@ -305,7 +305,7 @@ def main():
         ox, oy = A.off[i]; where[i] = kept[m] if flip else kept[t] if t in kept else kept.setdefault(t, put(t)), h - 1 << 16 | w - 1, flip << 31 | smooth | bank << 16 | row, (oy & 0xFFFF) << 16 | ox & 0xFFFF
     data[:16 * len(images)] = b"".join(words(where[i]) for i in images)
     for k, b in extra.items(): say(f"#define {k} ((u32 *)0x{put(b):08X}u)")
-    charon_ride.write(put, words, say); charon_backdrop.write(put, words, say, charon_road.layers())
+    charon_ride.write(put, words, say); charon_backdrop.write(put, words, say, charon_road.layers()); charon_city.write(put, words, say)
     pal = [(int(k & 255) << 24) | int(k >> 8) for k in colors]; pal += [0] * (256 - len(pal))
     shades = lambda name: gp.LONG[gp.NAMES.index(name)]; fine = np.linspace(0, 7, 71); between = lambda name: np.stack([np.interp(fine, range(8), shades(name)[:, k]) for k in range(3)], 1); teal, white = between("teal"), between("white"); turns = set()
     def dye(c, to, seen):
