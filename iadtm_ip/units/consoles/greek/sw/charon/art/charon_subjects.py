@@ -25,8 +25,8 @@ def colour(m, p, n):
     elif m == "x_tie": q *= (1 + .3 * (np.sin(x * 1.5 + z * 1.5) > .5))[:, None]
     return q
 c.colour = colour
-REST = dict(up=0., side=0., lean=0., roll=0., twist=0., hips=0., nod=0., look=0., tip=0., jaw=0., spin=0., fall=0., slide=0., bounce=0., hand=((24, 16, 96), (24, 16, 96)), feet=((9, 0, 0, 0), (9, 0, 0, 0)), whip=((0, 0, 0), (0, 0, 0)), drag=0., gush=0., slosh=(0., 0.), arms=None, tail=0., wide=1.)
-E = (np.eye(3, dtype=F), V(0, 0, 0))
+REST = dict(up=0., side=0., lean=0., roll=0., twist=0., hips=0., nod=0., look=0., tip=0., jaw=0., spin=0., fall=0., slide=0., bounce=0., hand=((24, 16, 96), (24, 16, 96)), feet=((9, 0, 0, 0), (9, 0, 0, 0)), whip=((0, 0, 0), (0, 0, 0)), drag=0., gush=0., slosh=(0., 0.), arms=None, tail=0., wide=1., shift=(0., 0., 0.), fill=1., spill=(0., 0., 0.))
+E = (np.eye(3, dtype=F), V(0, 0, 0)); _ball, _cone = ball, cone
 def line(pts, n=12):
     """A soft curve through these points."""
     p = [V(*a) for a in pts]; p = [2 * p[0] - p[1], *p, 2 * p[-1] - p[-2]]; o = []
@@ -82,14 +82,18 @@ def effect(pose={}):
                 o = V(s * .5 + j * .55 * s, 1, 0); o = o / np.linalg.norm(o); m = hd + o * 5.5 + V(0, 0, 1.5 if k else 2.5); e_ = hd + o * 12 + V(0, 0, -2.4 if k else -2 - 2 * J); add("x_pale", .6, cone(hd, m, 1.5, 1.1), cone(m, e_, 1.1, .8)); add("x_claw", .2, cone(e_, e_ + o * 3.5 + V(0, 0, -1), .8, .15))
     return P
 def suit(pose={}):
-    q = {**REST, **pose}; P = []; h, u, H = frames(q); add = lambda *a, fr=E, **k: P.append(Part(*a, fr=fr, **k)); w = lambda f, *p: f[0] @ V(*p) + f[1]; sx, sy = q["slosh"]; g = q["gush"]
+    q = {**REST, **pose}; P = []; h, u, H = frames(q); add = lambda *a, fr=E, **k: P.append(Part(*a, fr=fr, **k)); w = lambda f, *p: f[0] @ V(*p) + f[1]; sx, sy = q["slosh"]; g = q["gush"]; fl = .22 + .78 * q["fill"]; full = q["fill"] > .55
+    def ball(c_, e, k=1): return _ball(c_, (e[0], e[1] * (fl if k else 1), e[2]) if len(e) == 3 else e)
+    def cone(a, b, r, r2=None, flat=1.0): return _cone(a, b, r, r2, flat * fl)
     add("x_cloth", 6, ball((0, 0, 132), (18.5, 11, 15)), ball((0, 1.5, 113), (16.5, 12.5, 15)), cone((-13, -1, 144.5), (13, -1, 144.5), 5.6), fr=u, push=cloth([((6, 12, 112), 14, 1.0, (.5, .1, .6)), ((-8, 11, 124), 14, .8, (.7, .1, .4)), ((0, -11, 122), 16, .8, (.5, .1, .5))])); add("x_cloth", 6, ball((0, .5, 95), (16.5, 12.5, 12)), cone((-7, 0, 92), (-10, 0, 80), 10.5, 11.0), cone((7, 0, 92), (10, 0, 80), 10.5, 11.0), fr=h, cut=(HEM, (0, 0, 92, 0, 0, -1, 16, .8)))
     add("x_shirt", 1, cone((0, 10.4, 143), (0, 13.3, 118), 5.4, .8, .45), fr=u); add("x_cloth", .7, *both(lambda s: [cone((s * 6.2, 9.0, 147), (s * 7.0, 12.0, 133), 2.2, 2.8, .5), cone((s * 7.0, 12.0, 133), (s * .6, 14.2, 117), 2.8, .9, .5)]), fr=u); add("x_rim", .2, *[ball((1.2, 14.4, z), (1.1, .7, 1.1)) for z in (114, 105)], fr=u)
     # An open collar, and what is in there stands up to the brim
     ring = [(7.4 * math.cos(a), .6 + 6.8 * math.sin(a), 150.5 - 1.8 * math.sin(a)) for a in np.arange(13) * .4835]; add("x_shirt", .8, *[cone(a, b, 2.1) for a, b in zip(ring, ring[1:])], *two(lambda s: cone((s * 1.2, 8.6, 149.5), (s * 5.6, 9.2, 143.5), 1.9, .5)), fr=u)
-    t = q["drag"]; top = lambda x, y, z: V(x + sx * (z - 148) / 12, y + sy * (z - 148) / 12, z); add("x_goo", 3.2, ball((0, .6, 149.5), (6.9, 6.4, 4.0)), ball(top(-1.5, 1, 154 + 3 * g), (4.6, 4.6, 5 + 3 * g)), ball(top(2.6, 0, 158 + 4 * g), (3.0, 3.0, 4.2)), fr=u); add("x_goo", .7, *[ball(top(4.2 * math.sin(2.4 * i + t), 3.6 * math.cos(1.9 * i + t), 162 + 6.5 * i + 2.0 * math.sin(t + 2 * i)), (1.9 - .25 * i,) * 3) for i in range(4)], fr=u); add("x_goo", 1.5, *[cone((x, 9.4, 148), (x * 1.1, 12.2, z), 1.3, 1.6) for x, z in ((-4.2, 137), (3.4, 131))], cone((-10, 8.2, 146), (-12, 11.6, 126), 1.5, 1.9), fr=u)
+    t = q["drag"]; top = lambda x, y, z: V(x + sx * (z - 148) / 12, y + sy * (z - 148) / 12, z)
+    if full:
+        add("x_goo", 3.2, ball((0, .6, 149.5), (6.9, 6.4, 4.0)), ball(top(-1.5, 1, 154 + 3 * g), (4.6, 4.6, 5 + 3 * g)), ball(top(2.6, 0, 158 + 4 * g), (3.0, 3.0, 4.2)), fr=u); add("x_goo", .7, *[ball(top(4.2 * math.sin(2.4 * i + t), 3.6 * math.cos(1.9 * i + t), 162 + 6.5 * i + 2.0 * math.sin(t + 2 * i)), (1.9 - .25 * i,) * 3) for i in range(4)], fr=u); add("x_goo", 1.5, *[cone((x, 9.4, 148), (x * 1.1, 12.2, z), 1.3, 1.6) for x, z in ((-4.2, 137), (3.4, 131))], cone((-10, 8.2, 146), (-12, 11.6, 126), 1.5, 1.9), fr=u)
     # His glasses, where he used to be
-    gz = 168 + 1.4 * math.sin(t) + 5 * g; G = inside(u, frame(turn("z", q["look"]) @ turn("x", q["lean"] * .8 - q["nod"]) @ turn("y", q["tip"] + 5 * math.sin(t + 1)), (0, 0, 168), (sx * 1.5, 2 + sy * 1.5, gz), 1.45))
+    gz = 168 + 1.4 * math.sin(t) + 5 * g; G = frame(turn("z", 35), (0, 8, 168), q["spill"], 1.45) if q["spill"][2] > 0 else inside(u, frame(turn("z", q["look"]) @ turn("x", q["lean"] * .8 - q["nod"]) @ turn("y", q["tip"] + 5 * math.sin(t + 1)), (0, 0, 168), (sx * 1.5, 2 + sy * 1.5, gz), 1.45))
     for s in (-1, 1): add("x_rim", .1, *[cone((s * 4.9 + 3.9 * math.cos(a), 8, 168 + 3.3 * math.sin(a)), (s * 4.9 + 3.9 * math.cos(a + .6), 8, 168 + 3.3 * math.sin(a + .6)), .8) for a in np.arange(11) * .6], cone((s * 8.8, 8, 169), (s * 9.6, -4, 169), .7, .6), fr=G); add("x_lens", .1, ball((s * 4.9, 8, 168), (3.5, .4, 2.9)), fr=G)
     add("x_rim", .1, cone((-1.2, 8.3, 168.6), (1.2, 8.3, 168.6), .8), fr=G)
     for v in P:
@@ -97,7 +101,7 @@ def suit(pose={}):
     k = [(0, 9.8, 146), (1.0 + .4 * sx, 15 + 2 * g, 141 + 4 * g), (-1.5 + sx, 18 + 5 * g, 131 + 12 * g), (1.5 + 1.5 * sx, 18 + 9 * g, 119 + 20 * g)]; add("x_tie", .6, *[cone(a, b, r0, r1, .4) for (a, b), r0, r1 in zip(zip(k, k[1:]), (1.7, 2.6, 3.4), (2.6, 3.4, 3.9))], ball((0, 9.8, 146.6), (2.3, 1.8, 2.2)), fr=u); add("x_badge", .2, box((9.5, 12.4, 128), (3.4, .5, 2.4), .4), fr=u); add("x_tie", .1, box((9.5, 12.9, 129.2), (3.4, .4, .8), .2), fr=u)
     for i, s in enumerate((-1, 1)):                                                                 # Sleeves with no hands in them. It runs out of there
         sh, hd = w(u, s * 18.5, -1, 142), w(u, s * q["hand"][i][0], *q["hand"][i][1:]); el, hd = joint(sh, hd, 29, 28, V(s * .9, -.7, -.5)); d = (hd - el) / np.linalg.norm(hd - el); add("x_cloth", 3, ball(sh, (7.4, 7.6, 7.2)), cone(sh, el, 6.8, 5.8), cone(el, hd, 5.8, 5.6), push=cloth([(el, 8, 1.1, (.35 * s, .2, .9)), ((el + hd) / 2, 8, .7, d * .9)]), cut=(HEM, (*hd, *d, -3, .4))); add("x_shirt", .3, cone(hd - d * 5, hd - d * .5, 5.0, 4.9)); add("x_hole", .1, cone(hd - d * 1, hd + d * .2, 4.2))
-        add("x_goo", 2.6, ball(hd + d * .5, (4.3, 4.3, 4.3)), *([ball(hd + d * (4 + 3 * j) + V(0, 0, -.8 * j * j), (3.4 - .5 * j,) * 3) for j in range(4)] if g < .2 else [cone(hd, hd + d * 20 * g, 4.4, 5.4), cone(hd + d * 20 * g, hd + d * 42 * g + V(0, 0, -5 * g), 5.4, 3.0), *[ball(hd + d * (46 * g + 5 * j) + V(3 * math.sin(9 * j + t), 2, -6 * g - 3 * j), (2.8 - .5 * j,) * 3) for j in range(4)]]))
+        if full: add("x_goo", 2.6, ball(hd + d * .5, (4.3, 4.3, 4.3)), *([ball(hd + d * (4 + 3 * j) + V(0, 0, -.8 * j * j), (3.4 - .5 * j,) * 3) for j in range(4)] if g < .2 else [cone(hd, hd + d * 20 * g, 4.4, 5.4), cone(hd + d * 20 * g, hd + d * 42 * g + V(0, 0, -5 * g), 5.4, 3.0), *[ball(hd + d * (46 * g + 5 * j) + V(3 * math.sin(9 * j + t), 2, -6 * g - 3 * j), (2.8 - .5 * j,) * 3) for j in range(4)]]))
     legs(add, q, h, "x_trouser", 9.0, 6.8); return P
 # ---- How they move
 W = lambda t: 2 * math.pi * t
@@ -124,6 +128,42 @@ def suit_stab(t):
     """He offers you his hand. Both. Then it comes."""
     o = keys(t, (0, 0), (.20, 1), (.74, 1), (1, 0)); g = keys(t, (0, 0), (.30, 0), (.42, 1), (.62, .85), (.74, 0), (1, 0)); b = keys(t, (0, 0), (.24, 1), (.36, 0), (1, 0)); sh = math.sin(t * 150) * g
     return dict(up=-3 - 5 * o, lean=6 - 15 * b + 10 * g, twist=.8 * sh, nod=3 - 12 * b + 8 * g, tip=5 * sh, hand=((25 - 14 * o, 8 + 36 * o - 18 * b, 99 + 27 * o + sh), (25 - 14 * o, 8 + 36 * o - 18 * b, 99 + 27 * o - sh)), gush=g, slosh=(1.5 * sh, -5 * b + 4 * g), drag=W(t * 2), feet=((11, -12 * o, 0, 10 * g), (11, 15 * o, 0, 0)))
+# ---- How they get out. At 0 the glass goes; each begins behind and above where he ends up
+from charon_staff_dies import film, wob
+OUT = (0., -42., 46.)                                                                               # From the road to the tube's rim
+def put(q, i, x, y, z):
+    """Where that place in the world is for his arm."""
+    u = frames({**REST, **q})[1]; p = u[0].T @ (V((-1, 1)[i] * x, y, z) - u[1]); return (float(p[0]) * (-1, 1)[i], float(p[1]), float(p[2]))
+FOURS = ((10, -44, 4, 78), (10, -42, 4, 78))
+def volunteer_out(t):
+    """Out with the flood, onto his hands and knees. He coughs, as far as one can with a hose in there; then he hauls himself up by what hangs from him, and finds you."""
+    p = film(t, (0, "s", dict(shift=OUT, up=-16., lean=20., nod=-10., tip=10., hand=((16, 30, 150), (16, 30, 150)), feet=((8, -14, 0, 30), (9, -10, 0, 30)), drag=0., twist=0., roll=0., side=0., look=0., hips=0.)),
+             (.13, "f", dict(shift=(0., -12., 0.), up=-44., lean=70., nod=-20., feet=FOURS)), (.20, "h", dict(up=-52., lean=84., nod=14., shift=(0., -4., 0.))), (.28, "s", dict(up=-46., lean=72., nod=22.)), (.52, "s", dict(up=-46., lean=70., nod=26.)),
+             (.62, "s", dict(up=-36., lean=52., nod=10., twist=12., feet=((12, 16, 0, 0), (10, -36, 3, 70)), shift=(0., 0., 0.))), (.74, "s", dict(up=-18., lean=34., nod=20., twist=-6., feet=((12, 8, 0, 0), (11, -20, 0, 30)))), (.86, "s", dict(up=-7., lean=17., nod=26., twist=0., tip=18., feet=((11, -6, 0, 0), (11, 8, 0, 0)))), (.90, "s", dict(nod=26.)), (.94, "h", dict(nod=-6., tip=-14., look=0.)), (1, "s", dict(tip=6., nod=8., lean=15.)))
+    if .28 < t < .54: k = abs(math.sin((t - .28) / .26 * math.pi * 3)) ** 3; p["lean"] += 9 * k; p["up"] += 4 * k; p["nod"] += 16 * k
+    if .62 < t < .88: p["side"] = 2.5 * math.sin(t * 60); p["roll"] = 4 * math.sin(t * 47)
+    d = keys(t, (0, 0), (.10, 1), (.52, 1), (.64, 0), (1, 0)); g = [put(p, i, 21, 42 - p["shift"][1] * .0, 5 - p["shift"][2]) for i in (0, 1)]; h = keys(t, (0, 0), (.54, 0), (.64, 1), (.80, 1), (.90, 0), (1, 0)); up_ = ((18, 22, 150 + 8 * math.sin(t * 60)), (18, 26, 140 - 8 * math.sin(t * 60))); rest_ = ((25, 16, 104), (25, 16, 104)); free = tuple(tuple(a + (b - a) * h for a, b in zip(rest_[i], up_[i])) for i in (0, 1)); first = p["hand"]
+    p["hand"] = tuple(tuple((f_ if t < .1 else o) * (1 - d) + w_ * d for f_, o, w_ in zip(first[i], free[i], g[i])) for i in (0, 1)); fl = max(0, 1 - t / .3); p["whip"] = ((fl * .9, -20 * math.sin(t * 40), 70 * fl), (fl * .8, 16 * math.sin(t * 34), 50 * fl)); p["drag"] = math.sin(t * 20) * fl; return p
+def effect_out(t):
+    """The long hands first, feeling for the ground. It pours after them, folded like something from a store, lies there, ticks; and opens, all of it at once."""
+    fold = [(13, 24, 2), (30, 16, 0), (25, -20, 0)]; wide = [(36, 16, 138), (50, 20, 0), (44, -56, 0)]; go = [(17, 32, 106), (41, 16, 0), (36, -52, 0)]
+    p = film(t, (0, "s", dict(shift=(0., -46., 42.), up=-20., lean=16., nod=0., jaw=.2, tail=0., look=0., tip=0., roll=0., twist=0., side=0.)), (.12, "s", dict(shift=(0., -38., 34.), lean=44., nod=-8.)), (.30, "f", dict(shift=(0., -4., 0.), up=-40., lean=58., nod=30., jaw=0.)), (.36, "h", dict(up=-44., lean=62.)), (.56, "s", dict(up=-43., lean=60., nod=34.)), (.60, "h", dict(look=24., tip=22.)), (.68, "s", dict(look=24.)),
+             (.76, "h", dict(up=15., lean=-30., nod=-22., look=0., tip=0., jaw=1.5, shift=(0., 0., 0.))), (.90, "s", dict(up=13., lean=-26., jaw=1.3)), (1, "s", dict(up=0., lean=7., nod=0., jaw=.35)))
+    o = keys(t, (0, 0), (.68, 0), (.76, 1), (1, 1)); n = keys(t, (0, 0), (.90, 0), (1, 1)); rch = keys(t, (0, 0), (.10, 1), (1, 1)); sz = p["shift"][2]; sy = p["shift"][1]; A = []
+    for k in range(3):
+        b = [fold[k][j] * (1 - o) + wide[k][j] * o for j in range(3)]; b = [b[j] * (1 - n) + go[k][j] * n for j in range(3)]
+        if k == 0: wl = V(b[0], b[1], b[2]); lo = o < .5; B = frame(turn("z", p["twist"]) @ turn("x", -p["lean"]) @ turn("y", p["roll"]), (0, 0, 72), (p["side"], 0, 72 + p["up"])); loc = (B[0].T @ (V(b[0], b[1] + (0 if sz < 1 else 30), max(3, 5 - sz * .6)) - B[1])) if lo else wl; A.append([tuple(map(float, loc))] * 2)
+        else: late = keys(t, (0, 0), (.06 * k, 0), (.06 * k + .14, 1), (1, 1)); A.append([(b[0] * late + 12 * (1 - late), (b[1] - sy * late * .5) * late + 2 * (1 - late), (b[2] - sz * .9) * late + (40 - 14 * k) * (1 - late)) for _ in (0, 1)])
+    if .36 < t < .68: k = (abs(math.sin(t * 75)) > .93) * 1.; p["tip"] += 9 * k; p["roll"] += 4 * k                      # It ticks
+    if .76 < t < .92: p["look"] += 4 * math.sin(t * 190); p["tail"] = 10 * math.sin(t * 50)
+    p["arms"] = A; return p
+def suit_out(t):
+    """A suit slides out, and there is nobody in it. Then what ran out with it runs back in: a sleeve, a leg, the chest. He gets up like the thing that waves in front of a car dealer's; and straightens his tie."""
+    flat_ = dict(up=-82., lean=90., nod=0., feet=((15, -70, 3, 74), (17, -66, 3, 74)))
+    p = film(t, (0, "s", dict(shift=(0., -46., 40.), up=-30., lean=30., fill=.0, hand=((16, 10, 96), (16, 10, 96)), feet=((9, -8, 0, 20), (9, -8, 0, 20)), nod=0., tip=0., twist=0., roll=0., hips=0., look=0., slosh=(0., 0.))), (.14, "f", dict(flat_, shift=(0., -58., 3.), hand=((33, 2, 168), (38, 2, 134)))), (.36, "s", dict(fill=.0)), (.44, "s", dict(fill=.35, hand=((33, 8, 168), (38, 2, 134)))), (.50, "s", dict(fill=.6, hand=((36, 2, 160), (34, 16, 150)))),
+             (.58, "s", dict(fill=.9, up=-44., lean=64., feet=((12, -30, 3, 60), (12, -26, 3, 60)), shift=(0., 0., 0.), hand=((24, 30, 120), (24, 30, 120)))), (.68, "h", dict(fill=1.08, up=3., lean=-22., hand=((26, 10, 186), (28, -4, 182)), feet=((9, 0, 0, 0), (9, 2, 0, 0)))), (.84, "s", dict(fill=1., lean=-4., hand=((28, 8, 176), (28, 6, 160)))), (.90, "s", dict(lean=4., up=-2., hand=((24, 6, 99), (24, 6, 99)))), (.95, "s", dict(hand=((2, 21, 140), (4, 20, 131)), nod=8.)), (1, "s", dict(nod=0.)))
+    w = keys(t, (0, 0), (.64, 0), (.70, 1), (.84, .5), (.90, 0), (1, 0)); p["roll"] += 15 * w * math.sin(t * 48); p["twist"] += 20 * w * math.sin(t * 39 + 1); p["hand"] = tuple((a + 8 * w * math.sin(t * 55 + 2 * i), b + 14 * w * math.sin(t * 44 + i), c_ - 26 * w * max(0, math.sin(t * 61 + 2.5 * i))) for i, (a, b, c_) in enumerate(p["hand"])); p["slosh"] = (6 * w * math.sin(t * 48 - 1), 3 * w); p["drag"] = 20 * t
+    drop = min(1, t / .2); p["spill"] = (26 + 10 * drop, 12 + 14 * drop, max(4., 60 * (1 - drop ** 2)) + 7 * abs(wob(t, .2, 50, 16))) if t < .84 else (0., 0., 0.); return p
 WHO = {"volunteer": dict(body=volunteer, scale=1.52), "effect": dict(body=effect, scale=1.58), "suit": dict(body=suit, scale=1.46)}
 MOVES = {n: {k: globals()[f"{n}_{k}"] for k in ("walk", "stab")} for n in WHO}
 SIZE = (380, 440, 250)
@@ -131,4 +171,7 @@ def seen(pose):
     """As the game sees it, from above: they look up."""
     return dict(pose, nod=pose.get("nod", 0) - 24, lean=pose.get("lean", 0) * .8)
 def draw(who, scale, turned, tilt, ss, pose, size=SIZE):
-    k = WHO[who]["scale"]; return c.draw(scale * k, turned + pose.get("spin", 0), tilt, ss, pose, True, size, 1.12, parts=WHO[who]["body"](pose))
+    k = WHO[who]["scale"]; P = WHO[who]["body"](pose); sh = pose.get("shift")
+    if sh:
+        for v in P: R, T = v.fr if v.fr is not None else E; v.fr = (R, T + V(*sh))
+    return c.draw(scale * k, turned + pose.get("spin", 0), tilt, ss, {n: w for n, w in pose.items() if n not in ("fall", "slide", "bounce")}, True, size, 1.12, parts=P)

@@ -65,7 +65,7 @@ def colour(m, p, n):
     return q
 c.colour = colour
 import charon_roadfolk as folk
-REST = dict(c.REST, hands=("claw", "claw"), wrist=((21, 22, 112), (24, 30, 126)), feet=((7, 0, 0, 0), (7, 0, 0, 0)), jaw=0., needle=0., press=0., arm="syringe", at=None, aim=0., turnto=0., free=0, loose=0, hair=(0., 0.), tip=14, nod=6, only="", stay=0., lay=0., inmouth=0., hat=0., open=0., stoop=1., burn=0., flick=0., flash=0.)
+REST = dict(c.REST, hands=("claw", "claw"), wrist=((21, 22, 112), (24, 30, 126)), feet=((7, 0, 0, 0), (7, 0, 0, 0)), jaw=0., needle=0., press=0., arm="syringe", at=None, aim=0., turnto=0., free=0, loose=0, hair=(0., 0.), tip=14, nod=6, only="", stay=0., lay=0., inmouth=0., hat=0., open=0., stoop=1., burn=0., flick=0., flash=0., pack=(-2., 21., 118.), elbow=None, toes=(22., 4.))
 def placed(q, headf):
     """Where the weapon is: in his hands, in his mouth, or (stay) where it fell, whatever he does himself."""
     R, at = turn("z", q["turnto"]) @ turn("x", q["aim"]) @ turn("y", q["lay"]), V(*q["at"]); k = q["inmouth"]
@@ -211,7 +211,7 @@ def staff(pose={}, who="nurse"):
     if not pt_ and not ck_ and not mb_ and not rd: add("badge", .2, box((7.4, 9.1, 131.5), (2.4, .5, 1.5), .4))
     if w_.get("pet"): add("dogteal", .4, *[cone((6.2 * math.cos(a), -.8 + 6.2 * math.sin(a), 146.5), (6.2 * math.cos(a + .5), -.8 + 6.2 * math.sin(a + .5), 146.5), 1.9) for a in np.arange(13) * .5]); add("steel", .2, ball((0, -8.2, 146.5), (1.6, 1.6, 1.6)))
     if pt_ and not w_.get("mummy"): add(cloth_, .8, cone((-7, 3.8, 146), (0, 7.6, 142.4), 1.2), cone((0, 7.6, 142.4), (7, 3.8, 146), 1.2)); add("plaster", .3, cone((1.5, -9.6, 128), (-1, -11.5, 120), .7, .5), cone((-1.5, -9.6, 128), (2, -11.5, 119), .7, .5))
-    if rd: folk.torso(add, q, rd)
+    if rd: folk.torso(add, q, rd); folk.gear(add, q, rd, upf)
     if hz:                                                                                          # A suit that is too big, a belt, and what he breathes out of on his back
         kind, acc, _ = hz; o_ = max(st_, 0); push_ = cloth([((8, 8, 120), 9, .7, (.8, 0, .5)), ((-8, 8, 120), 9, .7, (-.8, 0, .5)), ((0, 8, 108), 9, .7, (.2, 0, 1.1)), ((12, 0, 100), 9, .6, (.3, 0, 1)), ((-12, 0, 100), 9, .6, (-.3, 0, 1))])
         add(jk, 5, cone((-13.4, -2, 140), (13.4, -2, 140), 6.2), ball((0, -.6, 130), (16.0 + o_, 11.0 + o_, 13)), ball((0, .4 + o_, 112), (14.6 + 2.4 * o_, 10.8 + 2.4 * o_, 12)), ball((0, 0, 95), (16.2 + 1.8 * o_, 12.0 + 1.6 * o_, 12)), push=push_)
@@ -249,7 +249,7 @@ def staff(pose={}, who="nurse"):
     if w_.get("bow"): add("rubber", .6, *two(lambda s: cone((s * .8, 9.4, 142.5), (s * 5.6, 9.8, 143.2), 1.1, 2.6, .5)), ball((0, 9.9, 142.5), (1.4, 1.2, 1.5)))
     if w_.get("tie"): add("flesh", .5, cone((0, 7.2, 143.5), (0, 9.6, 138), 1.6, 1.7, .6), cone((0, 9.6, 138), (1.0, 10.2, 118), 1.7, 2.7, .4), cone((1.0, 10.2, 118), (1.2, 10.0, 114), 2.7, .4, .4))
     for i, s in enumerate((-1, 1)):
-        wx, wy, wz = q["wrist"][i]; sh = V(s * (14.6 + 2.2 * male), -2, 139.5); el, wr = joint(sh, (s * wx, wy, wz), 23, 22.5 if long_ else 21, V(s * .8, -.45, -1) * (1 - q['needle'] * i) + V(.75, -1.1, -.15) * q['needle'] * i); u = (wr - el) / np.linalg.norm(wr - el); y_ = u; x_ = np.cross(y_, V(0, 0, 1)); x_ /= np.linalg.norm(x_); Rh = np.stack([x_, y_, np.cross(x_, y_)], 1); hf = inside(upf, frame(Rh, (0, 0, 0), wr, q["big"][1])); d_ = (el - sh) / np.linalg.norm(el - sh)
+        wx, wy, wz = q["wrist"][i]; sh = V(s * (14.6 + 2.2 * male), -2, 139.5); el, wr = joint(sh, (s * wx, wy, wz), 23, 22.5 if long_ else 21, V(s * .8, -.45, -1) * (1 - q['needle'] * i) + V(.75, -1.1, -.15) * q['needle'] * i if q['elbow'] is None else V(s * q['elbow'][i][0], *q['elbow'][i][1:])); u = (wr - el) / np.linalg.norm(wr - el); y_ = u; x_ = np.cross(y_, V(0, 0, 1)); x_ /= np.linalg.norm(x_); Rh = np.stack([x_, y_, np.cross(x_, y_)], 1); hf = inside(upf, frame(Rh, (0, 0, 0), wr, q["big"][1])); d_ = (el - sh) / np.linalg.norm(el - sh)
         if i in w_.get("plaster", ()):                                                              # In plaster to the knuckles, and everybody has signed it
             big_ = 1.0 if w_.get("mummy") else 1.35; add("plaster", 2, *([cone(sh + d_ * 8, el, 5.6, 5.8)] if w_.get("mummy") or i else []), ball(el, (6.0 * big_,) * 3), cone(el, wr + u * 2, 5.6 * big_, 5.2 * big_)); add("raven" if big_ > 1 else "flesh", .2, *[cone(el + u * a + V(0, 0, 7.5), el + u * (a + 2.2) + V(1.2, .8, 7.3), .5, .4) for a in (5, 9, 13)]) if big_ > 1 else None
         if mb_: add(jk, 3, ball(sh, (6.0, 6.2, 6.0)), cone(sh, el, 5.3, 4.5), cone(el, wr, 4.6, 4.0), push=cloth([(el, 6, .6, (.35 * s, .2, .9))]), cut=(HEM, (*wr, *u, -3.2, .1))); add("linen", .2, cone(wr - u * 4.2, wr - u * 1.0, 3.5, 3.4)); add("steel", .1, *[cone(wr - u * .2 + V(2.9 * math.cos(a), 0, 2.9 * math.sin(a)), wr - u * .2 + V(2.9 * math.cos(a + .8), 0, 2.9 * math.sin(a + .8)), .6) for a in np.arange(8) * .8]) if (i == 0 or w_["arm"] == "case") and not biz else None; add("gold", .2, ball(wr - u * 2.4 + V(0, 0, 3.6), (1.9, 1.9, 1.0))) if biz and i == 0 and male and not hz else None
@@ -344,7 +344,7 @@ def staff(pose={}, who="nurse"):
             if v.fr is wf or (arm == "laptop" and v.fr is lid): v.size = 1.15 if q["lens"] > 1 else 1.0
     now[0] = hipsf; thigh = []
     for i, s in enumerate((-1, 1)):
-        fx, fy, fz, toe = q["feet"][i]; top = hipsf[0] @ V(s * 6.6, 0, 86) + hipsf[1]; gf = q["big"][2]; Rf = turn("z", -s * (4 if i else 22)) @ turn("x", -toe); foot = frame(Rf, (0, 6 if toe > 0 else -4, 0), (s * fx, fy + (6 if toe > 0 else -4), fz), gf); ank = Rf @ V(0, -1, 8.5) * gf + foot[1]; kn, an = joint(top, ank, 35, 34.5, (-s * .18, 1, 0)); sh = (an - kn) / np.linalg.norm(an - kn); thigh.append((top, kn))
+        fx, fy, fz, toe = q["feet"][i]; top = hipsf[0] @ V(s * 6.6, 0, 86) + hipsf[1]; gf = q["big"][2]; Rf = turn("z", -s * q["toes"][i]) @ turn("x", -toe); foot = frame(Rf, (0, 6 if toe > 0 else -4, 0), (s * fx, fy + (6 if toe > 0 else -4), fz), gf); ank = Rf @ V(0, -1, 8.5) * gf + foot[1]; kn, an = joint(top, ank, 35, 34.5, (-s * .18, 1, 0)); sh = (an - kn) / np.linalg.norm(an - kn); thigh.append((top, kn))
         if bare:
             add("ghoul", .8, cone(top, kn, 6.4, 4.3), cone(kn, kn + sh * 12 - V(0, .7, 0), 4.3, 4.1), cone(kn + sh * 12 - V(0, .7, 0), an, 4.1, 2.6), fr=E)
             if pt_: pass
@@ -375,7 +375,7 @@ def staff(pose={}, who="nurse"):
             if v.m == "rot": v.m = "glass"
             if hz and v.m in ("glass", "linen"): v.m = {"glass": hz[1] if hz[0] != "ker" else "soot", "linen": "soot"}[v.m]
     if rd:
-        for v in P: v.m = {"ghoul": folk.SKIN[rd], "rot": "r_boot", "shoe": "r_boot"}.get(v.m, v.m)
+        for v in P: v.m = {"ghoul": folk.SKIN[rd], "rot": "r_boot", "shoe": "r_sneaker" if rd in folk.SNEAKERS else "r_boot", "stocking": "r_sock"}.get(v.m, v.m)
     if old:
         for v in P:
             if v.m == "coat": v.m = "oldcoat"
