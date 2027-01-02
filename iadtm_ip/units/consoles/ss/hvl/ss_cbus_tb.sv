@@ -14,6 +14,10 @@
 //    cbus_priority   at a grant: the DMA if it waits, else the SH-2 not granted last
 //                    when both wait; during a line fill only its master
 //    cbus_burst      no other master's cycle between a line fill's four reads
+//    cbus_dma        while the DMA has a transfer (i_dma_busy), no SH-2 cycle to the A- or
+//                    B-bus and no write to the DMA's registers begins, but for a line
+//                    fill's later reads; every other cycle goes on, and the held ones end
+//                    after it
 //    cbus_off        an SH-2 reset at any point of a cycle (i_m_off, then on the next i_ce
 //                    clock its outputs change): o_req for it is gone a clock after
 //                    i_m_off, the device never sees the change, and it gets no grant
@@ -48,7 +52,7 @@ module ss_cbus_tb;
 
     ss_cbus dut (.i_clk(clk), .i_ce(ce), .i_rst_n(rst_n), .i_m_req(m_req),
         .i_m_adr(m_adr), .i_m_we(m_we), .i_m_be(m_be), .i_m_wdat(m_wdat),
-        .i_m_burst(m_burst), .i_m_off(m_off), .o_m_ready(m_ready), .o_m_rdat(m_rdat), .o_req(req),
+        .i_m_burst(m_burst), .i_m_off(m_off), .i_dma_busy(busy), .o_m_ready(m_ready), .o_m_rdat(m_rdat), .o_req(req),
         .o_adr(adr), .o_we(we), .o_be(be), .o_wdat(wdat), .o_owner(owner),
         .i_ready(ready), .i_rdat(rdat));
 
@@ -90,9 +94,25 @@ module ss_cbus_tb;
     logic [2:0] in_fill = '0;
     int         last_cpu = 2;
 
+    // The DMA's transfers, long and short, and what must wait for them
+    logic busy = 1'b0;
+    int   held_n = 0, passed_n = 0;
+    always begin repeat ($urandom_range(1, 150)) @(posedge clk); busy <= ~busy; end
+    function automatic bit waits(input logic [26:0] a, input logic w);
+        return (a >= 27'h200_0000 && a <= 27'h5FD_FFFF) || (w && a >= 27'h5FE_0000 && a <= 27'h5FE_005F);
+    endfunction
+    always @(posedge clk) if (rst_n && busy) begin
+        for (int m = 1; m < 3; m++) if (m_req[m] && !in_fill[m] && waits(m_adr[m], m_we[m])) held_n++;
+        if (req && !req_q && owner != 0 && !(|in_fill)) begin
+            passed_n++;
+            if (waits(adr, we)) fail($sformatf("cbus_dma: %07x we %b during a transfer", adr, we));
+        end
+    end
+
     // A grant shows as o_req rising (each cycle drops it once the device answers).
     logic req_q = 1'b0;
     logic [2:0] waiting_q = '0, held_q = '0;
+    logic       busy_q = 1'b0;
     always @(posedge clk) begin
         if (rst_n && req && !req_q) begin
             prio_checks++;
@@ -119,6 +139,8 @@ module ss_cbus_tb;
         m_rdat_q  <= m_rdat;
         req_q     <= req;
         waiting_q <= m_req & ~m_off;
+        for (int m = 1; m < 3; m++) if ((busy || busy_q) && waits(m_adr[m], m_we[m])) waiting_q[m] <= 1'b0;
+        busy_q    <= busy;
         held_q    <= m_ready & {3{!ce}};
     end
 
@@ -133,6 +155,7 @@ module ss_cbus_tb;
                 cut = 1'b0;
                 beats = (g != 0 && $urandom_range(0, 3) == 0) ? 4 : 1;
                 a = 27'($urandom()) & ~27'hF;
+                if ($urandom_range(0, 7) == 0) a = 27'h5FE_0000 | (a & 27'h7F);
                 for (int k = 0; k < beats && !cut; k++) begin
                     repeat ($urandom_range(0, 3)) @(negedge clk);
                     w = (beats == 4) ? 1'b0 : 1'($urandom());
@@ -196,6 +219,8 @@ module ss_cbus_tb;
         $display("check cbus_ce_only: %0d clocks", ce_checks);
         $display("check cbus_priority: %0d grants", prio_checks);
         $display("check cbus_burst: %0d line fills", fills);
+        $display("check cbus_dma: %0d clocks held, %0d other cycles begun", held_n, passed_n);
+        if (held_n < 1000 || passed_n < 1000) fail("cbus_dma: too few");
         $display("check cbus_off: %0d resets, %0d with the bus held", offs, offs_req);
         if (offs_req < 50) fail("cbus_off: too few resets during a cycle");
         if (errors != 0) $fatal(1, "ss_cbus_tb: %0d failures", errors);

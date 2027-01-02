@@ -263,16 +263,17 @@ functions (ST-162, 6 and 8.2.8), commands 70-75. The CD block reads the disc's I
 | `make cdblock_test` | 638 checks by hand, 130 of them new, and 2,000 random sequences, 6.1 million commands. 18 planted faults in the disc check are all caught |
 | `make cdfw_sim` | 1,664 checks over the host's bus, the same with a jittering memory. The host tests' random commands on the simulated processor pass too |
 | `make top_sim`, `SS_TEST=cd` | New: our test program plays six sectors of the test disc's counting audio track through the SCSP. All 3,528 samples come out right, in order, none lost or doubled |
-| `make bios_disc` | The US BIOS (1.01a) with an audio-only disc made from a game's CD-DA tracks: with A held it opens its CD player and shows the disc's 4 tracks and 00:49, its right length. None of its commands so far was refused. Play starts the disc and the drive moves on through the track, but **nothing is heard**. Without A, with our boot disc or with none, **the screen stays black** up to frame 470 at least, and the BIOS doesn't ask for the disc check |
+| `make bios_disc` | The US BIOS (1.01a) with an audio-only disc made from a game's CD-DA tracks: with A held it opens its CD player and shows the disc's 4 tracks and 00:49, its right length. None of its commands so far was refused. Play starts the disc and the drive moves on through the track, but **nothing is heard**. Without A, with our boot disc or with none, the start-up animation begins; whether the BIOS then starts the disc is still to be seen |
 
-The two open faults, as far as they are known:
+**Found and fixed: the black start (2027-01-01).** The BIOS works its animation out rightly, but the SCU's DMA never brought VDP1 its command
+table. It starts a transfer of 368 KB, and some three frames later two more, one right after the other. Ours took eight frames for the first.
+It ignored what the BIOS then wrote to its registers, as Sega forbids that during a transfer, kept only "start again", and made the first
+transfer over and over. Now the SH-2s are held until the DMA has ended, and it is four times as fast
+([SS_GATE4.md](SS_GATE4.md#after-the-gate-the-sh-2s-held-during-a-dma)). The animation's shards are on the screen from frame 120 on.
 
-- **No sound in the CD player.** The disc's sound reaches the SCSP and our own program hears it bit for bit, so what is left is how the BIOS
-  mixes it. Its sound driver loads a program for the SCSP's DSP and then takes the CD off the direct path (EFSDL 0 in slots 16 and 17). Our
-  DSP is off, since its instruction layout is ours ([SS_GATE7.md](SS_GATE7.md)). That the CD's sound goes through it is likely, not shown.
-- **Black start.** The display is on from about frame 105, and VDP1 draws about every second frame, but its command table holds only an end
-  command; both models give black for what the chips hold (frames 85 and 150). The BIOS makes about 500 divisions a frame and starts the
-  SCU's DSP a few times. Why nothing to draw comes of it is open.
+**Still open: no sound in the CD player.** The disc's sound reaches the SCSP (peak 8,822 while it plays) and the master volume is at its full 15.
+But by then the BIOS's sound driver has taken the CD off the direct path (EFSDL 0 in slots 16 and 17) and loaded another program into the
+SCSP's DSP, which is off here, since its instruction layout is ours ([SS_GATE7.md](SS_GATE7.md)). So the CD's sound goes through that program.
 
 Trial builds for the XC7K160T, all with timing met:
 
@@ -281,8 +282,9 @@ Trial builds for the XC7K160T, all with timing met:
 | Steps 5 and 6 | 0.407 ns | 0.050 ns | 74,712 | 38,953 | 283.5 | 42 |
 | Step 7's firmware, Gate 12's cartridges | 0.352 ns | 0.050 ns | 74,794 | 39,074 | 283.5 | 42 |
 | Those, and Gate 13's SH-2 clocks and write buffer | 0.151 ns | 0.053 ns | 75,146 | 39,206 | 283.5 | 42 |
+| Those, the cache's new data RAMs (CHANGELOG 9.54) and the DMA's hold | 0.057 ns | 0.050 ns | 75,463 | 39,203 | 283.5 | 42 |
 
-The last one doesn't have the cache's new data RAMs yet (CHANGELOG 9.54).
+The setup slack has become thin: the next larger addition may need work on the longest paths.
 
 **Still open:** the BIOS starting our disc and a game's, the slave started by the disc's program, the BIOS's CD player heard with the audio-only disc
 (D5), and the final trial build.

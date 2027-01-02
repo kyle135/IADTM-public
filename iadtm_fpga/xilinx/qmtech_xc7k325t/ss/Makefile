@@ -27,6 +27,7 @@
 #                                chord), round and round
 #   SS_TEST=cd                   the CD block asked by the SH-2 (sw/cpu/cd.S, Saturn Gate 10 steps 5 to 7);
 #                                needs DISC=<our test disc>
+#   SS_TEST=listdma              two of the SCU's DMA transfers, one right after the other (sw/cpu/listdma.S)
 #   SS_TEST=cart                 the expansion RAM cartridge (sw/cpu/cart.S, Gate 12), with CART= (sim too)
 #   SS_TEST=scu_probe            the SCU probe (sw/scu_probe) in WRAM-H, started by
 #                                sw/cpu/wramh_boot.S; sim decodes its log
@@ -365,10 +366,11 @@ top_sim: $(TOP_BIN) $(CARD_SIM)/card.img
 	$(MAKE) -s --no-print-directory sd_card SS_BIOS= SS_TEST=vdp2 SAVE=none DISC= SD_IMAGE=$(TOP_SIM)/vdp2.img
 	$(MAKE) -s --no-print-directory sd_card SS_BIOS= SS_TEST=cd SAVE=none DISC=$(CARD_SIM)/disc.img SD_IMAGE=$(TOP_SIM)/cd.img
 	$(MAKE) -s --no-print-directory sd_card SS_BIOS= SS_TEST=cart SAVE=none DISC= CART=4M AREA=J SD_IMAGE=$(TOP_SIM)/cart.img
-	@cd $(TOP_SIM); for t in dual vdp2 cd cart; do ./obj_dir/Vss_qk7_tb +TEST=$$t +SD_IMAGE=$$t.img \
+	$(MAKE) -s --no-print-directory sd_card SS_BIOS= SS_TEST=listdma SAVE=none DISC= SD_IMAGE=$(TOP_SIM)/listdma.img
+	@cd $(TOP_SIM); for t in dual vdp2 cd cart listdma; do ./obj_dir/Vss_qk7_tb +TEST=$$t +SD_IMAGE=$$t.img \
 		+DISC=$(CARD_SIM)/disc.img +CRC=$(VDP2_CRC) +PPM=top_$$t.ppm > top_$$t.log 2>&1 & done; wait; \
-		grep -hE '^(PASS|FAIL|\[FAIL\])' top_dual.log top_vdp2.log top_cd.log top_cart.log; \
-		grep -q '^PASS' top_dual.log && grep -q '^PASS' top_vdp2.log && grep -q '^PASS' top_cd.log && grep -q '^PASS' top_cart.log
+		grep -hE '^(PASS|FAIL|\[FAIL\])' top_dual.log top_vdp2.log top_cd.log top_cart.log top_listdma.log; \
+		grep -q '^PASS' top_dual.log && grep -q '^PASS' top_vdp2.log && grep -q '^PASS' top_cd.log && grep -q '^PASS' top_cart.log && grep -q '^PASS' top_listdma.log
 
 # The user's BIOS with a disc (Gate 10 step 7), the image's top with fast stand-ins around it:
 # SS_BIOS=<dump> DISC=<image>, BIOS_ARGS the bench's plusargs. BIOS_RUN names the run's directory

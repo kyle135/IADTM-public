@@ -25,6 +25,12 @@
 //      line fill (i_m_burst, four longword reads) keeps the bus: after one of its
 //      reads only the same master is granted until the fourth is done.
 //
+//      While the SCU's DMA has a transfer running or waiting (i_dma_busy), an SH-2's access to
+//      the A- or B-bus and its write to the DMA's registers are held: Sega has the first on
+//      standby and forbids the second then (ST-210, No. 12 and 23; ss_scu). Such a cycle is
+//      granted, since only then may its address be looked at, and given back at once without
+//      o_req; the master is asked again after the DMA. A line fill's later reads are not held.
+//
 //      A master about to be reset (SYSRES, or SSHOFF, which the SMPC manual forbids while
 //      the slave uses the bus) is announced by i_m_off, which must come at least one clock
 //      before its outputs change (ss.sv gives it one system clock) and stay up while it
@@ -63,6 +69,7 @@ module ss_cbus
     input  wire  [31:0]   i_m_wdat[3],          // Write data
     input  wire  [2:0]    i_m_burst,            // Part of a four-read line fill
     input  wire  [2:0]    i_m_off,              // Master in reset, or about to be
+    input  wire           i_dma_busy,           // The SCU's DMA has a transfer to make
     output logic [2:0]    o_m_ready,            // Cycle done, held until an i_ce clock
     output logic [31:0]   o_m_rdat,             // Read data, valid with o_m_ready
     //------------------------------------------//---------------------------------------
@@ -90,7 +97,13 @@ module ss_cbus
     // The next owner, when the bus is free.
     logic       w_go;
     logic [1:0] w_pick;
-    wire  [2:0] w_req = i_m_req & ~i_m_off;
+    logic [2:0] r_held;                         // waits for the DMA's end
+    logic       r_new;                          // the cycle's first clock: no device has seen it
+    wire  [2:0] w_req = i_m_req & ~i_m_off & ~r_held;
+    wire [26:0] w_adr = i_m_adr[r_owner];
+    wire        w_hold = r_new && i_dma_busy && r_owner != 2'd0 && !r_lock &&
+                         ((w_adr >= 27'h200_0000 && w_adr < 27'h5FE_0000) ||         // A- and B-bus
+                          (w_adr[26:7] == 20'hBFC00 && w_adr[6:5] != 2'd3 && i_m_we[r_owner]));
     always_comb begin
         w_go   = 1'b0;
         w_pick = r_owner;
@@ -107,11 +120,17 @@ module ss_cbus
         end
     end
 
+    always_ff @(posedge i_clk)
+        for (int m = 0; m < 3; m++)
+            if (!i_rst_n || !i_dma_busy || i_m_off[m])                     r_held[m] <= 1'b0;
+            else if (r_busy && !r_done && w_hold && r_owner == 2'(m))      r_held[m] <= 1'b1;
+
     always_ff @(posedge i_clk) begin
         if (!i_rst_n) begin
             r_busy <= 1'b0; r_done <= 1'b0; r_owner <= 2'd1; r_rdat <= '0;
             r_m_ready <= '0; r_m_rdat <= '0;
             r_lock <= 1'b0; r_beats <= '0; r_last_slave <= 1'b1;
+            r_new <= 1'b0;
         end else if (!r_busy) begin
             r_done <= 1'b0;                         // already clear; kept as a safeguard
             if (!r_lock) r_beats <= '0;
@@ -120,11 +139,15 @@ module ss_cbus
                 r_beats <= '0;
             end else if (w_go) begin
                 r_busy  <= 1'b1;
+                r_new   <= 1'b1;
                 r_owner <= w_pick;
-                if (w_pick != 2'd0) r_last_slave <= (w_pick == 2'd2);
             end
         end else if (!r_done) begin
-            if (!w_req[r_owner]) begin
+            r_new <= 1'b0;
+            if (r_new && !w_hold && r_owner != 2'd0) r_last_slave <= (r_owner == 2'd2);
+            if (w_hold) begin
+                r_busy <= 1'b0;
+            end else if (!w_req[r_owner]) begin
                 r_busy <= 1'b0;
                 r_lock <= 1'b0;
                 r_beats <= '0;
@@ -151,7 +174,7 @@ module ss_cbus
         end
     end
 
-    assign o_req    = r_busy && !r_done;
+    assign o_req    = r_busy && !r_done && !w_hold;
     assign o_adr    = i_m_adr [r_owner];
     assign o_we     = i_m_we  [r_owner];
     assign o_be     = i_m_be  [r_owner];

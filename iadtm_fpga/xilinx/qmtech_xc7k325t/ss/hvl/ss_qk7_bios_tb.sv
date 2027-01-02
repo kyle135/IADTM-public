@@ -117,7 +117,8 @@ module ss_qk7_bios_tb;
     int   ar [256], aw [256], divs = 0, dsps = 0, shown = 0;
     logic [5:0]  dc_q = 0;
     logic [63:0] dvd_q;
-    logic        ex_q = 0;
+    logic        ex_q = 0, db_q = 0;
+    int          n_dd = 0, n_dw = 0;
     initial begin void'($value$plusargs("PROF=%d", prof)); foreach (ar[i]) begin ar[i] = 0; aw[i] = 0; end end
     always @(posedge clk) if (prof >= 0 && frames >= prof) begin
         if (`MST.i_ce && `MST.e_req && `MST.bus_rdy) begin
@@ -133,7 +134,26 @@ module ss_qk7_bios_tb;
             end
         end
         ex_q <= dut.u_core.u_ss.u_scu.u_dsp.r_ex;
-        if (dut.u_core.u_ss.u_scu.u_dsp.r_ex && !ex_q) dsps++;
+        if (dut.u_core.u_ss.u_scu.u_dsp.r_ex && !ex_q) begin
+            dsps++;
+            if (frames < prof + 4) $display("frame %0d: SCU DSP starts at %h", frames, dut.u_core.u_ss.u_scu.u_dsp.r_pc);
+        end
+        if (!dut.u_core.u_ss.u_scu.u_dsp.r_ex && ex_q && frames < prof + 4)
+            $display("frame %0d: SCU DSP stops at %h, E %b", frames, dut.u_core.u_ss.u_scu.u_dsp.r_pc, dut.u_core.u_ss.u_scu.u_dsp.r_e);
+        db_q <= dut.u_core.u_ss.u_scu.u_dsp.r_dbusy;
+        if (dut.u_core.u_ss.u_scu.u_dsp.r_dbusy && !db_q) begin
+            n_dd++;
+            if (frames < prof + 4 && n_dd < 300)
+                $display("frame %0d: SCU DSP %s, RAM %0d, %0d words, RA0 %h WA0 %h", frames, dut.u_core.u_ss.u_scu.u_dsp.r_dwr ? "writes" : "reads",
+                         dut.u_core.u_ss.u_scu.u_dsp.r_dram, dut.u_core.u_ss.u_scu.u_dsp.r_dcnt, {dut.u_core.u_ss.u_scu.u_dsp.r_ra0[24:0], 2'b00}, {dut.u_core.u_ss.u_scu.u_dsp.r_wa0[24:0], 2'b00});
+        end
+        if (dut.u_core.u_ss.u_scu.u_dsp.o_dma_req && dut.u_core.u_ss.u_scu.u_dsp.i_dma_ready && dut.u_core.u_ss.u_scu.u_dsp.i_ce && frames < prof + 4) begin
+            n_dw++;
+            if (n_dw < 1500) $display("frame %0d:   %s %h %h", frames, dut.u_core.u_ss.u_scu.u_dsp.o_dma_we ? "w" : "r", dut.u_core.u_ss.u_scu.u_dsp.o_dma_adr,
+                                     dut.u_core.u_ss.u_scu.u_dsp.o_dma_we ? dut.u_core.u_ss.u_scu.u_dsp.o_dma_wdat : dut.u_core.u_ss.u_scu.u_dsp.i_dma_rdat);
+        end
+        if (`MST.i_ce && `MST.e_req && `MST.bus_rdy && frames < prof + 4 && (`MST.e_adr[26:8] == 19'h5FE00 || `MST.e_adr[26:8] == 19'h5D000))
+            $display("frame %0d: SH-2 %s %h %h %h", frames, `MST.e_we ? "writes" : "reads", `MST.e_adr, `MST.e_wdat, `MST.e_be);
         if (frames < prof + 4 && dut.u_core.u_ss.u_vdp1.i_b_req && !v1_q && dut.u_core.u_ss.u_vdp1.i_b_we
             && dut.u_core.u_ss.u_vdp1.i_b_sel == 2'd0 && dut.u_core.u_ss.u_vdp1.i_b_ofs < 19'h200)
             $display("frame %0d: VDP1 table %h: %h %h", frames, {dut.u_core.u_ss.u_vdp1.i_b_ofs[18:2], 2'b00}, dut.u_core.u_ss.u_vdp1.i_b_wdat, dut.u_core.u_ss.u_vdp1.i_b_be);
@@ -142,6 +162,27 @@ module ss_qk7_bios_tb;
         $write("             %0d divisions, %0d DSP starts; reads, writes:", divs, dsps);
         foreach (ar[i]) if (ar[i] + aw[i] != 0) begin $write(" %07x %0d,%0d", i << 19, ar[i], aw[i]); ar[i] = 0; aw[i] = 0; end
         $write("\n"); divs = 0; dsps = 0;
+    endtask
+
+    // The SCU's DMA, every transfer
+    `define SCU dut.u_core.u_ss.u_scu
+    logic [1:0] es_q = 0;
+    int         n_dma = 0;
+    always @(posedge clk) begin
+        es_q <= `SCU.e_st;
+        if (`SCU.e_st != es_q && n_dma < 4000) begin
+            n_dma++;
+            if (`SCU.e_st == 2'd1) $display("frame %0d: DMA %0d from %h to %h, %h bytes at %0t", frames, `SCU.e_lvl, `SCU.e_src, `SCU.e_dst, `SCU.e_cnt, $time);
+            if (`SCU.e_st == 2'd2) $display("frame %0d: DMA %0d ends at %0t", frames, `SCU.e_lvl, $time);
+            if (`SCU.e_st == 2'd3) $display("frame %0d: DMA %0d table %h", frames, `SCU.e_lvl, `SCU.e_tbl);
+        end
+        if (`SCU.r_ill_ev) $display("frame %0d: DMA illegal", frames);
+        if (`SCU.w_go != 0 && `SCU.i_ce) $display("frame %0d: DMA go %b, %h to %h, state %0d", frames, `SCU.w_go, `SCU.r_dr[0], `SCU.r_dw[0], `SCU.e_st);
+        if (`SCU.w_stop) $display("frame %0d: DMA stopped by DSTP", frames);
+    end
+    task automatic dma_line();
+        $display("             DMA state %0d, waiting %b, cycle %b %h we %b, %h to go; DSP's cycle %b %h we %b, owner %b", `SCU.e_st, `SCU.r_trig, `SCU.e_req, `SCU.e_adr, `SCU.e_we, `SCU.e_cnt,
+                 `SCU.d_req, `SCU.d_adr, `SCU.d_we, `SCU.r_own);
     endtask
 
     // VDP1's drawings that came to their end
@@ -189,6 +230,9 @@ module ss_qk7_bios_tb;
         $fclose(fd);
         fd = $fopen($sformatf("wram_%05d.bin", f), "wb");       // WRAM-H
         for (int a = 0; a < 1 << 20; a += 4) begin automatic logic [31:0] w = wh(20'(a)); $fwrite(fd, "%c%c%c%c", w[31:24], w[23:16], w[15:8], w[7:0]); end
+        $fclose(fd);
+        fd = $fopen($sformatf("scsp_%05d.bin", f), "wb");       // The SCSP's registers as written
+        foreach (sc_reg[i]) $fwrite(fd, "%c%c%c%c", sc_reg[i][31:24], sc_reg[i][23:16], sc_reg[i][15:8], sc_reg[i][7:0]);
         $fclose(fd);
         $display("frame %0d: state saved", f);
     endtask
@@ -266,6 +310,7 @@ module ss_qk7_bios_tb;
                          dut.u_core.u_ss.u_scsp.u_slot.r_mvol, mpro_n, out_peak);
                 cd_peak = 0; out_peak = 0;
                 if (prof >= 0 && frames >= prof) prof_line();
+                dma_line();
                 if (dut.w_crc != crc_q) shot(frames);
                 crc_q = dut.w_crc;
                 $fflush;

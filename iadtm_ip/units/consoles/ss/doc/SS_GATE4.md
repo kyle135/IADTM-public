@@ -405,3 +405,17 @@ adds its own.
     the clock an instruction sets V or E leaves it set. The four ports ignore the byte
     enables: a byte or word write writes the whole register.
 
+## After the gate: the SH-2s held during a DMA
+
+2027-01-01, found with the US BIOS's start-up animation (Gate 10 step 7), which starts a transfer right after another.
+
+- **Held:** while a transfer runs or waits, `ss_cbus` gives an SH-2 no access to the A- or B-bus (Sega has it "on standby", ST-210 No. 12) and
+  no write to the three levels' registers, until the DMA has ended. ST-210 No. 23 forbids such a write ("hang up occurs"), and the BIOS makes
+  it all the same, so on a real Saturn it can't come before the end. That the hold covers every transfer, not only one between the A- and
+  B-bus, is ours (VERIFY). Everything else goes on: WRAM, the BIOS, the SMPC, reading DSTA, DSTP, the interrupt registers.
+- **Faster:** WRAM-H is read by lines of 16 bytes (`ss_ddr`'s line buffer), and two units on the B-bus that make an aligned longword go out as one
+  cycle, as an SH-2's longword write does. A longword from WRAM-H to VDP1 takes 11 system clocks, not 44, with the DDR's model of
+  `make bios_disc`; Sega gives no figure.
+- **Checks:** `ss_cbus_tb` (`cbus_dma`: 60,000 clocks held, no forbidden cycle begun, six seeds), `ss_scu_dma_tb`, and
+  [`sw/cpu/listdma.S`](../sw/cpu/listdma.S) on the whole board image (`SS_TEST=listdma` in `make top_sim`): two pairs of transfers as the
+  BIOS makes them, compared halfword by halfword. It failed before the change.

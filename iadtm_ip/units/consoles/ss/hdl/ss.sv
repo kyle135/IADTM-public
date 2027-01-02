@@ -163,7 +163,8 @@ module ss
     logic [3:0]  w_m_be   [3];
     logic [31:0] w_m_wdat [3];
     logic [31:0] w_m_rdat;
-    logic [2:1]  w_m_burst;                 // line fills (the DMA has none)
+    logic [2:1]  w_m_burst;                 // line fills
+    logic        w_dma_burst, w_dma_busy;   // the DMA's reads of WRAM-H; a transfer runs or waits
 
     // C-bus device side
     logic        w_c_req, w_c_we, w_c_ready;
@@ -320,7 +321,8 @@ module ss
         .i_m_we    ( w_m_we    ),
         .i_m_be    ( w_m_be    ),
         .i_m_wdat  ( w_m_wdat  ),
-        .i_m_burst ( {w_m_burst, 1'b0} ),
+        .i_m_burst ( {w_m_burst, 1'b0} ),   // the DMA doesn't lock the bus
+        .i_dma_busy( w_dma_busy ),
         .i_m_off   ( {!r_s_on, !r_m_on, 1'b0} ),
         .o_m_ready ( w_m_ready ),
         .o_m_rdat  ( w_m_rdat  ),
@@ -351,7 +353,7 @@ module ss
     assign o_cmem_we   = w_c_we;
     assign o_cmem_be   = w_c_be;
     assign o_cmem_wdat = w_c_wdat;
-    wire [2:0] w_burst3 = {w_m_burst, 1'b0};    // by master: the DMA has no line fills
+    wire [2:0] w_burst3 = {w_m_burst, w_dma_burst};     // by master; ss_ddr answers from its line buffer
     assign o_cmem_burst = w_c_req && sel_cmem && w_burst3[o_bus_owner];
 
     // MINIT/SINIT: a write pulls the other side's FTI low until the next i_ce_sys
@@ -429,6 +431,8 @@ module ss
         .o_dma_we     ( w_m_we[0]    ),
         .o_dma_be     ( w_m_be[0]    ),
         .o_dma_wdat   ( w_m_wdat[0]  ),
+        .o_dma_burst  ( w_dma_burst  ),
+        .o_dma_busy   ( w_dma_busy   ),
         .i_dma_ready  ( w_m_ready[0] ),
         .i_dma_rdat   ( w_m_rdat     ),
         .o_a_req      ( w_a_req      ),

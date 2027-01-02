@@ -75,6 +75,8 @@ module ss_scu
     output logic          o_dma_we,             // Write
     output logic [3:0]    o_dma_be,             // Byte enables
     output logic [31:0]   o_dma_wdat,           // Write data
+    output logic          o_dma_burst,          // A read from WRAM-H, and the next longword follows
+    output logic          o_dma_busy,           // The engine has a transfer running or waiting
     input  wire           i_dma_ready,          // Cycle done
     input  wire  [31:0]   i_dma_rdat,           // Read data
     //------------------------------------------//---------------------------------------
@@ -262,10 +264,13 @@ module ss_scu
     // ss_cbus holds a cycle's ready until one.
     //
     // The transfer moves bytes through an 8-byte buffer (figure 2.1). Reads are aligned
-    // longwords: the first takes the bytes from DxR's offset, and after each the read
+    // longwords (from WRAM-H as parts of a line fill, o_dma_burst, so that the DDR is read
+    // 16 bytes at a time): the first takes the bytes from DxR's offset, and after each the read
     // address moves to the next longword (DxRA = 1) or stays (DxRA = 0, a FIFO). Writes
     // are units of 4 bytes, or 2 on the B-bus, each with the byte enables of the bytes
-    // it holds (fewer at an unaligned start or at the end); after each the write
+    // it holds (fewer at an unaligned start or at the end). Two B-bus units that make an
+    // aligned longword (an add value of 2) go out as one cycle, as an SH-2's longword write
+    // to the B-bus does; after each the write
     // address moves from the unit's start by DxWA's add value (0, 2, 4, ... 128 bytes).
     // DxC counts bytes; 0 means 1 MB at level 0 and 4 KB at levels 1 and 2. At the end
     // DxR and DxW take the final addresses if DxRUP / DxWUP are set, and the level's
@@ -280,6 +285,10 @@ module ss_scu
     // as above (DxAD's add values; each entry checked as a direct start is), and goes
     // on to the next until the last; then the level's end interrupt. With DxWUP, DxW
     // takes the address after the last entry; DxR is not changed (decision H).
+    //
+    // While a transfer runs or waits (o_dma_busy), ss_cbus holds an SH-2's accesses to the A-
+    // and B-bus (ST-210, No. 12) and its writes to the levels' registers. Sega forbids the
+    // latter (No. 23), yet the US BIOS starts a second transfer right after a first.
     //
     // DSTP (H'60) bit 0 stops the transfer and drops every waiting start; DSTA (H'7C)
     // shows DxMV (running) and DxWT (waiting) per level (decision D).
@@ -351,8 +360,10 @@ module ss_scu
     wire         w_stop = w_wr && w_idx == 6'h18 && i_cpu_be[0] && i_cpu_wdat[0];  // DSTP
 
     // The write unit at e_dst: its size, the bytes it takes, its lanes
-    wire  [2:0]  w_unit  = e_b ? 3'd2 : 3'd4;
-    wire  [1:0]  w_off   = e_b ? {1'b0, e_dst[0]} : e_dst[1:0];
+    wire         w_wide  = e_b && e_add == 8'd2 && e_dst[1:0] == 2'd0 && e_cnt >= 21'd4;
+    wire         w_half  = e_b && !w_wide;
+    wire  [2:0]  w_unit  = w_half ? 3'd2 : 3'd4;
+    wire  [1:0]  w_off   = w_half ? {1'b0, e_dst[0]} : e_dst[1:0];
     wire  [2:0]  w_room  = w_unit - {1'b0, w_off};
     wire  [2:0]  w_wn    = (e_cnt < 21'(w_room)) ? e_cnt[2:0] : w_room;
     wire  [1:0]  w_lane0 = e_dst[1:0];       // the first byte's lane
@@ -411,8 +422,8 @@ module ss_scu
                                         e_buf[k] <= (k + int'(e_take) < 8) ? e_buf[k + int'(e_take)] : 8'h00;
                                     e_n   <= e_n - {1'b0, e_take};
                                     e_cnt <= e_cnt - 21'(e_take);
-                                    e_dst <= (e_b ? {e_dst[26:1], 1'b0} : {e_dst[26:2], 2'b00})
-                                             + {19'd0, e_add};
+                                    e_dst <= (w_half ? {e_dst[26:1], 1'b0} : {e_dst[26:2], 2'b00})
+                                             + {19'd0, w_wide ? 8'd4 : e_add};
                                 end else begin                  // keep the bytes read
                                     for (int k = 0; k < 4; k++)
                                         if (k < int'(e_take))
@@ -483,6 +494,8 @@ module ss_scu
     assign w_dma_ill = r_ill_ev;
 
     assign o_dma_req  = w_own ? d_req  : e_req;
+    assign o_dma_burst = !w_own && !e_we && e_ra && e_st == E_RUN;
+    assign o_dma_busy  = e_st != E_IDLE || r_trig != 3'b000;
     assign o_dma_adr  = w_own ? d_adr  : e_adr;
     assign o_dma_we   = w_own ? d_we   : e_we;
     assign o_dma_be   = w_own ? d_be   : e_be;

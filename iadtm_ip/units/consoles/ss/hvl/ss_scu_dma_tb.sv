@@ -62,6 +62,8 @@ module ss_scu_dma_tb;
     logic [26:0] d_adr;
     logic [3:0]  d_be;
     logic [31:0] d_wdat, d_rdat = '0;
+    logic        d_burst, d_busy;
+    int          n_wide = 0;                    // longwords written to the B-bus
 
     /* verilator lint_off PINCONNECTEMPTY */
     ss_scu dut (
@@ -69,7 +71,7 @@ module ss_scu_dma_tb;
         .i_cpu_req(req), .i_cpu_rgn(SS_RGN_SCU), .i_cpu_ofs(ofs), .i_cpu_we(we),
         .i_cpu_be(be), .i_cpu_wdat(wdat), .o_cpu_ready(ready), .o_cpu_rdat(rdat),
         .o_dma_req(d_req), .o_dma_adr(d_adr), .o_dma_we(d_we), .o_dma_be(d_be),
-        .o_dma_wdat(d_wdat), .i_dma_ready(d_ready), .i_dma_rdat(d_rdat),
+        .o_dma_wdat(d_wdat), .o_dma_burst(d_burst), .o_dma_busy(d_busy), .i_dma_ready(d_ready), .i_dma_rdat(d_rdat),
         .o_a_req(), .o_a_rgn(), .o_a_ofs(), .o_a_we(), .o_a_be(), .o_a_wdat(),
         .i_a_ready(1'b0), .i_a_rdat(32'd0),
         .o_b_req(), .o_b_rgn(), .o_b_ofs(), .o_b_we(), .o_b_be(), .o_b_wdat(),
@@ -111,6 +113,7 @@ module ss_scu_dma_tb;
             repeat ($urandom_range(0, 4)) @(posedge clk);
             if (d_we) begin
                 n_wr++;
+                if (d_be == 4'hF && is_bbus(int'(d_adr))) n_wide++;
                 for (int k = 0; k < 4; k++)
                     if (d_be[3 - k]) mem[int'(d_adr) + k] = d_wdat[8*(3 - k) +: 8];
             end else begin
@@ -131,6 +134,8 @@ module ss_scu_dma_tb;
     // A cycle must be aligned and must not reach a bus the transfer may not use
     always @(posedge clk)
         if (d_req && d_adr[1:0] != 2'b00) fail($sformatf("dma: unaligned cycle at %07x", d_adr));
+    always @(posedge clk)
+        if (d_req && (!d_busy || (d_burst && d_we))) fail($sformatf("dma: busy %b, burst %b in a cycle, write %b", d_busy, d_burst, d_we));
 
     //-----------------------------------------------------------------------------------
     // The CPU's register cycles

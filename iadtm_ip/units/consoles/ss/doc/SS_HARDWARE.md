@@ -77,7 +77,8 @@ Three masters: 0 the SCU's DMA (its levels and its DSP's D0 transfers, which sha
 port a cycle at a time), 1 the master SH-2, 2 the slave SH-2. When the bus is idle and
 anyone asks, the lowest index wins, and the grant is held until that cycle's
 `ready`. A new grant takes one idle clock. This is a placeholder for the real protocol
-(the SH-2s' BREQ/BACK and the SCU holding the bus for DMA, Gate 3).
+(the SH-2s' BREQ/BACK and the SCU holding the bus for DMA, Gate 3). While the SCU's DMA has
+a transfer, the SH-2s' accesses to the A- and B-bus and their writes to its registers wait.
 
 ## MINIT and SINIT
 
