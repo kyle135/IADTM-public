@@ -23,6 +23,7 @@
 //                    starts the memory is overwritten, so start 2 has the data from the card.
 //                    SW2 then comes before start 2's save: it must be written before the card
 //                    is read for start 3. Last, a start over JTAG, which must save nothing
+//        +TEST=slblank  the slave SH-2's H-blank and V-blank interrupts (sw/cpu/slblank.S)
 //        +TEST=listdma  two of the SCU's DMA transfers, one right after the other (sw/cpu/listdma.S)
 //        +TEST=cd    the CD block asked by the SH-2 (Gate 10 step 5, sw/cpu/cd.S) with the disc
 //                    +DISC (the image itself): the TOC, 4 sectors played and moved by the SCU's
@@ -367,6 +368,13 @@ module ss_qk7_tb;
         check("both transfers", wh(28'h10C) == 1, $sformatf("STAT_M %h, step %0d, at %h", wh(28'h10C), wh(28'h110), wh(28'h114)));
     endtask
 
+    // The slave's H-blank and V-blank interrupts
+    task automatic slblank();
+        wait (dut.r_go);
+        for (int i = 0; i < 12000 && wh(28'h10C) == 0; i++) #10us;
+        check("224 H-blanks in each of two frames", wh(28'h10C) == 1, $sformatf("STAT_M %h, %0d and %0d", wh(28'h10C), wh(28'h110), wh(28'h114)));
+    endtask
+
     task automatic cart();
         automatic logic [31:0] id [3] = '{32'h5C, 32'h5A, 32'hFF};
         for (int n = 0; n < 3; n++) begin
@@ -396,7 +404,7 @@ module ss_qk7_tb;
         writable = (test == "backup");
         #1us;
         check("D2 is out while the console waits", d2_n);
-        if (test == "vdp2") vdp2(); else if (test == "backup") backup(); else if (test == "cd") cd(); else if (test == "cart") cart(); else if (test == "listdma") listdma(); else dual();
+        if (test == "vdp2") vdp2(); else if (test == "backup") backup(); else if (test == "cd") cd(); else if (test == "cart") cart(); else if (test == "listdma") listdma(); else if (test == "slblank") slblank(); else dual();
         check("64 bit clocks and 1298 clocks an I2S frame", lck_n > 20 && bck_frame == 64 && lck_clks == 1298,
               $sformatf("%0d frames, %0d, %0d", lck_n, bck_frame, lck_clks));
         if (test == "vdp2") check("no disc behind this image", dut.w_cd_status[31:24] == 8'd7, $sformatf("%h", dut.w_cd_status));

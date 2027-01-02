@@ -283,6 +283,7 @@ Trial builds for the XC7K160T, all with timing met:
 | Step 7's firmware, Gate 12's cartridges | 0.352 ns | 0.050 ns | 74,794 | 39,074 | 283.5 | 42 |
 | Those, and Gate 13's SH-2 clocks and write buffer | 0.151 ns | 0.053 ns | 75,146 | 39,206 | 283.5 | 42 |
 | Those, the cache's new data RAMs (CHANGELOG 9.54) and the DMA's hold | 0.057 ns | 0.050 ns | 75,463 | 39,203 | 283.5 | 42 |
+| The same at CHANGELOG 9.76 (data port, session start, the SH-2s' signals) | 0.089 ns | 0.051 ns | 75,497 | 39,203 | 283.5 | 42 |
 
 The setup slack has become thin: the next larger addition may need work on the longest paths.
 
@@ -305,11 +306,14 @@ The BIOS bench's `+CDT=1` prints how the SH-2 reads each transfer.
 screen (the disc's own code draws it) and runs our program, which finds its file whole. Two faults came out there. The SH-2s' signals were swapped in `ss`:
 a write to `0x21000000` is for the slave and one to `0x21800000` for the master (Sega's ST-202), and ours did the opposite, as did our test programs.
 And our program's handler for the slave restored R0 in the delay slot of `RTE`, where R15 has already moved on, so the
-slave went back to address 0. Both are corrected. NiGHTS, started with the CD player's "Start Application" (hold A at the start, press A at frame
+slave went back to address 0. Both are corrected, and the
+disc runs to its end: started with "Start Application", its program passes all its checks at frame 553 and the screen is green.
+NiGHTS, started with the CD player's "Start Application" (hold A at the start, press A at frame
 345), comes to the same licence screen and goes on reading its files.
 
-**Not built:** the same bulletin gives the slave two interrupts from outside, H-blank IN (level 2, vector H'41) and V-blank IN (level 6, vector
-H'43), each for as long as the blank lasts. Our slave gets neither.
+**The slave's interrupts from outside.** Sega's developer note STN-28 (2.3) gives the slave two: H-blank IN (level 2, vector H'41) and V-blank IN
+(level 6, vector H'43), each for as long as the blank lasts. Our slave had neither; `ss` gives it both now. [`slblank.S`](../sw/cpu/slblank.S)
+counts 224 H-blanks between V-blanks with them (`SS_TEST=slblank` in `make top_sim`).
 
 **The start-up sound needs the SCSP's DSP.** The BIOS bench's `+SND=1` prints every key-on. The note at the
 animation's start (frame 109, slot 0) has DISDL 0 and IMXL 7: all of it goes to the DSP, which is off here

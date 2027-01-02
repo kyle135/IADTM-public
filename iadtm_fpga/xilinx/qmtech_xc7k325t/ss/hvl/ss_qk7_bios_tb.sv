@@ -16,6 +16,8 @@
 //        +SHOT=<n>       every n frames (30) the picture, if it has changed: shot_<frame>.ppm
 //        +PRESS0=<frame>:<buttons> ... +PRESS15  pad 1 from then on (hex: Start Select R L X Y
 //                        A B Right Left Down Up)
+//        +BKIN=<file>    backup RAM at the start, 32 KB as on the card (else blank); +BKOUT=<file>
+//                        at each line of the log once it was written
 //        +SND=1          the sound CPU's work, each key-on, the SH-2s' writes to its mailbox
 //        +CDT=1          how the master SH-2 reads each transfer from the CD block
 //        +AUDIO=<file>   the sound, 16-bit stereo, 44.1 kHz; +WRAMH=<file> WRAM-H at the end
@@ -312,6 +314,40 @@ module ss_qk7_bios_tb;
         end
     end
 
+    // Backup RAM: the file's bytes are words' high half first, as zedboard_sd_save has them
+    int    bk_n = 0, bk_q = 0;
+    string bk_out;
+    logic  bk_we_q = 0;
+    always @(posedge clk) begin
+        bk_we_q <= |dut.u_core.u_backup.w_we;
+        if (|dut.u_core.u_backup.w_we && !bk_we_q) begin
+            if (bk_n == 0) $display("frame %0d: the first write to backup RAM, PC %h", frames, dut.w_m_pc);
+            bk_n++;
+        end
+    end
+    initial begin
+        automatic string s;
+        automatic int    fd;
+        if ($value$plusargs("BKIN=%s", s)) begin
+            #1;
+            fd = $fopen(s, "rb");
+            if (fd == 0) $fatal(1, "no %s", s);
+            for (int i = 0; i < 16384; i++) begin
+                dut.u_core.u_backup.r_mem[i][15:8] = 8'($fgetc(fd)); dut.u_core.u_backup.r_mem[i][7:0] = 8'($fgetc(fd));
+            end
+            $fclose(fd);
+        end
+    end
+    task automatic bk_save();
+        automatic int fd;
+        if (bk_n == bk_q || !$value$plusargs("BKOUT=%s", bk_out)) return;
+        $display("frame %0d: backup RAM, %0d writes", frames, bk_n);
+        bk_q = bk_n;
+        fd = $fopen(bk_out, "wb");
+        for (int i = 0; i < 16384; i++) $fwrite(fd, "%c%c", dut.u_core.u_backup.r_mem[i][15:8], dut.u_core.u_backup.r_mem[i][7:0]);
+        $fclose(fd);
+    endtask
+
     int afd = 0;
     always @(posedge clk) if (afd != 0 && dut.w_smp_ce)
         $fwrite(afd, "%c%c%c%c", dut.w_snd_l[7:0], dut.w_snd_l[15:8], dut.w_snd_r[7:0], dut.w_snd_r[15:8]);
@@ -367,6 +403,7 @@ module ss_qk7_bios_tb;
                 cd_peak = 0; out_peak = 0;
                 if (prof >= 0 && frames >= prof) prof_line();
                 if (snd != 0) snd_line();
+                bk_save();
                 dma_line();
                 if (dut.w_crc != crc_q) shot(frames);
                 crc_q = dut.w_crc;

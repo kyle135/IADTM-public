@@ -86,6 +86,7 @@ module ss_vdp2
     output logic          o_vblank_out,         // V-blank end pulse (SCU)
     output logic          o_hblank_in,          // H-blank start pulse (SCU)
     output logic          o_vblank,             // In V-blank
+    output logic          o_hblank,             // In H-blank
     output logic          o_v1_change,          // V-blank's last line starts (VDP1's frame)
     output logic          o_v1_vberase,         // V-blank's second line starts (VDP1's erase)
     output logic          o_hres352,            // 352/704-wide mode (clock choice)
@@ -374,6 +375,7 @@ module ss_vdp2
     end
 
     assign o_vblank     = w_vb;
+    assign o_hblank     = w_hb;
     assign o_hres352    = w_352;
     assign o_spr_fine   = w_fine;
 

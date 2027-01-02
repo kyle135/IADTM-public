@@ -183,7 +183,7 @@ module ss
     logic        w_slave_on, w_snd_on, w_cd_on, w_sys_reset, w_dev_reset, w_nmi;
     wire         w_dev_rst_n = i_rst_n && !w_dev_reset;   // SCU, VDP1, VDP2, SCSP
     logic        w_smpc_irq, w_pad_irq, w_scsp_irq, w_cd_irq, w_draw_end;
-    logic        w_vblank_in, w_vblank_out, w_hblank_in, w_vblank, w_hres352;
+    logic        w_vblank_in, w_vblank_out, w_hblank_in, w_vblank, w_hblank, w_hres352;
     logic        w_v1_change, w_v1_vberase;
 
     // SMPC port
@@ -229,14 +229,14 @@ module ss
     // both at once. Both resets last far longer than a system clock (ss_smpc).
     //-----------------------------------------------------------------------------------
     logic       r_m_on, r_s_on, r_m_rst_n, r_s_rst_n, r_nmi_n, r_fti_m, r_fti_s, r_ivec_ready, r_iack;
-    logic [3:0] r_irl, r_iack_lvl;
+    logic [3:0] r_irl, r_irl_s, r_iack_lvl;
     logic [7:0] r_ivec;
     always_ff @(posedge i_clk) begin
         if (!i_rst_n) begin
             r_m_on <= 1'b0; r_s_on <= 1'b0;
             r_m_rst_n <= 1'b0; r_s_rst_n <= 1'b0; r_nmi_n <= 1'b1;
             r_fti_m <= 1'b1; r_fti_s <= 1'b1; r_ivec_ready <= 1'b0;
-            r_irl <= '0; r_ivec <= '0; r_iack <= 1'b0; r_iack_lvl <= '0;
+            r_irl <= '0; r_irl_s <= '0; r_ivec <= '0; r_iack <= 1'b0; r_iack_lvl <= '0;
         end else if (i_ce_sys) begin
             r_m_on       <= !w_sys_reset;
             r_s_on       <= !w_sys_reset && w_slave_on;
@@ -246,6 +246,7 @@ module ss
             r_fti_m      <= w_fti_m;
             r_fti_s      <= w_fti_s;
             r_irl        <= w_irl;
+            r_irl_s      <= w_vblank ? 4'd6 : w_hblank ? 4'd2 : 4'd0;
             r_ivec_ready <= w_ivec_ready;
             r_ivec       <= w_ivec;
             r_iack       <= w_iack;
@@ -282,7 +283,8 @@ module ss
         .o_pc         ( o_m_pc        ),
         .o_retire     (               ));
 
-    // Slave: its interrupt wiring is decided at Gate 4.
+    // Slave: from outside it has V-blank IN, level 6, and H-blank IN, level 2, for as long as
+    // the blank lasts, with the SH-2's own vectors H'43 and H'41 (Sega's STN-28, 2.3)
     hit_sh2 #(.MASTER(1'b0), .WBUF(1'b1)) u_sh2_slave
     (   .i_clk        ( i_clk         ),
         .i_ce         ( i_ce_sys      ),
@@ -295,7 +297,7 @@ module ss
         .o_bus_burst  ( w_m_burst[2]  ),
         .i_bus_ready  ( w_m_ready[2]  ),
         .i_bus_rdat   ( w_m_rdat      ), .i_bus_rdat_mate ( 32'd0 ),
-        .i_irl        ( 4'd0          ),
+        .i_irl        ( r_irl_s       ),
         .o_iack       (               ),
         .o_iack_lvl   (               ),
         .i_ivec_ready ( 1'b0          ),
@@ -620,6 +622,7 @@ module ss
         .o_vblank_out ( w_vblank_out ),
         .o_hblank_in  ( w_hblank_in  ),
         .o_vblank     ( w_vblank     ),
+        .o_hblank     ( w_hblank     ),
         .o_v1_change  ( w_v1_change  ),
         .o_v1_vberase ( w_v1_vberase ),
         .o_hres352    ( w_hres352    ),
