@@ -46,7 +46,8 @@ def _n(base, n):
 
 
 class Program:
-    def __init__(self, seed, length, sh1=False, cache=False):
+    def __init__(self, seed, length, sh1=False, cache=False, dshift=False):
+        self.dshift = dshift
         self.rng = random.Random(seed)
         self.sh1 = sh1
         self.cache = cache
@@ -113,6 +114,8 @@ class Program:
                 lambda: _nm(0x0007, self.src(), m),           # MUL.L
                 lambda: _n(0x4010, n), lambda: _n(0x4010, n),  # DT
             ]
+        if self.dshift:                                       # SHAD SHLD (the SH-3's)
+            choices += [lambda: _nm(0x400C, n, m), lambda: _nm(0x400D, n, m)] * 2
         return [g.choice(choices)()]
 
     # -- a memory access with its setup -------------------------------------------------
@@ -265,5 +268,5 @@ class Program:
         return bytes(image)
 
 
-def generate(seed, length, sh1=False, cache=False):
-    return Program(seed, length, sh1, cache).build()
+def generate(seed, length, sh1=False, cache=False, dshift=False):
+    return Program(seed, length, sh1, cache, dshift).build()

@@ -54,7 +54,7 @@ SH2_TRACE_DIR       := obj_dir_$(SH2_TRACE_TB)
 SH2_TRACE_SH1_DIR   := obj_dir_$(SH2_TRACE_TB)_sh1
 SH2_TRACE_TESTS     := branch exceptions muldiv interrupts irl_auto nmi sh1_illegal \
                        onchip_access manual_reset sleep_wake intc divu frt wdt bsc stubs \
-                       cache dmac load_mac
+                       cache dmac load_mac no_dshift
 SH2_TRACE_SEEDS     ?= 1-200
 SH2_TRACE_SH1_SEEDS ?= 1-50
 SH2_TRACE_CACHE_SEEDS ?= 1-50
@@ -65,14 +65,15 @@ SH2_TRACE_FAST      ?= 0
 SH2_TRACE_DMAC      ?= 1
 SH2_TRACE_PAIR      ?= 0
 SH2_TRACE_WBUF      ?= 0
+SH2_TRACE_DSHIFT    ?= 0
 SH_CROSS            ?= /NAS/tools/sh-elf/bin/sh-elf-
 PYTHON              ?= python3
 
 sh2_trace_build:
-	$(VERILATOR) --binary --sv --timing --top-module $(SH2_TRACE_TB) -GSH1=0 -GFAST=$(SH2_TRACE_FAST) -GDMAC=$(SH2_TRACE_DMAC) -GPAIR=$(SH2_TRACE_PAIR) -GWBUF=$(SH2_TRACE_WBUF) \
+	$(VERILATOR) --binary --sv --timing --top-module $(SH2_TRACE_TB) -GSH1=0 -GFAST=$(SH2_TRACE_FAST) -GDMAC=$(SH2_TRACE_DMAC) -GPAIR=$(SH2_TRACE_PAIR) -GWBUF=$(SH2_TRACE_WBUF) -GDSHIFT=$(SH2_TRACE_DSHIFT) \
 	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
 	    --Mdir $(SH2_TRACE_DIR) -o V$(SH2_TRACE_TB) $(SH2_TRACE_SOURCES)
-	$(VERILATOR) --binary --sv --timing --top-module $(SH2_TRACE_TB) -GSH1=1 -GFAST=$(SH2_TRACE_FAST) -GDMAC=$(SH2_TRACE_DMAC) -GPAIR=$(SH2_TRACE_PAIR) -GWBUF=$(SH2_TRACE_WBUF) \
+	$(VERILATOR) --binary --sv --timing --top-module $(SH2_TRACE_TB) -GSH1=1 -GFAST=$(SH2_TRACE_FAST) -GDMAC=$(SH2_TRACE_DMAC) -GPAIR=$(SH2_TRACE_PAIR) -GWBUF=$(SH2_TRACE_WBUF) -GDSHIFT=$(SH2_TRACE_DSHIFT) \
 	    -Wno-fatal -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) \
 	    --Mdir $(SH2_TRACE_SH1_DIR) -o V$(SH2_TRACE_TB) $(SH2_TRACE_SOURCES)
 
@@ -86,10 +87,11 @@ sh2_trace_fast:
 sh2_trace_wbuf:
 	$(MAKE) sh2_trace sh2_trace_ce SH2_TRACE_WBUF=1 SH2_TRACE_DIR=$(SH2_TRACE_DIR)_wbuf SH2_TRACE_SH1_DIR=$(SH2_TRACE_SH1_DIR)_wbuf
 
-# As Greek has it: FAST = 1 and no DMA controller. no_dmac.S takes the place of dmac.S.
+# As Greek has it: FAST = 1, no DMA controller, and the SH-3's SHAD and SHLD, in the random programs too.
+# no_dmac.S takes the place of dmac.S, dshift.S that of no_dshift.S.
 sh2_trace_greek:
-	$(MAKE) sh2_trace SH2_TRACE_FAST=1 SH2_TRACE_PAIR=1 SH2_TRACE_DMAC=0 SH2_TRACE_DIR=$(SH2_TRACE_DIR)_greek SH2_TRACE_SH1_DIR=$(SH2_TRACE_SH1_DIR)_greek \
-	    SH2_TRACE_TESTS="$(filter-out dmac,$(SH2_TRACE_TESTS)) no_dmac"
+	$(MAKE) sh2_trace SH2_TRACE_FAST=1 SH2_TRACE_PAIR=1 SH2_TRACE_DMAC=0 SH2_TRACE_DSHIFT=1 SH2_TRACE_DIR=$(SH2_TRACE_DIR)_greek SH2_TRACE_SH1_DIR=$(SH2_TRACE_SH1_DIR)_greek \
+	    SH2_TRACE_TESTS="$(filter-out dmac no_dshift,$(SH2_TRACE_TESTS)) no_dmac dshift"
 
 sh2_trace: sh2_trace_build
 	$(PYTHON) $(SS_DIRECTORY)/sw/tools/run_sh2_trace.py \
@@ -98,7 +100,7 @@ sh2_trace: sh2_trace_build
 	    --directed $(addprefix $(SS_DIRECTORY)/sw/cpu/,$(addsuffix .S,$(SH2_TRACE_TESTS))) \
 	    --seeds $(SH2_TRACE_SEEDS) --sh1-seeds $(SH2_TRACE_SH1_SEEDS) \
 	    --cache-seeds $(SH2_TRACE_CACHE_SEEDS) \
-	    --length $(SH2_TRACE_LENGTH) --wait-max $(SH2_TRACE_WAIT_MAX)
+	    --length $(SH2_TRACE_LENGTH) --wait-max $(SH2_TRACE_WAIT_MAX) $(if $(filter 1,$(SH2_TRACE_DSHIFT)),--dshift)
 
 # Gate 2 step 5: the same suite with 0 to SH2_TRACE_CE_GAP idle clocks after each i_ce,
 # as on a fabric clock faster than the SH-2's; the traces must not change.
@@ -109,7 +111,7 @@ sh2_trace_ce: sh2_trace_build
 	    --directed $(addprefix $(SS_DIRECTORY)/sw/cpu/,$(addsuffix .S,$(SH2_TRACE_TESTS))) \
 	    --seeds $(SH2_TRACE_SEEDS) --sh1-seeds $(SH2_TRACE_SH1_SEEDS) \
 	    --cache-seeds $(SH2_TRACE_CACHE_SEEDS) \
-	    --length $(SH2_TRACE_LENGTH) --wait-max $(SH2_TRACE_WAIT_MAX) --ce-gap $(SH2_TRACE_CE_GAP)
+	    --length $(SH2_TRACE_LENGTH) --wait-max $(SH2_TRACE_WAIT_MAX) $(if $(filter 1,$(SH2_TRACE_DSHIFT)),--dshift) --ce-gap $(SH2_TRACE_CE_GAP)
 
 # Gate 1 cycle counts: the same programs with memory that answers in the cycle it is
 # asked (a cache hit), each instruction's states checked against sw/tools/sh2_timing.py,

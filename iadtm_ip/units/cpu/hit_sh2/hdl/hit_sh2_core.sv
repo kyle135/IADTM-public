@@ -55,6 +55,8 @@
 //      longword comes from the cache into a buffer, if it is there (o_bus_ahead; it never
 //      goes to the bus). A slot with an MA then needs no extra state for its fetch. The
 //      buffer is emptied by a branch and by a write to its longword.
+//      DSHIFT = 1 adds two instructions of the SH-3, SHAD and SHLD (0100nnnnmmmm1100 and ...1101): Rn
+//      shifted by as many places as Rm says, in one slot. The SH-2 has them as illegal.
 //
 //      ID issues an instruction as one micro-operation per slot for as many slots as
 //      the manual stalls the next instruction's ID (TAS.B four, LDC.L three, ...), and
@@ -73,7 +75,8 @@ module hit_sh2_core
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
     parameter bit         SH1    = 1'b0,        // 1: SH-1 instruction set and timing
-    parameter bit         FAST   = 1'b0         // 1: shorter paths; a MAC right after a load of its pointer takes a state more
+    parameter bit         FAST   = 1'b0,        // 1: shorter paths; a MAC right after a load of its pointer takes a state more
+    parameter bit         DSHIFT = 1'b0         // 1: SHAD and SHLD, the SH-3's shifts by a register; 0: illegal, as on the SH-2
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -613,6 +616,11 @@ module hit_sh2_core
         w_div_q = v_rn[31] ^ tmp1 ^ r_sr[9];
     end
 
+    // SHAD, SHLD: both ways are a shift right by 32 less Rm's low five bits, of Rn above zeros
+    // (left) or of the bits that come in above Rn (right). One place first, then 31 less them.
+    wire  [62:0]  w_dshx = v_rm[31] ? {{32{v_rn[31] && !ir[0]}}, v_rn[31:1]} : {v_rn, 31'h0};
+    wire  [31:0]  w_dsh  = 32'(w_dshx >> ~v_rm[4:0]);
+
     // EX results
     logic         e_mv;                     // the micro-operation has an MA
     mak_t         e_mk;
@@ -941,6 +949,10 @@ module hit_sh2_core
                         default: e_g_wd = ir[0] ? (v_rn >> 16) : (v_rn << 16);
                     endcase
                 end
+                16'b0100_????_????_110?: if (DSHIFT && r_ek == 0) begin      // SHAD, SHLD Rm,Rn: left by Rm's low five bits;
+                    e_g_we = 1;                                              // Rm < 0: right by 32 less them, 1 to 32
+                    e_g_wd = w_dsh;
+                end
                 //---------------------------------------------------------------- branches
                 16'b1000_1???_????_????: if (r_ek == 0) begin                // BT BF BT/S BF/S
                     if (v_t == !ir[9]) begin                                 // taken
@@ -1122,6 +1134,8 @@ module hit_sh2_core
                 hn = 1;
                 if (o[3:0] == 4'hF) begin                                       // MAC.W
                     d.ill = 1'b0; hm = 1; d.gap = 4'd2; d.mac = 1'b1;
+                end else if (o[3:1] == 3'b110) begin                            // SHAD SHLD
+                    d.ill = !DSHIFT || SH1; hm = DSHIFT && !SH1;
                 end else begin
                     unique casez (o[7:0])
                         8'b0000_0000, 8'b0000_0001, 8'b0000_0100, 8'b0000_0101,

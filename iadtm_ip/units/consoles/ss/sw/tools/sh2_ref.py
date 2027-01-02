@@ -951,6 +951,19 @@ op_rotl = _shift(lambda v, t: ((v << 1) | (v >> 31), v >> 31))
 op_rotr = _shift(lambda v, t: ((v >> 1) | ((v & 1) << 31), v & 1))
 op_rotcl = _shift(lambda v, t: ((v << 1) | t, v >> 31))
 op_rotcr = _shift(lambda v, t: ((v >> 1) | (t << 31), v & 1))
+def _dshift(signed):
+    """SHAD, SHLD Rm,Rn of the SH-3: Rn to the left by Rm & 31, or for a negative Rm to the right by 32 - (Rm & 31)."""
+    def h(c, op):
+        n, by = _n(op), c.r[_m(op)]
+        if not by >> 31:
+            c.setr(n, c.r[n] << (by & 31))
+        else:
+            c.setr(n, (sx(c.r[n], 32) if signed else c.r[n]) >> (32 - (by & 31)))
+    return h
+
+
+op_shad = _dshift(True)
+op_shld = _dshift(False)
 op_shll2 = _shift(lambda v, t: (v << 2, None))
 op_shlr2 = _shift(lambda v, t: (v >> 2, None))
 op_shll8 = _shift(lambda v, t: (v << 8, None))
@@ -1100,7 +1113,7 @@ def _stc_l(name):
 # ---------------------------------------------------------------------------------------
 # Decode table: (pattern, mnemonic, handler, flags). Pattern letters: n, m = register
 # fields, d / i = displacement / immediate bits; the rest are fixed bits.
-# Flags: "sh2" = SH-2 only; "br" = changes the PC, slot illegal in a delay slot;
+# Flags: "sh2" = SH-2 only; "sh3" = of the SH-3, with hit_sh2's DSHIFT alone; "br" = changes the PC, slot illegal in a delay slot;
 # "noint" = no interrupt is accepted right after it.
 # Mnemonics are spelled as sh-elf-objdump prints them, for the selftest.
 # ---------------------------------------------------------------------------------------
@@ -1210,6 +1223,8 @@ INSTRUCTIONS = [
     ("0100nnnn00011001", "shlr8", op_shlr8, ""),
     ("0100nnnn00101000", "shll16", op_shll16, ""),
     ("0100nnnn00101001", "shlr16", op_shlr16, ""),
+    ("0100nnnnmmmm1100", "shad", op_shad, "sh3"),
+    ("0100nnnnmmmm1101", "shld", op_shld, "sh3"),
     # Branches
     ("10001011dddddddd", "bf", op_bf, "br"),
     ("10001111dddddddd", "bf.s", op_bf_s, "br sh2"),
@@ -1258,7 +1273,7 @@ INSTRUCTIONS = [
 
 
 class Entry:
-    __slots__ = ("mnemonic", "fn", "branch", "sh2_only", "noint")
+    __slots__ = ("mnemonic", "fn", "branch", "sh2_only", "noint", "sh3_only")
 
     def __init__(self, mnemonic, fn, flags):
         self.mnemonic = mnemonic
@@ -1266,15 +1281,16 @@ class Entry:
         self.branch = "br" in flags.split()
         self.sh2_only = "sh2" in flags.split()
         self.noint = "noint" in flags.split()
+        self.sh3_only = "sh3" in flags.split()
 
 
-def build_decode(sh1):
+def build_decode(sh1, dshift=False):
     """A 65536-entry list: the Entry for each opcode, or None for an illegal one."""
     table = [None] * 65536
     for pattern, mnemonic, fn, flags in INSTRUCTIONS:
         assert len(pattern) == 16, pattern
         entry = Entry(mnemonic, fn, flags)
-        if sh1 and entry.sh2_only:
+        if (sh1 and entry.sh2_only) or (entry.sh3_only and not dshift):
             continue
         fixed = int("".join(b if b in "01" else "0" for b in pattern), 2)
         free = [15 - i for i, b in enumerate(pattern) if b not in "01"]
@@ -1292,10 +1308,10 @@ def build_decode(sh1):
 _DECODE = {}
 
 
-def decode_table(sh1):
-    if sh1 not in _DECODE:
-        _DECODE[sh1] = build_decode(sh1)
-    return _DECODE[sh1]
+def decode_table(sh1, dshift=False):
+    if (sh1, dshift) not in _DECODE:
+        _DECODE[sh1, dshift] = build_decode(sh1, dshift)
+    return _DECODE[sh1, dshift]
 
 
 # ---------------------------------------------------------------------------------------
@@ -1303,10 +1319,10 @@ def decode_table(sh1):
 # ---------------------------------------------------------------------------------------
 
 class SH2:
-    def __init__(self, memory, sh1=False):
+    def __init__(self, memory, sh1=False, dshift=False):
         self.mem = memory
         self.sh1 = sh1
-        self.table = decode_table(sh1)
+        self.table = decode_table(sh1, dshift)
         self.r = [0] * 16
         self.sr = 0xF0
         self.gbr = self.vbr = self.mach = self.macl = self.pr = 0
@@ -2406,6 +2422,7 @@ def main(argv=None):
                      help="physical memory BASE:SIZE (repeatable; default 0:0x100000)")
     run.add_argument("--trace", required=True, help="trace file to write")
     run.add_argument("--sh1", action="store_true", help="SH-1 instruction set")
+    run.add_argument("--dshift", action="store_true", help="hit_sh2's DSHIFT = 1: SHAD and SHLD of the SH-3")
     run.add_argument("--no-dmac", action="store_true", help="hit_sh2's DMAC = 0: no DMA controller")
     run.add_argument("--max-steps", type=int, default=1_000_000)
     run.add_argument("--rtl-trace", help="replay the interrupts this RTL trace takes")
@@ -2438,7 +2455,7 @@ def main(argv=None):
     mem = Memory(args.region or [(0, 0x100000)])
     with open(args.image, "rb") as f:
         mem.load(args.load, f.read())
-    cpu = SH2(mem, sh1=args.sh1)
+    cpu = SH2(mem, sh1=args.sh1, dshift=args.dshift)
     cpu.no_dmac = args.no_dmac
     cpu.irl_schedule = {step: (level, vector) for step, level, vector in args.irl}
     cpu.nmi_schedule = set(args.nmi)

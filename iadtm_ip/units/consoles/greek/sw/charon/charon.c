@@ -1881,13 +1881,14 @@ int main(void)
         measure.shown = measure.next;
         if (ON_TOUR && measure.pictures > (TOUR[1] ? TOUR[1] : PLACE[TOUR[0] >> 1].pictures)) measure_next(list[which ^ 1]);
         measure.pictures++; measure.seed = seed; measure.mode = g.mode; measure.three = THREE_HOW;
+        measure_from();
 #endif
         behind_colors(); dawn_sky(); waves();
         if (g.paused) sound_stop(); else game_sound();
         which ^= 1;
         game_picture(list[which]);
 #ifdef MEASURE
-        measure_camera();
+        measure_to(); measure_camera();
         if (ON_TOUR) { picture_ends(); measure_note(0); measure.shown = measure.next; }
 #endif
         seen = loaded;

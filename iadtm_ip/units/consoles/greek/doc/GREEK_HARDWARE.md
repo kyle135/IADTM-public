@@ -26,7 +26,9 @@ One clock of 100 MHz. The SH-2 has a clock enable every second clock (`CPU_DIV`)
 instruction's address in the same clock, which took 29.4 ns on the ZedBoard. Greek's SH-2 has
 [`FAST`](../../../cpu/hit_sh2/README.md#parameters) set, which leaves that way out, and
 lets it fetch its next instructions ahead from the cache: 4.3 to 5.0% fewer clocks a picture in four places of Charon.
-It also multiplies without the SH7604's waits.
+It also multiplies without the SH7604's waits, and has two instructions of the SH-3, SHAD and
+SHLD ([`DSHIFT`](../../../cpu/hit_sh2/README.md#parameters)): programs use them when they are built with `SHIFTS=1`, and then need a
+bitstream with them.
 It has no DMA controller (`DMAC` = 0): none of the programs here use it.
 `greek_bus` has registers on both sides of the SH-2 that change only on enabled clocks, so all paths
 from, to and inside it have two clocks; `syn/greek_fit.tcl` tells Vivado so.

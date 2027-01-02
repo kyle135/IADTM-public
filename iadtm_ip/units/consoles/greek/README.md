@@ -21,7 +21,7 @@ over Ethernet; [doc/GREEK_GATES.md](doc/GREEK_GATES.md) the gates, and what is s
 | **DDR** | Plays a recorded fight with textures from DDR: right to the pixel in simulation, and seen on the ZedBoard (2026-12-30) |
 | **Sound** | The program plays a tune and the fight's effects. In simulation it writes what it should to the sample engine, which is right to the bit; heard by the author on the ZedBoard (2026-12-30), LD1 and LD2 off |
 | **Works** | A C program in the boot ROM makes textures, a palette and a new sprite list for each picture, and the sprites move. In simulation every pixel of three pictures is right, and the picture has been seen on the ZedBoard |
-| **Fit** | On the ZedBoard's XC7Z020: 26,259 LUTs (49%), 111 block RAM tiles (79%), 66 DSPs (30%); 100 MHz met by 0.380 ns, the SH-2 at 50 MHz and fetching ahead (2027-01-01). Greek alone (`make fit`), before the DDR: 16,762 LUTs, met by 0.265 ns |
+| **Fit** | On the ZedBoard's XC7Z020: 26,529 LUTs (50%), 111 block RAM tiles (79%), 66 DSPs (30%); 100 MHz met by 0.047 ns, the SH-2 at 50 MHz with SHAD and SHLD (2027-01-02, not on the board yet; what is there has 26,259 LUTs and 0.380 ns). Greek alone (`make fit`), before the DDR: 16,762 LUTs, met by 0.265 ns |
 | **Missing** | Games from a card |
 | **Boards** | [ZedBoard](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/greek/README.md): Hardware Verified for the demo (2026-12-30) |
 
@@ -32,7 +32,7 @@ make questa_all      # three benches (about 20 minutes, most of it the scenes)
 make verilator_all   # the same in Verilator (seconds, once built)
 make scene           # the recorded fight for the DDR; needs Python 3 with NumPy and Pillow
 make level1          # level 1, the hospital, at 640 x 480; the same needs
-make game            # the game Charon, for the DDR; needs /NAS/tools/sh-elf too
+make game            # the game Charon, for the DDR; needs /NAS/tools/sh-elf too. SHIFTS=1: for a bitstream whose SH-2 has SHAD and SHLD only, and faster
 make measure         # Charon as it measures how busy the engines are: build/measure/measure.bin for the DDR; the same needs
 make pill            # the pill: build/pill/pill.bin for the DDR; the same needs as make game
 make corridor        # a corridor with textures: build/corridor/corridor.bin for the DDR; the same needs

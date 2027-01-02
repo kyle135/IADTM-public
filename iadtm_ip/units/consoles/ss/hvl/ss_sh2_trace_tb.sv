@@ -57,6 +57,7 @@
 module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0,     // -GSH1=1: the SH-1 build
                          parameter bit FAST = 1'b0,    // -GFAST=1: hit_sh2's shorter paths
                          parameter bit PAIR = 1'b0,    // -GPAIR=1: a cache line in two reads of 8 bytes
+                         parameter bit DSHIFT = 1'b0,  // -GDSHIFT=1: hit_sh2 with SHAD and SHLD
                          parameter bit DMAC = 1'b1,    // -GDMAC=0: hit_sh2 without its DMA controller
                          parameter bit WBUF = 1'b0);   // -GWBUF=1: hit_sh2 with its write buffer
     localparam int MEM_WORDS = (1024 * 1024) / 4;
@@ -104,7 +105,7 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0,     // -GSH1=1: the SH-1 buil
         end
     end
 
-    hit_sh2 #(.MASTER(1'b1), .SH1(SH1), .FAST(FAST), .PAIR(PAIR), .DMAC(DMAC), .WBUF(WBUF)) u_cpu (
+    hit_sh2 #(.MASTER(1'b1), .SH1(SH1), .FAST(FAST), .PAIR(PAIR), .DMAC(DMAC), .WBUF(WBUF), .DSHIFT(DSHIFT)) u_cpu (
         .i_clk        ( clk        ),
         .i_ce         ( ce         ),
         .i_rst_n      ( rst_n      ),

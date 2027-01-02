@@ -6,11 +6,13 @@
 <head> is the DDR's 8 words from H'7BFFFE0 on, <records> 16 words a record from H'7C00000 on, little-endian (make measure_board on the
 ZedBoard). Each place was played twice in the same way, with the 3D and without it, and each picture was shown twice, so the
 busiest line of the same sprites is known with the memory to themselves, with the SH-2 at work, with the triangle engine,
-and with both. With a list file of greek_game_host the sprites that were loaded are held against those of the program on the PC."""
+and with both. Word 14 of a record is how long the SH-2 worked for the picture after it (0: the record has none, as before CHANGELOG 9.79
+or where the SH-2 rested), in the engines' clocks, 64 at a time. With a list file of greek_game_host the sprites that were loaded are held against those of the program on the PC."""
 import struct, sys
 NAMES = ["the road, early", "the road, late", "the road's boss", "the burning Styx", "a lift ride", "along the houses", "the hospital"]
 MODES = ["plays", "falls", "bill", "over", "clear", "title", "crosses", "fare"]
 LINE = 3200
+PICTURE = 1680000                              # Clocks until the next one
 
 
 def words(path): d = open(path, "rb").read(); return struct.unpack(f"<{len(d) // 4}I", d[:len(d) // 4 * 4])
@@ -36,6 +38,11 @@ def say(what, r, base=None):
     return t + (f";  {late} PICTURES WITH A LINE LOST" if late else "")
 
 
+def works(what, r):
+    c = [x[14] for x in r if x[14]]
+    if c: print(f"  {what:34s} {sum(c) // len(c):7d} clocks a picture on average, {max(c):7d} at most of {PICTURE}" + (f";  {sum(x > PICTURE for x in c)} PICTURES TOO LONG" if max(c) > PICTURE else ""))
+
+
 def signed(v): return v - (v >> 31 << 32)
 
 
@@ -59,7 +66,7 @@ for p, name in enumerate(NAMES):
     if not any(legs): continue
     busy, idle = zip(*[([r for r in l if not r[7] >> 23 & 1], [r for r in l if r[7] >> 23 & 1]) for l in legs])
     if p == 5:
-        walk(legs[1]); bad += sum(1 for r in legs[1] if r[4]); continue
+        walk(legs[1]); works("the SH-2 itself", legs[1]); bad += sum(1 for r in legs[1] if r[4]); continue
     if p < 5: no3d, with3d = 0, 1
     else: no3d, with3d = 1, None
     if not idle[no3d]: print(f"{name}: not both times yet"); continue
@@ -75,6 +82,8 @@ for p, name in enumerate(NAMES):
             b = [base[i] for i in on]; i3, b3 = [idle[1][i] for i in on], [busy[1][i] for i in on]
             print(say("and the triangle engine", i3, b)); print(say("and both", b3, b))
             print(f"  the triangle engine's own busiest line: {max(r[3] & 0xFFFF for r in i3 + b3)} clocks of {LINE if i3[0][7] >> 20 & 7 == 1 else 2 * LINE}, {sum(1 for r in i3 + b3 if r[4])} pictures with a line late")
+    works("the SH-2 itself, without the 3D" if with3d is not None else "the SH-2 itself", busy[no3d])
+    if with3d is not None: works("the SH-2 itself", busy[1])
     bad += sum(1 for l in legs for r in l if lost(r))
 play = rec[tour:]
 if play:
@@ -83,6 +92,7 @@ if play:
         for three in (0, 1):
             r = [x for x in play if x[7] >> 16 & 15 == m and bool(x[7] >> 20 & 7) == bool(three)]
             if r: print(say(f"{MODES[m]}{', 3D' if three else ''} ({len(r)})", r))
+    works("the SH-2 itself", play)
     again = sum(((b[7] - a[7]) & 0xFFFF) - 1 for a, b in zip(play[1:], play[2:])); bad += sum(1 for r in play if lost(r))
     print(f"  {again} times a picture was shown again because the SH-2 wasn't ready")
 if len(sys.argv) > 4 and sys.argv[3] != "walk":

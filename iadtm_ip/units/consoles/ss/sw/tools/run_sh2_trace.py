@@ -121,6 +121,8 @@ def run_one(job, args):
                "--rtl-trace", rtl]
     if sh1:
         ref_cmd.append("--sh1")
+    elif args.dshift:
+        ref_cmd.append("--dshift")
     for arg in extra:                       # the bench's NMI pin goes low and stays low
         if arg == "+NO_DMAC":               # for the model alone; the RTL is built so
             ref_cmd.append("--no-dmac")
@@ -204,6 +206,8 @@ def main():
     p.add_argument("--ce-gap", type=int, default=0,
                    help="0 to N idle clocks after each i_ce (a faster fabric clock); "
                         "the bench's memory and pins move only on i_ce")
+    p.add_argument("--dshift", action="store_true",
+                   help="hit_sh2 is built with DSHIFT = 1: SHAD and SHLD, in the random programs too")
     p.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
     args = p.parse_args()
     if args.timing and args.ce_gap:
@@ -227,9 +231,9 @@ def main():
         with open(path, "rb") as f:
             jobs.append((name, f.read(), False, [], [], True))
     for s in seeds(args.seeds):
-        jobs.append((f"random{s}", generate(s, args.length), False, [], [], False))
+        jobs.append((f"random{s}", generate(s, args.length, dshift=args.dshift), False, [], [], False))
     for s in seeds(args.cache_seeds):
-        jobs.append((f"cache_random{s}", generate(s, args.length, cache=True), False, [],
+        jobs.append((f"cache_random{s}", generate(s, args.length, cache=True, dshift=args.dshift), False, [],
                      [], False))
     for s in seeds(args.sh1_seeds):
         jobs.append((f"sh1_random{s}", generate(s, args.length, sh1=True), True, [], [],

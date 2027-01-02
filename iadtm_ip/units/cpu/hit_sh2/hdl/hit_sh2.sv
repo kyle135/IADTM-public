@@ -58,6 +58,7 @@ module hit_sh2
     parameter bit         SH1    = 1'b0,        // 1: SH-1 instruction set and timing
     parameter bit         SCI    = 1'b0,        // 1: the serial port (hit_sh2_sci); 0: its registers only
     parameter bit         FAST   = 1'b0,        // 1: shorter paths, not quite the SH7604's states (hit_sh2_core)
+    parameter bit         DSHIFT = 1'b0,        // 1: SHAD and SHLD of the SH-3 too (hit_sh2_core)
     parameter bit         PAIR   = 1'b0,        // 1: a cache line comes in two reads of 8 bytes (hit_sh2_cache)
     parameter bit         DMAC   = 1'b1,        // 0: no DMA controller; its registers read 0 and ignore writes
     parameter bit         WBUF   = 1'b0         // 1: the bus state controller's write buffer, as in the SH7604
@@ -286,7 +287,8 @@ module hit_sh2
     //-----------------------------------------------------------------------------------
     hit_sh2_core #(
         .SH1            ( SH1           ),
-        .FAST           ( FAST          )
+        .FAST           ( FAST          ),
+        .DSHIFT         ( DSHIFT        )
     ) u_core (
         .i_clk          ( i_clk         ),
         .i_ce           ( i_ce          ),

@@ -27,7 +27,13 @@ static const struct { u32 unseen, how, pictures; } PLACE[] = {      /* OPTION(0)
 #define NO_3D           (ON_TOUR && (TOUR[0] & 1))
 #undef PADS
 #define PADS            (ON_TOUR ? 0 : *(volatile u32 *)0x22002000u)
-static struct { u32 records, pictures, seed, mode, three; struct { u32 x, y, z, now, shake, t; } shown, next; } measure;     /* shown: where the camera was for the triangles that are on the screen now */
+static struct { u32 records, pictures, seed, mode, three; struct { u32 x, y, z, now, shake, t; } shown, next; u32 from, took; } measure;     /* shown: where the camera was for the triangles that are on the screen now */
+
+/* How long the SH-2 works for a picture: its own timer, which the game leaves alone, counts every 32 of its clocks, 64 of the engines'. It goes round after 2.5 pictures */
+#define TIMER_HOW       (*(volatile u8 *)0xFFFFFE16u)
+#define TIMER           (*(volatile u16 *)0xFFFFFE12u)
+static void measure_from(void) { measure.from = TIMER; }
+static void measure_to(void) { measure.took = ((TIMER - measure.from) & 0xFFFF) << 6; }
 
 /* The picture that has just ended: what was counted, and which one it was. idle: the SH-2 rested */
 static void measure_note(u32 idle)
@@ -35,11 +41,12 @@ static void measure_note(u32 idle)
     volatile u32 *to = RECORD + 16 * (measure.records % RECORDS);
     to[0] = SE_STAT_LINE; to[1] = SE_STAT_LOST; to[2] = SE_STAT_LIST; to[3] = TE_GET(0x64u); to[4] = TE_GET(0x68u); to[5] = TE_GET(0x6Cu);
     to[6] = measure.seed; to[7] = TOUR[0] << 24 | idle << 23 | measure.three << 20 | measure.mode << 16 | (loaded & 0xFFFF);
-    to[8] = measure.shown.x; to[9] = measure.shown.y; to[10] = measure.shown.z; to[11] = measure.shown.now; to[12] = measure.shown.shake; to[13] = measure.shown.t;
+    to[8] = measure.shown.x; to[9] = measure.shown.y; to[10] = measure.shown.z; to[11] = measure.shown.now; to[12] = measure.shown.shake; to[13] = measure.shown.t; to[14] = idle ? 0 : measure.took;
     RESULT[1] = ++measure.records;
 }
 static void measure_begin(void)
 {
+    TIMER_HOW = 1;
     if (TOUR[0]) measure.records = RESULT[1]; else { RESULT[0] = MEASURE_IS; RESULT[1] = RESULT[2] = 0; }
     if (ON_TOUR) { OPTION(0) = PLACE[TOUR[0] >> 1].unseen; OPTION(1) = PLACE[TOUR[0] >> 1].how; }
     else { OPTION(0) = OPTION(1) = 0; if (!RESULT[2]) RESULT[2] = measure.records; }

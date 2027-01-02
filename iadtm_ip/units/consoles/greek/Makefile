@@ -38,7 +38,10 @@ C_INCLUDE         :=
 C_FILES           :=
 
 SH_CROSS ?= /NAS/tools/sh-elf/bin/sh-elf-
-SH_FLAGS := -m2 -mb -O2 -Wall -Wextra -ffreestanding -fno-tree-loop-distribute-patterns -nostdlib \
+# SHIFTS=1: with SHAD and SHLD, the two instructions of the SH-3 that Greek's SH-2 has since CHANGELOG 9.79 (the compiler's -m3 uses no
+# others here). Such a program needs a bitstream with them: on an older one it stops at the first
+SH_CPU   := $(if $(filter 1,$(SHIFTS)),-m3,-m2)
+SH_FLAGS := $(SH_CPU) -mb -O2 -Wall -Wextra -ffreestanding -fno-tree-loop-distribute-patterns -nostdlib \
             -Wl,-e,_start -Wl,--no-warn-rwx-segments
 sw: sw/greek_demo.hex sw/greek_scene.hex
 sw/greek_%.hex: sw/greek_%.c sw/greek_crt0.S sw/greek.h sw/greek_sound.h sw/greek.ld sw/greek_hex.py
