@@ -65,7 +65,7 @@ def head(add, q, who, upf):
         else:
             add("r_hair2", 2, ball((0, -2.8, 171.4), (9.0, 9.6, 9.0)), ball((0, -6, 179.5), (6.6, 6.6, 6.2)), *two(lambda s: cone((s * 7.8, 1.4, 170), (s * 8.4 + .7 * hx, 1.8 + .6 * hy, 160), 1.9, .7)), cone((-5.6, 5.0, 176), (4.6, 6.6, 175.6), 2.6, 2.3), push=w); add("r_apron", .7, *[cone((7.6 * math.cos(a), 1 + 5.6 * math.sin(a), 178.6 + 1.6 * math.sin(a)), (7.6 * math.cos(a + .5), 1 + 5.6 * math.sin(a + .5), 178.6 + 1.6 * math.sin(a + .5)), 1.5) for a in np.arange(6) * .5]); add("r_lip", .3, *two(lambda s: cone((0, 9.2, 159.0), (s * 3.2, 7.9, 158.6), .8, .5)))
             add("r_wood", .2, cone((8.4, -3, 168), (8.8, 7.5, 170.5), .7)); add("r_visor", .1, cone((8.4, -3, 168), (8.3, -4.4, 167.6), .75))      # A pencil behind her ear
-def neck(add, who): add({"burner": "r_mask", "ghoul": "r_taint", "bystander": "r_pink", "bystander2": "r_pink", "scrapper": "r_tan", "soldier": "r_knit", "soldier2": "r_mask"}[who], 2.2, cone((0, -1.5, 141), (0, .4, 156), 5.6, 5.0), *two(lambda s: cone((s * 2.5, -1.5, 148), (s * 12, -2, 143), 3.6, 2.8)))
+def neck(add, who, torn={}): add({"burner": "r_mask", "ghoul": "r_taint", "bystander": "r_pink", "bystander2": "r_pink", "scrapper": "r_tan", "soldier": "r_knit", "soldier2": "r_mask"}[who], 2.2, cone((0, -1.5, 141), (0, .4, 156), 5.6, 5.0), *two(lambda s: cone((s * 2.5, -1.5, 148), (s * 12, -2, 143), 3.6, 2.8)), **torn)
 def torso(add, q, who):
     if who in ("soldier", "soldier2"):
         add("r_camo", 4, cone((-13.6, -2, 139.6), (13.6, -2, 139.6), 5.6), ball((0, 0, 99), (15.0, 10.6, 11)), push=cloth([((8, 8, 103), 8, .6, (.3, 0, 1)), ((-8, 8, 103), 8, .6, (-.3, 0, 1))]))

@@ -192,7 +192,7 @@ def staff(pose={}, who="nurse"):
             u_ = 3.0 * (1 - min(1, q["jaw"])); add("hazsand", 1.6, ball((0, -1.6, 168.4), (12.0, 11.6, 12.2)), cut=(HEM, (0, 3.4, 167.5, 0, 1, 0, 0, .2))); add("hazsand", 1.0, *[cone((11.4 * math.cos(a), 4.0 + 3.2 * math.sin(a), 169.5 + (7.4 - u_) * math.sin(a)), (11.4 * math.cos(a + .35), 4.0 + 3.2 * math.sin(a + .35), 169.5 + (7.4 - u_) * math.sin(a + .35)), 1.9) for a in np.arange(9) * .35], *[cone((11.4 * math.cos(a), 4.0 + 3.0 * math.sin(a), 165.5 - 5.6 * math.sin(a)), (11.4 * math.cos(a + .35), 4.0 + 3.0 * math.sin(a + .35), 165.5 - 5.6 * math.sin(a + .35)), 1.8) for a in np.arange(9) * .35]); add("rusty", .4, *[cone((x, 9.0 - abs(x) * .28, 177.5 - u_ - abs(x) * .22), (x * 1.3, 12.4 - abs(x) * .28, 180.5 - u_ - abs(x) * .22), .8, .3) for x in (-6, -3, 0, 3, 6)])
         add("soot", .8, *[cone((6.6 * math.cos(a), -1.2 + 6.2 * math.sin(a), 147.5), (6.6 * math.cos(a + .5), -1.2 + 6.2 * math.sin(a + .5), 147.5), 2.2) for a in np.arange(13) * .5], fr=upf); add(hz[1], .8, cone((0, -1, 141), (0, -1, 146), 7.6, 6.8), fr=upf)
     rd = w_.get("road")
-    if rd: P[:] = []; folk.head(add, q, rd, upf); folk.neck(lambda *a, **k: add(*a, fr=upf, **k), rd)     # The people of the road: charon_roadfolk.py
+    if rd: P[:] = []; folk.head(add, q, rd, upf); folk.neck(lambda *a, **k: add(*a, fr=upf, **k), rd, dict(cut=(HEM, (0, -1, 141, 0, .1, .995, 10.5, 1.3))) if q["only"] == "body" else {})     # The people of the road: charon_roadfolk.py
     for v in P:
         if v.fr is not upf: v.size = q["big"][0]
     if q["only"] == "head": return [v for v in P if v.fr is not upf]

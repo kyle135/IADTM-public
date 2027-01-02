@@ -438,3 +438,5 @@ def pet_silly(t):
 def pet_scary(t): return dict(lyssa_scary(.30 + .70 * t), arm="stiff", at=(0, 0, 0))
 def pet_gone(t): return dict(lyssa_gone(.27 + .73 * t), arm="stiff", at=(0, 0, 0))
 GONE["pet"] = pet_gone; DEATHS["pet"] = (pet_silly, pet_scary)
+import charon_roadfolk_dies as road                                                                    # And the people of the road
+GONE.update(road.GONE); DEATHS.update(road.DEATHS)
