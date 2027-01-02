@@ -299,6 +299,14 @@ static int rules(void)                              /* What a person can do, tri
     frames(PAD_START, 1); frames(0, 2); T("a button starts the game", !g.demo && g.mode == PLAYS && !g.paused && g.score == 0 && g.health == HEALTH);
     s = (u32)g.x; frames(PAD_RIGHT, 20); T("right goes right", g.x > (s32)s + F(20)); frames(PAD_Y, 20); T("Y shoots left", g.aim == 6 && shot[0].vx < 0);
     frames(PAD_START, 1); frames(0, 1); t = g.t; frames(PAD_RIGHT, 30); T("Start holds it", g.paused && g.t == t); frames(PAD_START, 1); frames(0, 5); T("and lets it go on", !g.paused && g.t > t);
+    {
+        static sprite_t smooth[MOST + 1], hard[MOST + 1]; u32 k, same = 1, some = 0, s0, s1, s2;
+        frames(PAD_SELECT, 1); frames(0, 1); T("Z does nothing to the picture while he plays", !sharp);
+        frames(PAD_START, 1); frames(0, 2); memcpy(smooth, list[0], sizeof smooth); t = g.t; s0 = sharp; frames(PAD_SELECT, 9); s1 = sharp; frames(0, 1); memcpy(hard, list[0], sizeof hard);
+        for (k = 0; smooth[k].ctrl != SPR_END; k++) { some += (smooth[k].ctrl & SPR_LOOK(3)) != 0; smooth[k].ctrl &= ~SPR_LOOK(3); same &= !memcmp(&smooth[k], &hard[k], sizeof hard[k]); }
+        T("Z while it is held: the same picture, sharp", !s0 && s1 && some > 20 && same && hard[k].ctrl == SPR_END && g.t == t && g.paused);
+        frames(PAD_START, 1); frames(0, 5); T("and it stays sharp", sharp && !g.paused); frames(PAD_START, 1); frames(0, 1); frames(PAD_SELECT, 1); frames(0, 1); s2 = sharp; frames(PAD_START, 1); frames(0, 1); T("Z again: smooth", !s2 && !g.paused);
+    }
     begin(); wake(F(140), F(130)); frames(0, 2);
     { s32 i, k;
     for (i = 0; i < FOES; i++) foe[i].on = 0;

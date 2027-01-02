@@ -69,6 +69,8 @@ The sprite engine smooths what it enlarges or turns: bits 22 and 23 of an image'
 
 What is drawn at its own size looks the same either way.
 
+To compare: Start holds the game, then Z (Select) changes between smooth and sharp. It begins smooth.
+
 ## The art and the recordings
 
 16-colour pixel art, all of it our own. Before the game could be played, Greek showed it as recordings (`sw/greek_scene.c`):

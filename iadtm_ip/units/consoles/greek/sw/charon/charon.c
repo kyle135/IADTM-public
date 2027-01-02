@@ -1398,6 +1398,7 @@ static void place(s32 i, s32 x0, s32 y0)            /* Where it is on the screen
     b->w = (s16)(min_(640 - shut, (r + 32767) >> 16) - x); b->h = (s16)(min_(480, (e + 32767) >> 16) - y);
     if (b->w <= 0 || b->h <= 0) b->w = 0;
 }
+static u32 sharp;                                   /* 1: nothing is smooth. Z while the game is held, to compare */
 static s32 clocks(s32 i)                            /* That it takes of a line, about; turned, some of its texels have to be waited for, the more the smaller it is */
 {
     s32 w = box[i].w;
@@ -1464,7 +1465,7 @@ static void make_list(sprite_t *s)
         else {
             image = &IMAGES[4 * c->image]; a = d = c->how & STILL ? F(1) : step_;
             if (c->how & SIZED) { s32 z = (c->how & STILL ? F(1) : g.z) >> 8; a = 0x40000000 / (z * c->w >> 2); d = 0x40000000 / (z * c->h >> 2); }
-            s->ctrl = (image[2] >> 29 & 1 ? SPR_ARGB1555 : SPR_IDX8) | SPR_AFFINE | (c->how & LIGHT ? SPR_ADD : 0) | (image[2] >> 30 & 1 ? SPR_BLOCK : 0) | SPR_LOOK(image[2] >> 22); s->tex_adr = image[0]; s->tex_size = image[1]; s->tex_row = ROW(image[2] & 0xFFFF, (image[2] >> 16 & 63) + c->dye);
+            s->ctrl = (image[2] >> 29 & 1 ? SPR_ARGB1555 : SPR_IDX8) | SPR_AFFINE | (c->how & LIGHT ? SPR_ADD : 0) | (image[2] >> 30 & 1 ? SPR_BLOCK : 0) | (sharp ? 0 : SPR_LOOK(image[2] >> 22)); s->tex_adr = image[0]; s->tex_size = image[1]; s->tex_row = ROW(image[2] & 0xFFFF, (image[2] >> 16 & 63) + c->dye);
             s->u0 = (u32)mul(b->x * 65536 + 32768 - b->l, a); s->v0 = (u32)mul((b->y << 16) + 32768 - b->t, d); s->a = (u32)a; s->d = (u32)d; s->b = s->c = 0;
             if (c->how & TURN) {
                 s32 p = mul(a, co(c->angle)), q = mul(a, si(c->angle)), x = b->x * 65536 + 32768 - b->l, y = (b->y << 16) + 32768 - b->t;
@@ -1517,6 +1518,7 @@ static void press(void)
     g.pad = g.demo ? (g.mode == SPANS ? span_demo() : g.mode == PLAYS && !g.ride ? demo_pad() : g.mode == CROSSES ? (g.t / 90 % 4 == 0 ? PAD_LEFT : g.t / 90 % 4 == 2 ? PAD_RIGHT : 0) : 0) : now;
     if (g.out > 0) g.pad = (g.pad & 0xFF0) | PAD_DOWN;
     if (!g.demo && (g.mode == PLAYS || g.mode == CROSSES || g.mode == SPANS) && on & PAD_START) g.paused ^= 1;
+    if (g.paused && on & PAD_SELECT) sharp ^= 1;
 }
 static void setup(void)
 {
