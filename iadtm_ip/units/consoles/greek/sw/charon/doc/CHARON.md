@@ -152,7 +152,7 @@ stood close by was gone, and the doors to the street would never have opened.
 
 **The Ker:** with both bosses beaten, one lies in the doorway to the street. He has to take it: ONE PILL A LIFETIME, it gets dark, and he is on the river. *THE RIVER STYX on the title goes straight there, and so does Select.*
 
-**The first crossing:** dawn, still water, lilies, and a ferry with OFF DUTY on its side, as a taxi has it: three wheelchairs, a take-a-number post and one oar. Hold right, and he rows; let go, and he ends the stroke and the boat glides to a stop. Nothing attacks him, and nothing hurts
+**The first crossing:** dawn, still water, lilies, and a ferry with a taxi's sign, OFF DUTY, which blinks on two posts over its front: three wheelchairs, a take-a-number post and one oar. Hold right, and he rows; let go, and he ends the stroke and the boat glides to a stop. Nothing attacks him, and nothing hurts
 him. It takes about 35 seconds if he keeps at it. The river is beautiful the first time only: each later crossing finds it worse. Its pictures are seen by one camera, 2.45 m above the water and 10 m from the boat, so what is further off goes by more slowly (`charon_ferry.h`).
 
 **What stands in the water there is in space,** drawn by the triangle engine at 640 x 480: round temples with a dome, gates of two columns and a beam, single columns, and near the end a rusty pipe that drips green, the first sign of what comes later (`art/charon_dawn.py` has the shapes, `charon_dawn.h` hands them over).

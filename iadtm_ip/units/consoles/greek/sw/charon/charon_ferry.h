@@ -46,6 +46,7 @@ static s32 ferry_light(void)                        /* Of 128. One dark sprite o
 }
 #define FERRY_STALE     0x7B7C77                    /* The second time all has this tint; 128 is as it is */
 #define FERRY_WILTED    0x5F4D36
+#define FERRY_TAXI      0x80642C                    /* The light of the sign on the boat */
 #define FERRY_GREEN     0x1D671A
 #define FERRY_HOT       0x67803C
 static const struct { s16 x, by, y, image; } FERRY_GLOWS[] = { { 1280, 3045, 294, 0 }, { 14848, 3690, 307, 1 } };      /* Where the water glows: 1/512 m along, its step, the row of what falls in, and which pictures */
@@ -58,9 +59,10 @@ static void ferry_glows(s32 cam, s32 t, u32 light)
         colors = both(light, FERRY_HOT); ferry_put((u32)(E_DAWN_CORE + FERRY_GLOWS[i].image), x, FERRY_GLOWS[i].y);
     }
 }
+static s32 ferry_taxi(s32 t) { t %= 80; return ferry_light() == 128 && t < 46 && (t < 3 || t > 5); }      /* OFF DUTY: is the sign lit? It has a loose contact */
 static void on_the_ferry(void)                      /* What is drawn first is furthest away */
 {
-    s32 i, x, t = (s32)(g.t - g.since), cam = ferry.x >> 8, bob = si(t * 2 / 3) * 5 >> 18, at[N(DAWN_CLOUD)], view_[N(DAWN_CLOUD)], oar = ferry.row / 3; const u32 light = 0x010101 * (u32)ferry_light(), all = g.way ? both(light, FERRY_STALE) : light;
+    s32 i, x, t = (s32)(g.t - g.since), cam = ferry.x >> 8, bob = si(t * 2 / 3) * 5 >> 18, at[N(DAWN_CLOUD)], view_[N(DAWN_CLOUD)], oar = ferry.row / 3, taxi = ferry_taxi(t); const u32 light = 0x010101 * (u32)ferry_light(), all = g.way ? both(light, FERRY_STALE) : light;
     colors = all;
     for (i = 0; i < (s32)N(DAWN_CLOUD); i++) {      /* They turn as they go by */
         x = DAWN_CLOUD[i][0] - (s32)(((s64)cam * 12 * DAWN_CLOUD[i][1]) >> 16) - (s32)((u32)t * (u32)DAWN_CLOUD[i][2] >> 16); x = (x + 350) % 1340; if (x < 0) x += 1340;
@@ -72,8 +74,9 @@ static void on_the_ferry(void)                      /* What is drawn first is fu
     ferry_put((u32)(E_DAWN_GLITTER + (t / 9 & 3)), 446, 0);
     if (g.way) ferry_glows(cam, t, light);
     for (i = 0; i < (s32)N(DAWN_LILY); i++) { x = ferry_at(DAWN_LILY[i][0], DAWN_LILY[i][1], cam); colors = g.way && i % 7 == 6 ? both(light, 0x433626) : all; if (x > -40 && x < 680) ferry_put((u32)(E_DAWN_LILY + DAWN_LILY[i][3]), x, DAWN_LILY[i][2]); }
-    colors = all; ferry_put(E_DAWN_MIRROR, FERRY_BOAT, FERRY_LINE - bob); ferry_put(E_DAWN_BOAT, FERRY_BOAT, FERRY_LINE + bob); ferry_put((u32)(E_DAWN_MAN + oar), FERRY_BOAT, FERRY_LINE + bob);
+    colors = all; ferry_put(E_DAWN_MIRROR, FERRY_BOAT, FERRY_LINE - bob); ferry_put(E_DAWN_BOAT, FERRY_BOAT, FERRY_LINE + bob); ferry_put((u32)(E_DAWN_SIGN + taxi), FERRY_BOAT, FERRY_LINE + bob); ferry_put((u32)(E_DAWN_MAN + oar), FERRY_BOAT, FERRY_LINE + bob);
     ferry_put(E_DAWN_SIDE, FERRY_BOAT, FERRY_LINE + bob); ferry_put((u32)(E_DAWN_OAR + oar), FERRY_BOAT, FERRY_LINE + bob);
+    if (taxi) { colors = both(light, FERRY_TAXI); ferry_put(E_DAWN_LAMP, FERRY_BOAT, FERRY_LINE + bob); ferry_put(E_DAWN_LAMP + 1, FERRY_BOAT, FERRY_LINE); colors = all; }
     x = (s32)(((s64)cam * 16384) >> 16); ferry_round(E_DAWN_BANK, x, 640);                                  /* 5 m away: 128 dots to the metre */
     for (i = 0; i < (s32)N(DAWN_FLOWER); i++) { x = ferry_at(DAWN_FLOWER[i][0], 16384, cam); if (x <= -40 || x >= 680) continue; if (g.way && i % 5 == 2) { colors = both(light, FERRY_WILTED); ferry_put((u32)(E_DAWN_WILT + DAWN_FLOWER[i][1]), x, 478 - DAWN_FLOWER[i][2]); colors = all; } else ferry_put((u32)(E_DAWN_FLOWER + 4 * DAWN_FLOWER[i][1] + ((t / 15 + i) & 3)), x, 478 - DAWN_FLOWER[i][2]); }
     for (i = 0; i < 26; i++) {          /* Fireflies */

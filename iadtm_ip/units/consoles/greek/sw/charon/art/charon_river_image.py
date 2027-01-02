@@ -5,7 +5,7 @@ import json, math, os
 import numpy as np
 from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__)) + "/pictures/river"
-ORDER = ("cloud", "under", "mist", "water", "glitter", "lily", "mirror", "boat", "man", "side", "oar", "bank", "flower", "fly", "ring", "wilt", "pool", "halo", "core")
+ORDER = ("cloud", "under", "mist", "water", "glitter", "lily", "mirror", "boat", "man", "side", "oar", "bank", "flower", "fly", "ring", "wilt", "pool", "halo", "core", "sign", "lamp")
 GLOWS = (26.9, 6.2, 7.5), (22.2, 3.6, 4.2)           # How far away what runs falls in, how far along the water round it glows, and how far away from there and towards him, in metres
 def white(a, x, y):
     """White, as thick as a says in the 16 steps that the sprites have, a little uneven so that no step shows as a rim; without an empty edge. And where it goes."""
@@ -25,6 +25,7 @@ def later(names):
         for k in range(8): out.append((f"pool{8 * g + k}", *white(np.minimum(f * (.82 + .30 * (.5 + .5 * np.cos(q * 19 - k * math.pi / 4))) + wave, .92), -half, y0)))
         out.append((f"core{g}", *white(np.clip(f * 1.5 - .55, 0, 1) * .9, -half, y0)))
         r = int(rx * 9); y, x = np.mgrid[-2 * r:1, -2 * r:2 * r + 1]; out.append((f"halo{g}", *white(.30 * np.exp(-(x / r) ** 2 - (y / r) ** 2) * (1 - np.hypot(x, y) / r / 2).clip(0, 1) ** .3, -2 * r, -2 * r)))
+    for n, rx, ry, a, y0 in (("lamp0", 84, 50, .46, -90), ("lamp1", 56, 22, .40, 30)): y, x = np.mgrid[-ry:ry + 1, -rx:rx + 1]; out.append((n, *white(a * np.clip(1 - (x / rx) ** 2 - (y / ry) ** 2, 0, 1) ** 1.6, 80 - rx, y0 - ry)))       # What the boat's sign lights up: what is around it, and the water
     return out
 def pictures():
     """[(name, picture, x, y)], those of a kind one after another."""
