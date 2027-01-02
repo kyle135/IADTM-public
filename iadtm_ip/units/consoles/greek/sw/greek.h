@@ -88,6 +88,7 @@ enum { PAD_UP = 1, PAD_DOWN = 2, PAD_LEFT = 4, PAD_RIGHT = 8, PAD_B = 16, PAD_A 
 #define SPR_ARGB1555    (2u << 8)           /* No palette: 32,768 colours, two bytes a texel */
 #define SPR_BLOCK       (1u << 11)          /* The texture is in blocks of 32 bytes: for what is turned */
 #define SPR_ADD         (1u << 14)          /* Light: added to what is beneath */
+#define SPR_LOOK(n)     (((u32)(n) & 3u) << 26)      /* 0 sharp, 1 smooth with a soft edge, 3 smooth, and its edge repeats: for what meets others */
 #define SPR_PRI(n)      ((u32)(n) << 16)    /* Against the triangle engine's picture; the sprite wins a tie */
 #define SPR_ARGB8888    (3u << 8)
 #define SPR_SOLID       (4u << 8)

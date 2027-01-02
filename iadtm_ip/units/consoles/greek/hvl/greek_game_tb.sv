@@ -7,9 +7,8 @@
 //  Module:      greek_game_tb
 //  Description:
 //      Greek plays level 1, sw/charon/charon.c, from a DDR model (build/game/game.bin), started by the boot ROM. What it shows
-//      and what it writes to the sample engine is held against the same program on a PC (sw/charon/charon_host.c) and
-//      the engine's specification (sw/charon/art/charon_game_show.py), dot for dot; the rides in the lift, which the triangle engine
-//      draws behind the sprites, against the models of both engines. Cases 14 and 15 are the end of a ride and the beginning of one, 16 the hospital bill, 0 and 17 the title, 18 an announcement, 22 to 24 the river, 25 the Ker, 26 the fare, 28 Lethe with its waves; 19 to
+//      and what it writes to the sample engine is held against the same program on a PC (sw/charon/charon_host.c), whose
+//      pictures the models of both engines draw, dot for dot. Cases 14 and 15 are the end of a ride and the beginning of one, 16 the hospital bill, 0 and 17 the title, 18 an announcement, 22 to 24 the river, 25 the Ker, 26 the fare, 28 Lethe with its waves; 19 to
 //      21 have people of four makers, drawn with other banks of the palette, and what the engine turns: splinters, and things that fly at the screen. A picture that takes the SH-2 too long is
 //      shown twice: that is counted, not wrong. Also: no dot too late, no bus cycle to nowhere, nothing that the
 //      AXI port doesn't allow.

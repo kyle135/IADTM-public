@@ -6,7 +6,7 @@
 
 The drawings, the map and the sounds are those of the recording (charon_scene.py, charon_hospital.py, charon_sound.py);
 sw/charon/charon.c has the rules. art.bin is made of 32-bit words: the images first, 4 words each {address; height - 1, width - 1;
-1 if the engine turns it round, 1 if it is stored in blocks, 1 if it has no palette, the bytes of a row (of blocks); where its corner is from its anchor, y and x}, then what they and the header point to.
+1 if the engine turns it round, 1 if it is stored in blocks, 1 if it has no palette, 5 bits 0, 1 if it is smooth and its edge repeats, 1 if it is smooth, 6 bits for its bank of the palette, the bytes of a row (of blocks); where its corner is from its anchor, y and x}, then what they and the header point to.
 The hospital's furniture and signs (pictures/) have no palette but 32,768 colours, in two bytes a texel. What the game turns by an angle is stored in blocks of 8 x 4 texels, or reading it would take the engine too long. The palette has a set of 256 colours
 for each of DYES and one before them: the same colours, but for the maker's own on an employee, and the white of the suit, so one drawing serves all makers.
 All positions are in texels, two to a unit of the map. Images of one act follow each other: all of its pictures for direction 0, then 1, to 7.
@@ -38,6 +38,10 @@ CALL = {"ker": "KER", "armour": "ARMOUR", "scatter": "SCATTER", "repeater": "REP
 # Lyssa's people become those of the other makers: what is teal has another material, and the white suit is seen through a colour,
 # since at a distance gloves and air tank alone don't tell them apart
 DYES = {"ate": ("fire", (250, 140, 84)), "ker": ("yellow", (250, 218, 84)), "ara": ("rust", (150, 116, 88))}
+# What carries letters stays sharp when the camera is near, and so do the rain and the darkness, which are dots. What meets others of its kind repeats its edge; all else gets a soft one
+LETTERS = ("plate", "poster", "order", "denied", "words", "glyph", "big", "charon", "solid", "icon", "works", "gloom", "rain", "dark"); LETTERED = ("tv", "machine", "desk", "barrier", "screen", "tank", "pallet")
+MEETS = ("ground", "across", "down", "leaf", "panel", "walkway")
+def look(k, clear): k = k if isinstance(k, tuple) else (k,); return 0 if k[0] in LETTERS or k[0] == "thing" and k[1] in LETTERED or k[0] == "road" and (k[1] == "house" or str(k[1]).startswith("car")) or k[:2] in (("lab", "lab"), ("walkway", "rain")) else 3 << 22 if k[0] in MEETS or not clear else 1 << 22
 TURNS = ("WOOD", "RAG", "FLUNG")                 # Of the effects
 CAST = ("soldier", "soldier2", "scrapper", "burner", "ghoul", "bystander", "bystander2")     # Of the road
 RUNS = 1792                                    # The road is one more floor of the map, below the others, that no lift or stairs go to
@@ -286,17 +290,19 @@ def main():
     def put(b, on=8): data.extend(bytes(-len(data) % on)); a = len(data); data.extend(b); return BASE + a
     def words(w): return struct.pack(f"<{len(w)}I", *[v & 0xFFFFFFFF for v in w])
     grain = np.array(((0, 8, 2, 10), (12, 4, 14, 6), (3, 11, 1, 9), (15, 7, 13, 5))) / 16 - .5       # Or 32 shades of each colour would show as steps
+    of = {i: k for k, i in A.ids.items()}
     for i in ids:
+        smooth = look(of[i], bool((np.asarray(A.ims[i])[..., 3] < 8).any()))
         if i in deep:
             a = np.asarray(A.ims[i]).astype(float); h, w = a.shape[:2]; c = np.clip(np.round(a[..., :3] * 31 / 255 + np.tile(grain, (h // 4 + 1, w // 4 + 1))[:h, :w, None] * .8), 0, 31).astype(np.uint16); t = np.zeros((h, (w + 3) // 4 * 4), "<u2")
-            t[:, :w] = np.where(a[..., 3] > 127, 1 << 15 | c[..., 0] << 10 | c[..., 1] << 5 | c[..., 2], 0); t = t.tobytes(); ox, oy = A.off[i]; where[i] = kept[t] if t in kept else kept.setdefault(t, put(t)), h - 1 << 16 | w - 1, 1 << 29 | (w + 3) // 4 * 8, (oy & 0xFFFF) << 16 | ox & 0xFFFF; continue
+            t[:, :w] = np.where(a[..., 3] > 127, 1 << 15 | c[..., 0] << 10 | c[..., 1] << 5 | c[..., 2], 0); t = t.tobytes(); ox, oy = A.off[i]; where[i] = kept[t] if t in kept else kept.setdefault(t, put(t)), h - 1 << 16 | w - 1, 1 << 29 | smooth | (w + 3) // 4 * 8, (oy & 0xFFFF) << 16 | ox & 0xFFFF; continue
         u, inv, (h, w) = found[i]; t = np.zeros((h, (w + 7) // 8 * 8), np.uint8); to, own, bank = lot(i); t[:, :w] = np.array([own[to[k]] if k else 0 for k in u])[inv].reshape(h, w); row = t.shape[1]; assert w <= 1024 and h <= 1024
         if i in turned:
             t = np.pad(t, ((0, -h % 4), (0, 0))).reshape(-1, 4, row // 8, 8).swapaxes(1, 2).tobytes(); at = blocks[t] if t in blocks else blocks.setdefault(t, put(t, 32))
-            ox, oy = A.off[i]; where[i] = at, h - 1 << 16 | w - 1, 1 << 30 | bank << 16 | 4 * row, (oy & 0xFFFF) << 16 | ox & 0xFFFF; continue
+            ox, oy = A.off[i]; where[i] = at, h - 1 << 16 | w - 1, 1 << 30 | smooth | bank << 16 | 4 * row, (oy & 0xFFFF) << 16 | ox & 0xFFFF; continue
         if (t == t[0]).all(): t, row = t[:1], 0
         m = np.zeros_like(t); m[:, :w] = t[:, :w][:, ::-1]; t, m = t.tobytes(), m.tobytes(); flip = t not in kept and m in kept
-        ox, oy = A.off[i]; where[i] = kept[m] if flip else kept[t] if t in kept else kept.setdefault(t, put(t)), h - 1 << 16 | w - 1, flip << 31 | bank << 16 | row, (oy & 0xFFFF) << 16 | ox & 0xFFFF
+        ox, oy = A.off[i]; where[i] = kept[m] if flip else kept[t] if t in kept else kept.setdefault(t, put(t)), h - 1 << 16 | w - 1, flip << 31 | smooth | bank << 16 | row, (oy & 0xFFFF) << 16 | ox & 0xFFFF
     data[:16 * len(images)] = b"".join(words(where[i]) for i in images)
     for k, b in extra.items(): say(f"#define {k} ((u32 *)0x{put(b):08X}u)")
     charon_ride.write(put, words, say); charon_backdrop.write(put, words, say, charon_road.layers())

@@ -59,6 +59,16 @@ camera sees him. It begins with a show of all he does in each of his clothes. An
 
 All 1,392 moments are drawn in advance for both cameras, 46.7 MB. The closer view is the same picture with each dot twice as wide and high.
 
+## Smooth sprites
+
+The sprite engine smooths what it enlarges or turns: bits 22 and 23 of an image's third word say how (`look()` in `art/charon_game_image.py`, `SPR_LOOK` in `sw/greek.h`).
+
+- People, furniture and effects are smooth, with a soft edge.
+- Floors, walls and what else meets others of its kind are smooth and repeat their edge, so that no gap shows between them.
+- Lettering stays sharp, as do things that carry it (`LETTERS` and `LETTERED`), rain and darkness. A new picture with letters has to be added there.
+
+What is drawn at its own size looks the same either way.
+
 ## The art and the recordings
 
 16-colour pixel art, all of it our own. Before the game could be played, Greek showed it as recordings (`sw/greek_scene.c`):

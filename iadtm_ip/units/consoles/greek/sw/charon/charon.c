@@ -1401,6 +1401,7 @@ static void place(s32 i, s32 x0, s32 y0)            /* Where it is on the screen
 static s32 clocks(s32 i)                            /* That it takes of a line, about; turned, some of its texels have to be waited for, the more the smaller it is */
 {
     s32 w = box[i].w;
+    if (!(cmd[i].how & SOLID) && IMAGES[4 * cmd[i].image + 2] >> 22 & 1) w += w >> 4;      /* Smooth */
     return (cmd[i].how & TURN ? w + w * 96 / max_(32, cmd[i].w) : w) + 12;
 }
 static void dark(s32 n) { if (n > 0) block_(0, 0, 640, 480, 0x000000, (u32)(min_(256, n) >> 4), STILL | MUST); }       /* n of 256 */
@@ -1463,7 +1464,7 @@ static void make_list(sprite_t *s)
         else {
             image = &IMAGES[4 * c->image]; a = d = c->how & STILL ? F(1) : step_;
             if (c->how & SIZED) { s32 z = (c->how & STILL ? F(1) : g.z) >> 8; a = 0x40000000 / (z * c->w >> 2); d = 0x40000000 / (z * c->h >> 2); }
-            s->ctrl = (image[2] >> 29 & 1 ? SPR_ARGB1555 : SPR_IDX8) | SPR_AFFINE | (c->how & LIGHT ? SPR_ADD : 0) | (image[2] >> 30 & 1 ? SPR_BLOCK : 0); s->tex_adr = image[0]; s->tex_size = image[1]; s->tex_row = ROW(image[2] & 0xFFFF, (image[2] >> 16 & 63) + c->dye);
+            s->ctrl = (image[2] >> 29 & 1 ? SPR_ARGB1555 : SPR_IDX8) | SPR_AFFINE | (c->how & LIGHT ? SPR_ADD : 0) | (image[2] >> 30 & 1 ? SPR_BLOCK : 0) | SPR_LOOK(image[2] >> 22); s->tex_adr = image[0]; s->tex_size = image[1]; s->tex_row = ROW(image[2] & 0xFFFF, (image[2] >> 16 & 63) + c->dye);
             s->u0 = (u32)mul(b->x * 65536 + 32768 - b->l, a); s->v0 = (u32)mul((b->y << 16) + 32768 - b->t, d); s->a = (u32)a; s->d = (u32)d; s->b = s->c = 0;
             if (c->how & TURN) {
                 s32 p = mul(a, co(c->angle)), q = mul(a, si(c->angle)), x = b->x * 65536 + 32768 - b->l, y = (b->y << 16) + 32768 - b->t;
