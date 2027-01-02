@@ -57,7 +57,7 @@ GAME_ART := $(filter-out sw/charon/art/charon_game_show.py sw/charon/art/charon_
 build/game/art.bin: $(GAME_ART) $(wildcard sw/charon/art/voice/*) $(wildcard sw/charon/art/pictures/*.png sw/charon/art/pictures/walkway/* sw/charon/art/pictures/river/* sw/charon/art/pictures/finds/* sw/charon/art/pictures/title/*) ../../graphics/triangle_engine/scripts/triangle_engine_scenes.py
 	OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python3 sw/charon/art/charon_game_image.py build/game
 measure: build/measure/measure.bin
-build/game/game.bin build/measure/measure.bin: build/game/art.bin build/pill/art.bin sw/greek_pill.h sw/charon/charon.c sw/charon/charon_ride.h sw/charon/charon_styx.h sw/charon/charon_waders.h sw/charon/charon_road.h sw/charon/charon_works.h sw/charon/charon_backdrop.h sw/charon/charon_city.h sw/charon/charon_dawn.h sw/charon/charon_walkway.h sw/charon/charon_ferry.h sw/charon/charon_lab.h sw/greek_game_crt0.S sw/greek_game.ld sw/greek.h sw/greek_sound.h sw/greek_game_bin.py
+build/game/game.bin build/measure/measure.bin: build/game/art.bin build/pill/art.bin sw/greek_pill.h sw/charon/charon.c sw/charon/charon_ride.h sw/charon/charon_road.h sw/charon/charon_works.h sw/charon/charon_backdrop.h sw/charon/charon_city.h sw/charon/charon_dawn.h sw/charon/charon_walkway.h sw/charon/charon_ferry.h sw/charon/charon_lab.h sw/greek_game_crt0.S sw/greek_game.ld sw/greek.h sw/greek_sound.h sw/greek_game_bin.py
 	@mkdir -p $(@D)
 	$(SH_CROSS)gcc $(SH_FLAGS) $(CHARON_CPU) -ffunction-sections -fdata-sections -Wno-unused-function $(MEASURES) -Isw -Ibuild/game -Ibuild/pill -T sw/greek_game.ld -o build/greek_$(basename $(@F)).elf sw/greek_game_crt0.S sw/charon/charon.c -lgcc
 	$(SH_CROSS)objcopy -O binary -j .text -j .fast build/greek_$(basename $(@F)).elf build/greek_$(basename $(@F)).bin
@@ -70,12 +70,12 @@ build/measure/measure.bin: MEASURES := -DMEASURE
 build/measure/measure.bin: sw/charon/charon_measure.h
 GAME_HOST := build/greek_game_host
 ENGINE_MODELS := $(filter-out %_main.cpp, $(wildcard $(addprefix $(IADTM_IP_DIRECTORY)/units/graphics/, triangle_engine/hvl/c_model/*.cpp sprite_engine/hvl/c_model/*.cpp)))
-$(GAME_HOST): $(ENGINE_MODELS) sw/charon/charon_ride.h sw/charon/charon_styx.h sw/charon/charon_waders.h sw/charon/charon_road.h sw/charon/charon_works.h sw/charon/charon_backdrop.h sw/charon/charon_city.h sw/charon/charon_dawn.h sw/charon/charon_walkway.h sw/charon/charon_ferry.h sw/charon/charon_lab.h sw/greek_pill.h build/pill/art.bin
+$(GAME_HOST): $(ENGINE_MODELS) sw/charon/charon_ride.h sw/charon/charon_road.h sw/charon/charon_works.h sw/charon/charon_backdrop.h sw/charon/charon_city.h sw/charon/charon_dawn.h sw/charon/charon_walkway.h sw/charon/charon_ferry.h sw/charon/charon_lab.h sw/greek_pill.h build/pill/art.bin
 $(GAME_HOST): sw/charon/charon_host.c sw/charon/charon.c sw/greek.h sw/greek_sound.h build/game/art.bin
 	gcc -O2 -g -Wall -Wextra -Wno-unused-function -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast -fsanitize=undefined,bounds -fno-sanitize-recover=all -Isw -Ibuild/game -Ibuild/pill -c -o $@.o $<
 	g++ -std=c++14 -O2 -fsanitize=undefined -o $@ $@.o $(ENGINE_MODELS)
 # As in greek_game_tb: pictures played unseen : room, 256 times a gun, and 65536 for a ride in its lift : pad. Both engines' models draw them all: charon_game_show.py knows no smooth sprites
-GAME_PLACES := 0:0:0 60:9:0 40:10:0 50:26:0 40:38:0 30:0:8028 70:1053:0 50:40:0 114:1034:0 60:42:0 90:2:0 60:65548:0 190:65538:0 250:65548:0 309:65548:0 0:65538:0 330:131073:0 700:0:0 8:524289:0 60:15:0 34:10:0 46:773:0 200:1048577:0 330:1048577:8080 640:1048577:0 90:2097152:1 330:4194304:0 108:8388609:0 80:536870922:0 100:16777216:0 260:83886080:0 200:150994944:0 200:1291845632:0 170:1291860992:0 130:1291846656:0 420:1048832:0 330:1069824:0 300:1089792:0 330:1091328:8080 130:318767104:1 115:318767104:5 170:285212672:9 120:822083584:1 50:0:8002 60:0:8100 110:-2147483648:0 240:-1946157056:0 250:-1979711488:0 245:-2113929216:0 240:-2046812416:0 70:-1912586496:0 130:-1811939328:1 120:13:0 100:134217728:0 420:134217728:0 60:285212672:c002 110:385875968:1 145:452984832:5 110:452984832:1 110:520093696:1 240:134217728:0 140:134217984:0 700:1048577:8008 20:1048577:0 420:1048832:8008 1450:1048832:8008
+GAME_PLACES := 0:0:0 60:9:0 40:10:0 50:26:0 40:38:0 30:0:8028 70:1053:0 50:40:0 114:1034:0 60:42:0 90:2:0 60:65548:0 190:65538:0 250:65548:0 309:65548:0 0:65538:0 330:131073:0 700:0:0 8:524289:0 60:15:0 34:10:0 46:773:0 200:1048577:0 330:1048577:8080 640:1048577:0 90:2097152:1 330:4194304:0 108:8388609:0 80:536870922:0 100:16777216:0 260:83886080:0 200:150994944:0 200:1291845632:0 170:1291860992:0 130:1291846656:0 420:1048832:0 130:318767104:1 115:318767104:5 170:285212672:9 120:822083584:1 50:0:8002 60:0:8100 110:-2147483648:0 240:-1946157056:0 250:-1979711488:0 245:-2113929216:0 240:-2046812416:0 70:-1912586496:0 130:-1811939328:1 120:13:0 100:134217728:0 420:134217728:0 60:285212672:c002 110:385875968:1 145:452984832:5 110:452984832:1 110:520093696:1 240:134217728:0 140:134217984:0 700:1048577:8008 20:1048577:0 420:1048832:8008 1450:1048832:8008
 game_places: build/game/places.timestamp
 build/game/places.timestamp: $(GAME_HOST) build/game/game.bin Makefile
 	n=0; for p in $(GAME_PLACES); do echo $$n:$$p; n=$$((n + 1)); done | xargs -P 6 -I{} bash -c 'IFS=: read n u r k <<< {}; \
@@ -87,7 +87,6 @@ game_soak: $(GAME_HOST)
 	$(GAME_HOST) build/game/art.bin behind
 	$(GAME_HOST) build/game/art.bin city
 	$(GAME_HOST) build/game/art.bin dawn
-	$(GAME_HOST) build/game/art.bin styx2 12
 	$(GAME_HOST) build/game/art.bin works 12
 	for s in 0 1 2 3 4 5 6 7 "0 road" "1 road" "2 road" "3 road" "0 works" "1 works"; do $(GAME_HOST) build/game/art.bin soak 200000 $$s & p="$$p $$!"; done; for q in $$p; do wait $$q || exit 1; done
 

@@ -9,8 +9,8 @@ busiest line of the same sprites is known with the memory to themselves, with th
 and with both. Word 14 of a record is how long the SH-2 worked for the picture after it (0: the record has none, as before CHANGELOG 9.79
 or where the SH-2 rested), in the engines' clocks, 64 at a time. With a list file of greek_game_host the sprites that were loaded are held against those of the program on the PC."""
 import struct, sys
-NAMES = ["the road, early", "the road, late", "the road's boss", "the burning Styx", "a lift ride", "along the houses", "the hospital"]
-MODES = ["plays", "falls", "bill", "over", "clear", "title", "crosses", "fare"]
+NAMES = ["the road, early", "the road, late", "the road's boss", "the second ride on the Styx", "a lift ride", "along the houses", "the hospital"]
+MODES = ["plays", "falls", "bill", "over", "clear", "title", "fare", "the walkway", "a ride on the Styx"]
 LINE = 3200
 PICTURE = 1680000                              # Clocks until the next one
 

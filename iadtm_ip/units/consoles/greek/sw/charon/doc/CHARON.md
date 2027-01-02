@@ -165,42 +165,8 @@ One flower in five has wilted. `art/charon_river2.py` has the shapes, `art/charo
 
 **Six crossings** lead from the pristine river to its end, each a small step worse, and the music goes from angelic to the title's (the author, 2027-01-01): 1 pristine; 2 one pipe and glowing water; 3 stale light, a broken dome, the first of the drowned; 4 half white columns, half brick, the first creatures; 5 the dark hall of brick; 6 the hall on fire. The first two are in the game.
 
-**The tunnel,** no longer part of the game: until CHANGELOG 9.72 the crossing after the road went down a tunnel into the screen, in 3D, past what the five makers pour into the water. Its code and its checks are still there for what the later crossings can use (people who wade to the boat, barrels, fires on the water); only an option of the bench reaches it. What follows describes it.
-
-| Button | On the river |
-| --- | --- |
-| Left, right | Steer |
-| X (up) | Shoot ahead; with Y or A at a slant. It helps to aim, up to 15 m |
-| Y, A | Shoot to the left and right: at who holds on to the boat |
-| Start | Hold the game |
-
-| In the water | What it does | Hits | Points |
-| --- | --- | --- | --- |
-| Nurse, patient | Wades to the boat, holds on, and strikes once for 2 | 3 | 150, 100 |
-| Doctor | The same, and throws a needle for 1 at where the boat is going to be: steer | 4 | 200 |
-| Crate | Takes 1 from who runs into it. Shot, two of three leave Lethe (health 4), a scatter gun or a repeater, to be steered over | 3 | 50 |
-
-They come faster the further he is, and after 40 seconds sometimes three in a row. The Second Opinion works here too. If he dies, the hospital bill comes; paid, he is back in the boat where he fell.
-
-**The fare:** 2,000 from his score, on a receipt: ONE CROSSING, LANTERN, SHARED, and LIFE JACKET, SOLD OUT. Without the money he crosses all the same, and it is on his next bill. The second crossing costs twice as much.
-
-**The tunnel on fire.** THE STYX IS ON FIRE: the water glows,
-fires burn on both banks, and between the makers' posters hangs the address where all five deliver, ONE OVERHEAD WAY. It takes 100 seconds. Those in the water are from the road:
-
-| In the water | What it does | Hits | Points |
-| --- | --- | --- | --- |
-| Burning water | Takes 1 from who goes through it. Nothing puts it out: steer. Most of it lies where he was going | | |
-| Barrel of Ate | Explodes when shot, or when it drifts into a fire, takes those within 2.5 m with it, and the water burns there for 7 seconds. Who runs into one pays 1, who is beside one that explodes 2 | 2 | 100 |
-| Crate | As on the first crossing. One drifts along with each barrel | 3 | 50 |
-| Scrapper | Quick; holds on and strikes once for 2 | 4 | 200 |
-| Soldier | Shoots two bullets, 1 each, to where the boat is going to be | 4 | 250 |
-| Tainted | Waits under the water, where nothing hits it, and comes up 11 m before the camera | 3 | 100 |
-| Burner | Slow. Where he goes under, the water burns | 6 | 500 |
-
-After 42 seconds THE LANTERN IS NEEDED ELSEWHERE, for 13 seconds: then only what burns gives light. The Second Opinion does nothing special here, for it is only for the hospital's staff. Played by a program that aims and
-steers, 24 crossings cost 2 to 14 of his 12 health (Lethe gives some back); in 60 it fell in 2; one that does nothing falls twice and can't pay.
-
-**The second fare:** 4,000: ONE CROSSING, RETURN CUSTOMER FEE, LANTERN, PART TIME, and LIFE JACKET, FLAMMABLE. After it comes LEVEL 2 CLEAR, and then ONE OVERHEAD WAY.
+**The fare:** 2,000 from his score, on a receipt: ONE CROSSING, LANTERN, SHARED, and LIFE JACKET, SOLD OUT. Without the money he crosses all the same, and it is on his next bill.
+After the road it is 4,000: ONE CROSSING, RETURN CUSTOMER FEE, LANTERN, PART TIME, and LIFE JACKET, FLAMMABLE. After it comes LEVEL 2 CLEAR, and then ONE OVERHEAD WAY.
 
 **The loudspeakers** say how the end of the world is coming along: [STORY.md](STORY.md#the-loudspeakers).
 

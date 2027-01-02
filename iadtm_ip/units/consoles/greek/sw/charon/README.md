@@ -14,8 +14,6 @@ All commands are run in Greek's folder, `iadtm_ip/units/consoles/greek`.
 | `charon.c` | The game |
 | `charon_ride.h` | The rides in the lift, in 3D |
 | `charon_ferry.h` | The crossings of the Styx, in the morning: he rows |
-| `charon_styx.h` | The tunnel that the second crossing was, in 3D; no longer part of the game |
-| `charon_waders.h` | Who and what is in the river, and shooting from the boat |
 | `charon_road.h` | Level 2, the road: who comes, bystanders, houses, bridge and rain |
 | `charon_measure.h`, `charon_measure.py` | The measuring version, `make measure`: a tour through six of the fullest places, and along the road's houses, that writes down what both engines count and how long the SH-2 works for a picture, with the 3D and without it, with the SH-2 at work and at rest; and what it says. After the tour it is the game, and goes on counting |
 | `charon_backdrop.h` | What is behind the road, in 3D: the first house, the gap beside it, the train, the city |
@@ -34,7 +32,6 @@ All commands are run in Greek's folder, `iadtm_ip/units/consoles/greek`.
 | `art/charon_backdrop.py` | What is behind the road: its textures, and its shapes as a table |
 | `art/charon_dawn.py`, `art/charon_river2.py` | What stands in the water on the first two crossings, for the triangle engine |
 | `art/charon_river_image.py`, `art/pictures/river/` | The crossings' pictures, in the 255 colours they share |
-| `art/charon_styx.py` | The river: its tunnel, water and pipes as a table, and pictures of it on a PC |
 | `art/charon_people.py`, `charon_cars.py`, `charon_drops.py`, `charon_art.py` | Characters, vehicles, weapons and upgrades, scenery |
 | `art/charon_salesman.py`, `charon_salesman_image.py` | The hero: drawn for the game, a sheet and a film of him, and what `salesman.c` needs |
 | `art/charon_sound.py` | Instruments, the tune, effects and voices |

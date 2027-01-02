@@ -23,7 +23,7 @@ static void ferry_begin(void)
     for (i = 0; i < (s32)N(label); i++) label[i].t = 99;
     for (i = 0; i < (s32)N(flung); i++) flung[i].on = 0;
     colors_to(16 * DYE_DAWN, DAWN_PALETTE, 256);
-    g.mode = ROWS; g.way = ON_ROAD; g.since = g.t; g.ride = g.lift = g.out = g.ker = g.lids = g.shake = g.lit = g.news_t = 0; g.lethe = g.lyssa = 0; g.gun = g.turned = 0; g.safe = 90; g.afloat = 0; g.recoil = 99;
+    g.mode = ROWS; g.way = ON_ROAD; g.since = g.t; g.ride = g.lift = g.out = g.ker = g.lids = g.shake = g.lit = g.news_t = 0; g.lethe = g.lyssa = 0; g.gun = g.turned = 0; g.safe = 90; g.recoil = 99;
     ferry.x = ferry.v = ferry.left = 0; ferry.row = 3 * FERRY_RESTS; title(B_STYX);
 }
 static void ferry_step(void)

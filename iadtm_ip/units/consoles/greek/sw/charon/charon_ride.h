@@ -5,9 +5,8 @@
 
    The engine keeps a ride's corners, in space, with their texture places and colours, and its geometry unit turns and projects them: by one matrix for what
    stands still and by another for what goes up with the lift. What it can't, because it is partly too near or far out, it hands back, and ride_shape cuts it.
-   The doors and the flames change their shape, so the SH-2 works them out, as it does the boat on the river (charon_styx.h). It has 1,680,000 clocks for a
-   picture, about three for an instruction, and 90 for what it fetches from the DDR, so a ride's points and shapes are copied into the work RAM as it begins.
-   The river has the same tables. */
+   The doors and the flames change their shape, so the SH-2 works them out. It has 1,680,000 clocks for a
+   picture, about three for an instruction, and 90 for what it fetches from the DDR, so a ride's points and shapes are copied into the work RAM as it begins. */
 #define RIDE_MID        118                         /* Where straight ahead is on the screen: the lens is moved, not tilted, so what is upright stays so */
 #define RIDE_LEVEL      44
 #define RIDE_WIDE       260                         /* Dots at a depth of 1 m for 1 m across */
@@ -102,8 +101,6 @@ static void ride_begin(s32 ride)                    /* Its tables into the work 
     for (i = 0; i < N(RIDE_FIRE); i++) if (RIDE[ride].fires >> i & 1) for (k = 0; k < 9; k++, corner++) TE_CORNER(corner, 3, k % 3 ? 0xFF9628 : 0x3C0A00);
     eye.ride = (u32)ride + 1;
 }
-static u32 styx_color(u32 rgb, u32 by, s32 z); static u32 styx_by(u32 i, u32 *glows);      /* charon_styx.h */
-#define RIVER           3                           /* Its place in RIDE */
 static void ride_space(s32 ride)                    /* All corners in space: the geometry unit keeps them for the whole ride */
 {
     const ride_shape_t *s = ride_shapes; u32 i, k, was = 2;
@@ -144,7 +141,6 @@ static void ride_cut(s32 ride)                      /* Those that it hands back,
             while (high_ - low > 1) { m = (low + high_) >> 1; if (ride_shapes[m].first <= at[k]) low = m; else high_ = m; }        /* Whose corner it is */
             q = ride_shapes[low].p[at[k] - ride_shapes[low].first]; p = &ride_point[q];
             ride_turn(&c[k], p->x, p->y * 8192 + (q >= RIDE[ride].still ? eye.up : 0), p->z); c[k].uv = w[2 * at[k]]; c[k].rgb = w[2 * at[k] + 1];
-            if (ride == RIVER) { u32 glows, by = styx_by(low, &glows); c[k].rgb = styx_color(c[k].rgb | glows, by, p->z); }
         }
         ride_shape(c, 3, a & 0xFFC00000, b & 0xFFFF0000);
     }

@@ -4,7 +4,6 @@
      greek_game_host <art.bin> list <file> <unseen> <room> <first> <pictures> [<pad> <sound file>]
                                 each list as words, 1 word with their number first; and each write to the sample engine
      greek_game_host <art.bin> rgb <file> <unseen> <room> <pictures> [<pad>]              what the screen shows, drawn by both engines' models: 640 x 480 dots of 3 bytes a picture
-     greek_game_host <art.bin> styx <crossings> [asleep]                          each played, by somebody who aims and steers, or not
      greek_game_host <art.bin> rules                                              buttons, health, the bill, the end: each tried
      greek_game_host <art.bin> behind                                             what is behind the road, from wherever the camera gets
      greek_game_host <art.bin> city                                               what is behind the walkway, the same
@@ -140,7 +139,6 @@ static void frames(u32 pad, int n) { while (n--) { host_pads = 0x8000 | pad; gam
 static int wrong;
 #define T(what, ok) do { int o_ = (ok); wrong += !o_; printf("%s  %s\n", o_ ? "ok  " : "FAIL", what); } while (0)
 static void works_rules(void);
-static void calm_river(void) { s32 i; for (i = 0; i < AFLOATS; i++) afloat[i].on = 0; for (i = 0; i < DARTS; i++) dart[i].on = 0; river.next = 9999; }
 static void busiest(s32 *most, s32 *line, s32 *row) /* The clocks of the picture's lines, as in soak */
 {
     static s32 cl[481]; s32 k = 0, j; memset(cl, 0, sizeof cl);
@@ -160,31 +158,14 @@ static void ferry_rules(s32 way)                    /* A ride, the first one or 
     printf("      %u pictures from there to the far bank; at most %d sprites, the busiest line %d clocks, row %d\n", t, most, line, row); T("a line has the time for it", line < 3000 && most < MOST && g.dropped == left);
     T("the far bank: the fare, and nothing has happened to him", g.mode == FARE && g.total == (way ? 4000 : 2000) && g.health == h && g.score == s && t > 900 && t < 2700); T("Ara's people have their colours again", host_colors[16 * DYE_DAWN + 1] == PALETTE[16 * DYE_DAWN + 1]); T("and nobody else's have changed", host_colors[16 * DYE_ROAD + 1] == own);
 }
-static void styx_rules(void)
+static void pays(void) { frames(0, 4); frames(PAD_START, 1); frames(0, 30); frames(PAD_START, 1); frames(0, 2); }      /* Start types all of it, and Start again pays */
+static void styx_rules(void)                        /* The first ride, its fare, and what comes after it */
 {
-    s32 z, x, h = g.health; u32 s; afloat_t *a;
-    ferry_rules(0); g.score = g.shown = 0; to_tunnel(); frames(0, 2);
-    calm_river(); s = g.score; frames(0, 60); T("the ferry goes by itself, straight on", styx.z > 40 * STYX_SPEED && styx.x == 0 && g.health == h && g.score == s);
-    frames(PAD_LEFT, 40); T("left steers it left", styx.x < -100 * 256); frames(PAD_LEFT, 400); T("as far as the left bank", styx.x >= -STYX_BANK * 256 && styx.x < -STYX_BANK * 200);
-    frames(PAD_RIGHT, 500); T("and to the right one", styx.x <= STYX_BANK * 256 && styx.x > STYX_BANK * 200);
-    frames(0, 200); x = styx.v; T("let go, it lies still again", abs_(x) < 256 && abs_(styx.lean) < 8);
-    frames(PAD_START, 1); frames(0, 1); z = styx.z; frames(PAD_LEFT, 60); T("Start holds it", styx.z == z && g.paused); frames(PAD_START, 1); frames(0, 9); T("and lets it go", styx.z > z && !g.paused);
-    g.arm = RIFLE; g.ammo = 0; x = styx.x >> 8; g.health = HEALTH; a = put_in(WADES, NURSE, L_NURSE, x, styx.z + 7000); s = g.score;
-    for (z = 0; z < 90 && a->does == WADES; z++) frames(PAD_X, 1);
-    T("up shoots ahead: a nurse sinks, and counts", a->does == SINKS && g.score > s && g.health == HEALTH);
-    calm_river(); a = put_in(WADES, NURSE, L_NURSE, x + 500, styx.z + BOW - 200); frames(0, 60); T("who gets to the boat strikes once", a->does == HOLDS && g.health == HEALTH - 2); frames(0, 120); T("and goes under", !a->on && g.health == HEALTH - 2);
-    for (h = -1; h < 2; h += 2) { calm_river(); g.safe = 0; a = put_in(WADES, INMATE, L_INMATE, x + 500 * h, styx.z + BOW - 200); for (z = 0; z < 60 && a->does != SINKS; z++) frames(h > 0 ? PAD_A : PAD_Y, 1); T(h > 0 ? "A shoots to the right: he is gone before he strikes" : "and Y to the left", a->does == SINKS && g.health == HEALTH - 2); }
-    calm_river(); g.safe = 0; a = put_in(DRIFTS, 0, 0, x, styx.z + BOW + 1200); frames(0, 60); T("a crate that he runs into hurts", g.health == HEALTH - 3 && !a->on); frames(0, 60);
-    calm_river(); g.safe = 0; x = styx.x >> 8; a = put_in(WADES, DOCTOR, L_DOCTOR, x > 0 ? x - 1500 : x + 1500, styx.z + 9000); a->t = 96; g.hits[1] = 0; frames(0, 100); T("a doctor's needle hits who stays where he is", g.hits[1] == 1 && g.health == HEALTH - 4);
-    calm_river(); g.safe = 0; x = styx.x >> 8; a = put_in(FLOATS, LETHE, 0, x, styx.z + BOW + 1500); frames(0, 60); T("Lethe afloat gives health", !a->on && g.health == HEALTH && g.lethe > 0); g.lethe = 0;
-    calm_river(); g.arm = PUMP; g.ammo = 9; x = styx.x >> 8; a = put_in(WADES, NURSE, L_NURSE, x, styx.z + 6500); h = (s32)g.heads; for (z = 0; z < 90 && !a->pop; z++) frames(PAD_X, 1);
-    put_in(WADES, DOCTOR, L_DOCTOR, x + 700, a->z + 3500); frames(0, 2 * SWELLS + 30); T("the Second Opinion works on the water too, on both", (s32)g.heads == h + 2);
-    calm_river(); g.safe = 0; g.health = 1; g.score = 9000; g.cost = 5000; g.lethes = g.effects = 0; z = (s32)(g.t - g.since); hurt_afloat(1, 2); frames(0, 3); T("the last one ends him", river.sinks && g.health == 0); for (x = 0; x < 200 && g.mode == CROSSES; x++) frames(0, 1); T("the bill comes on the river too", g.mode == BILL);
-    frames(0, 4); frames(PAD_START, 1); frames(0, 30); frames(PAD_START, 1); frames(0, 2); T("paid: he is in the boat again, where he was", g.mode == CROSSES && g.health == HEALTH && !river.sinks && g.score < 4000 && fits_in((s32)(g.t - g.since), z, 9));
-    g.score = g.shown = 2500; g.since = g.t - STYX_LASTS + 90; for (x = 0; x < 200 && g.mode == CROSSES; x++) { calm_river(); frames(0, 1); }
-    T("the far bank: the fare", g.mode == FARE && g.total == 2000); frames(0, 4); frames(PAD_START, 1); frames(0, 30); frames(PAD_START, 1); frames(0, 2); T("it comes from the score, and the level is clear", g.mode == CLEAR && g.score == 500 && !g.debt);
+    u32 s;
+    ferry_rules(0); g.score = g.shown = 2500; pays(); T("the fare comes from the score, and the level is clear", g.mode == CLEAR && g.score == 500 && !g.debt);
     frames(0, 70); frames(PAD_START, 1); frames(0, 1); T("Start: the road, with what he has left", g.mode == PLAYS && ON_ROAD && g.score == 500 && host_colors[16 * DYE_ROAD + 1] == ROAD_PALETTE[1]);
-    begin(); wake(F(140), F(130)); T("back in the hospital, Ate's people have their colours again", !ON_ROAD && host_colors[16 * DYE_ROAD + 1] == PALETTE[16 * DYE_ROAD + 1]); to_tunnel(); g.since = g.t - STYX_LASTS + 90; for (x = 0; x < 200 && g.mode == CROSSES; x++) { calm_river(); frames(0, 1); } frames(0, 4); frames(PAD_START, 1); frames(0, 30); frames(PAD_START, 1); frames(0, 2);
+    begin(); wake(F(140), F(130)); T("back in the hospital, Ate's people have their colours again", !ON_ROAD && host_colors[16 * DYE_ROAD + 1] == PALETTE[16 * DYE_ROAD + 1]);
+    to_styx(); for (s = 0; s < 6000 && g.mode == ROWS; s++) frames(PAD_RIGHT, 1); pays();
     T("no money: he crosses, and it is on the next bill", g.mode == CLEAR && g.score == 0 && g.debt == 2000); s = g.debt; charge(); T("there it is", g.total == g.cost + 1500 + s);
     to_title(); frames(0, 9); frames(PAD_SELECT, 1); frames(0, 2); T("Select on the title: the Styx", g.mode == ROWS && !g.demo); begin(); wake(F(140), F(130)); title(0); frames(0, 2);
 }
@@ -205,27 +186,6 @@ static void lab_rules(void)                          /* The boss, from where it 
     lab.hp = LAB_DONE + 1; lab_takes(1, lab.x, lab.y); for (i = 0; i < 110; i++) { g.x = F(600); frames(0, 1); } for (i = 0, n = 0; i < FOES; i++) n += foe[i].on && foe[i].kind == HAZMAT; T("nearly done: four come out of its back door", n == 4);
     for (i = 0; i < FOES; i++) foe[i].on = 0;
     n = (s32)g.score; lab_takes(99, lab.x, lab.y); frames(0, 103); T("it blows up, for 5,000 at least", lab.state == LAB_WRECK && g.score >= (u32)n + 5000); frames(0, 420); T("and leaves its plan", lab.plan == 3);
-}
-static void river2_rules(void)                       /* The second crossing, from its first picture */
-{
-    s32 i, k, x, z, h; afloat_t *a; u32 s;
-    T("the road's people have their colours there", host_colors[16 * DYE_ROAD + 1] == ROAD_PALETTE[1]);
-    calm_river(); g.safe = 0; g.health = HEALTH; g.arm = RIFLE; g.ammo = 0; g.lethe = 0; x = styx.x >> 8; set_fire(x, styx.z + BOW + 1500, 9999); frames(0, 90); T("water that burns costs 1, once", g.health == HEALTH - 1);
-    calm_river(); g.safe = 0; set_fire(x + 1400, styx.z + BOW + 1500, 9999); frames(0, 90); T("and nothing if he steers round it", g.health == HEALTH - 1); k = 0;
-    calm_river(); set_fire(x, styx.z + 7000, 9999); for (i = 0; i < 32; i++) { frames(PAD_X, 1); for (h = 0; h < DARTS; h++) k |= dart[h].on && before(dart[h].z) > 8600; } T("bullets fly through it", k);
-    calm_river(); a = put_in(DRIFTS, BARREL, 0, x, styx.z + 9000); a->hp = 2; put_in(WADES, SCRAPPER, L_SCRAPPER, x + 900, a->z); s = g.score; for (i = 0; i < 60 && a->does == DRIFTS && a->on; i++) frames(PAD_X, 1); frames(0, 2);
-    for (i = 0, k = h = 0; i < AFLOATS; i++) if (afloat[i].on) { k += afloat[i].does == BURNS; h += afloat[i].does == SINKS; } T("a barrel explodes, takes who is near with it, and the water burns", k == 1 && h == 1 && g.score >= s + 100 + KIND[SCRAPPER].points);
-    calm_river(); frames(0, 2); g.safe = 0; h = g.health; x = styx.x >> 8; a = put_in(DRIFTS, BARREL, 0, x, styx.z + BOW + 900); a->hp = 2; for (i = 0; i < 40; i++) frames(0, 1); T("who runs into one pays 1 and no more at once", g.health == h - 1);
-    calm_river(); g.safe = 0; a = put_in(WAITS, GHOUL, L_GHOUL, x, styx.z + 7600); a->hp = 3; for (i = 0; i < 30; i++) { frames(PAD_X, 1); } T("nothing hits the tainted under the water", a->on && a->hp == 3); for (i = 0; i < 90 && a->does != WADES; i++) frames(0, 1); T("then it comes up, before he is there", a->does == WADES && before(a->z) > BOW + 400);
-    calm_river(); g.safe = 0; g.hits[0] = 0; h = g.health = HEALTH; x = styx.x >> 8; a = put_in(WADES, SOLDIER, L_SOLDIER, x > 0 ? x - 1500 : x + 1500, styx.z + 9000); a->hp = 4; a->t = 79; frames(0, 100); T("a soldier's bullets hit who stays where he is", g.hits[0] >= 1 && g.health < HEALTH);
-    calm_river(); a = put_in(WADES, BURNER, L_BURNER, x, styx.z + 7000); a->hp = 1; frames(PAD_X, 30); for (i = 0, k = 0; i < AFLOATS; i++) k += afloat[i].on && afloat[i].does == BURNS; T("where a burner goes under it burns", k == 1);
-    calm_river(); frames(0, 2); g.arm = PUMP; g.ammo = 9; x = styx.x >> 8; a = put_in(WADES, SCRAPPER, L_SCRAPPER, x, styx.z + 6000); a->hp = 4; for (i = 0; i < 90 && a->hp == 4; i++) frames(PAD_X, 1); T("the Second Opinion only hurts them", !a->pop && a->hp < 4); g.arm = RIFLE; g.ammo = 0;
-    calm_river(); g.safe = 1 << 20; g.since = g.t - OUT_FROM + 2; frames(0, 120); T("the lantern goes out", styx.lamp < 80); calm_river(); g.since = g.t - OUT_TO; frames(0, 60); T("and comes back", styx.lamp == 256);
-    g.safe = 0; g.score = 20000; g.cost = 5000; g.health = 1; z = (s32)(g.t - g.since); hurt_afloat(1, 2); for (i = 0; i < 200 && g.mode == CROSSES; i++) frames(0, 1); frames(0, 4); frames(PAD_START, 1); frames(0, 30); frames(PAD_START, 1); frames(0, 2);
-    T("dead and paid: on the same river again, where he was", g.mode == CROSSES && g.way == 1 && styx.way == 1 && fits_in((s32)(g.t - g.since), z, 9));
-    g.score = g.shown = 4500; g.since = g.t - styx_lasts() + 90; for (i = 0; i < 200 && g.mode == CROSSES; i++) { calm_river(); frames(0, 1); } T("the far bank: twice the fare", g.mode == FARE && g.total == 4000);
-    frames(0, 4); frames(PAD_START, 1); frames(0, 30); frames(PAD_START, 1); frames(0, 2); T("paid: level 2 is clear", g.mode == CLEAR && g.way == 1 && g.score == 500); frames(0, 70); frames(PAD_START, 1); frames(0, 2); T("Start: the makers' building", g.mode == PLAYS && ON_WORKS && g.score == 500);
-    to_title(); frames(0, 9); frames(PAD_L, 1); frames(0, 2); T("L on the title: the second ride", g.mode == ROWS && g.way == 1 && g.health == HEALTH && !g.demo);
 }
 static void road_rules(void)
 {
@@ -249,7 +209,8 @@ static void road_rules(void)
     } T("past the wreck, wherever it lies, there is a way to it", k == 24);
     g.score = 9000; g.arm = SCATTER; g.ammo = 7; g.health = 7; g.x = KER2_X; g.y = KER2_Y; frames(0, 3); T("he takes it", g.ker > 0); frames(0, KER_TAKES + 2); T("and is on the river again, as he was, for 5,000", g.mode == ROWS && g.way == 1 && g.score == 14000 && g.arm == SCATTER && g.ammo == 7 && g.health == 7);
     ferry_rules(1); frames(0, 4); frames(PAD_START, 1); frames(0, 30); frames(PAD_START, 1); frames(0, 2); T("paid, twice what it was: level 2 is clear", g.mode == CLEAR && g.way == 1 && g.score == 10000); frames(0, 70); frames(PAD_START, 1); frames(0, 2); T("and from there to the makers' building", g.mode == PLAYS && ON_WORKS);
-    road_begin(); g.demo = 0; g.health = HEALTH; to_tunnel(); frames(0, 2); river2_rules(); works_rules();
+    to_title(); frames(0, 9); frames(PAD_L, 1); frames(0, 2); T("L on the title: the second ride", g.mode == ROWS && g.way == 1 && g.health == HEALTH && !g.demo);
+    works_rules();
     for (i = 0, k = 0; i < (s32)N(WAVE); i++) { const char *w; for (w = WAVE[i].who; *w; w++) { stands(*w, x, y); k += foe[0].kind >= SOLDIER || (foe[0].kind == HAZMAT && foe[0].look != L_ATE); } k -= (s32)strlen(WAVE[i].who); } T("everybody in the waves belongs on the road", !k);
     begin(); wake(F(140), F(130)); frames(0, 2);
 }
@@ -300,39 +261,9 @@ static int shifts(int n)
     }
     printf("%d of %d got to the lift on one life, %ld pictures each\n", won, n, all / n); return !won;
 }
-/* A crossing, played by somebody who sees what comes near: how it goes, for each of n seeds */
-static int crossings(int n, int asleep, int way)
-{
-    int i, k, bad = 0, most = 0;
-    setup(); sound_begin(SOUND, 0); snd.moods = &mood;
-    for (i = 1; i <= n; i++) {
-        s32 lost = 0, died = 0, when = 0, shown = 0, by[3] = { 0, 0, 0 }; begin(); wake(F(140), F(130)); g.demo = 0; g.score = 20000; seed = (u32)(i * 7919); g.dropped = 0; if (way) { road_begin(); g.demo = 0; g.score = 20000; seed = (u32)(i * 7919); } to_tunnel();
-        while (g.mode == CROSSES || g.mode == BILL || g.mode == OVER) {
-            u32 pad = 0; s32 x = styx.x >> 8, best = 99999, h = g.health, j, dodge = 0, was[3] = { (s32)g.hits[0], (s32)g.hits[1], (s32)g.hits[2] };
-            if (g.mode != CROSSES) { frames(g.t & 1 ? PAD_START : 0, 1); if (g.mode == OVER) break; continue; }
-            if (!asleep) {
-                for (j = 0; j < AFLOATS; j++) if (afloat[j].on && afloat[j].does != SINKS && afloat[j].does != WAITS && !afloat[j].pop) {
-                    s32 dx = afloat[j].x - x, dz = before(afloat[j].z) - HE_STANDS;
-                    if (afloat[j].does == FLOATS) { if (dz < 5000 && !dodge) dodge = dx > 100 ? 1 : dx < -100 ? -1 : 0; continue; }
-                    if (afloat[j].does == BURNS) { if (dz < 5200 && dz > -900 && abs_(dx) < 750) dodge = abs_(x) > 1000 ? x > 0 ? -1 : 1 : dx > 0 ? -1 : 1; continue; }
-                    if (afloat[j].does == DRIFTS && dz < 3500 && abs_(dx) < 600) dodge = dx > 0 ? -1 : 1;
-                    if (dz + abs_(dx) < best) { best = dz + abs_(dx); pad = dz < 900 ? dx > 0 ? PAD_A : PAD_Y : dx * 256 / (dz + 1) > 52 ? PAD_X | PAD_A : dx * 256 / (dz + 1) < -52 ? PAD_X | PAD_Y : PAD_X; }
-                }
-                for (j = 0; j < DARTS; j++) if (dart[j].on && dart[j].side && before(dart[j].z) < 5200 && abs_(dart[j].x - x) < 500) dodge = dart[j].x > x ? -1 : 1;
-                if (g.t % 60 > 44) pad = 0;             /* Nobody is that quick */
-                pad |= dodge > 0 ? PAD_RIGHT : dodge < 0 ? PAD_LEFT : 0;
-            }
-            frames(pad, 1); if (g.health < h) { lost += h - g.health; for (k = 0; k < 3; k++) by[k] += (s32)g.hits[k] - was[k]; } if (river.sinks == 1) died++;
-            for (j = 0, k = 0; k < (int)N(cmd) && k < cmds; k++) j += box[k].w != 0; if (j > shown) { shown = j; when = (s32)(g.t - g.since); }
-            for (j = 0; j < BANDS; j++) if (band[j] > most) most = band[j];
-        }
-        bad += g.mode != FARE || g.dropped > 999; printf("seed %d: lost %d of %d health, fell %d times (bullets %d, needles %d, all else %d), score %u, at most %d sprites (picture %d), %u left out, ends in %s\n", i, lost, HEALTH, died, by[0], by[1], by[2], g.score - 20000, shown, when, g.dropped, g.mode == FARE ? "the fare" : "a declined bill");
-    }
-    printf("busiest line %d clocks of %d\n", most, LINE_MOST); return bad;
-}
 static int watched(u32 n)                           /* To watch: does it get from the basement to the end by itself, and how long does it take */
 {
-    u32 i, last = 99, floor_ = 99, still = 0, longest = 0, steps = 0; static const char *const mode[] = { "plays", "falls", "bill", "over", "clear", "title", "crosses", "fare", "walkway", "rows" };
+    u32 i, last = 99, floor_ = 99, still = 0, longest = 0, steps = 0; static const char *const mode[] = { "plays", "falls", "bill", "over", "clear", "title", "fare", "walkway", "rows" };
     setup(); sound_begin(SOUND, 0); snd.moods = &mood; seed = n * 7919; frames(0, 3 + (int)n); pick = PICK_WATCH; frames(PAD_START, 3); seed = n * 7919;
     for (i = 0; i < 90000 && watch; i++) {
         u32 f = g.y / U(FLOOR), now = g.lit_rooms[0] * 31 + g.lit_rooms[1] + g.mode * 7 + f * 1000 + g.beaten * 77777; static u32 was;
@@ -603,8 +534,6 @@ int main(int c, char **a)
     if (!strcmp(a[2], "boss")) return fights(atoi(a[3]));
     if (!strcmp(a[2], "works")) { sound_begin(SOUND, 0); snd.moods = &mood; }
     if (!strcmp(a[2], "works")) return shifts(atoi(a[3]));
-    if (!strcmp(a[2], "styx")) return crossings(atoi(a[3]), c > 4, 0);
-    if (!strcmp(a[2], "styx2")) return crossings(atoi(a[3]), c > 4, 1);
     if (!strcmp(a[2], "rgb") && c >= 7) {
         if (c > 7) host_pads = (u32)strtoul(a[7], 0, 16);
         host_option[0] = (u32)atoi(a[4]); host_option[1] = (u32)atoi(a[5]); setup(); sound_begin(SOUND, 0); snd.moods = &mood; return drawn(art, size, a[3], atoi(a[6]));
