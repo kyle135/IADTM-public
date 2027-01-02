@@ -12,13 +12,13 @@ import math, os, sys
 os.environ.setdefault("HI", "2")
 import numpy as np
 from PIL import Image
-import charon_street as st, charon_cars as gc
+import charon_street as st, charon_vehicles as gc
 W, H, WALL, KERB, NEAR, X, Y = st.W, st.H, st.WALL, st.KERB, st.NEAR, st.X, st.Y
 RAIL = 96                                             # Where the wheels of a train are
 BRIDGE = 1000, 1168                                   # From x to x
 HOUSES = (0, 372, 140), (392, 770, 196), (800, 984, 140), (1184, 1450, 140), (1470, 1830, 196), (1850, 2080, 140)      # From, to, how high the front is
 ROOF = {140: 44, 196: 40}
-CARS = ("ambulance", 6, 640, 470, 0), ("army", 6, 1330, 610, 0), ("ambulance", 2, 1640, 476, 2), ("government", 2, 300, 606, 0)      # Kind, direction, where, and 2 for a burnt one
+CARS = ("ambulance", 180, 690, 446, 0), ("army", 180, 1330, 588, 0), ("ambulance", 0, 1700, 450, 1), ("government", 0, 300, 590, 0), ("taxi", 0, 1010, 590, 0)      # Kind, how far it is turned, where its middle is, and 1 for a burnt one
 FIRES = (1586, 172), (1654, 172)                      # Windows
 LAMPS = 200, 780, 1210, 1840
 COLORS = 150
@@ -85,13 +85,14 @@ def layers():
     out = {"city": (c, 0, 0), "house": (house[RAIL:WALL], 0, RAIL), "ground": (o[WALL:], 0, WALL), "bridge": (track(H - RAIL, BRIDGE[1] - BRIDGE[0]) * (.74, .78, .88), BRIDGE[0], RAIL), "train": (carriage(False), 0, 0), **{f"burn{k}": (carriage(True, k), 0, 0) for k in range(4)}}
     out["house"] = out["house"][0], 0, RAIL
     for n, (kind, turn, x, y, on) in enumerate(CARS):
-        p, ax, foot = gc.car(kind, turn, on); p = p.resize((p.width * 2, p.height * 2), 0); b = p.getchannel("A").getbbox(); a = np.asarray(p.crop(b), float).copy(); a[..., :3] *= (.5 if on == 2 else .8); a[..., 3] = (a[..., 3] > 127) * 255.0; out[f"car{n}"] = a, x - 2 * ax + b[0], y - 2 * foot + b[1]
-    return fitted(out)
+        p, foot = gc.draw(kind, turn, bool(on)); b = p.getbbox(); a = np.asarray(p.crop(b), float).copy(); a[..., :3] *= .8; out[f"car{n}"] = a, x - p.width // 2 + b[0], y - round(foot) + b[1]
+        u, v = np.arange(W)[None], np.arange(H - WALL)[:, None]; d = np.hypot((u - x) / (gc.LONG[kind] * gc.SCALE * .53), (v + WALL - y - 7) / 44); g = out["ground"][0]; g[..., :3] = g[..., :3] * (1 - .62 * np.clip((1.12 - d) * 2.6, 0, 1))[..., None]      # Its shadow
+    cars = {n: (Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), "RGBA"), *at) for n, (a, *at) in out.items() if n.startswith("car")}; return {**fitted({n: q for n, q in out.items() if n not in cars}), **cars}          # These have all colours there are
 
 def fitted(out):
     """All of them in the same few colours."""
     flat = {n: np.clip(np.nan_to_num(a), 0, 255).astype(np.uint8) for n, (a, *_) in out.items()}; one = np.concatenate([a[..., :3][a[..., 3] > 127] if a.shape[2] == 4 else a.reshape(-1, 3) for a in flat.values()])
-    r = np.random.default_rng(1); few = np.concatenate([r.permutation(one)[:360000], np.repeat(np.concatenate([flat[n][..., :3].reshape(-1, 3) for n in ("train", "burn0", "car1")]), 6, 0)]); few = few[:len(few) // 600 * 600]; pal = Image.fromarray(few.reshape(-1, 600, 3), "RGB").quantize(COLORS, dither=0); done = {}
+    r = np.random.default_rng(1); few = np.concatenate([r.permutation(one)[:360000], np.repeat(np.concatenate([flat[n][..., :3].reshape(-1, 3) for n in ("train", "burn0")]), 6, 0)]); few = few[:len(few) // 600 * 600]; pal = Image.fromarray(few.reshape(-1, 600, 3), "RGB").quantize(COLORS, dither=0); done = {}
     for n, a in flat.items(): q = np.asarray(Image.fromarray(a[..., :3].copy(), "RGB").quantize(palette=pal, dither=0).convert("RGB")); done[n] = Image.fromarray(np.dstack([q, a[..., 3] if a.shape[2] == 4 else np.full(a.shape[:2], 255, np.uint8)]), "RGBA"), *out[n][1:]
     return done
 

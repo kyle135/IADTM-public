@@ -91,7 +91,7 @@ static void more_afloat(void)                       /* They come faster the furt
     for (; n; n--, x += 900) {
         s32 z = styx.z + 15000 + below(400), look = below(k == 0 ? 4 : 2);
         if (k == 3) put_in(DRIFTS, (u32)below(2), 0, x, z);
-        else put_in(WADES, (u32)(k == 0 ? NURSE : k == 1 ? DOCTOR : INMATE), (u32)(k == 0 ? L_NURSE + look : k == 1 ? L_DOCTOR + look : L_INMATE), x, z);
+        else put_in(WADES, (u32)(k == 0 ? NURSE : k == 1 ? DOCTOR : INMATE), (u32)(k == 0 ? L_NURSE + look : k == 1 ? L_DOCTOR + look : L_INMATE + below(3)), x, z);
     }
 }
 static void near_ones(const afloat_t *of, s32 x, s32 z, s32 r, s32 n, u32 gun);
@@ -261,7 +261,7 @@ static void wet(u32 image, s32 u, s32 v, s32 size, s32 deep, u32 how)        /* 
 }
 static void draw_afloat(const afloat_t *a)
 {
-    s32 u, v, size = styx_size(a->z) * 5 / 4 + 40, deep = a->does == SINKS ? DEEP + a->t * 5 / 4 : DEEP, turn = 4, x = styx.x >> 8; u32 image;
+    s32 u, v, size = styx_size(a->z) * 5 / 4 + 40, deep = a->does == SINKS ? DEEP + a->t * 5 / 4 : DEEP, turn = 4, x = styx.x >> 8, c; u32 image;
     styx_on_screen(a->x, a->z, 0, &u, &v); if (u < F(-60) || u > F(380)) return;
     colors = styx_shade(a->z);
     if (a->does == WAITS) { colors = 0x304838; draw_sized((u32)(E_RING + ((a->t >> 3) & 1)), u, v, STILL | LIGHT, size / 2, size / 3); colors = 0x808080; return; }       /* Something is down there */
@@ -280,11 +280,12 @@ static void draw_afloat(const afloat_t *a)
     }
     if (a->pop) {
         s32 s = SWELL[a->pop][0] * size >> 8, t = SWELL[a->pop][1] * size >> 8;
-        wet(FOE_POP[a->look][1], u, v, size, DEEP, STILL | MUST); draw_sized(FOE_POP[a->look][0], u + (a->pop & 2 ? F(1) : 0), v - (40 - DEEP) * size * 128, STILL | MUST, s, t); return;
+        wet(FOE_POP[a->look][1], u, v, size, DEEP, STILL | MUST); draw_sized(FOE_POP[a->look][0], u + (a->pop & 2 ? F(1) : 0), v - (NECK[a->look] - DEEP) * size * 128, STILL | MUST, s, t); return;
     }
     if (a->does == WADES) turn = abs_(x - a->x) * 2 < before(a->z) - HE_STANDS ? 4 : x > a->x ? 3 : 5; else if (a->does == HOLDS) turn = x > a->x ? 2 : 6;
     if (a->does == RISES) deep = DEEP + (27 - a->t) * 2;
-    image = (u32)(a->does == RISES ? FOE_ART[a->look][RUN] + 12 * 4 + (a->c >> 16) : a->does == SINKS ? a->headless ? FOE_POP[a->look][2] + (a->c >> 16) : FOE_ART[a->look][DIE] + 14 * turn + (a->c >> 16) : FOE_ART[a->look][a->does == HOLDS ? ATTACK : RUN] + 12 * turn + (a->c >> 16));
+    c = a->does == SINKS && a->look < SMOOTH ? a->c * (DYING - 1) / 13 : a->c;
+    image = a->does == SINKS && a->headless ? FOE_POP[a->look][2] + (u32)(c >> 16) : look_image(a->look, a->does == SINKS ? DIE : a->does == HOLDS ? ATTACK : RUN, a->does == RISES ? 128 : (u32)turn * 32, c, 0);
     wet(image, u, v, size, deep, STILL | MUST); if (a->lit > 0) wet(image, u, v, size, deep, STILL | LIGHT);
 }
 static void draw_dart(const dart_t *s)

@@ -26,7 +26,8 @@ has stopped. Red sunglasses in a wire frame. His hair, a brownish red, has gone 
 red necktie, worn as a scarf, trails behind him. His sample case is on his back, the five makers' marks on it scratched out; the hospital's bracelet, a thin
 band, is on his left wrist.
 
-The shirt, the torn shirt and the hospital's gown show how badly he is hurt; the tie always survives. He slouches, one hand in his pocket, and reads his bill.
+Changed by the author on 2027-01-01: on the title and in the game he wears a pale leisure suit over the shirt, clogs, and no tie. He wakes up in the hospital's gown and finds the suit near the end of the hospital. The suit, the torn suit and the gown then show how badly he is hurt. The shirt and shorts are kept for a fitting moment later.
+ He slouches, one hand in his pocket, and reads his bill.
 When he is left standing he shoots finger guns at whoever is watching: **"ASK YOUR DOCTOR"**.
 
 He is in the game like this. The recordings of the fight in the street and of level 1 keep the man with the coat. `make salesman` has him on show on the

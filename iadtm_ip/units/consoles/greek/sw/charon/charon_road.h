@@ -18,7 +18,7 @@ static void road_ends(void)                         /* The hospital's colours ag
 static void road_begin(void)                        /* From the river, with what he has on him */
 {
     s32 arm = g.arm, ammo = g.ammo; u32 score = g.score, debt = g.debt, cost = g.cost, demo = g.demo;
-    begin(); g.arm = arm; g.ammo = ammo; g.score = g.shown = score; g.debt = debt; g.cost = cost; g.demo = demo;
+    begin(); g.arm = arm; g.ammo = ammo; g.score = g.shown = score; g.debt = debt; g.cost = cost; g.demo = demo; g.dressed = 1;
     colors_to(16 * DYE_ROAD, ROAD_PALETTE, 256);
     lab.state = LAB_NONE; road.who = ""; road.wave = 0; road.side = 1; road.wait = 90; road.walker = 60; road.quiet = road.flash = 0; road.seen = 256;
     wake(F(40), U(ROAD_Y + 255)); g.aim = 2; fade[R_ROAD] = 0; g.lit_rooms[R_ROAD >> 5] |= 1u << (R_ROAD & 31); title(B_ROAD);

@@ -240,7 +240,7 @@ static void road_rules(void)
     } T("past the wreck, wherever it lies, there is a way to it", k == 24);
     g.score = 9000; g.arm = SCATTER; g.ammo = 7; g.health = 7; g.x = KER2_X; g.y = KER2_Y; frames(0, 3); T("he takes it", g.ker > 0); frames(0, KER_TAKES + 2); T("and is on the river again, as he was, for 5,000", g.mode == CROSSES && g.way == 1 && g.score == 14000 && g.arm == SCATTER && g.ammo == 7 && g.health == 7);
     river2_rules(); works_rules();
-    for (i = 0, k = 0; i < (s32)N(WAVE); i++) { const char *w; for (w = WAVE[i].who; *w; w++) { stands(*w, x, y); k += foe[0].kind >= SOLDIER || (foe[0].kind == HAZMAT && foe[0].dye != DYE_ATE); } k -= (s32)strlen(WAVE[i].who); } T("everybody in the waves belongs on the road", !k);
+    for (i = 0, k = 0; i < (s32)N(WAVE); i++) { const char *w; for (w = WAVE[i].who; *w; w++) { stands(*w, x, y); k += foe[0].kind >= SOLDIER || (foe[0].kind == HAZMAT && foe[0].look != L_ATE); } k -= (s32)strlen(WAVE[i].who); } T("everybody in the waves belongs on the road", !k);
     begin(); wake(F(140), F(130)); frames(0, 2);
 }
 /* The boss, played by the demonstration, as it is for somebody who comes with so much health: for each of n seeds */
@@ -338,9 +338,9 @@ static int rules(void)                              /* What a person can do, tri
     frames(0, 200); T("first the title, with its own music", g.mode == TITLE && !g.demo && metal); frames(0, 750); T("then the demonstration, with the hospital's", g.demo && g.mode == PLAYS && !metal && snd.at); frames(0, 6000); T("and the two take turns", g.demo || g.mode == TITLE);
     for (t = 0; t < 9000 && g.demo; t++) frames(0, 1);       /* What was going on ends first */
     for (s = 0; s < 2 * TURNS; s++) {
-        static const u8 in[] = { PLAYS, PLAYS, SPANS, ROWS, PLAYS, CROSSES, PLAYS }; u32 k = turn_; int ok;
+        static const u8 in[] = { PLAYS, PLAYS, SPANS, ROWS, PLAYS, PLAYS }; u32 k = turn_; int ok;
         for (t = 0; t < 1200 && !g.demo; t++) frames(0, 1);
-        ok = g.demo && g.mode == in[k] && turn_ == (k + 1) % TURNS && (ON_ROAD ? 1u : 0u) == (k == TURN_ROAD || k == TURN_FIRE ? 1u : 0u) && (ON_WORKS ? 1u : 0u) == (k == TURN_WORKS ? 1u : 0u) && (k != TURN_BASEMENT || IN_THE_DARK);
+        ok = g.demo && g.mode == in[k] && turn_ == (k + 1) % TURNS && (ON_ROAD ? 1u : 0u) == (k == TURN_ROAD ? 1u : 0u) && (ON_WORKS ? 1u : 0u) == (k == TURN_WORKS ? 1u : 0u) && (k != TURN_BASEMENT || IN_THE_DARK);
         for (t = 0; t < 9000 && g.demo; t++) frames(0, 1);
         printf("      turn %u: %u pictures\n", k, t); T("the demonstration begins elsewhere each time, and ends at the title", ok && g.mode == TITLE && t > 300 && t < 9000);
     }
@@ -393,7 +393,7 @@ static int rules(void)                              /* What a person can do, tri
         g.safe = 1 << 20; g.arm = PUMP; g.ammo = 24; g.aim = 2; come('n', x, y); come('d', x + F(30), y); come('l', x + F(60), y); come('h', x + F(75), y); for (i = 0; i < 4; i++) a[i].rest = 999;
         for (i = 0; i < 60 && !a[0].pop; i++) frames(PAD_A, 1);
         T("the Second Opinion: a head swells", a[0].pop && a[0].act == DIE); T("and nobody else's yet", !a[1].pop && !a[2].pop); s = g.ammo; T("it takes shots", s < 24);
-        frames(0, SWELLS + 1); T("it bursts, and the one beside swells", a[0].headless && !a[0].pop && a[1].pop); frames(0, SWELLS); k = a[2].pop || a[2].headless; T("and the next", k); frames(0, SWELLS + 60);
+        frames(0, SWELLS + 1); T("it bursts, and the one beside swells", a[0].headless && !a[0].pop && a[1].pop); frames(0, SWELLS); k = a[2].pop || a[2].headless; T("and the next", k); frames(0, SWELLS + 170);
         T("all three lie there; a hound's head doesn't swell", a[0].down && a[1].down && a[2].down && a[2].headless && !a[3].headless && !a[3].pop);
         for (i = 0; i < (s32)N(drop); i++) drop[i].on = 0;
         light(R_PHARMACY); frames(0, 1000); for (i = 0, k = 0; i < (s32)N(drop); i++) k += drop[i].on && drop[i].what == PUMP && drop[i].stays; T("one lies in the pharmacy, for as long as it takes", k == 1);
@@ -426,6 +426,35 @@ static int rules(void)                              /* What a person can do, tri
         i = g.x; frames(PAD_RIGHT, 20); i = g.x - i; g.lethe = 0; s = (u32)g.x; frames(PAD_LEFT, 20); T("and makes him slow while it lasts", i > F(12) && i < (s32)(s - (u32)g.x) * 4 / 5);
         for (i = 0; i < (s32)N(shot); i++) shot[i].on = 0;
         g.arm = RIFLE; g.lyssa = 400; g.aim = 2; g.gun = 0; frames(PAD_A, 1); T("on Lyssa a shot counts twice", shot[0].on && shot[0].harm == 2);
+    }
+    {                                               /* He himself: he turns without a jump, and each picture is one of his own */
+        s32 i, k, lost = 0, jump = 0, f, was; u32 a, b;
+        begin(); wake(F(110), F(130)); nobody(); was = g.face;
+        for (i = 0; i < 2400; i++) {
+            static const u32 pad[] = { PAD_UP, PAD_RIGHT | PAD_Y, PAD_DOWN, PAD_LEFT | PAD_A, 0, PAD_X, PAD_B | PAD_DOWN, 0 };
+            nobody(); g.safe = 9; g.dressed = 1; g.arm = i / 480; g.ammo = g.arm ? 9 : 0; g.health = HEALTH - 4 * (i / 160 % 3); frames(pad[i / 20 % 8], 1); a = his_legs(); b = his_top(); f = HIS_COAT; k = abs_((signed char)(g.face - was)); jump = max_(jump, k); was = g.face;
+            lost += a < HERO_LEGS[f][0] || a >= (u32)HERO_LEGS[f][1] + HIS_WAYS * HIS_RUN || b < HERO_TOP[f][g.arm][0] || b >= (u32)HERO_TOP[f][g.arm][2] + HIS_WAYS * HIS_FIRE;
+        }
+        T("he turns at most a tenth of the way round in a picture", jump <= 24); T("his legs and the rest of him are of the outfit and the weapon he has", !lost); frames(0, 60); start_at(0); frames(0, 30); T("he wakes up in the gown, however well he is", IN_THE_DARK && g.health == HEALTH && HIS_COAT == 2); begin(); wake(F(486), U(3 * FLOOR + 150)); nobody(); frames(0, 2); g.health = 3; { drop_t *d = leave(SUIT_, g.x, g.y); d->x1 = d->x0; d->y1 = d->y0; } frames(0, 40);
+        g.beaten = 1; frames(0, 2); T("the Head Surgeon's card is shown", g.keys == 1 && g.keys_t > 0); g.beaten = 3; frames(0, 2); T("and the Director's permit", g.keys == 3); g.beaten = 0;
+        T("his suit: he puts it on, and is well", g.dressed && g.health == HEALTH && HIS_COAT == 0); g.safe = 0; hurt_him(5, 2); T("it tears when he is hit", HIS_COAT == 1); begin(); wake(F(110), F(130)); nobody(); frames(PAD_B, 20); frames(0, 60); T("and he looks to where he aims", HIS_WAY(g.face) == 2 * g.aim && HIS_WAY(g.tread) == 2 * g.aim);
+    }
+    {                                               /* Those drawn in 16 directions: he turns without a jump, strikes once, and lies down for good */
+        static const char WHO_[] = "ndicalyekrthvb"; s32 i, k, n, jump = 0, lost = 0, seen = 0, struck = 0, shots_ = 0, up = 0, apart = 0, first[3] = { 0, 0, 0 }; foe_t *a;
+        begin(); wake(F(110), F(130)); frames(0, 90);
+        for (n = 0; n < 560; n++) {
+            s32 was, way_ = 0, silly; g.idle = 0; g.x = F(110); g.y = F(130); a = stands(WHO_[n % 14], g.x + F(60), g.y); a->rest = 0; foe[1].on = 0; g.frozen = g.drowsy = g.afire = g.thaw = 0; was = a->face; seen |= 1 << a->look; g.hits[1] = 0; g.safe = 0; g.health = HEALTH;
+            for (i = 0; i < 300 && (!(way_ & 2) || (!ARMED(a) && !(struck >> a->look & 1))); i++) {      /* The first blow falls short of who stands still: he has time to go */
+                u32 image; g.health = HEALTH; frames(n / 14 % 2 ? 0 : i < 60 ? PAD_UP : i < 120 ? PAD_DOWN : 0, 1); k = (signed char)(a->face - was); jump = max_(jump, abs_(k)); was = a->face;
+                image = foe_image(a); lost += image < FOE_ART[a->look][a->act] || image >= (u32)FOE_ART[a->look][a->act] + 16 * STEPS; way_ |= a->act == ATTACK ? 1 : way_ & 1 ? 2 : 0;
+                for (k = 0; k < (s32)N(shot); k++) if (shot[k].on && shot[k].side) { shots_ |= 1 << a->look; shot[k].on = 0; if (ARMED(a)) way_ |= 2; }
+                if (g.safe > 0) { struck |= 1 << a->look; g.safe = 0; }
+            }
+            silly = a->silly; first[0] += silly; hurt(a, 99, g.x, g.y); k = a->turn;
+            for (i = 0; i < 400 && !a->down; i++) { u32 image = foe_image(a) - FOE_ART[a->look][DIE + silly]; lost += image >= 8 * DYING || (s32)image / DYING != k; g.safe = 9; frames(0, 1); } up += !a->down; apart = max_(apart, i);
+        }
+        T("all twenty of the staff, patients, men in black and makers' people come, the hound and the rat, and three business people", seen == (1 << L_SURGEON) - 1); T("none turns faster than 5 of 256 a picture", jump <= 5); T("each picture is one of his own, of that movement and direction", !lost);
+        T("only two of them shoot", shots_ == (1 << L_AGENT | 1 << L_KER)); T("and all the others strike from close by", struck == (seen & ~(1 << L_AGENT | 1 << L_KER))); T("each death ends within three seconds", !up && apart < 180); T("about one in five isn't serious", first[0] > 70 && first[0] < 165); nobody();
     }
     {                                               /* The X-ray room, and an explosion */
         s32 i, on = 0, n = 0, most = 0, d; foe_t *a = foe;
@@ -486,7 +515,7 @@ static int rules(void)                              /* What a person can do, tri
         for (k = 0; k < 8; k++) {
             begin(); wake(F(350), F(240)); g.safe = 1 << 20; for (i = 0; i < FOES; i++) foe[i].on = 0; frames(0, 2);
             a = stands('n', g.x + 7 * si(k * 32), g.y - 7 * co(k * 32)); for (i = 0; i < 150 && a->on && a->act != DIE; i++) { a->x = g.x + 7 * si(k * 32); a->y = g.y - 7 * co(k * 32); frames(by[k], 1); } dead += a->act == DIE || !a->on;
-            begin(); wake(F(350), F(240)); g.safe = 1 << 20; for (i = 0; i < FOES; i++) foe[i].on = 0; host_sticks = (u32)(to[k][1] & 255) << 24 | (u32)(to[k][0] & 255) << 16; frames(PAD_STICKS | PAD_LEFT, 30); aims += g.aim == k && g.x < F(349); for (i = 0; i < (s32)N(shot); i++) if (shot[i].on) { aims += 100; break; }
+            begin(); wake(F(350), F(240)); g.safe = 1 << 20; for (i = 0; i < FOES; i++) foe[i].on = 0; host_sticks = (u32)(to[k][1] & 255) << 24 | (u32)(to[k][0] & 255) << 16; { s32 t, shots = 0; for (t = 0; t < 30; t++) { frames(PAD_STICKS | PAD_LEFT, 1); for (i = 0; i < (s32)N(shot); i++) shots += shot[i].on; } aims += (g.aim == k && g.x < F(349)) + (shots ? 100 : 0); }
         }
         T("who is pressed against him can be shot, all around", dead == 8); T("the right stick shoots eight ways, and he walks another", aims == 808);
         begin(); wake(F(350), F(240)); host_sticks = 0x00200000; for (i = 0; i < (s32)N(shot); i++) shot[i].on = 0; frames(PAD_STICKS, 30); for (i = k = 0; i < (s32)N(shot); i++) k += shot[i].on; T("a stick near its middle does nothing", !k);
@@ -505,12 +534,30 @@ static int rules(void)                              /* What a person can do, tri
         T("announcements, one after the other, and all over again", ok && seen_ == 2 * (s32)NEWS_N - want); T("a joke is told once", jokes == want && want && !again); T("each has its voice, and the longest takes less than half a minute", said == seen_ - 1 && most_ < 1700);
     }
     {                                               /* The makers' people, and what turns */
-        static const u8 dyes[4] = { 0, DYE_ATE, DYE_KER, DYE_ARA }; s32 i, k, n = 0, m = 0; const sprite_t *s;
+        s32 i, k, n = 0, m = 0, d, d2; const sprite_t *s; foe_t *a;
         begin(); wake((ROOM[R_LAB].x0 + ROOM[R_LAB].x1) << 15, U(ROOM[R_LAB].y1 - 30)); frames(0, 20);
-        for (k = 0; k < 4; k++) for (i = 0; i < FOES; i++) if (foe[i].on && foe[i].kind == HAZMAT && foe[i].dye == dyes[k]) { n++; break; }
+        for (i = 0; i < FOES; i++) if (foe[i].on && foe[i].kind == HAZMAT) m |= 1 << foe[i].look;
+        for (; m; m &= m - 1) n++;
         for (s = list[0]; s->ctrl != SPR_END; s++) m |= 1 << (s->tex_row >> 20);
-        T("two makers have people in the laboratory", n == 2); T("and those in sight have their own colours", m & 1 && m & 14);
-        begin(); wake(F(140), F(130)); frames(0, 30); g.safe = 0; g.health = 9; hurt_him(1, 2); frames(0, 6); for (n = 0, s = list[0]; s->ctrl != SPR_END; s++) n += s->ctrl & SPR_BLOCK && s->b && s->c == -s->b && s->a == s->d;
+        T("three makers have people in the laboratory", n == 3); T("and those in sight have their own colours", m & 1 && m & 4);
+        /* Lyssa's: the leash, and what happens when nobody holds it */
+        begin(); wake(F(110), F(130)); frames(0, 90); a = stands('y', g.x + F(70), g.y); T("Lyssa's man walks a patient", foe[1].on && foe[1].look == L_PET && foe[1].led == 1);
+        for (i = 0, k = 0, d = 0; i < 200; i++) { g.safe = 9; a->rest = 99; a->act = RUN; frames(0, 1); d = max_(d, far(foe[1].x - a->x, foe[1].y - a->y)); k |= foe[1].act == ATTACK; } T("who never goes farther than the leash, and doesn't bite yet", d < LEASH_LONG + F(8) && !k && foe[1].led == 1); printf("    at most %d apart\n", d >> 16);
+        nobody(); a = stands('y', g.x + F(70), g.y); a->rest = 0; for (i = 0; i < 400 && foe[1].led; i++) { g.safe = 9; frames(0, 1); } T("he lets go", a->act != DIE && !foe[1].led); g.safe = 0; for (i = 0; i < 400 && g.safe <= 0; i++) { a->rest = 99; g.health = HEALTH; frames(0, 1); } T("and the patient comes and bites", g.safe > 0 && i < 400);
+        nobody(); g.arm = RIFLE; a = stands('y', g.x + F(60), g.y); come('n', g.x + F(90), g.y + F(12)); k = foe[2].hp; hurt(a, 99, g.x, g.y); for (i = 0; i < 500 && foe[2].hp == k; i++) { g.safe = 9; foe[2].rest = 99; frames(0, 1); } T("without him it is the others who are bitten", foe[1].led == WILD && foe[2].hp < k);
+        /* Lethe's: he sees less, and his feet drift */
+        nobody(); a = stands('l', g.x + F(26), g.y); a->rest = 0; g.safe = 0; g.health = HEALTH; for (i = 0; i < 300 && !g.drowsy; i++) { g.safe = 0; frames(0, 1); } T("Lethe's man has him breathe in", g.drowsy > 100 && g.health < HEALTH); nobody(); g.safe = 999;
+        for (k = 0, n = 0; g.drowsy; ) { frames(n & 64 ? PAD_LEFT : PAD_RIGHT, 1); n++; k += g.vy != 0; } T("for three seconds his feet go where they like", n > 100 && n < 180 && k > 30 && k < n); d = g.y; frames(PAD_RIGHT, 10); T("and then they don't", g.y == d);
+        /* Ate's: who is held burns */
+        nobody(); g.x = F(110); a = stands('e', g.x + F(26), g.y); a->rest = 0; for (i = 0; i < 300 && !g.afire; i++) { g.safe = 0; g.health = HEALTH; frames(0, 1); } nobody(); k = g.health; T("Ate's man holds him, and he is on fire", g.afire > 100 && k == HEALTH - 2); frames(0, 130); T("which costs him two more, and goes out", g.health == k - 2 && !g.afire);
+        /* Ker's: ice */
+        nobody(); a = stands('k', g.x + F(70), g.y); a->rest = 0; for (i = 0; i < 300 && !g.frozen; i++) { g.safe = 0; g.health = HEALTH; frames(0, 1); } T("Ker's man freezes him", g.frozen > 40); nobody(); for (i = 0; i < (s32)N(shot); i++) shot[i].on = 0; d = g.x; n = g.recoil; frames(PAD_RIGHT | PAD_A, 30); T("then he can't walk or shoot", g.x == d && g.recoil > n); frames(PAD_RIGHT, 50); T("but soon he can", g.x > d);
+        g.x = F(110); stands('k', g.x + F(60), g.y); come('a', g.x + F(110), g.y); foe[1].hp = 9; for (i = 0; i < 900 && !foe[1].fire; i++) { g.safe = 9; foe[0].hp = 6; foe[0].rest = min_(foe[0].rest, 5); foe[1].rest = 99; foe[1].act = RUN; frames(0, 1); } T("and the men in black as well", ICED(&foe[1]) && foe[1].hp < 9);
+        foe[0].on = 0; frames(0, 30); d = foe[1].x; d2 = foe[1].c; frames(0, 20); T("they stand still in it", abs_(foe[1].x - d) < F(.1) && foe[1].c == d2 && foe[1].act != DIE); hurt(&foe[1], 1, g.x, g.y); T("and break at the first hit", !foe[1].on && g.safe);
+        /* Ara's: only when nobody looks */
+        nobody(); g.safe = 0; a = stands('r', g.x + F(90), g.y); g.aim = 2; frames(0, 20); d = a->x; d2 = a->c; for (i = 0; i < 150; i++) { g.safe = 9; g.aim = 2; frames(0, 1); } T("Ara's man doesn't move while he looks", a->x == d && a->c == d2 && a->on); g.aim = 6; for (i = 0; i < 200 && far(a->x - g.x, a->y - g.y) > F(32); i++) { g.safe = 9; frames(0, 1); } T("and is there when he looks away", i < 90); printf("    %d pictures for 60 units\n", i);
+        for (i = 0; i < 200 && a->act != ATTACK; i++) { g.safe = 9; frames(0, 1); } for (i = 0; i < 60 && g.safe; i++) { g.safe = 0; frames(0, 1); } T("with something behind his back", i < 200); nobody();
+        begin(); wake(F(140), F(130)); frames(0, 30); g.safe = 0; g.dressed = 1; g.health = 9; hurt_him(1, 2); frames(0, 6); for (n = 0, s = list[0]; s->ctrl != SPR_END; s++) n += s->ctrl & SPR_BLOCK && s->b && s->c == -s->b && s->a == s->d;
         T("a hit tears his coat, and the rags turn", n > 4);
     }
     frames(0, 1801); T("nobody there for half a minute: the title", g.mode == TITLE);

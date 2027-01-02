@@ -18,7 +18,7 @@ static void works_ends(void)
 static void works_begin(void)                       /* From the river, with what he has on him */
 {
     s32 i, arm = g.arm, ammo = g.ammo; u32 score = g.score, debt = g.debt, cost = g.cost, demo = g.demo;
-    begin(); g.arm = arm; g.ammo = ammo; g.score = g.shown = score; g.debt = debt; g.cost = cost; g.demo = demo;
+    begin(); g.arm = arm; g.ammo = ammo; g.score = g.shown = score; g.debt = debt; g.cost = cost; g.demo = demo; g.dressed = 1;
     colors_to(16 * DYE_WORKS, WORKS_PALETTE, 256);
     works.who = ""; works.wave = 0; works.side = 1; works.wait = 90; works.quiet = 0; works.left = MACHINES; works.next = 200; works.run = 256; works.moved = 0; works.open = 0; works.shut = 0;
     for (i = 0; i < MACHINES; i++) works.hp[i] = MACHINE_HP;

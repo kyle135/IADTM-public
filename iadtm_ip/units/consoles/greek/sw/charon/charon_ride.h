@@ -19,7 +19,9 @@ typedef struct { s32 x, y, z; u32 uv, rgb; } corner_t;
 typedef struct { s16 x, y, z, none; } ride_point_t;
 typedef struct { u32 a, b; u16 p[4], first, n; } ride_shape_t;      /* TRI_A and TRI_B of its first triangle, and its corners in the engine */
 static struct { s32 sin, cos, x, y, z, up; u32 corner, triangles, lost, ride; s32 mid, level; } eye;      /* sin and cos of 8192; x and z of the camera, turned; y its height; ride: 1 and more once its tables are there */
-static ride_point_t ride_point[RIDE_POINTS];
+static union { ride_point_t ride[RIDE_POINTS]; u32 behind[2 * BEHIND_TRIANGLES]; } in_space;        /* The rides' corners, or the road's and the city's triangles: the engine has the tables of one of them at a time, and each begins by filling it */
+#define ride_point      in_space.ride
+#define behind_triangle in_space.behind
 static ride_shape_t ride_shapes[RIDE_SHAPES];
 static u32          ride_runs[32], ride_run_n;      /* Which corners stand still (matrix 0), and which go up (1): each as TE_RUN wants it */
 

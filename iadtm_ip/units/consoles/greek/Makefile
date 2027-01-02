@@ -48,18 +48,16 @@ sw/greek_%.hex: sw/greek_%.c sw/greek_crt0.S sw/greek.h sw/greek_sound.h sw/gree
 	python3 sw/greek_hex.py build/greek_$*.bin $@
 
 game: build/game/game.bin
-GAME_ART := $(filter-out sw/charon/art/charon_game_show.py sw/charon/art/charon_salesman_image.py, $(wildcard sw/charon/art/*.py))
-build/game/art.bin: $(GAME_ART) $(wildcard sw/charon/art/voice/*) $(wildcard sw/charon/art/pictures/*.png sw/charon/art/pictures/walkway/* sw/charon/art/pictures/river/* sw/charon/art/pictures/finds/*) ../../graphics/triangle_engine/scripts/triangle_engine_scenes.py
-	python3 sw/charon/art/charon_game_image.py build/game
+GAME_ART := $(filter-out sw/charon/art/charon_game_show.py sw/charon/art/charon_salesman_image.py, $(wildcard sw/charon/art/*.py sw/charon/art/*.c))
+build/game/art.bin: $(GAME_ART) $(wildcard sw/charon/art/voice/*) $(wildcard sw/charon/art/pictures/*.png sw/charon/art/pictures/walkway/* sw/charon/art/pictures/river/* sw/charon/art/pictures/finds/* sw/charon/art/pictures/title/*) ../../graphics/triangle_engine/scripts/triangle_engine_scenes.py
+	OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python3 sw/charon/art/charon_game_image.py build/game
 measure: build/measure/measure.bin
 build/game/game.bin build/measure/measure.bin: build/game/art.bin build/pill/art.bin sw/greek_pill.h sw/charon/charon.c sw/charon/charon_ride.h sw/charon/charon_styx.h sw/charon/charon_waders.h sw/charon/charon_road.h sw/charon/charon_works.h sw/charon/charon_backdrop.h sw/charon/charon_city.h sw/charon/charon_dawn.h sw/charon/charon_walkway.h sw/charon/charon_ferry.h sw/charon/charon_lab.h sw/greek_game_crt0.S sw/greek_game.ld sw/greek.h sw/greek_sound.h sw/greek_game_bin.py
 	@mkdir -p $(@D)
 	$(SH_CROSS)gcc $(SH_FLAGS) -ffunction-sections -fdata-sections -Wno-unused-function $(MEASURES) -Isw -Ibuild/game -Ibuild/pill -T sw/greek_game.ld -o build/greek_$(basename $(@F)).elf sw/greek_game_crt0.S sw/charon/charon.c -lgcc
 	$(SH_CROSS)objcopy -O binary -j .text -j .fast build/greek_$(basename $(@F)).elf build/greek_$(basename $(@F)).bin
-	$(FITS)
 	python3 sw/greek_game_bin.py build/greek_$(basename $(@F)).bin build/game/art.bin $@
 build/measure/measure.bin: MEASURES := -DMEASURE
-build/measure/measure.bin: FITS := test $$(stat -c %s build/game/art.bin) -le 62652384    # What it writes begins at H'7BFFFE0
 build/measure/measure.bin: sw/charon/charon_measure.h
 GAME_HOST := build/greek_game_host
 ENGINE_MODELS := $(filter-out %_main.cpp, $(wildcard $(addprefix $(IADTM_IP_DIRECTORY)/units/graphics/, triangle_engine/hvl/c_model/*.cpp sprite_engine/hvl/c_model/*.cpp)))

@@ -177,6 +177,9 @@ def radio():
     return np.concatenate((y, .5 * np.sin(2 * np.pi * 1650 * t) * np.minimum(1, t / .005)))
 def growl(): t = t_(1.1); f = 64 + 10 * np.sin(2 * np.pi * 2.1 * t); s = (np.cumsum(f) / RATE) % 1; return np.tanh(2.5 * (low(2 * s - 1, 700) + .7 * low(noise(t), 900))) * (.55 + .45 * np.sin(2 * np.pi * 27 * t)) * curve(t, (0, 0), (.2, 1), (.8, .8), (1.1, 0))
 def yelp(): t = t_(.3); f = curve(t, (0, 420), (.07, 980), (.3, 380)); p = 2 * np.pi * np.cumsum(f) / RATE; return (np.sin(p) + .5 * np.sin(2 * p) + .25 * np.sin(3 * p)) * curve(t, (0, 0), (.015, 1), (.3, 0))
+def squeak():
+    """Two of them, the second higher, through teeth."""
+    t = t_(.24); f = curve(t, (0, 1900), (.04, 2900), (.09, 2300), (.11, 2500), (.16, 3600), (.24, 2400)); p = 2 * np.pi * np.cumsum(f * (1 + .03 * np.sin(2 * np.pi * 55 * t))) / RATE; return (np.sin(p) + .4 * np.sin(2 * p) + .12 * noise(t)) * curve(t, (0, 0), (.01, 1), (.08, .5), (.10, .05), (.125, .9), (.24, 0))
 def roar(): return np.tanh(2.4 * norm(voice(1.9, ((0, 62), (.4, 92), (1.9, 44)), ((0, "o"), (.5, "a"), (1.9, "o")), ((0, 0), (.15, 1), (1.1, .9), (1.9, 0)), .7, .8)))
 def flush():
     """Water that turns, faster and lower, and what the pipe says at the end."""
@@ -186,7 +189,7 @@ def chime():
     """Before an announcement: three soft notes, down."""
     t = t_(2.0); return sum(np.where(t >= d, (np.sin(p := 2 * np.pi * hz(m) * (t - d)) + .3 * np.sin(2 * p) + .12 * np.sin(4 * p)) * np.exp(-3.2 * np.maximum(0, t - d)), 0) for m, d in ((76, 0), (72, .38), (67, .76)))
 VOICES = {"moan": (moan, .22, .26), "moan2": (moan2, .22, .24), "moan3": (moan3, .22, .3), "hurt": (hurt, .12, .32), "cry": (cry, .2, .36), "cry2": (cry2, .2, .4), "mask": (mask, .1, .26), "mumble": (mumble, .15, .27), "radio": (radio, .06, .2),
-          "growl": (growl, .12, .32), "yelp": (yelp, .15, .3), "roar": (roar, .25, .6), "flush": (flush, .3, .4),
+          "growl": (growl, .12, .32), "yelp": (yelp, .15, .3), "squeak": (squeak, .12, .2), "roar": (roar, .25, .6), "flush": (flush, .3, .4),
           "chime": (chime, .3, .34)}
 CHATTER = ("moan", "moan2", "moan3", "mask", "mumble", "radio", "growl")          # Never cuts anything off
 

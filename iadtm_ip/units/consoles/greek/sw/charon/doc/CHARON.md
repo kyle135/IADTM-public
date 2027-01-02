@@ -19,8 +19,15 @@ trademark search.
 | Lethe | Forgetting | A capsule, red and cream | Crates, the laboratory on wheels, employees in white and red |
 | Lyssa | Rage, rabies | A mad dog | Crates, employees in white and teal |
 
-The employees of Ate, Ker and Ara are in the game only, in the laboratory and the donors' lounge. They are Lyssa's drawings with another set of the
-sprite engine's palette, which has four sets of 256 colours: the game's own, and one for each of these three (`DYES` in `charon_game_image.py`). Their people take 69 of the 255 colours, so the rest of Ate's set is the staff's of the hospital and the rest of Ker's is the hero's; each image says which set is its own. They fight like the others.
+Each maker's people wear on their heads what the firm sells. In the game each does one thing to him:
+
+| Of | What he looks like | What he does | How to live with him |
+|---|---|---|---|
+| Lethe | A capsule on his head, two bottles of gas on his back | Comes close and holds a mask to his face, very calmly. For three seconds it is dim and his feet drift | He has to come close |
+| Lyssa | A dog's head. On his leash is a patient, on hands and knees | Lets go when he is near enough, and the patient jumps and bites | Shoot the man first: then the patient bites everybody else |
+| Ate | He burns inside, and it shows through the cracks | Has no weapon. Comes slowly with his arms open; whoever he holds burns, 2 and then 2 more | He is slow |
+| Ker | A skull under a hood | Blows cold out of a horn: he can't move or shoot for a second. Not again within four | Others freeze too, and break at the first hit |
+| Ara | One large eye | Stands quite still while he looks at him, and is fast when he doesn't. The scalpel is behind his back | Look at him, and shoot |
 
 ## Points
 
@@ -28,18 +35,19 @@ sprite engine's palette, which has four sets of 256 colours: the game's own, and
 | --- | ---: | ---: | --- |
 | Ghoul | 100 | 5 | Claws |
 | Hound | 150 | 4 | Leaps |
+| Rat | 25 | 1 | Fast, in packs; leaps at his ankles. In the kitchen, morgue, showers, burner room and cells |
 | Scrapper | 200 | 7 | A pipe |
 | Employee | 250 | 6 | Hazmat suit in the maker's colours; shoots syringes, two at a time |
 | Burner | 300 | 12 | Flame thrower; explodes |
 | Brute | 2,000 | 52 | Smashes the ground |
 | Nurse | 150 | 5 | Turned like the ghouls, and faster; stabs with a syringe. Three women and a man |
-| Patient | 100 | 5 | Turned as well, but slower: a gown, bare legs, a bandaged head, bare hands |
-| Doctor | 200 | 7 | The same, in a white coat; a woman and a man |
+| Patient | 100 | 5 | Turned as well, but slower: one has an arm in plaster, one a bedpan, and one is in plaster all over and shuffles |
+| Doctor | 200 | 7 | The same, in a white coat: a woman with a dart gun that she uses from close by, and an old man with a reflex hammer that is too heavy for him |
 | The Head Surgeon | 2,000 | 52 | The brute of level 1, with a round saw for a hand |
-| Cook | 200 | 7 | A doctor's way of fighting, with a ladle; a woman and a man, round the soup |
-| Suit | 250 | 6 | Marketing and the board of directors: business people |
-| The Director | 2,000 | 52 | Level 1. A businessman the size of a wall; his rubber stamp leaves DENIED on the floor |
-| Man in black | 500 | 9 | Black suit, tie, sunglasses; in no hurry. A pistol, two shots at a time |
+| Cook | 200 | 7 | One chops with a cleaver, the other hits with a ladle; round the soup |
+| Suit | 250 | 6 | Marketing and the board of directors: a manager with a golf club, a woman with a laptop, a trainee with the sales chart |
+| The Director | 2,000 | 52 | Level 1. A businessman the size of a wall, with the long blade of a paper cutter |
+| Man in black | 500 | 9 | Black suit, sunglasses; in no hurry. The long one has a pistol, two shots at a time. The wide one hits with his briefcase and the woman stabs with her umbrella, so they have to come close |
 | **The Head Nurse** | 5,000 | 120 | Grows to 3.4 times her size and stamps |
 | Rat | 25 | 1 | Comes in packs, out of a manhole |
 | Hydra | 3,000 | 66 | Stays in its manhole; three heads that strike and spit, one less after each third |
@@ -133,7 +141,7 @@ there is no second level yet that could take it over.
 `make game`, `sw/charon/charon.c`. The cross walks. Y, B, A and X shoot to the left, down, right and up, two together at a slant, so he can walk one
 way and shoot another. On a controller with two sticks the left one walks and the right one shoots to where it points, eight ways; it does
 nothing on the title. Start holds the game, pays the bill and begins again.
-**The title:** CHARON, with a coin for its O, "NOBODY CROSSES FOR FREE", and he crosses the Styx in the ferry while a pill half of glass turns behind him, in 3D. Under the boat it offers five places to begin:
+**The title:** CHARON, with a coin for its O, "NOBODY CROSSES FOR FREE", and the salesman stands large in his canoe, smokes, and shoots with his fingers while a pill half of glass turns behind him, in 3D (`art/charon_title.py`: 72 pictures in their own colours, 3 ticks each). Under the boat it offers five places to begin:
 THE HOSPITAL, THE RIVER STYX, THE ROAD, BURNING RIVER and ONE OVERHEAD WAY. The cross moves the choice (left and right step through all five, so the board's BTNL and BTNR do too), and Start or any other button begins there. It
 remembers what was played last. After 15 seconds without a button the game plays itself for a minute, as a demonstration, and then the title comes again, with the hospital chosen; a button in the demonstration
 brings the title back at once. The title has music of its own, metal that is out of tune with two screams in it (`art/charon_metal.py`, a first version): a loop of 33 seconds on two voices, and the hospital's begins when it is left. Start can be held down for as long as one likes: the game doesn't go on hold by it. After 30 seconds without a button in the game the title comes back.
@@ -144,7 +152,7 @@ stood close by was gone, and the doors to the street would never have opened.
 
 **The Ker:** with both bosses beaten, one lies in the doorway to the street. He has to take it: ONE PILL A LIFETIME, it gets dark, and he is on the river. *THE RIVER STYX on the title goes straight there, and so does Select.*
 
-**The first crossing:** dawn, still water, lilies, and a ferry with SELF SERVICE on its side: three wheelchairs, a take-a-number post and one oar. Hold right, and he rows; let go, and he ends the stroke and the boat glides to a stop. Nothing attacks him, and nothing hurts
+**The first crossing:** dawn, still water, lilies, and a ferry with OFF DUTY on its side, as a taxi has it: three wheelchairs, a take-a-number post and one oar. Hold right, and he rows; let go, and he ends the stroke and the boat glides to a stop. Nothing attacks him, and nothing hurts
 him. It takes about 35 seconds if he keeps at it. The river is beautiful the first time only: each later crossing finds it worse. Its pictures are seen by one camera, 2.45 m above the water and 10 m from the boat, so what is further off goes by more slowly (`charon_ferry.h`).
 
 **What stands in the water there is in space,** drawn by the triangle engine at 640 x 480: round temples with a dome, gates of two columns and a beam, single columns, and near the end a rusty pipe that drips green, the first sign of what comes later (`art/charon_dawn.py` has the shapes, `charon_dawn.h` hands them over).
@@ -191,11 +199,18 @@ steers, 24 crossings cost 2 to 14 of his 12 health (Lethe gives some back); in 6
 **The loudspeakers** say how the end of the world is coming along: [STORY.md](STORY.md#the-loudspeakers).
 
 
-**Health:** the bar at the top left, 12 points; it replaces the recording's three hits. A blow takes 2, a bullet or needle 1, a boss 5, an explosion 4. His shirt shows it: torn from 8 down, the
+**What he carries** is shown by small pictures: at the bottom right the drugs that work and the apron of lead, at the top right what opens something: the Head Surgeon's card (the bridge), the Director's permit (the exit) and the Ker (the river). A new one blinks for a moment.
+
+**Health:** the bar at the top left, 12 points; it replaces the recording's three hits. A blow takes 2, a bullet or needle 1, a boss 5, an explosion 4. His clothes show it once he has his suit: whole, torn from 8 down, the
 hospital gown from 4 down. The other rules are those on this page. All four floors are open.
 
 **The salesman** has something to say. When he has stood for five seconds with nobody near he turns to us and shoots finger guns, right, left and both: "ASK YOUR
-DOCTOR". He also says it with every twelfth whom he kills. He is drawn for all eight directions, since his case and his bracelet are on one side only.
+DOCTOR". He also says it with every twelfth whom he kills. 
+**His clothes** tell how far he has come. He wakes up in the hospital's gown and keeps it on through the hospital. The Director on the third floor has his leisure suit: beaten, he leaves it on its hanger, and it stays there until it is taken.
+It gives back all of his health ("MY SUIT"). From then on hits tear it. Who begins on the Styx, the road or level 3 has it on.
+
+He is drawn anew like the staff below, with the title's figure (`art/charon_hero.py`): 16 directions, legs and upper body apart, so that he can walk one way and shoot another, and each of the five weapons in his hands. His yellow shirt and shorts can
+be drawn too (`WEAR`), and no level uses them yet.
 
 ## The dark basement
 
@@ -204,7 +219,7 @@ from behind, away from him. Until then the door stays shut, so nobody comes in.
 
 There is almost no light down there. All of the basement is only seen in a pool of light round him, 480 dots wide, and nothing beyond it is drawn at all, which makes these the cheapest pictures of the hospital. What gives
 light shines through the dark: shots, and the eyes of those who are awake. Fewer wait in the rooms than upstairs, and in the corridor there is never more than one or two. From there the lift goes up to the first floor.
-The demonstration begins in another place each time: the basement, the first floor, the walkway, the first crossing, the road, the burning river, level 3, and then from the basement again. Each lasts a minute, or less if it gets to the end of its level.
+The demonstration begins in another place each time: the basement, the first floor, the walkway, the first crossing, the road, level 3, and then from the basement again. The burning river isn't among them: it can only be reached by playing, until it is drawn in 2D as well (the author, 2027-01-01). Each lasts a minute, or less if it gets to the end of its level.
 
 **Lifts only go up, stairs only go down,** one floor at a time:
 
@@ -227,11 +242,11 @@ Whoever waits in a
 room comes when its door opens, and the corridors don't stay quiet for long. When the Head Surgeon and the Director are beaten, the doors to the street open, in the reception.
 
 **The Second Opinion** is in it, with the bursting heads: one lies in the pharmacy on floor one until he takes it, and a doctor leaves one behind 3 times in 10. It works on
-everyone but the hounds and the two bosses, who only take 2 from it. In a big crowd the heads swell less, so that the sprite engine can still draw every line in time.
+everyone but the hounds, the rats and the two bosses, who only take 2 from it. In a big crowd the heads swell less, so that the sprite engine can still draw every line in time.
 
 **The X-ray room** on floor three works while he is in it, 66 pictures of 110: whoever is there is bones. **Explosions** throw things at the screen.
 
-**Voices.** Whoever is near is heard: patients and nurses moan, those in hazmat suits talk through a mask, suits mumble, men in black have a radio, hounds growl, the bosses roar.
+**Voices.** Whoever is near is heard: patients and nurses moan, those in hazmat suits talk through a mask, suits mumble, men in black have a radio, hounds growl, rats squeak, the bosses roar.
 Most cry out when they are hit or killed. Two effects at a time at most, besides his guns; idle talk never cuts anything off.
 
 **Not in it yet,** only in the recording: waking up and fetching his things, the pole, the flamer, side effects,
@@ -243,10 +258,33 @@ the insurance card, and the discharge form.
 The author's words of 2026-12-31: a darker tone for all characters, since everyone was too shiny. So all of them, him included, have
 the same darker colours (`tone()` in `art/charon_people.py`): each loses a little of its colour, and the lighter a shade is, the more it
 loses. The light on them is matte: no gleam on skin, hardly any on metal, hardly any bright edge (`LIT`, `SHINE` and `RIM`). What
-shines by itself, eyes, needles, visors and fire, keeps nearly all of its light. Rooms, crates, barrels and vehicles are as they were.
+shines by itself, eyes, needles, visors and fire, keeps nearly all of its light. Rooms and vehicles are as they were.
 
 The staff of the hospital are drawn as finely as he and those of the road: faces, hands, folds, collars and badges, blood on the
 clothes, the Surgeon's saw and stitches, the hound's ribs.
+
+**The staff, the patients, the cooks and the men in black are drawn anew,** in the way of the salesman on the title: fourteen people, each a body of smooth
+shapes that a small program (`art/charon_figure.c`) looks at from all sides. They turn through 16 directions, and a step or a blow has 24 pictures, twice as many as before in both.
+9 directions are drawn, the other 7 are those turned round. The rules still go by eight directions; where he looks (`face`) is for the pictures only, and turns by at most 5 of 256 a picture.
+
+Each has three deaths of 40 pictures, 2.6 seconds: one to be afraid of, a silly one, which comes one time in five, and one without his head, after the Second Opinion.
+The first two are drawn in 8 directions, the third from the front.
+
+| File in `art/` | What it has |
+| --- | --- |
+| `charon_staff.py` | Their bodies, clothes and weapons |
+| `charon_hero.py` | The salesman in the game: legs, upper bodies with each weapon, finger guns, and how he falls |
+| `charon_goods.py` | What can be shot: the carton of Lethe, the case of Lyssa, the drum of Ate |
+| `charon_vehicles.py` | What stands on the road: ambulance, van, army truck, taxi, and the burnt one |
+| `charon_title.py` | The salesman on the title, his canoe and his smoke |
+| `charon_staff_moves.py` | How they stand, walk and strike |
+| `charon_staff_dies.py` | How they die: a few poses each, and when they are reached |
+| `charon_cast.py` | Which pictures the game gets; when a blow lands; how long a stride is |
+
+Drawing them takes some minutes, once, and is kept in `build/game/cast.pickle` until something changes that they are drawn with.
+Their pictures are above H'8000000, where only the sprite engine reads, so the bitstream needs FEAT-118 (CHANGELOG 9.42).
+The hound and the rats have two deaths each, for they have no head that swells (`art/charon_beasts.py`).
+The two bosses have two deaths each as well. Only the people of the road are still the older drawings.
 
 ## Level 2: the road
 
@@ -269,7 +307,7 @@ In the engine's RTL the 30 dearest of 10,000 views take at most 1,911 clocks a l
 | A scrapper, with a pipe | Strikes: "MINE" | 200 |
 | A burner | Flames for all in front of him, also for bystanders. Shot, he explodes | 500 |
 | One of the tainted | As an inmate, but green inside | 100 |
-| Lethe's, Lyssa's, Ker's and Ara's people | As in the hospital. Ate's aren't there: the road's colours are where theirs were | 250 |
+| Lethe's, Lyssa's, Ker's and Ara's people | As in the hospital. Ate's aren't there | 250 |
 | A bystander | Runs from everybody, crouches, or is on fire already. Everybody else attacks them too | 0 |
 
 Each side fights the others. If **he** kills a bystander it says "NOT COVERED", his row of kills is over, and the bill has a line more: BYSTANDERS, YOURS, 500 each.
@@ -452,8 +490,9 @@ Waves and sewers are those of the street.
 
 ## Vehicles
 
-An ambulance with the staff of Asclepius, a government car, a government truck, and the laboratory. The car
-and the truck drive in and employees get out. All can be shot to wrecks.
+On the road stand an ambulance with its doors open, a van of the government's with its aerials, an army truck, a taxi whose sign says OFF DUTY,
+and a second ambulance, burnt out and still on fire. They are solid bodies drawn like the characters (`art/charon_vehicles.py`), in the way of
+him, of everybody else and of bullets. The laboratory drives; it is the road's boss.
 
 ## Open
 

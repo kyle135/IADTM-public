@@ -15,6 +15,7 @@ static struct { s32 x, v, row, left; } ferry;       /* x, v: 256 to 1/512 m; row
 static void ferry_begin(void)
 {
     s32 i;
+    g.dressed = 1;
     for (i = 0; i < FOES; i++) foe[i].on = 0;
     for (i = 0; i < (s32)N(shot); i++) shot[i].on = 0;
     for (i = 0; i < FXS; i++) fx[i].on = 0;

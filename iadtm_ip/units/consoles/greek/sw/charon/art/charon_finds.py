@@ -42,7 +42,19 @@ def flamer(): return Find(36, 14, Z + 18, 10).rod((5, 6, Z + 11), (15, 6, Z + 11
 def rocket(): return Find(38, 14, Z + 16, 11).rod((3, 6, Z + 8), (27, 6, Z + 8), 3.3, "olive").rod((1, 6, Z + 8), (4, 6, Z + 8), 4.4, "gun2", 3.4).rod((26, 6, Z + 8), (28, 6, Z + 8), 3.9, "gun2").rod((29, 6, Z + 8), (33, 6, Z + 8), 4, "crimson", 3.6).rod((33, 6, Z + 8), (36.3, 6, Z + 8), 3.4, "crimson", .9).rod((14, 7, Z + 5), (13, 7, Z), 1.4, "gun2").rod((20, 7, Z + 5), (20.6, 7, Z + .6), 1.2, "oak").box(13, 18, 5, 7.6, Z + 11, Z + 14, "gun", .7)
 def pump(): return Find(36, 14, Z + 18, 12).rod((7, 6, Z + 8), (21, 6, Z + 8), 3.9, "teal").rod((3, 6, Z + 8), (7, 6, Z + 8), 1, "steel").rod((2.5, 6, Z + 4.5), (2.5, 6, Z + 11.5), 1.3, "gun2").rod((21, 6, Z + 8), (24, 6, Z + 8), 3.2, "brass", 2).rod((24, 6, Z + 8), (34, 6, Z + 8), 1.2, "steel", .7).drum(14, 7, Z + 11, Z + 12.6, 1.4, "brass").ball(14, 7, Z + 14.6, 3, 1.8, 3, "cap").rod((14, 8.9, Z + 14.4), (15.2, 8.9, Z + 16), .4, "crimson").rod((12, 7, Z + 5), (11, 7, Z), 1.4, "gun2")
 def pole(): return Find(38, 12, Z + 16, 13).rod((4, 6, Z + 5), (33, 6, Z + 9), 1.1, "steel").rod((2.5, 6, Z + 1), (4.5, 6, Z + 9.5), 1.1, "steel").rod((33, 6, Z + 6), (32, 6, Z + 13), .9, "steel").soft(29.5, 36, 5, 8, Z - 1, Z + 7, "bag", 1.4, .8).ball(2.5, 6.5, Z + .8, 1.6, 1.6, 1.6, "rubber").ball(4.4, 6.5, Z + 10, 1.6, 1.6, 1.6, "rubber")
-ALL = dict(lethe=lethe, lyssa=lyssa, ker=ker, armour=armour, rifle=rifle, scatter=scatter, repeater=repeater, flamer=flamer, rocket=rocket, pump=pump, pole=pole)
+def printed(rows, ink):
+    q = Image.new("RGBA", (len(rows[0]), len(rows)))
+    for y, r in enumerate(rows):
+        for x, c in enumerate(r):
+            if c in ink: q.putpixel((x, y), (*ink[c], 255))
+    return q
+def card():                                         # The Head Surgeon's: it opens the bridge. His picture, and a strip that is worn
+    b = Find(30, 10, Z + 22, 14).box(1, 29, 3.6, 6, Z, Z + 19, "cap", 1).box(12.5, 17.5, 3.8, 5.8, Z + 18.4, Z + 21, "steel", .5)
+    return b.sign(2, 28, Z + 1, Z + 18, printed(("TTTTTTTTTTTTTTTTTTTTTTTTTT",) * 4 + ("..........................", "..gggggg......rr..........", "..ggssgg......rr...kkkkk..", "..gsssg.....rrrrrr........", "..gkskg.....rrrrrr.kkkk...", "..gsssg.......rr..........", "..tttttt......rr...kkkkk..", "..tttttt..................", "..........................", "DDDDDDDDDDDDDDDDDDDDDDDDDD", "DDDDDDDDDDDDDDDDDDDDDDDDDD", "DDDDDDDDDDDDDDDDDDDDDDDDDD", ".........................."), dict(T=(40, 92, 90), g=(92, 104, 100), s=(138, 142, 100), k=(40, 40, 46), t=(44, 100, 98), r=(146, 34, 30), D=(34, 32, 36))), 5, worn=.3)
+def permit():                                       # The Director's: the way out. Parking validated
+    b = Find(26, 10, Z + 28, 15).box(1, 25, 3.8, 5.8, Z, Z + 25, "yellow", 1.2)
+    return b.sign(2, 24, Z + 1, Z + 24, printed(("......................",) * 2 + ("....kkkkkkkkkk........", "....kkkkkkkkkkkk......", "....kkkk....kkkkk.....", "....kkkk.....kkkk.....", "....kkkk.....kkkk.....", "....kkkk....kkkkk.....", "....kkkkkkkkkkkk......", "....kkkkkkkkkk........", "....kkkk..............", "....kkkk..............", "....kkkk..............", "....kkkk..............") + ("......................",) * 2 + ("..rrrrrrrrrrrrrrrrrr..", "..r................r..", "..r.rr.rr.r.rr.rrr.r..", "..r.r.rr.rr.rr.r.r.r..", "..r................r..", "..rrrrrrrrrrrrrrrrrr..", "......................"), dict(k=(36, 34, 38), r=(132, 28, 26))), 5, worn=.25)
+ALL = dict(card=card, permit=permit, lethe=lethe, lyssa=lyssa, ker=ker, armour=armour, rifle=rifle, scatter=scatter, repeater=repeater, flamer=flamer, rocket=rocket, pump=pump, pole=pole)
 def draw(k): cf.WEAR[0] = .35; q = ALL[k]().draw(); return k, q.crop(q.getbbox())
 def main():
     with concurrent.futures.ProcessPoolExecutor(6) as pool: P = dict(pool.map(draw, ALL))

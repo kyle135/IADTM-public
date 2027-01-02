@@ -9,7 +9,7 @@
 #define BEHIND_MID      350
 #define BEHIND_PAIRS    (2 * BEHIND_TRIANGLES)
 static struct { u32 tables, off, tint, turns, wrong; } behind;         /* tables: whose textures and colours the engine has, 1 the rides' and the title's, 2 the road's */
-static u32 behind_triangle[BEHIND_PAIRS], behind_color[N(BEHIND_COLOR)];
+static u32 behind_color[N(BEHIND_COLOR)];
 
 static void behind_tint(u32 tint)                   /* Lightning, Lethe, Lyssa: as the sprites have it. Every corner has a texture, so its palette is enough */
 {

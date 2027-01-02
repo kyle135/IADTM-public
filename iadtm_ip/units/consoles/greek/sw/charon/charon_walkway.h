@@ -68,7 +68,7 @@ static u32 span_demo(void)
 }
 static void span_piece(s32 i, s32 x0, u32 how)
 {
-    const s16 *p = span.back ? WALKWAY_AGAIN[i] + 1 : WALKWAY_AT[i]; s32 x = p[0] - x0; u32 image = span.back ? (u32)WALKWAY_AGAIN[i][0] : (u32)(E_WALKWAY + i);
+    const s16 *p = span.back ? WALKWAY_AGAIN[i] + 1 : WALKWAY_AT[i]; s32 x = p[0] - x0; u32 image = span.back ? (u32)(u16)WALKWAY_AGAIN[i][0] : (u32)(E_WALKWAY + i);
     if (x >= 640 || x + (s32)(IMAGES[4 * image + 1] & 0xFFFF) < 0) return;
     draw_at(image, x, p[1], STILL | how);
 }

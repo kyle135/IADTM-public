@@ -97,18 +97,27 @@ static void colors_to(u32 at, const u32 *from, u32 n);      /* charon_host.c */
 static void colors_to(u32 at, const u32 *from, u32 n) { u32 i; SE_PAL_ADR = at; for (i = 0; i < n; i++) SE_PAL_DAT = from[i]; }
 #endif
 enum { RUN, ATTACK, DIE };
-enum { NURSE, DOCTOR, INMATE, COOK, AGENT, SUIT, HAZMAT, HOUND, BRUTE, SOLDIER, SCRAPPER, BURNER, GHOUL, BYSTANDER };     /* From SOLDIER on: those of the road */
+enum { NURSE, DOCTOR, INMATE, COOK, AGENT, SUIT, HAZMAT, HOUND, BRUTE, SOLDIER, SCRAPPER, BURNER, GHOUL, BYSTANDER, RAT };     /* From SOLDIER to BYSTANDER: those of the road */
+#define BEAST(k)        ((k) == HOUND || (k) == RAT)
 typedef struct { s32 v; s16 hp, reach, stride, points; u8 side, harm; } kind_t;
+/* Those drawn in STEPS pictures come first. Of the men in black only the first has a pistol, the others have to come close */
+#define SMOOTH_(a)      ((a)->look < SMOOTH)
+#define ARMED(a)        ((a)->kind == HAZMAT ? (a)->look == L_KER : SHOOTS((a)->kind) && (a)->look != L_AGENT2 && (a)->look != L_AGENT3)
+#define WILD            255                         /* Of led: nobody holds him any more, and he bites everybody */
+#define TIED(a)         ((a)->led && (a)->led != WILD)
+#define LEASH_LONG      F(44)
+#define ICED(a)         ((a)->kind != BYSTANDER && (a)->fire)
+#define ICE_TINT        0x5C98D0
 static const kind_t KIND[] = {                      /* Speed, hits, reach, length of a stride; points; whose side; what a blow of his takes */
     { F(.95), 5, 30, 30, 150, 0, 2 }, { F(.8), 7, 30, 30, 200, 0, 2 }, { F(.8), 5, 31, 34, 100, 0, 2 }, { F(.8), 7, 30, 30, 200, 0, 2 }, { F(.75), 9, 140, 34, 500, 1, 1 },
     { F(.95), 6, 31, 34, 250, 2, 2 }, { F(.7), 6, 128, 36, 250, 2, 1 }, { F(1.65), 4, 48, 46, 150, 0, 2 }, { F(.62), 52, 50, 44, 2000, 0, 5 },
-    { F(.85), 7, 150, 34, 250, 1, 1 }, { F(1.1), 7, 33, 36, 200, 3, 2 }, { F(.62), 12, 78, 34, 500, 3, 2 }, { F(.8), 5, 31, 34, 100, 4, 2 }, { F(1.25), 2, 0, 34, 0, 5, 0 } };
+    { F(.85), 7, 150, 34, 250, 1, 1 }, { F(1.1), 7, 33, 36, 200, 3, 2 }, { F(.62), 12, 78, 34, 500, 3, 2 }, { F(.8), 5, 31, 34, 100, 4, 2 }, { F(1.25), 2, 0, 34, 0, 5, 0 }, { F(1.5), 1, 34, 20, 25, 0, 1 } };
 #define BLEEDS(k)       (KIND[k].side && (k) != GHOUL)
 #define SHOOTS(k)       ((k) == AGENT || (k) == HAZMAT || (k) == SOLDIER)
 typedef struct {
     s32 x, y, vx, vy, px, py, c, lx, ly, seen;
     s16 hp, gone, rest, turned, lit;
-    u8 on, kind, look, act, turn, down, sees, pop, headless, dye, fire;  /* pop: how long his head has been swelling; dye: the bank of the palette that he is drawn with; fire: how long a bystander has burned */
+    u8 on, kind, look, act, turn, down, sees, pop, headless, dye, fire, face, silly, led;  /* pop: how long his head has been swelling; dye: the bank of the palette that he is drawn with; fire: how long a bystander has burned; face: where he looks, 256 to a turn, clockwise from up, for the pictures only; silly: how he will die; led: who has him on a leash, from 1. Of all but bystanders, fire is for how long they are frozen */
 } foe_t;
 typedef struct { s32 x, y, vx, vy; s16 left; u8 on, gun, turn, side, harm; } shot_t;      /* side: 0 his, 1 a bullet, 2 a needle */
 typedef struct { s32 x, y, vx, vy; u16 image; s16 t; u8 on, frames, ticks, light, back, at; signed char spin; } fx_t;      /* at: its angle at first; spin: what is added in each picture, 0 for what doesn't turn */
@@ -117,7 +126,7 @@ typedef struct { s32 x, y, x0, y0, x1, y1; s16 t; u8 on, what, stays; } drop_t;
 typedef struct { s32 x, y; u16 image; s16 t; } label_t;
 typedef struct { s16 x, y, hp; u8 kind; } crate_t;
 typedef struct { s32 x0, y0, x1, y1; s16 t; u8 on, kind, size, at, back; } flung_t;       /* On the screen, in units; size 3 flies past the glass */
-enum { RIFLE, SCATTER, REPEATER, ROCKET, PUMP, ARMOUR, LETHE, LYSSA, KER };
+enum { RIFLE, SCATTER, REPEATER, ROCKET, PUMP, ARMOUR, LETHE, LYSSA, KER, SUIT_, CARD_, PERMIT_ };
 static const struct { u8 every, shots; s16 far; u8 harm; s32 v; } GUN[] = { { 8, 0, 190, 1, F(5.2) }, { 22, 20, 130, 1, F(5.2) }, { 4, 110, 190, 1, F(5.2) }, { 42, 8, 190, 10, F(2.6) }, { 14, 24, 150, 2, F(3.4) } };
 #define AIR_LASTS       44                          /* Pictures that a puff of the Second Opinion flies */
 #define LETHE_LASTS     360                         /* Health, and nobody minds him; but he is slow */
@@ -143,7 +152,8 @@ static struct {
     u32 t, mode, since, score, shown, cost, pad, held, idle, demo, paused, busy_by, popped, thrown, chat, beam, beamed;     /* beam: pictures since the X-ray came on, 0 while he is elsewhere; beamed: how often it did */
     s32 z, cx, cy, shake, near, chain, kills;
     s32 x, y, vx, vy, phase;                        /* Him */
-    s32 go, back, aim, turned, gun, recoil, stand, health, safe, lit, arm, ammo, armour, lethe, lyssa, stairs, lift, came, ride, lids, out;     /* lift: for how long he has been in one; ride: which picture of the ride it is, 0 for none; lids: how far the lift's doors are shut over the screen, of 256; out: pictures for which he walks out by himself; came: he hasn't left yet what brought him to this floor */
+    s32 go, back, aim, face, tread, dressed, keys, keys_t, turned, gun, recoil, stand, health, safe, lit, arm, ammo, armour, lethe, lyssa, stairs, lift, came, ride, lids, out;     /* lift: for how long he has been in one; ride: which picture of the ride it is, 0 for none; lids: how far the lift's doors are shut over the screen, of 256; out: pictures for which he walks out by himself; came: he hasn't left yet what brought him to this floor */
+    s32 drowsy, afire, frozen, thaw;                /* What the makers' people do to him: for how long he breathes Lethe's gas, burns, and is ice; and until he can be again */
     s32 asks; u32 sold;                             /* asks: for how long he has had nothing to do, and then where his finger guns are; sold: whom he has killed */
     u32 afloat, debt, ker, ker_there, way;          /* way: 0 the river after the hospital, 1 the one after the road; afloat: he has left for the river; debt: fares he could not pay; ker: pictures since he took it */
     u32 lit_rooms[2], met[2], beaten, dropped, title, title_t, later, told;
@@ -372,7 +382,7 @@ static void hurt_him(s32 by, s32 what)              /* what: 0 a bullet, 1 a nee
     spark(g.x, g.y - F(18), E_BLOOD);
     if (g.health <= 0 && watch) g.health = 1;
     if (g.health <= 0) { g.health = 0; g.mode = FALLS; g.since = g.t; g.phase = 0; g.shake = F(5); return; }
-    if ((g.health + 3) / 4 != coat) for (i = 0; i < 9; i++) spins(puff(E_RAG, 1, 24, g.x, g.y - F(20), co(i * 28) * 3 / 2, si(i * 28), 0, 0), i);
+    if (g.dressed && (g.health + 3) / 4 != coat) for (i = 0; i < 9; i++) spins(puff(E_RAG, 1, 24, g.x, g.y - F(20), co(i * 28) * 3 / 2, si(i * 28), 0, 0), i);
 }
 static drop_t *leave(s32 what, s32 x, s32 y)
 {
@@ -391,16 +401,22 @@ static void hurt(foe_t *a, s32 n, s32 x, s32 y)
 {
     const kind_t *k = &KIND[a->kind];
     s32 d = angle(a->x - x, a->y - y), v = a->kind == BRUTE ? F(.25) : F(1.5);
+    const s32 iced = ICED(a) && a->kind != BRUTE;
     if (a->act == DIE) return;
+    if (iced) n = a->hp;
     a->hp -= (s16)n; a->lit = 2; a->px = mul(v, co(d)); a->py = mul(v, si(d));
     if (a->pop) ;                                   /* His head swells: that is heard */
-    else if (a->hp <= 0) heard((u32)(a->kind == NURSE ? S_CRY : a->kind == HOUND ? S_YELP : a->kind == BRUTE ? S_ROAR : S_CRY2), a->x, a->y);
+    else if (a->hp <= 0) heard((u32)(a->kind == NURSE ? S_CRY : a->kind == RAT ? S_SQUEAK : a->kind == HOUND ? S_YELP : a->kind == BRUTE ? S_ROAR : S_CRY2), a->x, a->y);
     else if (below(a->kind == BRUTE ? 9 : 3) == 0) heard((u32)(a->kind == HOUND ? S_YELP : a->kind == BRUTE ? S_ROAR : S_HURT), a->x, a->y);
     if (a->hp > 0) return;
     if (a->kind != BYSTANDER) earn(k->points, a->x, a->y - (a->kind == BRUTE ? F(56) : F(40)), 1);
     else if (!g.busy_by) { g.witness++; g.kills = g.chain = 0; says(W_OOPS, a->x, a->y - F(40)); }       /* His doing: it goes on the bill */
-    a->act = DIE; a->c = 0; a->vx = a->vy = 0; a->turn = (u8)way(x - a->x, y - a->y);
-    if (a->kind == BRUTE) { leave(ROCKET, a->x, a->y); g.beaten |= a->look == L_DIRECTOR ? 2 : 1; if (g.beaten == 3) title(B_OUT); }
+    a->act = DIE; a->c = 0; a->vx = a->vy = 0; a->turn = (u8)way(x - a->x, y - a->y); a->fire = 0;
+    if (iced) {                                     /* In pieces */
+        for (d = 0; d < 14; d++) { s32 t = d * 18 + below(18), u = between(F(.5), F(2.2)); puff(E_ICE, 3, 9, a->x, a->y - F(6 + d % 5 * 5), mul(u, co(t)), mul(u, si(t)), 0, 0); }
+        heard(S_CLANK, a->x, a->y); a->on = 0;
+    }
+    if (a->kind == BRUTE) { leave(ROCKET, a->x, a->y); if (a->look == L_DIRECTOR && !g.dressed) leave(SUIT_, a->x, a->y)->stays = 1; g.beaten |= a->look == L_DIRECTOR ? 2 : 1; if (g.beaten == 3) title(B_OUT); }
     else if (a->kind == AGENT && rnd() & 1) leave(SCATTER, a->x, a->y);
     else if (a->kind == SOLDIER) { d = below(9); if (d < 2) leave(REPEATER, a->x, a->y); else if (d == 2) leave(ROCKET, a->x, a->y); else if (d == 3) leave(ARMOUR, a->x, a->y); }
     else if (a->kind == SCRAPPER && below(3) == 0) leave(SCATTER, a->x, a->y);
@@ -473,10 +489,11 @@ static void burst(s32 x, s32 y, s32 big)
 }
 
 /* ---- Who comes ---- */
+static s32 newest;                                  /* Where in foe the last one is */
 static void come(s32 who, s32 x, s32 y)
 {
-    static const struct { char c; u8 kind, look, looks, dye; } WHO[] = { { 'n', NURSE, L_NURSE, 4, 0 }, { 'd', DOCTOR, L_DOCTOR, 2, 0 }, { 'i', INMATE, L_INMATE, 1, 0 }, { 'c', COOK, L_COOK, 2, 0 }, { 'a', AGENT, L_AGENT, 1, 0 }, { 'b', SUIT, L_SUIT, 2, 0 },
-        { 'l', HAZMAT, L_LETHE, 1, 0 }, { 'y', HAZMAT, L_LYSSA, 1, 0 }, { 'e', HAZMAT, L_LYSSA, 1, DYE_ATE }, { 'k', HAZMAT, L_LYSSA, 1, DYE_KER }, { 'r', HAZMAT, L_LYSSA, 1, DYE_ARA }, { 'h', HOUND, L_HOUND, 1, 0 }, { 'S', BRUTE, L_SURGEON, 1, 0 }, { 'D', BRUTE, L_DIRECTOR, 1, 0 },
+    static const struct { char c; u8 kind, look, looks, dye; } WHO[] = { { 'n', NURSE, L_NURSE, 4, 0 }, { 'd', DOCTOR, L_DOCTOR, 2, 0 }, { 'i', INMATE, L_INMATE, 3, 0 }, { 'c', COOK, L_COOK, 2, 0 }, { 'a', AGENT, L_AGENT, 3, 0 }, { 'b', SUIT, L_SUIT, 3, 0 },
+        { 'l', HAZMAT, L_LETHE, 1, 0 }, { 'y', HAZMAT, L_LYSSA, 1, 0 }, { 'e', HAZMAT, L_ATE, 1, 0 }, { 'k', HAZMAT, L_KER, 1, 0 }, { 'r', HAZMAT, L_ARA, 1, 0 }, { 't', HOUND, L_PET, 1, 0 }, { 'h', HOUND, L_HOUND, 1, 0 }, { 'v', RAT, L_RAT, 1, 0 }, { 'S', BRUTE, L_SURGEON, 1, 0 }, { 'D', BRUTE, L_DIRECTOR, 1, 0 },
         { 'm', SOLDIER, L_SOLDIER, 2, 0 }, { 's', SCRAPPER, L_SCRAPPER, 1, 0 }, { 'f', BURNER, L_BURNER, 1, 0 }, { 'g', GHOUL, L_GHOUL, 1, 0 }, { 'p', BYSTANDER, L_BYSTANDER, 2, 0 }, { 'w', BYSTANDER, L_BYSTANDER, 2, 0 } };      /* w: is on fire */
     s32 i, k, old = -1;
     for (i = 0; i < FOES; i++) { if (!foe[i].on) { old = i; break; } if (foe[i].down && (old < 0 || foe[i].gone > foe[old].gone)) old = i; }
@@ -486,7 +503,8 @@ static void come(s32 who, s32 x, s32 y)
     {
         foe_t *a = &foe[old];
         a->x = x; a->y = y; a->vx = a->vy = a->px = a->py = a->seen = 0; a->c = below(12) << 16; a->kind = WHO[k].kind; a->look = (u8)(WHO[k].look + below(WHO[k].looks));
-        a->hp = KIND[a->kind].hp; a->gone = a->turned = a->lit = 0; a->rest = (s16)(20 + below(40)); a->act = RUN; a->turn = 4; a->down = a->sees = a->pop = a->headless = 0; a->dye = WHO[k].dye; a->fire = who == 'w'; a->lx = a->ly = 0; a->on = 1;
+        a->hp = KIND[a->kind].hp; a->gone = a->turned = a->lit = 0; a->rest = (s16)(20 + below(40)); a->act = RUN; a->turn = 4; a->down = a->sees = a->pop = a->headless = 0; a->dye = WHO[k].dye; a->fire = who == 'w'; a->face = 128; a->silly = below(5) == 0; a->led = 0; a->lx = a->ly = 0; a->on = 1; newest = old;
+        if (who == 'y') { come('t', blocked(cell(x + F(22)), cell(y)) ? x : x + F(22), y); if (newest != old) foe[newest].led = (u8)(old + 1); newest = old; }      /* Whom he walks */
     }
 }
 static s32 alive(void) { s32 i, n = 0; for (i = 0; i < FOES; i++) n += foe[i].on && foe[i].act != DIE && foe[i].kind != BYSTANDER; return n; }
@@ -524,15 +542,16 @@ static void more(void)                              /* In the corridors it doesn
 
 /* ---- Him ---- */
 static const s16 HAND[8][2] = { { 4, -14 }, { 15, -7 }, { 18, 3 }, { 10, 12 }, { -4, 14 }, { -15, 7 }, { -18, -3 }, { -10, -12 } };       /* Where his gun ends, by direction */
+static const s16 HIS_HAND[8][2] = { { -5, -23 }, { 14, -20 }, { 25, -7 }, { 21, 8 }, { 4, 16 }, { -15, 14 }, { -25, 1 }, { -21, -15 } };   /* And his own, measured in his pictures */
 static void fire(void)
 {
-    s32 x = g.x + U(HAND[g.aim][0]), y = g.y + U(HAND[g.aim][1]) - 26 * UP, i, k, t, best = F(260), w = GUN[g.arm].far;
+    s32 x = g.x + U(HIS_HAND[g.aim][0]), y = g.y + U(HIS_HAND[g.aim][1]) - 26 * UP, i, k, t, best = F(260), w = GUN[g.arm].far;
     static const signed char fan[5] = { 0, -9, 9, -5, 5 };
     t = angle(si(g.aim * 32), -mul(co(g.aim * 32), SI));
     for (i = 0, k = t; i < FOES; i++) {             /* A little help: to the nearest one who is about there */
         foe_t *a = &foe[i]; s32 dx, dy, d, b;
         if (!a->on || a->act == DIE || !a->sees) continue;
-        dx = a->x + 6 * a->vx - x; dy = a->y + 6 * a->vy - U(a->kind == BRUTE ? 24 : a->kind == HOUND ? 8 : 15) - y; d = far(dx, dy); b = angle(dx, dy);
+        dx = a->x + 6 * a->vx - x; dy = a->y + 6 * a->vy - U(a->kind == BRUTE ? 24 : a->kind == HOUND ? 8 : a->kind == RAT ? 5 : 15) - y; d = far(dx, dy); b = angle(dx, dy);
         if (d < best && abs_((s32)(signed char)(b - t)) < 20) { best = d; k = b; }
     }
     i = lab_help(x, y, t, &best); if (i >= 0) k = i;
@@ -589,6 +608,10 @@ static void walk_him(void)
 {
     s32 want, i, v = g.lethe > 0 ? F(.95) : F(1.4), stride = g.lethe > 0 ? F(.3) : F(.442), x0 = g.x, y0 = g.y;
     g.go = of_pad(PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT); want = of_pad(PAD_X, PAD_B, PAD_Y, PAD_A);
+    if (g.thaw > 0) g.thaw--;
+    if (g.frozen > 0) { g.go = want = -1; if (!--g.frozen) { heard(S_CLANK, g.x, g.y); for (i = 0; i < 8; i++) puff(E_ICE, 3, 8, g.x, g.y - F(4 + i * 4), mul(F(1.4), co(i * 32)), mul(F(1.4), si(i * 32)), 0, 0); } }
+    if (g.drowsy > 0) { g.drowsy--; i = si((s32)g.t * 3); if (g.go >= 0 && abs_(i) > F(.4)) g.go = (g.go + (i > 0 ? 1 : -1)) & 7; }      /* His feet go where they like */
+    if (g.afire > 0) { g.afire--; if (g.t % 4 == 0) puff(E_FLAME, FLAMES, 4, g.x + between(F(-7), F(7)), g.y - F(4) - U(below(36)), 0, F(-.5), 1, 0); if (g.afire == 66 || g.afire == 12) hurt_him(1, 2); }
     g.vx = g.vy = 0;
     if (g.go >= 0) { g.vx = mul(v, si(g.go * 32)); g.vy = -mul(mul(v, SI), co(g.go * 32)); }
     g.x += g.vx; g.y += g.vy; keep(&g.x, &g.y, 7);
@@ -616,6 +639,7 @@ static void walk_him(void)
         d->on = 0; heard(S_TAKE, g.x, g.y); puff(E_RING, 3, 4, g.x, g.y, 0, 0, 1, 1);
         if (d->what <= PUMP) { g.arm = d->what; g.ammo = GUN[d->what].shots; says((u32)(W_SCATTER + d->what - SCATTER), g.x, g.y - F(46)); }
         else if (d->what == KER) { g.ker = 1; g.safe = 999; g.title = 0; says(W_KER, g.x, g.y - F(46)); }
+        else if (d->what == SUIT_) { g.dressed = 1; g.health = HEALTH; says(W_SUIT, g.x, g.y - F(46)); }
         else if (d->what == ARMOUR) { g.armour = 1; says(W_ARMOUR, g.x, g.y - F(46)); }
         else if (d->what == LETHE) { g.lethes++; g.lethe = LETHE_LASTS; g.health = min_(HEALTH, g.health + LETHE_HEALS); title(B_SLOW); says(W_LETHE, g.x, g.y - F(46)); }
         else { g.effects++; g.lyssa = LYSSA_LASTS; title(B_SHAKY); says(W_LYSSA, g.x, g.y - F(46)); }
@@ -670,17 +694,50 @@ static void ride(void)                              /* Nobody else moves meanwhi
 }
 
 /* ---- The others ---- */
+static foe_t *leads(const foe_t *a)                 /* Whom he has on a leash */
+{
+    s32 i;
+    for (i = 0; i < FOES; i++) if (foe[i].on && foe[i].led == a - foe + 1 && foe[i].act != DIE) return &foe[i];
+    return 0;
+}
+static s32 reach_of(const foe_t *a)
+{
+    if (a->kind == AGENT && !ARMED(a)) return 32;
+    if (a->kind == HAZMAT) return a->look == L_KER ? 110 : a->look == L_LYSSA && leads(a) ? 128 : 30;
+    return KIND[a->kind].reach;
+}
+static s32 pace_of(const foe_t *a)
+{
+    if (a->kind == HAZMAT) return a->look == L_ARA ? F(1.75) : a->look == L_ATE ? F(.58) : F(.7);
+    return KIND[a->kind].v;
+}
+static s32 stared_at(const foe_t *a)                /* Whether he looks to where this one is */
+{
+    return a->sees && g.mode == PLAYS && abs_((signed char)(angle(a->x - g.x, a->y - g.y) - (g.aim * 32 - 64))) < 40;
+}
 static void strike(foe_t *a, foe_t *prey, s32 harm)
 {
-    if (!prey) hurt_him(harm, 2);
-    else { g.busy_by = 1; hurt(prey, 1, a->x, a->y); g.busy_by = 0; }
+    s32 open_ = g.safe <= 0 && g.mode == PLAYS;
+    if (a->look == L_LYSSA && leads(a)) { foe_t *b = leads(a); b->led = 0; b->rest = 0; heard(S_GROWL, a->x, a->y); return; }      /* He lets go */
+    if (prey) { g.busy_by = 1; hurt(prey, a->led == WILD ? 3 : a->kind == HAZMAT ? 2 : 1, a->x, a->y); g.busy_by = 0; return; }
+    hurt_him(a->look == L_ATE || a->look == L_ARA ? 2 : harm, 2);
+    if (!open_ || g.mode != PLAYS) return;
+    if (a->look == L_LETHE) { g.drowsy = 170; heard(S_PFFT, g.x, g.y); says(W_BREATHE, g.x, g.y - F(46)); }
+    if (a->look == L_ATE) { g.afire = 120; heard(S_FLAMER, g.x, g.y); }
+}
+static void tied(foe_t *a)                          /* As far as the leash goes; and he who holds it has to come after */
+{
+    foe_t *o = &foe[a->led - 1]; s32 d = far(a->x - o->x, a->y - o->y), t;
+    if (!o->on || o->act == DIE || o->look != L_LYSSA) { a->led = WILD; a->seen = 0; return; }
+    if (d <= LEASH_LONG) return;
+    t = angle(o->x - a->x, o->y - a->y); d = min_(d - LEASH_LONG, F(6)); a->x += mul(d, co(t)); a->y += mul(d, si(t)); keep(&a->x, &a->y, 6); o->x -= mul(F(.2), co(t)); o->y -= mul(F(.2), si(t)); keep(&o->x, &o->y, 6);
 }
 static foe_t *rival(foe_t *a)                       /* The men in black and the makers' people fight each other */
 {
-    s32 i, best = min_(F(240), far(g.x - a->x, g.y - a->y) * 3 / 2), side = KIND[a->kind].side; foe_t *q = 0;
-    if (side) for (i = 0; i < FOES; i++) {
+    s32 i, wild = a->led == WILD, best = wild ? F(240) : min_(F(240), far(g.x - a->x, g.y - a->y) * 3 / 2), side = KIND[a->kind].side; foe_t *q = 0;
+    if (side || wild) for (i = 0; i < FOES; i++) {
         foe_t *b = &foe[i]; s32 d;
-        if (!b->on || b->act == DIE || !KIND[b->kind].side || KIND[b->kind].side == side || (d = far(b->x - a->x, b->y - a->y) * (b->kind == BYSTANDER ? 5 : 4) / 4) >= best || !sees(a->x, a->y, b->x, b->y)) continue;
+        if (!b->on || b->act == DIE || b == a || (!wild && (!KIND[b->kind].side || KIND[b->kind].side == side)) || (d = far(b->x - a->x, b->y - a->y) * (b->kind == BYSTANDER ? 5 : 4) / 4) >= best || !sees(a->x, a->y, b->x, b->y)) continue;
         best = d; q = b;
     }
     return q;
@@ -693,6 +750,12 @@ static void street_front(void);
 static void road_begin(void);
 static void road_ends(void);
 static s32  road_flash(void);
+static void faces(foe_t *a, s32 dx, s32 dy)         /* He turns there, and not for a trifle */
+{
+    s32 d;
+    if (!SMOOTH_(a)) return;
+    d = (signed char)(angle(dx, dy) + 64 - a->face); if (abs_(d) > 6) a->face = (u8)(a->face + (d > 0 ? 5 : -5));
+}
 static void act(foe_t *a, s32 me)
 {
     const kind_t *k = &KIND[a->kind];
@@ -702,16 +765,19 @@ static void act(foe_t *a, s32 me)
     a->x += a->px; a->y += a->py; a->px = a->px * 13 / 16; a->py = a->py * 13 / 16;
     if (a->pop) { if (++a->pop > SWELLS) pop(a); return; }
     if (a->act == DIE) {
+        const s32 lies = SMOOTH_(a) ? GROUND[a->look][a->headless ? 2 : a->silly] << 16 : F(9), ends = SMOOTH_(a) ? F(DYING - 1) : F(13);
         old = a->c; a->c += a->kind == BRUTE ? F(.18) : F(.25);
-        if (old < F(9) && a->c >= F(9)) {
-            dust(a->x, a->y, a->kind == BRUTE ? 14 : 6, a->kind == BRUTE ? E_DUST26 : E_DUST16, a->kind == BRUTE ? F(1.6) : F(.8)); if (a->kind == BRUTE) g.shake = F(5);
+        if (old < lies && a->c >= lies) {
+            dust(a->x, a->y, a->kind == BRUTE ? 14 : a->kind == RAT ? 2 : 6, a->kind == BRUTE ? E_DUST26 : E_DUST16, a->kind == BRUTE ? F(1.6) : F(.8)); if (a->kind == BRUTE) g.shake = F(5);
             if (a->kind == BURNER) { g.busy_by = 3; burst(a->x, a->y, 0); g.busy_by = 0; }     /* What he had on his back */
-            stain((u32)((BLEEDS(a->kind) || a->kind == HOUND ? E_OIL : E_SPLAT) + (marks & 3)), a->x - 9 * si(a->turn * 32), a->y + 7 * co(a->turn * 32));
+            if (a->kind != RAT) stain((u32)((BLEEDS(a->kind) || a->kind == HOUND ? E_OIL : E_SPLAT) + (marks & 3)), a->x - 9 * si(a->turn * 32), a->y + 7 * co(a->turn * 32));
         }
-        if (a->c >= F(13)) { a->c = F(13); a->down = 1; if (++a->gone > 200) a->on = 0; }
+        if (a->c >= ends) { a->c = ends; a->down = 1; if (++a->gone > 200) a->on = 0; }
         return;
     }
     if (a->kind == BYSTANDER) { flees(a); return; }
+    if (a->fire) { a->fire--; a->vx = a->vy = 0; return; }      /* Ice */
+    if (TIED(a)) tied(a);
     if (((s32)g.t + me) % 8 == 0) {                 /* To look round takes long: each in turn */
         a->sees = (u8)(far(g.x - a->x, g.y - a->y) < F(230) && sees(a->x, a->y, g.x, g.y));
         if (((s32)g.t + me) % 16 == 0) { prey = rival(a); a->seen = prey ? prey - foe + 1 : 0; tx = prey ? prey->x : g.x; ty = prey ? prey->y : g.y; }
@@ -719,46 +785,50 @@ static void act(foe_t *a, s32 me)
     dx = tx - a->x; dy = ty - a->y; d = far(dx, dy + (dy >> 2)); blind = !prey && !a->sees;
     if (a->act == ATTACK) {
         s32 at = a->turn * 32;
-        old = a->c; a->c += a->kind == BRUTE ? F(.222) : F(.3125); a->vx = a->vy = 0;
-        if (a->kind == HOUND && a->c > F(2.4) && a->c < F(9)) { a->x += a->lx; a->y += a->ly; keep(&a->x, &a->y, 6); }
-        if (SHOOTS(a->kind) && ((old < F(5) && a->c >= F(5)) || (old < F(8) && a->c >= F(8)))) {
+        const s32 lands = SMOOTH_(a) ? LANDS[a->look] << 12 : ARMED(a) ? F(5) : F(7.5), again = SMOOTH_(a) ? lands + F(2.4) : F(8);
+        old = a->c; a->c += a->kind == BRUTE ? F(.222) : F(.3125); a->vx = a->vy = 0; faces(a, dx, dy);
+        if (BEAST(a->kind) && a->c > F(2.4) && a->c < F(9)) { a->x += a->lx; a->y += a->ly; keep(&a->x, &a->y, 6); }
+        if (ARMED(a) && ((old < lands && a->c >= lands) || (old < again && a->c >= again))) {
             s32 x = a->x + U(HAND[a->turn][0]), y = a->y + U(HAND[a->turn][1]) - 26 * UP, t = angle(tx - x, ty - F(16) - y) + below(11) - 5; shot_t *s = 0;
             for (i = 0; i < (s32)N(shot); i++) if (!shot[i].on) s = &shot[i];
             v = a->kind != HAZMAT ? F(3.4) : F(2.3);
-            if (s) { s->on = 1; s->side = k->side; s->gun = 0; s->x = x; s->y = y; s->vx = mul(v, co(t)); s->vy = mul(v, si(t)); s->left = 150; s->turn = (u8)t; }
-            dust(x, y, 1, E_DUST12, F(.3)); heard(a->kind != HAZMAT ? S_PISTOL : S_DART, x, y);
+            if (s) { s->on = 1; s->side = k->side; s->gun = a->look == L_KER; s->x = x; s->y = y; s->vx = mul(v, co(t)); s->vy = mul(v, si(t)); s->left = 150; s->turn = (u8)t; }
+            dust(x, y, 1, E_DUST12, F(.3)); heard(a->kind != HAZMAT ? S_PISTOL : S_PFFT, x, y);
         } else if (a->kind == BURNER) flames(a, prey, old);
         else if (a->kind == BRUTE) {
             if (old < F(7.4) && a->c >= F(7.4)) {
                 s32 x = a->x + 26 * si(at), y = a->y - mul(26 * SI, co(at));
-                dust(x, y, 12, E_DUST26, F(2.2)); heard(S_STOMP, x, y); g.shake = F(6); stain(a->look == L_DIRECTOR ? E_DENIED : E_CRATER, x, y);
+                dust(x, y, 12, E_DUST26, F(2.2)); heard(S_STOMP, x, y); g.shake = F(6); stain(E_CRATER, x, y);
                 if (far(tx - x, (ty - y) * 5 / 4) < F(30)) strike(a, prey, k->harm);
             }
-        } else if (!SHOOTS(a->kind) && old < F(7.5) && a->c >= F(7.5) && d < k->reach * F(.8)) strike(a, prey, k->harm);
+        } else if (!ARMED(a) && old < lands && a->c >= lands && (d < reach_of(a) * F(.8) || a->look == L_LYSSA)) strike(a, prey, k->harm);
         if (a->c >= F(12)) { a->act = RUN; a->c = 0; a->rest = 40; }
         return;
     }
-    if (blind || (d > F(44) && !clear_way(a->x, a->y, tx, ty))) { path(a->x, a->y, &sx, &sy); dx = sx - a->x; dy = sy - a->y; sx = sy = 0; d = max_((k->reach + 1) << 16, far(dx, dy)); }
+    if (blind || (d > F(44) && !clear_way(a->x, a->y, tx, ty))) { path(a->x, a->y, &sx, &sy); dx = sx - a->x; dy = sy - a->y; sx = sy = 0; d = max_((reach_of(a) + 1) << 16, far(dx, dy)); }
+    if (a->look == L_ARA && !prey && d > F(28) && stared_at(a)) { a->vx = a->vy = 0; return; }        /* Nothing of him moves */
+    faces(a, dx, dy);
     w = way(dx, dy); if (a->rest > 0) a->rest--;
     if (a->turned > 0) a->turned--;
     if (w != a->turn && a->turned <= 0) { a->turn = (u8)turn_to(a->turn, w); a->turned = 5; }
-    if (d < k->reach << 16 && a->rest <= 0 && !calm && !blind && w == a->turn && (prey || g.mode == PLAYS)) {
+    if (d < reach_of(a) << 16 && a->rest <= 0 && !calm && !blind && !TIED(a) && w == a->turn && (prey || g.mode == PLAYS)) {
         v = angle(dx, dy);
-        if (a->kind <= COOK || a->kind == HOUND || a->kind == BRUTE || a->kind == GHOUL) heard(a->kind == HOUND ? S_BARK : S_GROAN, a->x, a->y);
-        if (a->kind == BURNER || a->kind == GHOUL) ;
+        if (a->kind <= COOK || BEAST(a->kind) || a->kind == BRUTE || a->kind == GHOUL) heard(a->kind == RAT ? S_SQUEAK : a->kind == HOUND && a->look != L_PET ? S_BARK : S_GROAN, a->x, a->y);
+        if (a->kind == BURNER || a->kind == GHOUL || a->kind == RAT || a->look == L_HOUND) ;
         else if (below(12) == 0 && !prey) says(a->kind == SOLDIER ? W_CURFEW : a->kind == SCRAPPER ? W_MINE : a->kind == COOK ? W_SALT : a->kind == AGENT ? W_NEVER : a->kind == SUIT ? W_SYNERGY : a->look == L_DIRECTOR ? W_BUDGET : (u32)(W_STILL + below(3)), a->x, a->y - U(a->kind == BRUTE ? 70 : 48));
-        a->act = ATTACK; a->c = 0; a->lx = mul(F(2.1), co(v)); a->ly = mul(F(2.1), si(v)); return;
+        a->act = ATTACK; a->c = 0; w = a->kind == RAT ? F(1.3) : F(2.1); a->lx = mul(w, co(v)); a->ly = mul(w, si(v)); return;
     }
     if (d < F(17) && !blind) { a->vx = a->vy = 0; return; }
     for (i = 0; i < FOES; i++) {
-        foe_t *b = &foe[i]; s32 u, q, r = a->kind == BRUTE || b->kind == BRUTE ? F(34) : F(22);
+        foe_t *b = &foe[i]; s32 u, q, r = a->kind == BRUTE || b->kind == BRUTE ? F(34) : a->kind == RAT && b->kind == RAT ? F(13) : F(22);
         if (b == a || !b->on || b->act == DIE || abs_(u = a->x - b->x) > r || abs_(q = a->y - b->y) > r) continue;
         w = far(u, q + (q >> 2)) + 256;
         if (w < r) { s32 t = angle(u, q), by = (r - w) >> (r > F(30) ? 5 : 4); sx += mul(co(t), by) ; sy += mul(si(t), by); }
     }
-    v = angle(dx, dy); sx += co(v); sy += mul(si(v), SI); v = angle(sx, sy); w = calm ? k->v * 2 / 5 : k->v;
+    v = angle(dx, dy); sx += co(v); sy += mul(si(v), SI); v = angle(sx, sy); w = calm ? pace_of(a) * 2 / 5 : pace_of(a);
     a->vx = mul(w, co(v)); a->vy = mul(mul(w, si(v)), SI); a->x += a->vx; a->y += a->vy; keep(&a->x, &a->y, 6);
-    old = a->c; a->c += w * 12 / k->stride; if (a->c >= F(12)) a->c -= F(12);
+    old = a->c; a->c += w * 12 / (SMOOTH_(a) ? STRIDE[a->look] : k->stride); if (a->c >= F(12)) a->c -= F(12);
+    if (a->look == L_ATE && ((s32)g.t + me * 5) % 12 == 0) puff(E_FLAME, FLAMES, 4, a->x + between(F(-6), F(6)), a->y - F(2), 0, F(-.3), 1, 0);
     if (a->kind == BRUTE && (old >= F(6)) != (a->c >= F(6))) { dust(a->x, a->y, 4, E_DUST16, F(.6)); g.shake = max_(g.shake, F(1.6)); }
 }
 static void fly(shot_t *s)
@@ -766,13 +836,16 @@ static void fly(shot_t *s)
     s32 i, hit = 0, harm = s->side ? 1 : s->harm, rocket = !s->side && s->gun == ROCKET;
     s->x += s->vx; s->y += s->vy; s->left--;
     if (rocket) { s->vx += s->vx >> 5; s->vy += s->vy >> 5; if (s->left % 3 == 0) puff(E_DUST12, 5, 4, s->x - 2 * s->vx, s->y - 2 * s->vy, 0, F(-.1), 0, 0); }
-    if (s->side && abs_(s->x - g.x) < F(8) && abs_(s->y - g.y + F(16)) < F(10) && g.mode == PLAYS) { hurt_him(1, s->side == 2); hit = 1; }
+    if (s->side && abs_(s->x - g.x) < F(8) && abs_(s->y - g.y + F(16)) < F(10) && g.mode == PLAYS) {
+        if (s->gun && g.safe <= 0 && g.thaw <= 0) { g.frozen = 55; g.thaw = 240; }
+        hurt_him(1, s->side == 2); hit = 1;
+    }
     for (i = 0; i < FOES && !hit; i++) {
-        foe_t *a = &foe[i]; s32 r = a->kind == BRUTE ? F(16) : F(9), h = a->kind == BRUTE ? F(26) : a->kind == HOUND ? F(9) : F(15);
+        foe_t *a = &foe[i]; s32 r = a->kind == BRUTE ? F(16) : F(9), h = a->kind == BRUTE ? F(26) : a->kind == HOUND ? F(9) : a->kind == RAT ? F(5) : F(15);
         if (!a->on || a->act == DIE || abs_(s->x - a->x) > r || abs_(s->y - a->y + h) > r + F(3) || (s->side && (!KIND[a->kind].side || KIND[a->kind].side == s->side))) continue;
         g.busy_by = s->side;
-        if (!s->side && s->gun == PUMP && a->kind <= HAZMAT) inflate(a, s->x - 9 * s->vx, s->y - 9 * s->vy); else hurt(a, s->side ? 2 : harm, s->x - 9 * s->vx, s->y - 9 * s->vy); g.busy_by = 0;
-        spark(s->x, s->y, BLEEDS(a->kind) || a->kind == HOUND ? E_BLOOD : E_GOO); hit = 1;
+        if (!s->side && s->gun == PUMP && a->kind <= HAZMAT) inflate(a, s->x - 9 * s->vx, s->y - 9 * s->vy); else if (s->side && s->gun) { if (!ICED(a) && a->kind != BYSTANDER) { hurt(a, 1, s->x - 9 * s->vx, s->y - 9 * s->vy); if (a->act != DIE && a->kind != BRUTE) a->fire = 110; } } else hurt(a, s->side ? 2 : harm, s->x - 9 * s->vx, s->y - 9 * s->vy); g.busy_by = 0;
+        spark(s->x, s->y, BLEEDS(a->kind) || BEAST(a->kind) ? E_BLOOD : E_GOO); hit = 1;
     }
     for (i = 0; i < GOODS_N && !hit; i++) if (crate[i].hp > 0 && abs_(s->x - (crate[i].x << 16)) < F(10) && abs_(s->y - ((crate[i].y - 12) << 16)) < F(11)) {
         g.busy_by = s->side; smash(&crate[i], harm); g.busy_by = 0; spark(s->x, s->y, E_STEEL); hit = 1;
@@ -785,7 +858,7 @@ static void fly(shot_t *s)
 
 static void chat(void)                              /* One of those near by makes the noise of his kind */
 {
-    static const u16 noise[] = { S_MOAN, S_MOAN3, S_MOAN3, S_MOAN3, S_RADIO, S_MUMBLE, S_MASK, S_GROWL, S_ROAR, S_RADIO, S_MUMBLE, S_MASK, S_MOAN3, S_CRY };
+    static const u16 noise[] = { S_MOAN, S_MOAN3, S_MOAN3, S_MOAN3, S_RADIO, S_MUMBLE, S_MASK, S_GROWL, S_ROAR, S_RADIO, S_MUMBLE, S_MASK, S_MOAN3, S_CRY, S_SQUEAK };
     s32 i, k = below(FOES);
     if (--g.chat > 0) return;
     g.chat = 30 + below(60);
@@ -868,13 +941,13 @@ static void begin(void)
     for (i = 0; i < GOODS_N; i++) { crate[i].x = GOODS[i].x; crate[i].y = GOODS[i].y; crate[i].kind = GOODS[i].kind; crate[i].hp = 3; }
     for (i = 0; i < DOOR_N; i++) { door[i] = 0; carve(&DOOR[i], 1); }
     for (i = 0; i < ROOM_N; i++) fade[i] = 256;
-    g.score = g.shown = score_kept; g.cost = 5000; g.lit_rooms[0] = g.lit_rooms[1] = g.beaten = 0; rolls = F(BED_AT); rolling = 0; g.told = 0u - 999u;
+    g.score = g.shown = score_kept; g.cost = 5000; g.lit_rooms[0] = g.lit_rooms[1] = g.beaten = 0; g.dressed = 0; rolls = F(BED_AT); rolling = 0; g.told = 0u - 999u;
     g.arm = RIFLE; g.ammo = g.armour = 0; seed = 7; g.t = 0; marks = fxs = 0; g.chat = 60; g.thrown = -99; g.popped = g.beam = g.beamed = 0; g.afloat = g.debt = g.ker = g.ker_there = g.way = 0; g.sold = 0; g.asks = 0; g.deaths = g.news = g.news_t = 0; g.news_at = 600; paid_up(); g.goal_t = g.lost = g.demo_x = g.demo_y = 0; g.stuck = g.stuck_x = g.stuck_y = 0;
 }
 static void wake(s32 x, s32 y)
 {
     s32 i;
-    g.x = x; g.y = y; g.health = HEALTH; g.safe = 120; g.mode = PLAYS; g.since = g.t; g.aim = 4; g.go = -1; g.recoil = 99; g.gun = g.lit = g.turned = g.stand = 0; g.phase = 0;
+    g.x = x; g.y = y; g.health = HEALTH; g.safe = 120; g.mode = PLAYS; g.since = g.t; g.aim = 4; g.face = g.tread = 128; g.go = -1; g.recoil = 99; g.gun = g.lit = g.turned = g.stand = 0; g.phase = 0;
     g.lethe = g.lyssa = g.kills = g.chain = g.lift = g.came = g.ride = g.lids = g.out = 0; g.cx = x; g.cy = y; g.z = F(1.5); g.stairs = 60; g.shake = g.near = 0;
     for (i = 0; i < (s32)N(flung); i++) flung[i].on = 0;
     field_begin(); while (g.head != g.tail) { s32 old = g.field_new; field_more(1); if (g.field_new != old) break; }
@@ -977,7 +1050,7 @@ static void river_bill(void);
 static s32 styx_lasts(void);
 static void ferry_begin(void);                      /* charon_ferry.h */
 static void ferry_step(void);
-static void to_tunnel(void) { styx.way = (s32)(g.way = ON_ROAD); styx_begin(); g.mode = CROSSES; g.since = g.t; g.ride = g.lift = g.out = 0; g.lids = 0; g.shake = 0; g.aim = 0; g.gun = g.turned = g.lit = 0; g.safe = 90; g.afloat = 1; g.ker = 0; g.phase = 0; g.recoil = 99; title(g.way ? B_STYX2 : B_STYX); river_begin(); }
+static void to_tunnel(void) { g.dressed = 1; styx.way = (s32)(g.way = ON_ROAD); styx_begin(); g.mode = CROSSES; g.since = g.t; g.ride = g.lift = g.out = 0; g.lids = 0; g.shake = 0; g.aim = g.face = g.tread = 0; g.gun = g.turned = g.lit = 0; g.safe = 90; g.afloat = 1; g.ker = 0; g.phase = 0; g.recoil = 99; title(g.way ? B_STYX2 : B_STYX); river_begin(); }
 static void to_styx(void) { if (ON_ROAD) to_tunnel(); else ferry_begin(); }          /* The first time it is a river in the morning */
 static void fare(void)                              /* The ferry's receipt, typed as the bill is */
 {
@@ -1032,7 +1105,7 @@ static void step(void)
     if (g.t % 8 == 0) light(room_at(g.x, g.y));
     for (i = 0; i < ROOM_N; i++) if (LIT(i) && fade[i] > 0) fade[i] = (s16)max_(0, fade[i] - 12);
     if (g.mode == PLAYS) { walk_him(); if (floor_ < 4) stairs(); }
-    else { g.lit--; g.phase = min_(F(13), g.phase + F(.2)); if (g.t - g.since > 110) { charge(); g.since = g.t; } }
+    else { g.lit--; g.phase = min_(F(13), g.phase + F(.13)); if (g.t - g.since > 110) { charge(); g.since = g.t; } }
     if (room_at(g.x, g.y) != R_XRAY) g.beam = 0;
     else {
         if (++g.beam > BEAM_EVERY) g.beam = 1;
@@ -1113,12 +1186,20 @@ static void at_the_glass(const flung_t *f)
     y += down * F(.5) + down * down * F(.05);
     if (y < F(330)) draw_turned((u32)(E_FLUNG + 8 * f->kind + ((f->at + (f->back ? -1 : 1) * (min_(f->t, FLUNG_COMES) >> 2)) & 7)), x, y, STILL | MUST, size, 32 * f->at + (f->back ? -1 : 1) * (3 * min_(f->t, FLUNG_COMES) + (down >> 2)));
 }
+/* A picture of look: of act, at c of 12 pictures, or of the DYING or 14 of a death; he looks to face, 256 to a turn. */
+static u32 look_image(u32 look, u32 act, u32 face, s32 c, u32 silly)
+{
+    u32 eighth = (face + 16) >> 5 & 7;
+    if (look >= SMOOTH) return FOE_ART[look][act] + eighth * (act == DIE ? 14 : 12) + (u32)(c >> 16);
+    if (act == DIE) return FOE_ART[look][DIE + silly] + eighth * DYING + (u32)(c >> 16);
+    return FOE_ART[look][act] + ((face + 8) >> 4 & 15) * STEPS + (u32)(c >> 15);
+}
 static u32 foe_image(const foe_t *a)
 {
     if (a->pop) { static const u8 k[4] = { 0, 1, 2, 1 }; return (u32)(FOE_POP[a->look][1] + k[a->pop / 5 & 3]); }
-    if (!a->headless && a->kind < HAZMAT + 1 && a->kind != AGENT && beamed(a->x, a->y)) return (u32)(BONES[a->act] + a->turn * (a->act == DIE ? 14 : 12) + (a->c >> 16));
+    if (!a->headless && a->kind < HAZMAT + 1 && a->kind != AGENT && beamed(a->x, a->y)) return (u32)(BONES[a->act] + a->turn * (a->act == DIE ? 14 : 12) + (a->act == DIE && SMOOTH_(a) ? a->c * 14 / DYING : a->c) / 65536);
     if (a->headless) return (u32)(FOE_POP[a->look][2] + (a->c >> 16));
-    return (u32)(FOE_ART[a->look][a->act] + a->turn * (a->act == DIE ? 14 : 12) + (a->c >> 16));
+    return look_image(a->look, a->act, a->act == DIE || !SMOOTH_(a) ? a->turn * 32u : a->face, a->c, a->silly);
 }
 static s32 small(const foe_t *a) { return a->kind == AGENT && !a->headless && beamed(a->x, a->y); }        /* In a man in black is a smaller one */
 static void block_(s32 x, s32 y, s32 w, s32 h, u32 tint, u32 alpha, u32 how)
@@ -1138,32 +1219,39 @@ static void lids(void)                             /* The lift's doors, over all
     if (w > 60) { block_(w - 60, 120, 28, 200, 0x090D12, 16, STILL | TOP); block_(640 - w + 32, 120, 28, 200, 0x090D12, 16, STILL | TOP); }      /* A narrow window in each */
     if (w > 6) { block_(w - 6, 0, 6, 480, 0x285450, 16, STILL | TOP); block_(640 - w, 0, 6, 480, 0x0A1C1C, 16, STILL | TOP); }
 }
+static s32 near_to(s32 from, s32 to, s32 by) { s32 d = (signed char)(to - from); return (from + max_(-by, min_(by, d))) & 255; }
+#define HIS_WAY(a)      ((((a) + 8) >> 4) & 15)     /* One of his 16 directions, of an angle */
+#define HIS_COAT        (!g.dressed ? 2 : max_(0, min_(2, 2 - (g.health - 1) / 4)))      /* He wakes up in the gown. The Director has his suit; once he wears that, it goes by his health */
+static void turns(void)                             /* What is seen of him goes round after g.aim and g.go, so that it doesn't jump */
+{
+    s32 to = g.go < 0 ? g.face : ((g.go + 4 * g.back) & 7) * 32;
+    g.face = near_to(g.face, g.aim * 32, g.recoil < 12 ? 24 : 12); g.tread = near_to(g.tread, to, 14);
+}
+static u32 his_legs(void) { return (u32)(g.go < 0 ? HERO_LEGS[HIS_COAT][0] + HIS_WAY(g.tread) * HIS_IDLE + g.stand / 6 % HIS_IDLE : HERO_LEGS[HIS_COAT][1] + HIS_WAY(g.tread) * HIS_RUN + (g.phase >> 15)); }
+static u32 his_top(void)
+{
+    const u16 *t = HERO_TOP[HIS_COAT][g.arm]; s32 w = HIS_WAY(g.face);
+    return (u32)(g.recoil < HIS_FIRE ? t[2] + w * HIS_FIRE + g.recoil : g.go >= 0 ? t[1] + w * HIS_RUN + (g.phase >> 15) : t[0] + w * HIS_IDLE + g.stand / 6 % HIS_IDLE);
+}
 static void him_riding(void)                        /* From behind, with what he has on and in his hands */
 {
-    s32 x, y, on = along(g.ride, RIDE_WALKS, RIDE_WALKS + 36), coat = max_(0, 2 - (g.health - 1) / 4), i;
-    ride_place(on, &x, &y); i = on > 0 && on < F(1) ? g.ride / 3 % 12 : g.ride / 12 & 7;
+    s32 x, y, on = along(g.ride, RIDE_WALKS, RIDE_WALKS + 36), coat = HIS_COAT, i;
+    ride_place(on, &x, &y); i = on > 0 && on < F(1) ? g.ride * 2 / 3 % HIS_RUN : g.ride / 6 % HIS_IDLE;
     draw((u32)(HERO_LEGS[coat][on > 0 && on < F(1)] + i), x, y, STILL | MUST); draw((u32)(HERO_TOP[coat][g.arm][on > 0 && on < F(1)] + i), x, y, STILL | MUST);
 }
 static void him(void)
 {
-    s32 coat = 2 - (g.health - 1) / 4, i = g.phase >> 16; u32 legs, top, how = MUST;
-    if (coat > 2) coat = 2;
-    if (g.mode == FALLS) { draw((u32)(HERO_DIES + g.aim * 14 + i), g.x, g.y, how); return; }
+    s32 i = g.phase >> 16; u32 how = MUST;
+    if (g.mode == FALLS) { draw((u32)(HERO_DIES + g.aim * HIS_FALL + min_(HIS_FALL - 1, g.phase * 3 >> 16)), g.x, g.y, how); return; }
+    turns();
     if (g.safe > 0 && g.safe / 4 % 2 && g.lit <= 0) return;
     if (beamed(g.x, g.y)) { draw((u32)(g.go < 0 ? MY_BONES[0] + g.aim * 8 + (g.stand / 7 & 7) : MY_BONES[1] + g.aim * 12 + i), g.x, g.y, how); return; }
     if (g.lit > 0) how |= HIT;
     if (g.asks >= ASKS_AFTER) {
-        s32 t = g.asks - ASKS_AFTER, k = 0;
-        while (t >= ASK_TICKS[k]) t -= ASK_TICKS[k++];
-        draw((u32)(HERO_ASKS[coat] + k), g.x, g.y, how);
+        draw((u32)(HERO_ASKS[HIS_COAT] + min_(HIS_ASKS - 1, (g.asks - ASKS_AFTER) / 3)), g.x, g.y, how);
         return;
     }
-    if (g.go < 0) legs = (u32)(HERO_LEGS[coat][0] + g.aim * 8 + (g.stand / 7 & 7));
-    else legs = (u32)(HERO_LEGS[coat][1] + ((g.go + 4 * g.back) & 7) * 12 + i);
-    if (g.recoil < 12) top = (u32)(HERO_TOP[coat][g.arm][2] + g.aim * 6 + g.recoil / 2);
-    else if (g.go >= 0) top = (u32)(HERO_TOP[coat][g.arm][1] + g.aim * 12 + i);
-    else top = (u32)(HERO_TOP[coat][g.arm][0] + g.aim * 8 + (g.stand / 7 & 7));
-    draw(legs, g.x, g.y, how); draw(top, g.x, g.y, how);
+    draw(his_legs(), g.x, g.y, how); draw(his_top(), g.x, g.y, how);
 }
 static void number(u32 n, s32 x, s32 y)
 {
@@ -1187,6 +1275,11 @@ static void hud(void)
     if (g.lyssa > 0) { words(E_ICON + LYSSA, x, 217); bar(x - 9, 233, 18, 4, g.lyssa, LYSSA_LASTS, 0x784F17); x -= 24; }
     if (g.lethe > 0) { words(E_ICON + LETHE, x, 217); bar(x - 9, 233, 18, 4, g.lethe, LETHE_LASTS, 0x784F17); x -= 24; }
     if (g.armour) words(E_ICON + ARMOUR, x, 220);
+    /* At the top, what opens something: the Head Surgeon's card for the bridge, the Director's permit for the exit, the Ker for the river. New ones blink */
+    u = (g.beaten & 3) | (g.ker ? 4 : 0); if (g.mode == CROSSES || ON_ROAD || ON_WORKS) u = 0;
+    if (u != g.keys) { if (u & ~g.keys) { g.keys_t = 90; heard(S_TAKE, g.x, g.y); } g.keys = u; }
+    if (g.keys_t > 0) g.keys_t--;
+    for (x = 302, sx = 2; sx >= 0; sx--) if (u >> sx & 1) { if (g.keys_t / 8 % 2 == 0) words((u32)(sx == 2 ? E_ICON + KER : E_ICON + CARD_ + sx), x, 14); x -= 27; }
     if (g.title && g.title_t < 150) words(g.title, 160, 60);
     else if (g.news_t > NEWS_FROM - 30) announced();
     if (g.demo && !watch && g.t / 40 % 2) words(PADS & PAD_THERE ? B_START : B_PAD, 160, 200);
@@ -1208,8 +1301,9 @@ static void in_the_dark(void)                       /* Nearly all of the basemen
     dim_x = (F(320) + 2 * mul(g.x - view_x, g.z)) >> 16; dim_y = (F(240) + 2 * mul(g.y - F(14) - view_y, g.z)) >> 16;
     dims = cmds; draw(E_GLOOM, dim_x * 32768, dim_y * 32768, STILL | MUST);
     for (i = 0; i < FOES; i++) if (foe[i].on && !foe[i].down && foe[i].act != DIE && !foe[i].pop && g.t / 6 % 24 != (u32)i) {         /* Their eyes; now and then they blink */
-        const foe_t *a = &foe[i]; s32 r = room_at(a->x, a->y), x = a->x >> 15, y = (a->y - U(a->kind == BRUTE ? 42 : a->kind == HOUND ? 12 : 27)) >> 15;
+        const foe_t *a = &foe[i]; s32 r = room_at(a->x, a->y), x = a->x >> 15, y = (a->y - U(a->kind == BRUTE ? 42 : a->kind == HOUND ? 12 : a->kind == RAT ? 6 : 27)) >> 15;
         if (r >= 0 && fade[r]) continue;
+        if (BEAST(a->kind)) { const s32 ahead = a->kind == RAT ? 7 : 14; x += (ahead * si(a->face)) >> 15; y -= (ahead * mul(SI, co(a->face))) >> 15; }        /* Their heads are in front of them */
         block_(x - 4, y, 2, 2, 0xFF4020, 16, MUST); block_(x + 2, y, 2, 2, 0xFF4020, 16, MUST);
     }
 }
@@ -1230,7 +1324,7 @@ static void scene(void)
     for (i = 0; i < FOES; i++) if (foe[i].on && foe[i].down && (foe[i].gone < 150 || foe[i].gone / 4 % 2)) { dye = foe[i].dye; colors = shine(all, foe[i].x, foe[i].y); if (small(&foe[i])) draw_sized(foe_image(&foe[i]), foe[i].x, foe[i].y, 0, 115, 115); else draw(foe_image(&foe[i]), foe[i].x, foe[i].y, 0); dye = 0; colors = all; }
     for (i = 0; i < (s32)N(drop); i++) if (drop[i].on && (drop[i].stays || drop[i].t < 750 || drop[i].t / 6 % 2)) { if (drop[i].t > 26) draw((u32)(E_FIND + (drop[i].what >= ARMOUR)), drop[i].x, drop[i].y, LIGHT); PUT(drop[i].y, 3, i); }
     draw(E_SHADE22, g.x + F(2), g.y + F(1), 0); PUT(g.y, 0, 0);
-    for (i = 0; i < FOES; i++) if (foe[i].on && !foe[i].down) { draw(foe[i].kind == BRUTE ? E_SHADE46 : foe[i].kind == HOUND ? E_SHADE30 : E_SHADE22, foe[i].x + F(2), foe[i].y + F(1), 0); PUT(foe[i].y, 1, i); }
+    for (i = 0; i < FOES; i++) if (foe[i].on && !foe[i].down) { draw(foe[i].kind == BRUTE ? E_SHADE46 : foe[i].kind == HOUND ? E_SHADE30 : foe[i].kind == RAT ? E_SHADE14 : E_SHADE22, foe[i].x + F(2), foe[i].y + F(1), 0); PUT(foe[i].y, 1, i); }
     for (i = 0; i < GOODS_N; i++) if (crate[i].hp > 0 && crate[i].y / FLOOR == floor_) { draw(E_SHADE30, (crate[i].x + 3) << 16, crate[i].y << 16, 0); PUT(crate[i].y << 16, 2, i); }
     for (i = 0; i < FXS; i++) if (fx[i].on && fx[i].back && fx[i].t >= 0) draw_fx(&fx[i]);
     for (i = 0; i < DOOR_N; i++) if (door[i] < 256 && DOOR[i].y0 / FLOOR == floor_) PUT((DOOR[i].y0 << 16) + F(11.9), 4, i);
@@ -1249,13 +1343,18 @@ static void scene(void)
         {
             s32 j = o[k].n; colors = all;
             switch (o[k++].what) {
-            case 0: colors = shine(all, g.x, g.y); him(); break;
+            case 0: colors = shine(all, g.x, g.y); if (g.frozen > 0) colors = both(colors, ICE_TINT); him(); break;
             case 1: {
                 foe_t *a = &foe[j]; s32 r = room_at(a->x, a->y); u32 image = foe_image(a);
                 if (r >= 0 && fade[r] == 256) break;
                 dye = a->dye; colors = shine(all, a->x, a->y);
-                if (a->pop) { s32 x = a->x + (a->pop & 2 ? a->pop * F(1) / SWELLS : 0); draw(image, x, a->y, MUST); draw_sized(FOE_POP[a->look][0], x, a->y - F(20), MUST, SWELL[a->pop][0], SWELL[a->pop][1]); dye = 0; break; }
+                if (a->pop) { s32 x = a->x + (a->pop & 2 ? a->pop * F(1) / SWELLS : 0); draw(image, x, a->y, MUST); draw_sized(FOE_POP[a->look][0], x, a->y - NECK[a->look] * F(.5), MUST, SWELL[a->pop][0], SWELL[a->pop][1]); dye = 0; break; }
                 if (small(a)) { draw_sized(image, a->x, a->y, MUST, 115, 115); dye = 0; break; }
+                if (TIED(a)) {                      /* The leash, from hand to collar */
+                    const foe_t *b = &foe[a->led - 1]; s32 x0 = b->x + 9 * si(b->face), y0 = b->y - 7 * co(b->face) - F(21), x1 = a->x + 7 * si(a->face), y1 = a->y - 5 * co(a->face) - F(15), m;
+                    for (m = 1; m < 12; m++) draw(E_LEASH, x0 + (x1 - x0) / 12 * m, y0 + (y1 - y0) / 12 * m + m * (12 - m) * F(.1), 0);
+                }
+                if (ICED(a)) colors = both(colors, ICE_TINT);
                 draw(image, a->x, a->y, MUST | (a->lit > 0 ? HIT : 0));
                 dye = 0;
                 colors = all; if (g.lethe > 0 && a->act != DIE) draw(W_HUH, a->x, a->y - F(48), 0);
@@ -1273,7 +1372,8 @@ static void scene(void)
     if (floor_ == 1) { unseen(1); in_the_dark(); }
     for (i = 0; i < (s32)N(shot); i++) if (shot[i].on) {
         const shot_t *s = &shot[i];
-        if (s->side) draw((u32)((s->side == 1 ? E_THEIRS : E_NEEDLE) + ((s->turn + 8) >> 4 & 15)), s->x, s->y, MUST);
+        if (s->side && s->gun) { const u32 was = colors; colors = both(colors, ICE_TINT); draw((u32)(E_AIR + min_(3, (150 - s->left) / 9)), s->x, s->y, MUST); colors = was; }
+        else if (s->side) draw((u32)((s->side == 1 ? E_THEIRS : E_NEEDLE) + ((s->turn + 8) >> 4 & 15)), s->x, s->y, MUST);
         else if (s->gun == ROCKET) draw((u32)(E_MISSILE + ((s->turn + 8) >> 4 & 15)), s->x, s->y, MUST);
         else if (s->gun == PUMP) draw((u32)(E_AIR + min_(3, (AIR_LASTS - s->left) / 9)), s->x, s->y, MUST);
         else draw((u32)(E_BULLET + ((s->turn + 4) >> 3 & 31)), s->x, s->y, LIGHT | MUST);
@@ -1328,19 +1428,24 @@ static u32 pick;                                    /* Which of these, on the ti
 #define PICK_N          6
 #define PICK_WATCH      5                           /* The game plays itself, all of it, and he can't die */
 static const struct { u16 image; s16 x, y; } PICKS[PICK_N] = { { B_HOSPITAL, 112, 420 }, { B_STYX, 340, 420 }, { B_ROAD, 550, 420 }, { B_BURNING, 127, 446 }, { B_WORKS, 384, 446 }, { B_WATCH, 577, 446 } };
-static void name(void)                              /* The title: he crosses the Styx, and a pill turns behind him */
+static void name(void)                              /* The title: he crosses the Styx, smokes and shoots with his fingers, and a pill turns behind him */
 {
-    s32 t = (s32)(g.t - g.since), i = t / 7 & 7, k, y = si(t * 3 / 2) * 5 >> 17; u32 start = PADS & PAD_THERE ? B_START : B_PAD;
-    draw_at(E_NAME, 320 - wide(E_NAME) / 2, 34 + (si(t) >> 14), STILL | MUST); draw_at(B_FARE, 320 - wide(B_FARE) / 2, 126, STILL | MUST);
+    s32 t = (s32)(g.t - g.since), k, y = si(t * 3 / 2) * 3 >> 17; u32 start = PADS & PAD_THERE ? B_START : B_PAD;
+    draw_at(E_NAME, 320 - wide(E_NAME) / 2, 30 + (si(t) >> 15), STILL | MUST);
     for (k = 0; k < 26; k++) {                      /* Light on the water: longer and faster the nearer it is */
         s32 near_ = 3 + k * k / 9, v = 376 + near_ + k, w = 14 + 3 * k, x = (k * 211 + t * (4 + k) / 9) % (640 + w) - w, dim = 3 + (si(t * 2 + k * 57) + 65536) * 5 / 131072;
         if (x < 0) { w += x; x = 0; }
         if (x + w > 640) w = 640 - x;
         block_(x, v, w, k > 14 ? 2 : 1, k % 5 ? 0x2C5A54 : 0x6A3A2C, (u32)dim, STILL);
     }
-    draw((u32)(HERO_LEGS[0][0] + 32 + i), F(160), F(199) + y * 32768, STILL | MUST); draw((u32)(HERO_TOP[0][RIFLE][0] + 32 + i), F(160), F(199) + y * 32768, STILL | MUST);
-    draw_at(E_FERRY, 228, 354 + y, STILL | MUST); draw(E_LAMP + (u32)(t / 5 % 7 == 0), F(208), F(186), STILL | LIGHT);
-    if (t / 40 % 2) draw_at(start, 320 - wide(start) / 2, 152, STILL | MUST);
+    draw(E_TITLE_BOAT, F(160), F(202) + y * 32768, STILL | MUST); draw((u32)(E_TITLE_MAN + t / 3 % TITLE_MEN), F(160), F(196) + y * 32768, STILL | MUST); draw(E_TITLE_SIDE, F(160), F(202) + y * 32768, STILL | MUST);
+    draw(E_LAMP + (u32)(t / 5 % 7 == 0), F(290), F(161) + y * 32768, STILL | LIGHT);
+    for (k = 0; k < 9; k++) {                       /* From the end of his cigar */
+        s32 a = (t + k * 16) % 144, n = cmds; if (t < 144 - k * 16 && a > t) continue;
+        draw((u32)(E_FUME + a * FUMES / 144), (300 - a / 5 + (si(a * 3 + k * 40) * (a / 9) >> 16)) * 32768, (175 - a * 3 / 4 + y) * 32768, STILL | MUST); if (n < cmds) cmd[n].alpha = (u8)(11 - a / 15);
+    }
+    draw_at(B_FARE, 320 - wide(B_FARE) / 2, 112, STILL | MUST);
+    if (t / 40 % 2) draw_at(start, 320 - wide(start) / 2, 392, STILL | MUST);
     for (k = 0; k < PICK_N; k++) {                  /* Where to begin: on the water */
         s32 w = wide(PICKS[k].image), x = PICKS[k].x - w / 2, v = PICKS[k].y, n, me = k == (s32)pick;
         if (me) block_(x - 8, v - 1, w + 16, 27, 0x784F17, (u32)(12 + (si(t * 6) >> 15)), STILL);
@@ -1417,13 +1522,12 @@ static s32 clocks(s32 i)                            /* That it takes of a line, 
 static void dark(s32 n) { if (n > 0) block_(0, 0, 640, 480, 0x000000, (u32)(min_(256, n) >> 4), STILL | MUST); }       /* n of 256 */
 static void on_the_styx(void)                       /* He stands in the boat, his back to us */
 {
-    corner_t c = styx_at(0, 31, 520); s32 x, y, coat = max_(0, min_(2, 2 - (g.health - 1) / 4)), i = (s32)g.t / 7 & 7; u32 top, hit = g.lit > 0 ? HIT : 0;
+    corner_t c = styx_at(0, 31, 520); s32 i, x, y; u32 hit = g.lit > 0 ? HIT : 0;
     styx_spot(&c, &x, &y); river_draw(0);
-    if (river.sinks) draw_sized((u32)(HERO_DIES + min_(13, river.sinks / 5)), x, y, STILL | MUST, HE_IS, HE_IS);
+    if (river.sinks) draw_sized((u32)(HERO_DIES + min_(HIS_FALL - 1, river.sinks * 3 / 5)), x, y, STILL | MUST, HE_IS, HE_IS);
     else if (g.safe <= 0 || g.safe / 4 % 2 == 0 || g.lit > 0) {
         if (styx.lamp < 256) { u32 c = (u32)(64 + styx.lamp / 4); colors = c << 16 | c << 8 | c; }
-        top = (u32)(g.recoil < 12 ? HERO_TOP[coat][g.arm][2] + g.aim * 6 + g.recoil / 2 : HERO_TOP[coat][g.arm][0] + g.aim * 8 + i);
-        draw_sized((u32)(HERO_LEGS[coat][0] + g.aim * 8 + i), x, y, STILL | MUST | hit, HE_IS, HE_IS); draw_sized(top, x, y, STILL | MUST | hit, HE_IS, HE_IS); colors = 0x808080;
+        g.go = -1; turns(); draw_sized(his_legs(), x, y, STILL | MUST | hit, HE_IS, HE_IS); draw_sized(his_top(), x, y, STILL | MUST | hit, HE_IS, HE_IS); colors = 0x808080;
     }
     river_draw(1);
     for (i = 0; i < FXS; i++) if (fx[i].on && fx[i].t >= 0) draw((u32)(fx[i].image + fx[i].t / fx[i].ticks), fx[i].x, fx[i].y, STILL | (fx[i].light ? LIGHT : 0));
@@ -1436,7 +1540,24 @@ static void tinted(void)                            /* What all that he sees is 
     if (beamed(g.x, g.y)) colors = 0x3666AD;        /* As on a film */
     else if (g.lyssa > 0) { s32 q = (s32)g.t % 44, beat = q < 9 ? 9 - q : 0; colors = (u32)(0x90 + 6 * beat) << 16 | 0x5050; }
     else if (g.lethe > 0) colors = (u32)(0x80 + (si((s32)g.t * 2) >> 11)) << 16 | (u32)(0x80 + (si((s32)g.t * 2 + 85) >> 11)) << 8 | (u32)(0x80 + (si((s32)g.t * 2 + 170) >> 11));
+    if (g.drowsy > 0 && g.mode == PLAYS) { const u32 k = (u32)(0x80 - min_(64, min_(g.drowsy, 170 - g.drowsy + 8) * 2)); colors = both(colors, (k + 8) << 16 | (k - 8) << 8 | (k + 16)); }      /* It gets dim */
     if (ON_ROAD && road_flash() && g.mode < BILL) colors = 0x808080 + 0x0E1012 * (u32)road_flash();         /* Lightning */
+}
+#define PARTS(image)    ((image)[2] >> 24 & 1)      /* It is a picture of people: its first word leads to its two parts. See in_two() in charon_game_image.py */
+static s32 parts_of(const cmd_t *c) { const u32 *image = &IMAGES[4 * c->image]; return c->how & SOLID || !PARTS(image) || !((const u32 *)image[0])[1] ? 1 : 2; }
+/* s is the whole of it. Each part gets that of the box where it is, and where that is in its own texels; both have a row of the other, so nothing is to be seen where they meet */
+static sprite_t *in_parts(sprite_t *s, const cmd_t *c, const box_t *b, const u32 *image)
+{
+    const u32 *p = (const u32 *)image[0]; const sprite_t all = *s; const s32 W = (s32)(image[1] & 0xFFFF) + 1, H = (s32)(image[1] >> 16) + 1, cut = p[1] ? (s32)p[4] : H, flip = image[2] >> 31;
+    const s32 z = c->how & STILL ? F(1) : g.z, zx = c->how & SIZED ? (z >> 8) * c->w : z, zy = c->how & SIZED ? (z >> 8) * c->h : z, v = (s32)all.v0, u = flip ? (W << 16) - 1 - (s32)all.u0 : (s32)all.u0, a = flip ? -(s32)all.a : (s32)all.a; s32 i;
+    for (i = 0; i < (p[1] ? 2 : 1); i++) {
+        const s32 w = (s32)(p[2 + i] & 0xFFFF), at = (s32)(p[2 + i] >> 16), x = flip ? W - at - w : at, top = i ? cut - 1 : 0, h = p[1] ? (i ? H - cut + 1 : cut + 1) : H;
+        const s32 x0 = max_(b->x, (b->l + x * zx + 32767) >> 16), x1 = min_(b->x + b->w, (b->l + (x + w) * zx + 32767) >> 16), y0 = i ? max_(b->y, (b->t + cut * zy + 32767) >> 16) : b->y, y1 = i || !p[1] ? b->y + b->h : min_(b->y + b->h, (b->t + cut * zy + 32767) >> 16);
+        if (x0 >= x1 || y0 >= y1) continue;
+        *s = all; s->xy = XY(x0, y0); s->box = SIZE(x1 - x0, y1 - y0); s->tex_adr = p[i]; s->tex_size = SIZE(w, h); s->tex_row = all.tex_row + (u32)((w + 7) & ~7);
+        s->u0 = (u32)(u + (x0 - b->x) * a - x * F(1)); if (flip) s->u0 = (u32)((w << 16) - 1) - s->u0; s->v0 = (u32)(v + (y0 - b->y) * (s32)all.d - top * F(1)); s++;
+    }
+    return s;
 }
 static void make_list(sprite_t *s)
 {
@@ -1457,18 +1578,19 @@ static void make_list(sprite_t *s)
     for (i = 0; i < BANDS; i++) band[i] = 0;
     for (i = 0; i < cmds; i++) {
         place(i, x0, y0);
-        if (box[i].w && cmd[i].how & MUST) { must++; if (!(cmd[i].how & SIZED)) takes(box[i].y, box[i].h, clocks(i)); }
+        if (box[i].w && cmd[i].how & MUST) { must += parts_of(&cmd[i]); if (!(cmd[i].how & SIZED)) takes(box[i].y, box[i].h, clocks(i)); }
     }
     for (i = cmds - 1; i >= 0; i--) if ((cmd[i].how & (SIZED | MUST)) == (SIZED | MUST) && box[i].w) {       /* The heads get what the lines have left: in a big crowd they swell less */
         cmd_t *c = &cmd[i]; s32 k;
         for (k = 0; k < 4 && c->w > 256 && !fits(box[i].y, box[i].h, clocks(i)); k++) { c->w = (u16)((c->w + 256) >> 1); c->h = (u16)((c->h + 256) >> 1); resize(c); place(i, x0, y0); }
-        if (box[i].w) takes(box[i].y, box[i].h, clocks(i)); else must--;
+        if (box[i].w) takes(box[i].y, box[i].h, clocks(i)); else must -= parts_of(c);
     }
     for (i = cmds - 1; i >= 0 && n < MOST; i--) {
-        cmd_t *c = &cmd[i]; box_t *b = &box[i]; const u32 *image; s32 a, d;
+        cmd_t *c = &cmd[i]; box_t *b = &box[i]; const u32 *image; s32 a, d, k;
         if (!b->w) continue;
-        if (c->how & MUST) must--;
-        else { if (n + must >= MOST || !fits(b->y, b->h, clocks(i))) { g.dropped++; continue; } takes(b->y, b->h, clocks(i)); }
+        k = parts_of(c);
+        if (c->how & MUST) { if (n + k > MOST) break; must -= k; }
+        else { if (n + must + k > MOST || !fits(b->y, b->h, clocks(i))) { g.dropped++; continue; } takes(b->y, b->h, clocks(i)); }
         s->xy = XY(b->x, b->y); s->box = SIZE(b->w, b->h); s->color = c->how & HIT ? MIX(6) | COLOR(c->alpha, 0xFFFFFF) : COLOR(c->alpha, c->tint);
         if (c->how & SOLID) { s->ctrl = SPR_SOLID | (c->how & TOP ? SPR_PRI(2) : 0); s->tex_size = s->box; s->tex_adr = 0; s->tex_row = 0; s->u0 = s->v0 = 0; }
         else {
@@ -1482,6 +1604,7 @@ static void make_list(sprite_t *s)
             } else if (image[2] >> 31) { s->u0 = (((image[1] & 0xFFFF) + 1) << 16) - 1 - s->u0; s->a = (u32)-a; }
         }
         if (sway && !(c->how & STILL)) s->box |= BOX_WAVE;
+        if (!(c->how & SOLID) && PARTS(&IMAGES[4 * c->image])) { sprite_t *e = in_parts(s, c, b, &IMAGES[4 * c->image]); n += e - s; s = e; continue; }
         s++; n++;
     }
     if (must > 0) g.dropped += 1000;
@@ -1491,11 +1614,11 @@ static void make_list(sprite_t *s)
 /* ---- All of it, once a picture ---- */
 static void to_title(void) { watch = 0; begin(); wake(F(140), F(130)); g.demo = g.paused = 0; g.mode = TITLE; g.since = g.t; g.idle = 0; }
 static u32 turn_;                                   /* Whose turn it is: the demonstration begins in another place each time, in the game's order */
-enum { TURN_BASEMENT, TURN_HOSPITAL, TURN_WALKWAY, TURN_RIVER, TURN_ROAD, TURN_FIRE, TURN_WORKS, TURNS };
+enum { TURN_BASEMENT, TURN_HOSPITAL, TURN_WALKWAY, TURN_RIVER, TURN_ROAD, TURN_WORKS, TURNS };        /* The river in the tunnel isn't shown: only who plays gets there */
 static void to_demo(u32 n)
 {
     watch = 0; begin(); wake(F(140), F(130));
-    if (n == TURN_BASEMENT) wake_below(); else if (n == TURN_WALKWAY) span_begin(0); else if (n == TURN_RIVER) to_styx(); else if (n == TURN_WORKS) works_begin(); else if (n == TURN_ROAD || n == TURN_FIRE) { road_begin(); if (n == TURN_FIRE) to_styx(); }
+    if (n == TURN_BASEMENT) wake_below(); else if (n == TURN_WALKWAY) span_begin(0); else if (n == TURN_RIVER) to_styx(); else if (n == TURN_WORKS) works_begin(); else if (n == TURN_ROAD) road_begin();
     g.demo = 1; g.since = g.t; seed += now_;        /* Not twice the same */
 }
 static u32 pads_were;
