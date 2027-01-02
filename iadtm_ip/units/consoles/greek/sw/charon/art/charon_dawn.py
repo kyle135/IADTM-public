@@ -26,10 +26,6 @@ def palette(t):
     return out, colors
 
 SEA, FO, EYE, WAY, STEP = 236, 640., 2.45, 28., 1.
-GROUPS = collections.OrderedDict(near=(128, 1.), sky=(8, 0.), far=(40, 6.), temple=(128, 1.), drop=(128, 1.), ripples=(128, 1.))           # Units for a metre, and the camera's metres for one of its own
-SKY = (0, (34, 40, 86)), (.30, (76, 80, 142)), (.58, (156, 128, 170)), (.80, (226, 172, 158)), (1, (252, 220, 174))
-DEEP = (0, (214, 186, 186)), (.35, (88, 132, 160)), (1, (22, 68, 100))
-MIST, DARK, HALF, LIT = np.array((240, 200, 180.)), np.array((108, 98, 146.)), np.array((190, 174, 190.)), np.array((255, 236, 208.))
 SUN, FAR = (446, 206), 4000.
 #       Where, how far, half as thick, high, broken, ivy, strips around and texture
 COLUMNS = ((-9.6, 16, .66, 12, 0, 3.5, 7, "near"), (8.9, 18.5, .66, 8, 1, 2, 7, "near"), (27, 16.5, .66, 12, 0, 3, 7, "near"), (-7, 34, .62, 9, 1, 1.8, 4, "mid"), (5.4, 36, .62, 11.5, 0, 0, 4, "mid"), (20, 35, .62, 11.5, 0, 2, 4, "mid"), (26.6, 35, .62, 11.5, 0, 0, 4, "mid"), (33, 36, .62, 6, 1, 1.5, 4, "mid"),
@@ -57,8 +53,14 @@ def textures():
     t["glow_stars"] = a
     return t
 class Dawn:
+    NAME, MIRROR, TURN = "DAWN", .80, {}         # TURN: of each group that turns where its middle is along the river, how far it reaches and how far away it is
+    GROUPS = collections.OrderedDict(near=(128, 1.), sky=(8, 0.), far=(40, 6.), temple=(128, 1.), drop=(128, 1.), ripples=(128, 1.))           # Units for a metre, and the camera's metres for one of its own
+    SKY = (0, (34, 40, 86)), (.30, (76, 80, 142)), (.58, (156, 128, 170)), (.80, (226, 172, 158)), (1, (252, 220, 174))
+    DEEP = (0, (214, 186, 186)), (.35, (88, 132, 160)), (1, (22, 68, 100))
+    MIST, DARK, HALF, LIT = np.array((240, 200, 180.)), np.array((108, 98, 146.)), np.array((190, 174, 190.)), np.array((255, 236, 208.))
+    textures = staticmethod(textures)
     def __init__(self):
-        self.t = textures(); self.solid, self.leaves, self.light = [], [], []; self.rng = np.random.default_rng(4); self.group = "near"
+        self.t = self.textures(); self.solid, self.leaves, self.light = [], [], []; self.rng = np.random.default_rng(4); self.group = "near"
         for c in COLUMNS: self.column(*c)
         self.beam(38.5, 46, 47, 10.9); self.beam(20, 26.6, 35, 12.2); self.beam(-7.2, -.7, 75, 12.2); self.beam(10.5, 17, 78, 12.2); self.group = "temple"; self.temple(-16, 62, 7, 6, 3); self.temple(13.8, 26.5, 8, 8, 4); self.temple(33.5, 66, 7, 6, 3); self.group = "far"
         for x, z, wide, high, trees, tint, haze in ((-210, 620, 170, 17, (-.8, -.1, .3, .6), (150, 134, 182), .30), (262, 600, 120, 20, (-.72, .05, .3, .6), (132, 122, 174), .26), (20, 800, 90, 10, (-.6, .1, .5), (168, 146, 184), .45), (560, 640, 130, 18, (-.7, -.2, .1, .6), (144, 128, 178), .30)): self.island(x, z, wide, high, trees, np.array(tint, float), haze)
@@ -68,11 +70,11 @@ class Dawn:
         self.sheet(self.light, x - 160 * s, x + 160 * s, EYE, y + 140 * s, FAR - 20, (54, 40, 16), "glow", flags=ADD | HOLES, uv=[(0, 0), (127.9, 0), (127.9, 76), (0, 76)], mirror=1, rows=999)
         for j in range(5): a, b = at(j * 128, 0), at(j * 128 + 128, 128); self.sheet(self.light, a[0], b[0], b[1], a[1], FAR, [(128,) * 3, (128,) * 3, (20,) * 3, (20,) * 3], "glow_stars", flags=ADD | HOLES)
         self.sheet(self.light, x - 46 * s, x + 46 * s, -230 * s, 60 * s, FAR - 30, (70, 54, 26), "glow", flags=ADD | HOLES)            # The sun's road on the water
-    def sky(self, r): return ramp(np.clip((r if r < SEA else 2 * SEA - r) / SEA, 0, 1), SKY)
-    def water(self, r): t = np.clip((r - SEA) / (H - SEA), 0, 1); k = .86 - .30 * t; return self.sky(r) * k + ramp(t, DEEP) * (1 - k)
+    def sky(self, r): return ramp(np.clip((r if r < SEA else 2 * SEA - r) / SEA, 0, 1), self.SKY)
+    def water(self, r): t = np.clip((r - SEA) / (H - SEA), 0, 1); k = .86 - .30 * t; return self.sky(r) * k + ramp(t, self.DEEP) * (1 - k)
     def lines(self): return [np.clip(self.sky(y) if y < SEA else self.water(y), 0, 255) for y in range(H)]
-    def misty(self, c, y, z, haze=None): h = np.clip((z - 20) / 130, 0, .5) if haze is None else haze; c = np.asarray(c, float); return c * (1 - h) + MIST * h
-    def lit(self, nx, y, z): q = np.clip(.50 + .50 * nx, 0, 1); return self.misty(DARK + (HALF - DARK) * q / .5 if q < .5 else HALF + (LIT - HALF) * (q - .5) / .5, y, z)
+    def misty(self, c, y, z, haze=None): h = np.clip((z - 20) / 130, 0, .5) if haze is None else haze; c = np.asarray(c, float); return c * (1 - h) + self.MIST * h
+    def lit(self, nx, y, z): q = np.clip(.50 + .50 * nx, 0, 1); return self.misty(self.DARK + (self.HALF - self.DARK) * q / .5 if q < .5 else self.HALF + (self.LIT - self.HALF) * (q - .5) / .5, y, z)
     def quad(self, to, p, c, image, uv=ALL, flags=0, mirror=0, rows=26.):
         """Four corners, clockwise as seen, the upper two first; mirror: it is seen in the water too, in rows of about so many dots."""
         h, w = self.t[image].shape[:2]; uv = [(u * (w - .1), v * (h - .1)) for u, v in uv] if uv is ALL else uv; p = np.array(p, float); c = np.broadcast_to(np.array(c, float), (4, 3)).copy(); uv = np.array(uv, float); g = self.group; sky = g == "sky"
@@ -81,7 +83,7 @@ class Dawn:
         tall = (p[:2, 1].mean() - p[2:, 1].mean()) * FO / p[0, 2]; n = max(1, round(tall / rows)); at = [k / n for k in range(n + 1)]; cut = lambda a, k: (a[3] + (a[0] - a[3]) * k, a[2] + (a[1] - a[2]) * k); ripples = lambda q: "ripples" if g == "near" and int(round(q[1] * FO / q[2] / 70.)) & 1 else g; edge = EYE if sky else 0.
         def shown(k, q):                      # What the water gives back, less of it the farther it is from where the thing stands
             if flags & ADD: return k * .5
-            r = row(2 * edge - q[1], q[2]); under = self.water(min(H, r)); m = .80 * np.clip(1 - (r - row(edge, q[2])) / 330, .25, 1); return k * m + under * (1 - m)
+            r = row(2 * edge - q[1], q[2]); under = self.water(min(H, r)); m = self.MIRROR * np.clip(1 - (r - row(edge, q[2])) / 330, .25, 1); return k * m + under * (1 - m)
         for a, b in zip(at, at[1:]):          # a is nearer to the edge, so it's the upper one in the water
             (l0, r0), (l1, r1) = cut(p, a), cut(p, b); (c0, d0), (c1, d1) = cut(c, a), cut(c, b); (u0, v0), (u1, v1) = cut(uv, a), cut(uv, b); four = [l0, r0, r1, l1]
             put(np.array([(q[0], 2 * edge - q[1], q[2]) for q in four]), np.array([shown(k, q) for k, q in zip((c0, d0, d1, c1), four)]), np.array([u0, v0, v1, u1]), [ripples(q) for q in four], 0 if sky else 2)
@@ -96,7 +98,7 @@ class Dawn:
             self.quad(self.solid if to is None else to, p, c, image, [(u0, v(ya)), (u1, v(yb)), (u1, v(y0)), (u0, v(y0))], HOLES if green else 0, mirror, rows)
     def lid(self, x, z, r0, r1, y, n, mirror=0):
         """The flat ring between r0 and r1: its upper side if it is below the eye, else its lower one."""
-        up = y < EYE; c = self.misty(LIT * .93 if up else DARK * 1.05, y, z)
+        up = y < EYE; c = self.misty(self.LIT * .93 if up else self.DARK * 1.05, y, z)
         for k in range(n):
             a, b = (math.pi * 2 * (q / n - .5) for q in (k, k + 1)); at = lambda r, q: (x + r * math.sin(q), y, z - r * math.cos(q)); p = [at(r0, a), at(r0, b), at(r1, b), at(r1, a)] if up else [at(r1, a), at(r1, b), at(r0, b), at(r0, a)]; self.quad(self.solid, p, c, "flat", [(8 + 8 * k, 8), (16 + 8 * k, 8), (16 + 8 * k, 12), (8 + 8 * k, 12)], 0, mirror, 999)
     def column(self, x, z, r, top, broken, ivy, n, image):
@@ -140,27 +142,30 @@ class Dawn:
         for k, q in enumerate(trees): h = 17 + 6 * math.sin(k * 2.4 + x); d = z + (-14, 9, 16)[k % 3]; b = high * .84 * (1 - q * q) ** .75 - 2; self.sheet(self.solid, x + q * wide - h * .19, x + q * wide + h * .19, b, b + h, d, mist(tint * .92, b), "cypress", flags=HOLES, mirror=1, rows=999)
 
 STEPS = int(WAY // STEP) + 1
-def seen(q):
-    p = q["p"]; u, fast = GROUPS[q["ways"][0]]; out = []
+def seen(q, dawn):
+    p = q["p"]; u, fast = dawn.GROUPS[q["ways"][0]]; turns = dawn.TURN.get(q["ways"][0]); out = []
     if not fast: return [True] * STEPS
     for k in range(STEPS):
         xs, turned = [], False
         for c in (STEP * k, STEP * (k + 1)): x, y = W / 2 + (p[:, 0] - c * fast) * FO / p[:, 2], row(p[:, 1], p[:, 2]); xs += x.tolist(); turned |= sum(x[i - 1] * y[i] - x[i] * y[i - 1] for i in range(4)) > -3
-        out.append(turned and max(xs) > -6 and min(xs) < W + 6 and y.min() < H and y.max() > 0)
+        if turns: m, reach, z = turns; xs = [W / 2 + (m + e * reach - STEP * (k + b)) * FO / z for e in (-1, 1) for b in (0, 1)]; y = np.array([1., 2.])          # It is seen from both sides, and anywhere on its way round
+        out.append((turned or turns is not None) and max(xs) > -6 and min(xs) < W + 6 and y.min() < H and y.max() > 0)
     return out
-def write(put, words, say):
-    dawn = Dawn(); numbers, colors = palette(dawn.t); image = {n: i for i, n in enumerate(dawn.t)}; rgb = lambda c: int(c[0]) << 16 | int(c[1]) << 8 | int(c[2]); data, place = bytearray(), []
+HOW = {"ripples": 1, "drop": 2, "wheel": 3, "wheel_m": 4}          # Groups with a movement of their own: dawn_triangles() in charon_dawn.h
+def one(dawn, put, words):
+    """A ride's tables, all of them in the DDR, and the C text of its dawn_t."""
+    numbers, colors = palette(dawn.t); image = {n: i for i, n in enumerate(dawn.t)}; rgb = lambda c: int(c[0]) << 16 | int(c[1]) << 8 | int(c[2]); data, place, groups = bytearray(), [], dawn.GROUPS
     for n in dawn.t: a = numbers[n]; place.append((len(data), a.shape[1].bit_length() - 1, a.shape[0].bit_length() - 1)); data += a.tobytes(); data += bytes(-len(data) % 64)
-    for part in (dawn.solid, dawn.leaves, dawn.light): part[:] = [q for q in part if any(seen(q))]          # What never shows from anywhere isn't handed over
-    near = lambda q: q["p"][:, 2].min() * GROUPS[q["ways"][0]][0]; dawn.solid.sort(key=near); dawn.leaves.sort(key=near); dawn.light.sort(key=lambda q: -near(q)); order = [dawn.solid, dawn.leaves, dawn.light]; own = {n: {} for n in GROUPS}
+    for part in (dawn.solid, dawn.leaves, dawn.light): part[:] = [q for q in part if any(seen(q, dawn))]          # What never shows from anywhere isn't handed over
+    near = lambda q: q["p"][:, 2].min() * groups[q["ways"][0]][0]; dawn.solid.sort(key=near); dawn.leaves.sort(key=near); dawn.light.sort(key=lambda q: -near(q)); order = [dawn.solid, dawn.leaves, dawn.light]; own = {n: {} for n in groups}
     for q in sum(order, []):
-        low = np.floor(q["uv"][:, 1].min() / 128) * 128; q["at"] = [(w, own[w].setdefault((*(round(float(v) * GROUPS[w][0]) for v in (p[0], p[1] - EYE, p[2])), *(round(float(v) * 16) for v in (uv[0], uv[1] - low)), *(int(round(float(v))) for v in c)), len(own[w]))) for w, p, uv, c in zip(q["ways"], q["p"], q["uv"], q["c"])]
+        low = np.floor(q["uv"][:, 1].min() / 128) * 128; q["at"] = [(w, own[w].setdefault((*(round(float(v) * groups[w][0]) for v in (p[0], p[1] - EYE, p[2])), *(round(float(v) * 16) for v in (uv[0], uv[1] - low)), *(int(round(float(v))) for v in c)), len(own[w]))) for w, p, uv, c in zip(q["ways"], q["p"], q["uv"], q["c"])]
     begin, corners = {}, []
-    for n in GROUPS: begin[n] = len(corners); corners += list(own[n])
-    tris, table, from_ = [], [], []
-    for part in order:
-        from_.append(len(tris))
-        for q in part: a, b, c, d = (begin[w] + n for w, n in q["at"]); s = seen(q); i = image[q["image"]] << 16; f = q["flags"] | TEXTURE; two = [((f | b << 11 | a, i | c), (0, 1, 2)), ((f | c << 11 | a, i | d), (0, 2, 3))]; two = [t for t, k in two if min(np.abs(q["p"][k[j]] - q["p"][k[j - 1]]).max() for j in range(3)) > 1e-3]; tris += two; table += [s] * len(two)            # None that is only a line
+    for n in groups: begin[n] = len(corners); corners += list(own[n])
+    tris, table = [], []
+    for q in sum(order, []):
+        a, b, c, d = (begin[w] + n for w, n in q["at"]); i = image[q["image"]] << 16; f = q["flags"] | TEXTURE; two = [((f | b << 11 | a, i | c), (0, 1, 2)), ((f | c << 11 | a, i | d), (0, 2, 3))]
+        two = [t for t, k in two if min(np.abs(q["p"][k[j]] - q["p"][k[j - 1]]).max() for j in range(3)) > 1e-3]; tris += two; table += [seen(q, dawn)] * len(two)            # None that is only a line
     first, runs = [], []
     for k in range(STEPS):
         mine = []; first.append(len(runs))
@@ -168,12 +173,14 @@ def write(put, words, say):
             if table[i][k]:
                 if mine and i == mine[-1][1]: mine[-1][1] = i + 1
                 else: mine.append([i, i + 1])
-        runs += [v for m in mine for v in m] + [0xFFFF]
-    import collections; cnt = collections.Counter(); k = max(range(len(first)), key=lambda k: sum(s[k] for s in table)); [cnt.update({(q['image'], 'water' if q['p'][:, 1].min() < 0 else 'air'): 2}) for q in sum(order, []) if seen(q)[k]]; print(k, cnt) if 'loose' in __import__('os').environ else None
-    most = max(sum(s[k] for s in table) for k in range(len(first))); print(f"first crossing: {len(dawn.t)} textures, {len(data)} bytes, {len(colors)} colours, {len(corners)} corners, {len(tris)} triangles, at most {most} at once, {2 * len(runs)} bytes of runs")
-    if "loose" not in __import__("os").environ: assert len(corners) <= 2048 and most <= 1024
-    assert len(colors) <= 256 and all(abs(v) < 32768 for c in corners for v in c[:3]) and all(0 <= v < 65536 for c in corners for v in c[3:5])
-    base = put(bytes(data), 64); w = [v for x, y, z, p, q, *c in corners for v in ((x & 0xFFFF) << 16 | y & 0xFFFF, (z & 0xFFFF) << 16, p << 16 | q, rgb(c))] + [v for t in tris for v in t]
-    say("static const u32 DAWN_TEXTURE[] = {" + ", ".join(f"TE_TEXTURE(0x{base + a:X}, {p}, {q})" for a, p, q in place) + "};"); say("static const u32 DAWN_COLOR[] = {" + ", ".join(f"0x{rgb(c):06X}" for c in colors) + "};"); say("static const u32 DAWN_LINE[] = {" + ", ".join(f"0x{rgb(c):06X}" for c in dawn.lines()) + "};")
-    say("static const u16 DAWN_SEEN[] = {" + ", ".join(map(str, first)) + "};"); say("static const u16 DAWN_RUN[] = {" + ", ".join(map(str, runs)) + "};"); say(f"enum {{ DAWN_CORNERS = {len(corners)}, DAWN_TRIANGLES = {len(tris)} }};"); say("static const struct { u16 first, last, unit, fast; } DAWN_GROUP[] = {" + ", ".join(f"{{{begin[n]}, {begin[n] + len(own[n]) - 1}, {u}, {int(f)}}}" for n, (u, f) in GROUPS.items()) + "};    /* Corners, units for a metre, and how fast the camera passes them; the last one sways */"); say(f"#define DAWN_DATA ((const u32 *)0x{put(words(w)):08X}u)")
+        runs += [a << 16 | b for a, b in mine] + [0xFFFFFFFF]
+    most = max(sum(s[k] for s in table) for k in range(len(first))); print(f"{dawn.NAME}: {len(dawn.t)} textures, {len(data)} bytes, {len(colors)} colours, {len(corners)} corners, {len(tris)} triangles, at most {most} at once, {4 * len(runs)} bytes of runs")
+    assert len(corners) <= 2048 and most <= 1024 and len(colors) <= 256 and all(abs(v) < 32768 for c in corners for v in c[:3]) and all(0 <= v < 65536 for c in corners for v in c[3:5])
+    base = put(bytes(data), 64); assert base + len(data) <= 0x8000000; w = [v for x, y, z, p, q, *c in corners for v in ((x & 0xFFFF) << 16 | y & 0xFFFF, (z & 0xFFFF) << 16, p << 16 | q, rgb(c))] + [v for t in tris for v in t]
+    table = lambda w: f"(const u32 *)0x{put(words(w)):08X}u"; wheel = getattr(dawn, "WHEEL", (0, EYE))
+    return "{ " + ", ".join([table([base + a | p - 3 << 3 | q - 3 for a, p, q in place]), table([rgb(c) for c in colors]), table([rgb(c) for c in dawn.lines()]), table(first), table(runs), table(w)] + [str(v) for v in (len(place), len(colors), len(corners), len(tris), len(groups), list(dawn.t).index("fall0") if "fall0" in dawn.t else 255, round(wheel[0] * 128), round((wheel[1] - EYE) * 128), round((-wheel[1] - EYE) * 128))]) + ", { " + ", ".join(f"{{ {begin[n]}, {begin[n] + len(own[n]) - 1}, {u}, {int(f)}, {HOW.get(n, 0)} }}" for n, (u, f) in groups.items()) + " } }"
+def write(put, words, say, rides):
+    """rides: what stands in the water on each of them"""
+    say("/* What the triangle engine draws on the rides over the Styx: art/charon_dawn.py. seen: for each metre of the way where its runs begin; run: from << 16 | to, all bits end them; data: the corners' words, then the triangles';\n   fall: the first of the four textures of what runs, 255: nothing runs; x, y, under: the middle of the wheel, and of its image in the water. A group: its corners, units for a metre, how fast the camera passes it, and how it moves */")
+    say("typedef struct { const u32 *texture, *color, *line, *seen, *run, *data; u16 textures, colors, corners, triangles, groups, fall; s16 x, y, under; struct { u16 first, last; u8 unit, fast, how; } group[8]; } dawn_t;"); say("static const dawn_t DAWN[] = { " + ",\n    ".join(one(d, put, words) for d in rides) + " };")
     say(f"enum {{ DAWN_WAY = {int(WAY)}, DAWN_STEP = {int(STEP)}, DAWN_FOCAL = {int(FO)}, DAWN_SEA = {SEA}, DAWN_NEAREST = 65535 }};    /* The most its 16 bits hold */")

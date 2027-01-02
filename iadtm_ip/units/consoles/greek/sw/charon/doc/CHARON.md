@@ -142,7 +142,7 @@ there is no second level yet that could take it over.
 way and shoot another. On a controller with two sticks the left one walks and the right one shoots to where it points, eight ways; it does
 nothing on the title. Start holds the game, pays the bill and begins again.
 **The title:** CHARON, with a coin for its O, "NOBODY CROSSES FOR FREE", and the salesman stands large in his canoe, smokes, and shoots with his fingers while a pill half of glass turns behind him, in 3D (`art/charon_title.py`: 72 pictures in their own colours, 3 ticks each). Under the boat it offers five places to begin:
-THE HOSPITAL, THE RIVER STYX, THE ROAD, BURNING RIVER and ONE OVERHEAD WAY. The cross moves the choice (left and right step through all five, so the board's BTNL and BTNR do too), and Start or any other button begins there. It
+THE HOSPITAL, THE RIVER STYX, THE ROAD, THE RIVER AGAIN and ONE OVERHEAD WAY. The cross moves the choice (left and right step through all five, so the board's BTNL and BTNR do too), and Start or any other button begins there. It
 remembers what was played last. After 15 seconds without a button the game plays itself for a minute, as a demonstration, and then the title comes again, with the hospital chosen; a button in the demonstration
 brings the title back at once. The title has music of its own, metal that is out of tune with two screams in it (`art/charon_metal.py`, a first version): a loop of 33 seconds on two voices, and the hospital's begins when it is left. Start can be held down for as long as one likes: the game doesn't go on hold by it. After 30 seconds without a button in the game the title comes back.
 
@@ -159,7 +159,13 @@ him. It takes about 35 seconds if he keeps at it. The river is beautiful the fir
 The largest temple is 26.5 m away and turns as he rows by. Haze and reflections are in the colours of the corners, since the camera only moves sideways. While it gets light and dark, `dawn_sky()` changes the engine's background lines and palette in step with the sprites' tint.
 `greek_game_host <art.bin> dawn` looks at 225 pictures of it: nothing has to be cut, at most 1,017 triangles are handed over, and a line takes at most 2,366 of 3,200 clocks by the model. Played on the ZedBoard (reported by the author, 2027-01-01).
 
-**The river Styx, later:** the ferry goes down a tunnel into the screen, in 3D, past what the five makers pour into the water. A crossing takes 90 seconds. He keeps his health, his gun and its shots. Since the first crossing is in the open, only the second one is down here.
+**The second crossing, after the road,** is the same river, and it is just starting to go wrong. ONE PILL A LIFETIME, says the Ker at the end of the road; THIS IS YOUR SECOND. *THE RIVER AGAIN on the title goes straight to it, and so does L.* He rows it himself, as the first time, and nothing attacks him.
+The morning's light is a little stale. One pipe runs, in a thin green thread, and the water round it glows: a pool as flat as the river, which breathes, and rings run outward in it. A second pipe drives a small wheel, the temple has two cracks, and between the white columns stands the stump of the first one of brick in its scaffold.
+One flower in five has wilted. `art/charon_river2.py` has the shapes, `art/charon_river_image.py` draws the glow and the wilted flowers, and the same code rows both rides. At most 824 triangles are handed over.
+
+**Six crossings** lead from the pristine river to its end, each a small step worse, and the music goes from angelic to the title's (the author, 2027-01-01): 1 pristine; 2 one pipe and glowing water; 3 stale light, a broken dome, the first of the drowned; 4 half white columns, half brick, the first creatures; 5 the dark hall of brick; 6 the hall on fire. The first two are in the game.
+
+**The tunnel,** no longer part of the game: until CHANGELOG 9.72 the crossing after the road went down a tunnel into the screen, in 3D, past what the five makers pour into the water. Its code and its checks are still there for what the later crossings can use (people who wade to the boat, barrels, fires on the water); only an option of the bench reaches it. What follows describes it.
 
 | Button | On the river |
 | --- | --- |
@@ -178,7 +184,7 @@ They come faster the further he is, and after 40 seconds sometimes three in a ro
 
 **The fare:** 2,000 from his score, on a receipt: ONE CROSSING, LANTERN, SHARED, and LIFE JACKET, SOLD OUT. Without the money he crosses all the same, and it is on his next bill. The second crossing costs twice as much.
 
-**The second crossing, after the road.** ONE PILL A LIFETIME, says the Ker at the end of the road; THIS IS YOUR SECOND. *BURNING RIVER on the title goes straight to it, and so does L.* THE STYX IS ON FIRE: the water glows,
+**The tunnel on fire.** THE STYX IS ON FIRE: the water glows,
 fires burn on both banks, and between the makers' posters hangs the address where all five deliver, ONE OVERHEAD WAY. It takes 100 seconds. Those in the water are from the road:
 
 | In the water | What it does | Hits | Points |
@@ -219,7 +225,7 @@ from behind, away from him. Until then the door stays shut, so nobody comes in.
 
 There is almost no light down there. All of the basement is only seen in a pool of light round him, 480 dots wide, and nothing beyond it is drawn at all, which makes these the cheapest pictures of the hospital. What gives
 light shines through the dark: shots, and the eyes of those who are awake. Fewer wait in the rooms than upstairs, and in the corridor there is never more than one or two. From there the lift goes up to the first floor.
-The demonstration begins in another place each time: the basement, the first floor, the walkway, the first crossing, the road, level 3, and then from the basement again. The burning river isn't among them: it can only be reached by playing, until it is drawn in 2D as well (the author, 2027-01-01). Each lasts a minute, or less if it gets to the end of its level.
+The demonstration begins in another place each time: the basement, the first floor, the walkway, the first crossing, the road, the second crossing, level 3, and then from the basement again. Each lasts a minute, or less if it gets to the end of its level.
 
 **Lifts only go up, stairs only go down,** one floor at a time:
 

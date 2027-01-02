@@ -8,7 +8,7 @@
      greek_game_host <art.bin> rules                                              buttons, health, the bill, the end: each tried
      greek_game_host <art.bin> behind                                             what is behind the road, from wherever the camera gets
      greek_game_host <art.bin> city                                               what is behind the walkway, the same
-     greek_game_host <art.bin> dawn                                               what stands in the water on the first crossing, the same
+     greek_game_host <art.bin> dawn                                               what stands in the water on each ride, the same
      greek_game_host <art.bin> soak <pictures> [<seed of a wild pad> [road]]     what happened, and whether anything was wrong */
 #define _DEFAULT_SOURCE
 #include <stdio.h>
@@ -61,16 +61,17 @@ static void colors_to(u32 at, const u32 *from, u32 n)
     u32 i; if (host_engine) sprite_engine_write(host_engine, 0x6C, at, 15);
     for (i = 0; i < n; i++) { host_colors[at + i] = from[i]; if (host_engine) sprite_engine_write(host_engine, 0x70, from[i], 15); }
 }
+static void textures(const u32 *art, const u32 *t, u32 n)      /* Only these: the triangle engine's model has 4 MB, and what lies further on would come to lie over them */
+{
+    for (; n--; t++) { u32 at = *t & ~63u, i, bytes = 64u << (*t >> 3 & 7) << (*t & 7); for (i = 0; i < bytes; i += 4) triangle_engine_poke(at + i, art[(at - 0x04040000u + i) / 4]); }
+}
 static int drawn(const u32 *art, long size, const char *name, int n)
 {
     static unsigned char dots[480][640][3]; void *m = sprite_engine_new(256, 128, 640, 16, 1); FILE *f = fopen(name, "wb"); long i; int x, y, k, most = 0, line = 0, busy; u32 corners = 0, lost = 0; int wide;
     if (!f) return 1;
     host_sprites = m; triangle_engine_reset(); host_draws = 1; behind.tables = 0;
     for (i = 0; i < size / 4; i++) sprite_engine_poke(m, 0x04040000u + 4 * (u32)i, art[i]);
-    for (k = 0; k < (int)(N(RIDE_TEXTURE) + N(BEHIND_TEXTURE) + N(CITY_TEXTURE) + N(DAWN_TEXTURE)); k++) {     /* Only these: the triangle engine's model has 4 MB, and what lies further on would come to lie over them */
-        u32 t = k < (int)N(RIDE_TEXTURE) ? RIDE_TEXTURE[k] : k < (int)(N(RIDE_TEXTURE) + N(BEHIND_TEXTURE)) ? BEHIND_TEXTURE[k - (int)N(RIDE_TEXTURE)] : k < (int)(N(RIDE_TEXTURE) + N(BEHIND_TEXTURE) + N(CITY_TEXTURE)) ? CITY_TEXTURE[k - (int)(N(RIDE_TEXTURE) + N(BEHIND_TEXTURE))] : DAWN_TEXTURE[k - (int)(N(RIDE_TEXTURE) + N(BEHIND_TEXTURE) + N(CITY_TEXTURE))], at = t & ~63u, bytes = 64u << (t >> 3 & 7) << (t & 7);
-        for (i = 0; i < (long)bytes; i += 4) triangle_engine_poke(at + (u32)i, art[(at - 0x04040000u + (u32)i) / 4]);
-    }
+    textures(art, RIDE_TEXTURE, N(RIDE_TEXTURE)); textures(art, BEHIND_TEXTURE, N(BEHIND_TEXTURE)); textures(art, CITY_TEXTURE, N(CITY_TEXTURE)); for (k = 0; k < (int)N(DAWN); k++) textures(art, DAWN[k].texture, DAWN[k].textures);
     sprite_engine_write(m, 0x6C, 0, 15); for (i = 0; i < COLORS; i++) sprite_engine_write(m, 0x70, (ON_ROAD && i >= 16 * DYE_ROAD && i < 16 * DYE_ROAD + 256) || (ON_WORKS && i >= 16 * DYE_WORKS && i < 16 * DYE_WORKS + 256) || ((g.mode == SPANS || g.mode == ROWS) && i >= 16 * DYE_WALKWAY && i < 16 * DYE_WALKWAY + 256) ? host_colors[i] : PALETTE[i], 15);
     host_engine = m;
     sprite_engine_write(m, 0x20, SE_CTRL_ON, 15); sprite_engine_write(m, 0x24, 0x03000000, 15); sprite_engine_write(m, 0x28, SIZE(640, 480), 15); sprite_engine_write(m, 0x2C, 0x06060A, 15);
@@ -120,19 +121,19 @@ static int city_from_everywhere(const u32 *art)
     printf("behind the walkway, %d pictures: %d had to be cut, at most %d of %d triangles handed over and %d kept, %d dots missing, a line takes %d of 3200: line %u at %u, picture %u, crossing %u\n", n, wrong, handed, CITY_TRIANGLES, most, missing, line, at[2], at[0], at[1], at[3] + 1);
     return wrong || missing > 9 * n || triangle_engine_lost() || line > 2900;
 }
-/* What stands in the water on the first crossing, all the way over: the same dots as if all were handed over, but for a few at an edge */
-static int dawn_from_everywhere(const u32 *art)
+/* What stands in the water on a ride, 0 or 1, all the way over: the same dots as if all were handed over, but for a few at an edge */
+static int dawn_from_everywhere(const u32 *art, int ride)
 {
     static u32 dots[480][640]; int k, x, y, n = 0, busy, line = 0, most = 0, handed = 0, missing = 0, worst = 0, wrong = 0, bad; long i; u32 t, at[3] = { 0, 0, 0 };
-    triangle_engine_reset(); host_draws = 1; dawn_begin(); g.mode = ROWS; behind.tables = 4; dawn.want = 128; dawn.is = 0; dawn_sky(); triangle_engine_write(TE_CTRL, TE_CTRL_ON);
-    for (k = 0; k < (int)N(DAWN_TEXTURE); k++) { u32 a = DAWN_TEXTURE[k] & ~63u, bytes = 64u << (DAWN_TEXTURE[k] >> 3 & 7) << (DAWN_TEXTURE[k] & 7); for (i = 0; i < (long)bytes; i += 4) triangle_engine_poke(a + (u32)i, art[(a - 0x04040000u + (u32)i) / 4]); }
+    triangle_engine_reset(); host_draws = 1; g.way = ride; dawn_begin(); g.mode = ROWS; behind.tables = 4 + (u32)ride; dawn.want = 128; dawn.is = 0; dawn.flow = dawn.flows = 0; dawn_sky(); triangle_engine_write(TE_CTRL, TE_CTRL_ON);
+    textures(art, RIDE->texture, RIDE->textures);
     for (x = 0; x <= DAWN_WAY * 512; x += 64) {
         t = (u32)(x / 64 * 37 % 128); dawn_all = 1; dawn_triangles(x, t); triangle_engine_frame_go(1); for (y = 0; y < 480; y += 2) { triangle_engine_line(y, -1); for (k = 0; k < 640; k++) dots[y][k] = triangle_engine_dot(k); }
         host_handed = 0; dawn_all = 0; dawn_triangles(x, t); wrong += (int)triangle_engine_cut(0); k = triangle_engine_kept(); if (k > most) most = k; if (host_handed > handed) handed = host_handed; triangle_engine_frame_go(1); n++; bad = 0;
         for (y = 0; y < 480; y += 2) { triangle_engine_line(y, -1); for (k = 0; k < 640; k++) bad += dots[y][k] != triangle_engine_dot(k); if ((busy = triangle_engine_expected(y, -1)) > line) { line = busy; at[0] = (u32)x; at[1] = t; at[2] = (u32)y; } }
         missing += bad; if (bad > worst) worst = bad;
     }
-    printf("the first crossing, %d pictures: %d had to be cut, at most %d of %d triangles handed over and %d kept, %d dots differ, at most %d in one, a line takes %d of 3200: line %u at %u, picture %u\n", n, wrong, handed, DAWN_TRIANGLES, most, missing, worst, line, at[2], at[0], at[1]);
+    printf("ride %d, %d pictures: %d had to be cut, at most %d of %d triangles handed over and %d kept, %d dots differ, at most %d in one, a line takes %d of 3200: line %u at %u, picture %u\n", ride + 1, n, wrong, handed, RIDE->triangles, most, missing, worst, line, at[2], at[0], at[1]);
     return wrong || worst > 12 || triangle_engine_lost() || line > 2900 || handed > 1024;
 }
 static void frames(u32 pad, int n) { while (n--) { host_pads = 0x8000 | pad; game_picture(list[0]); game_sound(); } }
@@ -147,21 +148,21 @@ static void busiest(s32 *most, s32 *line, s32 *row) /* The clocks of the picture
     if (k > *most) *most = k;
     for (j = 0; j < 480; j++) { if (j) cl[j] += cl[j - 1]; if (cl[j] > *line) { *line = cl[j]; *row = j; } }
 }
-static void ferry_rules(void)                       /* The first crossing: he rows it himself */
+static void ferry_rules(s32 way)                    /* A ride, the first one or the one after the road: he rows it himself */
 {
     s32 x, h = g.health, most = 0, line = 0, row = 0, even = 0; u32 s = g.score, t, left = g.dropped;
-    T("the first crossing is the river in the morning", g.mode == ROWS && ferry.x == 0); for (t = 0; t < 120; t++) { u32 k = 0; frames(0, 1); if (ferry_light() < 128) for (; list[0][k].ctrl != SPR_END; k++) even += (list[0][k].color & 0xFFFFFF) != 0x010101 * (u32)ferry_light(); busiest(&most, &line, &row); } printf("      while it gets light, the busiest line %d clocks, row %d\n", line, row); T("it gets light, all of it alike", !even && ferry_light() == 128); T("nobody rows: the boat lies still", ferry.x == 0 && ferry.v == 0);
+    const u32 own = host_colors[16 * DYE_ROAD + 1]; T(way ? "after the road it is the same river" : "the first crossing is the river in the morning", g.mode == ROWS && ferry.x == 0 && g.way == (u32)way); T("and what stands in it is that ride's", behind.tables == 4 + (u32)way); for (t = 0; t < 120; t++) { u32 k = 0; frames(0, 1); if (ferry_light() < 128) for (; list[0][k].ctrl != SPR_END; k++) even += way ? (list[0][k].color & 0xFF) > (u32)ferry_light() || (list[0][k].color >> 8 & 0xFF) > (u32)ferry_light() || (list[0][k].color >> 16 & 0xFF) > (u32)ferry_light() : (list[0][k].color & 0xFFFFFF) != 0x010101 * (u32)ferry_light(); busiest(&most, &line, &row); } printf("      while it gets light, the busiest line %d clocks, row %d\n", line, row); T("it gets light, all of it alike", !even && ferry_light() == 128); T("nobody rows: the boat lies still", ferry.x == 0 && ferry.v == 0);
     frames(PAD_LEFT, 60); T("nor does it go back", ferry.x == 0); frames(PAD_RIGHT, 400); T("right, held: he rows", ferry.v > 1000 && ferry.x > 512 * 256);
     x = ferry.x; frames(0, 72); T("let go, the boat glides on", ferry.x > x + 256 * 256); frames(0, 1500); x = ferry.x; frames(0, 30); T("until it lies still, the oar out of the water", ferry.x == x && ferry.v == 0 && ferry.row == 3 * FERRY_RESTS);
     frames(PAD_RIGHT, 60); frames(PAD_START, 1); frames(0, 1); x = ferry.x; frames(PAD_RIGHT, 60); T("Start holds it", ferry.x == x && g.paused); frames(PAD_START, 1); frames(0, 9); T("and lets it go", ferry.x > x && !g.paused);
     for (t = 0; t < 6000 && g.mode == ROWS; t++) { frames(PAD_RIGHT, 1); if (g.mode == ROWS) busiest(&most, &line, &row); }
     printf("      %u pictures from there to the far bank; at most %d sprites, the busiest line %d clocks, row %d\n", t, most, line, row); T("a line has the time for it", line < 3000 && most < MOST && g.dropped == left);
-    T("the far bank: the fare, and nothing has happened to him", g.mode == FARE && g.total == 2000 && g.health == h && g.score == s && t > 900 && t < 2700); T("Ara's people have their colours again", host_colors[16 * DYE_DAWN + 1] == PALETTE[16 * DYE_DAWN + 1]);
+    T("the far bank: the fare, and nothing has happened to him", g.mode == FARE && g.total == (way ? 4000 : 2000) && g.health == h && g.score == s && t > 900 && t < 2700); T("Ara's people have their colours again", host_colors[16 * DYE_DAWN + 1] == PALETTE[16 * DYE_DAWN + 1]); T("and nobody else's have changed", host_colors[16 * DYE_ROAD + 1] == own);
 }
 static void styx_rules(void)
 {
     s32 z, x, h = g.health; u32 s; afloat_t *a;
-    ferry_rules(); g.score = g.shown = 0; to_tunnel(); frames(0, 2);
+    ferry_rules(0); g.score = g.shown = 0; to_tunnel(); frames(0, 2);
     calm_river(); s = g.score; frames(0, 60); T("the ferry goes by itself, straight on", styx.z > 40 * STYX_SPEED && styx.x == 0 && g.health == h && g.score == s);
     frames(PAD_LEFT, 40); T("left steers it left", styx.x < -100 * 256); frames(PAD_LEFT, 400); T("as far as the left bank", styx.x >= -STYX_BANK * 256 && styx.x < -STYX_BANK * 200);
     frames(PAD_RIGHT, 500); T("and to the right one", styx.x <= STYX_BANK * 256 && styx.x > STYX_BANK * 200);
@@ -223,7 +224,7 @@ static void river2_rules(void)                       /* The second crossing, fro
     T("dead and paid: on the same river again, where he was", g.mode == CROSSES && g.way == 1 && styx.way == 1 && fits_in((s32)(g.t - g.since), z, 9));
     g.score = g.shown = 4500; g.since = g.t - styx_lasts() + 90; for (i = 0; i < 200 && g.mode == CROSSES; i++) { calm_river(); frames(0, 1); } T("the far bank: twice the fare", g.mode == FARE && g.total == 4000);
     frames(0, 4); frames(PAD_START, 1); frames(0, 30); frames(PAD_START, 1); frames(0, 2); T("paid: level 2 is clear", g.mode == CLEAR && g.way == 1 && g.score == 500); frames(0, 70); frames(PAD_START, 1); frames(0, 2); T("Start: the makers' building", g.mode == PLAYS && ON_WORKS && g.score == 500);
-    to_title(); frames(0, 9); frames(PAD_L, 1); frames(0, 2); T("L on the title: this river", g.mode == CROSSES && g.way == 1 && g.health == HEALTH && !g.demo);
+    to_title(); frames(0, 9); frames(PAD_L, 1); frames(0, 2); T("L on the title: the second ride", g.mode == ROWS && g.way == 1 && g.health == HEALTH && !g.demo);
 }
 static void road_rules(void)
 {
@@ -245,8 +246,9 @@ static void road_rules(void)
         lab.x = F(1030) - F(36) * (k / 2); lab.y = k & 1 ? LAB_LOW : LAB_UP; g.x = lab.x - F(130); g.y = U(ROAD_Y + 262); g.demo = 1; g.goal_t = g.lost = 0; g.t = 1; g.since = g.idle = 0;
         for (i = 0; i < 1800 && !g.ker; i++) { road.walker = 999; frames(0, 1); g.demo = 1; } n = !g.ker; g.ker = 0; g.demo = 0; g.ker_there = 0; if (n) break; g.idle = 0; frames(0, 40);
     } T("past the wreck, wherever it lies, there is a way to it", k == 24);
-    g.score = 9000; g.arm = SCATTER; g.ammo = 7; g.health = 7; g.x = KER2_X; g.y = KER2_Y; frames(0, 3); T("he takes it", g.ker > 0); frames(0, KER_TAKES + 2); T("and is on the river again, as he was, for 5,000", g.mode == CROSSES && g.way == 1 && g.score == 14000 && g.arm == SCATTER && g.ammo == 7 && g.health == 7);
-    river2_rules(); works_rules();
+    g.score = 9000; g.arm = SCATTER; g.ammo = 7; g.health = 7; g.x = KER2_X; g.y = KER2_Y; frames(0, 3); T("he takes it", g.ker > 0); frames(0, KER_TAKES + 2); T("and is on the river again, as he was, for 5,000", g.mode == ROWS && g.way == 1 && g.score == 14000 && g.arm == SCATTER && g.ammo == 7 && g.health == 7);
+    ferry_rules(1); frames(0, 4); frames(PAD_START, 1); frames(0, 30); frames(PAD_START, 1); frames(0, 2); T("paid, twice what it was: level 2 is clear", g.mode == CLEAR && g.way == 1 && g.score == 10000); frames(0, 70); frames(PAD_START, 1); frames(0, 2); T("and from there to the makers' building", g.mode == PLAYS && ON_WORKS);
+    road_begin(); g.demo = 0; g.health = HEALTH; to_tunnel(); frames(0, 2); river2_rules(); works_rules();
     for (i = 0, k = 0; i < (s32)N(WAVE); i++) { const char *w; for (w = WAVE[i].who; *w; w++) { stands(*w, x, y); k += foe[0].kind >= SOLDIER || (foe[0].kind == HAZMAT && foe[0].look != L_ATE); } k -= (s32)strlen(WAVE[i].who); } T("everybody in the waves belongs on the road", !k);
     begin(); wake(F(140), F(130)); frames(0, 2);
 }
@@ -345,9 +347,9 @@ static int rules(void)                              /* What a person can do, tri
     frames(0, 200); T("first the title, with its own music", g.mode == TITLE && !g.demo && metal); frames(0, 750); T("then the demonstration, with the hospital's", g.demo && g.mode == PLAYS && !metal && snd.at); frames(0, 6000); T("and the two take turns", g.demo || g.mode == TITLE);
     for (t = 0; t < 9000 && g.demo; t++) frames(0, 1);       /* What was going on ends first */
     for (s = 0; s < 2 * TURNS; s++) {
-        static const u8 in[] = { PLAYS, PLAYS, SPANS, ROWS, PLAYS, PLAYS }; u32 k = turn_; int ok;
+        static const u8 in[] = { PLAYS, PLAYS, SPANS, ROWS, PLAYS, ROWS, PLAYS }; u32 k = turn_; int ok;
         for (t = 0; t < 1200 && !g.demo; t++) frames(0, 1);
-        ok = g.demo && g.mode == in[k] && turn_ == (k + 1) % TURNS && (ON_ROAD ? 1u : 0u) == (k == TURN_ROAD ? 1u : 0u) && (ON_WORKS ? 1u : 0u) == (k == TURN_WORKS ? 1u : 0u) && (k != TURN_BASEMENT || IN_THE_DARK);
+        ok = g.demo && g.mode == in[k] && turn_ == (k + 1) % TURNS && (ON_ROAD ? 1u : 0u) == (k == TURN_ROAD || k == TURN_RIVER2 ? 1u : 0u) && (ON_WORKS ? 1u : 0u) == (k == TURN_WORKS ? 1u : 0u) && (k != TURN_BASEMENT || IN_THE_DARK);
         for (t = 0; t < 9000 && g.demo; t++) frames(0, 1);
         printf("      turn %u: %u pictures\n", k, t); T("the demonstration begins elsewhere each time, and ends at the title", ok && g.mode == TITLE && t > 300 && t < 9000);
     }
@@ -357,7 +359,7 @@ static int rules(void)                              /* What a person can do, tri
     frames(0, 600); frames(PAD_UP, 1); frames(0, 600); T("who chooses has time", g.mode == TITLE && pick == 1); frames(0, 320); T("nobody does: the demonstration", g.demo && pick == 0);
     for (s = 0; s < PICK_WATCH; s++) {
         to_title(); frames(0, 2); while (pick != s) { frames(PAD_RIGHT, 2); frames(0, 2); } frames(PAD_START, 20); frames(0, 2);
-        T("Start, held for a while: what was chosen, and not on hold", !g.demo && !g.paused && g.mode == (s == 1 ? ROWS : s == 3 ? CROSSES : PLAYS) && (ON_ROAD ? 1u : 0u) == (s == 2 || s == 3 ? 1u : 0u) && (ON_WORKS ? 1u : 0u) == (s == 4 ? 1u : 0u) && g.way == (s == 3 ? 1u : 0u) && g.health == HEALTH);
+        T("Start, held for a while: what was chosen, and not on hold", !g.demo && !g.paused && g.mode == (s == 1 || s == 3 ? ROWS : PLAYS) && (ON_ROAD ? 1u : 0u) == (s == 2 || s == 3 ? 1u : 0u) && (ON_WORKS ? 1u : 0u) == (s == 4 ? 1u : 0u) && g.way == (s == 3 ? 1u : 0u) && g.health == HEALTH);
     }
     to_title(); frames(0, 2); pick = PICK_WATCH; frames(PAD_START, 20); frames(0, 2); T("to watch: it plays itself, from the basement on", g.demo && watch && g.mode == PLAYS && IN_THE_DARK);
     g.safe = 0; hurt_him(99, 2); T("and he can't die", g.mode == PLAYS && g.health == 1); frames(0, 400); T("he gets better", g.health > 8 && g.mode == PLAYS); frames(PAD_B, 1); frames(0, 2); T("a button: the title", g.mode == TITLE && !watch && !g.demo);
@@ -596,7 +598,7 @@ int main(int c, char **a)
     if (!strcmp(a[2], "watch")) return watched((u32)atoi(a[3]));
     if (!strcmp(a[2], "behind")) return seen_from_everywhere(art);
     if (!strcmp(a[2], "city")) return city_from_everywhere(art);
-    if (!strcmp(a[2], "dawn")) return dawn_from_everywhere(art);
+    if (!strcmp(a[2], "dawn")) return dawn_from_everywhere(art, 0) | dawn_from_everywhere(art, 1);
     if (!strcmp(a[2], "boss")) return fights(atoi(a[3]));
     if (!strcmp(a[2], "works")) { sound_begin(SOUND, 0); snd.moods = &mood; }
     if (!strcmp(a[2], "works")) return shifts(atoi(a[3]));

@@ -1053,7 +1053,7 @@ static s32 styx_lasts(void);
 static void ferry_begin(void);                      /* charon_ferry.h */
 static void ferry_step(void);
 static void to_tunnel(void) { g.dressed = 1; styx.way = (s32)(g.way = ON_ROAD); styx_begin(); g.mode = CROSSES; g.since = g.t; g.ride = g.lift = g.out = 0; g.lids = 0; g.shake = 0; g.aim = g.face = g.tread = 0; g.gun = g.turned = g.lit = 0; g.safe = 90; g.afloat = 1; g.ker = 0; g.phase = 0; g.recoil = 99; title(g.way ? B_STYX2 : B_STYX); river_begin(); }
-static void to_styx(void) { if (ON_ROAD) to_tunnel(); else ferry_begin(); }          /* The first time it is a river in the morning */
+static void to_styx(void) { ferry_begin(); }         /* A river in the morning, both times; to_tunnel(), the one it was after the road, only an option of the bench reaches */
 static void fare(void)                              /* The ferry's receipt, typed as the bill is */
 {
     g.mode = FARE; g.since = g.t; g.typed = g.total = 0; g.lids = 0; g.shake = 0; g.shown = g.score; bills = 1; bill[0].image = B_FERRY; bill[0].n = 0; bill[0].cost = 0;
@@ -1690,16 +1690,16 @@ static void make_list(sprite_t *s)
 /* ---- All of it, once a picture ---- */
 static void to_title(void) { watch = 0; begin(); wake(F(140), F(130)); g.demo = g.paused = 0; g.mode = TITLE; g.since = g.t; g.idle = 0; }
 static u32 turn_;                                   /* Whose turn it is: the demonstration begins in another place each time, in the game's order */
-enum { TURN_BASEMENT, TURN_HOSPITAL, TURN_WALKWAY, TURN_RIVER, TURN_ROAD, TURN_WORKS, TURNS };        /* The river in the tunnel isn't shown: only who plays gets there */
+enum { TURN_BASEMENT, TURN_HOSPITAL, TURN_WALKWAY, TURN_RIVER, TURN_ROAD, TURN_RIVER2, TURN_WORKS, TURNS };
 static void to_demo(u32 n)
 {
     watch = 0; begin(); wake(F(140), F(130));
-    if (n == TURN_BASEMENT) wake_below(); else if (n == TURN_WALKWAY) span_begin(0); else if (n == TURN_RIVER) to_styx(); else if (n == TURN_WORKS) works_begin(); else if (n == TURN_ROAD) road_begin();
+    if (n == TURN_BASEMENT) wake_below(); else if (n == TURN_WALKWAY) span_begin(0); else if (n == TURN_RIVER) to_styx(); else if (n == TURN_WORKS) works_begin(); else if (n == TURN_ROAD) road_begin(); else if (n == TURN_RIVER2) { road_begin(); g.demo = 1; to_styx(); }
     g.demo = 1; g.since = g.t; seed += now_;        /* Not twice the same */
 }
 static u32 pads_were;
 #define CROSS           (PAD_UP | PAD_DOWN | PAD_LEFT | PAD_RIGHT)
-static void start_at(u32 n)                         /* What the title offers: the hospital, the Styx, the road, the Styx on fire, the makers' building */
+static void start_at(u32 n)                         /* What the title offers: the hospital, the Styx, the road, the Styx again, the makers' building */
 {
     begin(); g.demo = 0; g.idle = 0; watch = n == PICK_WATCH;
     if (watch) { wake_below(); g.demo = 1; return; }
@@ -1747,7 +1747,7 @@ static void setup(void)
     if (OPTION(1) >> 21 & 1) { g.demo = 0; wake(KER_X, KER_Y + F(24)); g.beaten = 3; g.score = 12000; }                       /* At the Ker */
     if (OPTION(1) >> 23 & 1) { g.demo = 0; g.asks = ASKS_AFTER - 20; g.health = 8; title(0); }  /* Left standing, in a torn shirt */
     if (OPTION(1) >> 22 & 1) { g.demo = 0; to_styx(); g.score = 12000; fare(); }                 /* At the fare */
-    if (OPTION(1) >> 20 & 1) { g.demo = 0; if (!(OPTION(1) & 255) && OPTION(1) >> 8 & 1) road_begin(); to_styx(); if (g.way) g.since = g.t - (OPTION(1) >> 9 & 127) * 60; }      /* On the Styx; with bit 8 and no room the second time, and how many seconds of it are over */
+    if (OPTION(1) >> 20 & 1) { g.demo = 0; if (!(OPTION(1) & 255) && OPTION(1) >> 8 & 1) road_begin(); if (OPTION(1) >> 9 & 127) { to_tunnel(); g.since = g.t - (OPTION(1) >> 9 & 127) * 60; } else to_styx(); }      /* On the Styx; with bit 8 and no room the second time, and with a time in the tunnel, so many seconds of it over */
     if (OPTION(1) >> 19 & 1) { title(0); g.news_t = 80; }                                      /* An announcement */
     if (OPTION(1) >> 24 & 1) { s32 x; g.demo = !(OPTION(1) >> 28 & 1); road_begin(); x = (s32)(OPTION(1) >> 25 & 7) * 130 + 40; g.x = g.cx = U(x); if (OPTION(1) >> 30 & 1) { road.wave = N(WAVE); lab_comes(); if (OPTION(1) >> 8 & 255) { lab.x = LAB_HOME; lab.v = 0; lab.hp = (s32)(OPTION(1) >> 8 & 255); lab_is(LAB_STANDS); } } view(); field_begin(); }       /* On the road, and how far along it; whether he is steered; and bit 30: the boss comes */
     if (OPTION(1) >> 31) { s32 x = (s32)(OPTION(1) >> 25 & 7) * 130 + 60; g.demo = !(OPTION(1) >> 28 & 1); works_begin(); g.x = g.cx = U(x); g.y = g.cy = U(WORKS_Y + 214); for (i = 0; i < MACHINES; i++) if (OPTION(1) >> (8 + i) & 1) { works.hp[i] = 0; works.left--; } if (OPTION(1) >> 13 & 1) works.wave = N(SHIFT); view(); field_begin(); }      /* In the makers' building, how far along it, which machines have been stopped, and whether everybody has been */
@@ -1759,7 +1759,7 @@ static void setup(void)
 }
 #define PILL_HIGH       1500
 static const u32 *back_is;
-static struct { s32 want, is; } dawn;               /* How light the river's sky should be, of 128, and how light it is, and one more: 0, it isn't there */
+static struct { s32 want, is; u32 flow, flows; } dawn;       /* How light the river's sky should be, of 128, and how light it is, and one more: 0, it isn't there; and which of the four pictures of what runs should be there, and is */
 static void backdrop(const u32 *of)                 /* Behind the triangles, if it isn't there yet: while the engine is off, nobody sees it change */
 {
     u32 i;
@@ -1770,12 +1770,14 @@ static u32 dimmed(u32 c, u32 l) { return ((c & 0xFF00FF) * l >> 7 & 0xFF00FF) | 
 static void dawn_sky(void)                          /* When the picture that it belongs to has just begun, as behind_colors(): the sky's lines, and the colours of what stands in the water */
 {
     u32 i;
-    if (behind.tables != 4 || dawn.want + 1 == dawn.is || g.mode != ROWS) return;
-    dawn.is = dawn.want + 1; TE_PUT(TE_BACK_ADR, 0); for (i = 0; i < 480; i++) TE_PUT(TE_BACK_DAT, dimmed(DAWN_LINE[i], (u32)dawn.want));
-    TE_PUT(TE_PAL_ADR, 0); for (i = 0; i < N(DAWN_COLOR); i++) TE_PUT(TE_PAL_DAT, dimmed(DAWN_COLOR[i], (u32)dawn.want));
+    if (behind.tables < 4 || g.mode != ROWS) return;
+    if (RIDE->fall != 255 && dawn.flow != dawn.flows) { dawn.flows = dawn.flow; TE_PUT(TE_TEX_NUM, RIDE->fall); TE_PUT(TE_TEX_DAT, RIDE->texture[RIDE->fall + dawn.flow]); }
+    if (dawn.want + 1 == dawn.is) return;
+    dawn.is = dawn.want + 1; TE_PUT(TE_BACK_ADR, 0); for (i = 0; i < 480; i++) TE_PUT(TE_BACK_DAT, dimmed(RIDE->line[i], (u32)dawn.want));
+    TE_PUT(TE_PAL_ADR, 0); for (i = 0; i < RIDE->colors; i++) TE_PUT(TE_PAL_DAT, dimmed(RIDE->color[i], (u32)dawn.want));
 }
 #define ON_STREET       (ON_ROAD && g.mode < BILL)
-static u32 three(void) { return NO_3D ? 0 : g.ride || g.mode == TITLE || g.mode == CROSSES ? 1 : g.mode == SPANS ? 3 : g.mode == ROWS ? 4 : ON_STREET ? 2 : 0; }        /* What the triangle engine has to draw: nothing, something of 320 x 240, what is behind the road, the city behind the walkway, or the first crossing's columns and temples */
+static u32 three(void) { return NO_3D ? 0 : g.ride || g.mode == TITLE || g.mode == CROSSES ? 1 : g.mode == SPANS ? 3 : g.mode == ROWS ? 4 + (u32)(g.way & 1) : ON_STREET ? 2 : 0; }        /* What the triangle engine has to draw: nothing, something of 320 x 240, what is behind the road, the city behind the walkway, or what stands in the Styx on the first ride, or on the one after the road */
 #ifdef MEASURE
 static void measure_camera(void) { measure.next.x = (u32)view_x; measure.next.y = (u32)view_y; measure.next.z = (u32)g.z; measure.next.now = now_; measure.next.shake = (u32)g.shake; measure.next.t = g.t; }
 #define WALKS           (ON_TOUR && TOUR[0] >> 1 == LOOKS_ALONG)
@@ -1795,13 +1797,13 @@ static void game_picture(sprite_t *s)
 #ifndef HOST
         while (!(TE_STATE & TE_FREE)) ;             /* The set shown before is still there for a moment */
 #endif
-        if (what != behind.tables) { if (behind.tables == 3) city_ends(); if (what == 1) { ride_setup(); behind.turns = 0; } else { if (what == 3) city_begin(); else if (what == 4) { dawn_begin(); dawn.is = 0; } else behind_begin(); back_is = 0; } behind.tables = what; if (what == 4) { dawn.want = ferry_light(); dawn_sky(); } }
+        if (what != behind.tables) { if (behind.tables == 3) city_ends(); if (what == 1) { ride_setup(); behind.turns = 0; } else { if (what == 3) city_begin(); else if (what >= 4) { dawn_begin(); dawn.is = 0; dawn.flow = dawn.flows = 0; } else behind_begin(); back_is = 0; } behind.tables = what; if (what >= 4) { dawn.want = ferry_light(); dawn_sky(); } }
     }
     if (!g.ride && g.mode != CROSSES) eye.ride = 0;
-    if (behind.off) eye.ride = 0;
+    if (!what || behind.off) eye.ride = 0;      /* Nothing is handed over that isn't committed: it would be in the next set (only as it measures without the 3D is there a ride and nothing to draw) */
     else if (g.ride) { backdrop(RIDE_BACK); ride_triangles(RIDE_OF((g.y >> 16) / FLOOR), g.ride); }
     else if (g.mode == CROSSES) { backdrop(STYX_BACK); styx_triangles(); }
-    else if (what == 4) { dawn.want = ferry_light(); dawn_triangles(ferry.x >> 8, g.t - g.since); }
+    else if (what >= 4) { dawn.want = ferry_light(); dawn.flow = (g.t - g.since) / 5 & 3; dawn_triangles(ferry.x >> 8, g.t - g.since); }
     else if (g.mode == TITLE) { backdrop(TITLE_BACK); pill_triangles((s32)(g.t - g.since), PILL_HIGH); }
     else if (what == 3) city_triangles((g.cx >> 7) - 320 * 256, g.t - g.since, (u32)span.back);
 #ifdef MEASURE

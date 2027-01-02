@@ -60,7 +60,7 @@ static void behind_triangles(u32 tint)
     s32 cx = view_x + mul(g.shake, co((s32)g.t * 98)), cy = view_y + mul(g.shake, si((s32)g.t * 127)) - U(ROAD_Y);          /* As make_list has it */
     s32 eye_y = BEHIND_EYE * 256 + (BEHIND_MID * 256 - (cy >> 7)) * 3 / 10, f = 16 * BEHIND_AWAY * (g.z >> 8) >> 8, level = 16 * 240 + mul(GROUND_TOP * 256 - eye_y - (cy >> 7), g.z) / 16;
     s32 train = (s32)(now_ * 5 % TRAIN_LONG) - 210; u32 i, k, solid; const u16 *r;
-    TE_PUT(TE_CTRL, TE_CTRL_ON); behind_tint(tint);
+    behind_tint(tint);
     TE_PUT(TE_FOCAL, (u32)f << 16 | (u32)f); TE_PUT(TE_MIDDLE, XY(level, 16 * 320 + behind_sways(240 + mul(GROUND_TOP * 256 - (cy >> 7), g.z) / 256))); TE_PUT(TE_NEAREST, 65535);
     behind_matrix(0, -(cx >> 7), -eye_y); behind_matrix(1, -(cx >> 7) + train * 256 * BEHIND_FAR / BEHIND_AWAY + (BEHIND_FAR - BEHIND_AWAY) * -1040 * 256 / BEHIND_AWAY, BEHIND_RAIL * 256 - eye_y);
     TE_PUT(TE_RUN, TE_CORNERS(0, 0, BEHIND_STILL - 1)); TE_PUT(TE_RUN, TE_CORNERS(1, BEHIND_STILL, BEHIND_CORNERS - 1));

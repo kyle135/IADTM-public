@@ -1,8 +1,9 @@
 /* Author: Kyle D. Gilsdorf */
-/* The first crossing of the Styx, seen from the side, before anything has gone wrong with the river: dawn, still water, nobody.
+/* A ride over the Styx, seen from the side. The first time nothing has gone wrong with the river yet: dawn, still water, nobody. The second time, after the
+   road (g.way), it is the same place, its light a little stale; a pipe runs and the water round it glows, and some flowers have wilted.
    Part of charon.c, after charon_walkway.h. He rows while right is held; let go, and the boat glides to a stop. Nothing attacks him.
    All is seen by one camera 2.45 m above the water, 10 m from the boat: art/charon_river.py in charon_preview draws it so.
-   Lengths in 1/512 m. The sky, the columns, the temples and the shore will be the triangle engine's: see FERRY_3D. */
+   Lengths in 1/512 m. The sky, the columns, the temples and the shore are the triangle engine's: charon_dawn.h. */
 #define FERRY_WAY       14336                       /* 28 m */
 #define FERRY_BOAT      290                         /* Its middle, and its waterline */
 #define FERRY_LINE      388
@@ -22,7 +23,7 @@ static void ferry_begin(void)
     for (i = 0; i < (s32)N(label); i++) label[i].t = 99;
     for (i = 0; i < (s32)N(flung); i++) flung[i].on = 0;
     colors_to(16 * DYE_DAWN, DAWN_PALETTE, 256);
-    g.mode = ROWS; g.way = 0; g.since = g.t; g.ride = g.lift = g.out = g.ker = g.lids = g.shake = g.lit = g.news_t = 0; g.lethe = g.lyssa = 0; g.gun = g.turned = 0; g.safe = 90; g.afloat = 0; g.recoil = 99;
+    g.mode = ROWS; g.way = ON_ROAD; g.since = g.t; g.ride = g.lift = g.out = g.ker = g.lids = g.shake = g.lit = g.news_t = 0; g.lethe = g.lyssa = 0; g.gun = g.turned = 0; g.safe = 90; g.afloat = 0; g.recoil = 99;
     ferry.x = ferry.v = ferry.left = 0; ferry.row = 3 * FERRY_RESTS; title(B_STYX);
 }
 static void ferry_step(void)
@@ -43,10 +44,24 @@ static s32 ferry_light(void)                        /* Of 128. One dark sprite o
 {
     s32 t = (s32)(g.t - g.since); return max_(0, min_(128, ferry.left ? 128 - (ferry.left - 30) * 128 / FERRY_FADES : t * 128 / FERRY_FADES));
 }
+#define FERRY_STALE     0x7B7C77                    /* The second time all has this tint; 128 is as it is */
+#define FERRY_WILTED    0x5F4D36
+#define FERRY_GREEN     0x1D671A
+#define FERRY_HOT       0x67803C
+static const struct { s16 x, by, y, image; } FERRY_GLOWS[] = { { 1280, 3045, 294, 0 }, { 14848, 3690, 307, 1 } };      /* Where the water glows: 1/512 m along, its step, the row of what falls in, and which pictures */
+static void ferry_glows(s32 cam, s32 t, u32 light)
+{
+    s32 i, x;
+    for (i = 0; i < (s32)N(FERRY_GLOWS); i++) {
+        x = ferry_at(FERRY_GLOWS[i].x, FERRY_GLOWS[i].by, cam); if (x < -170 || x > 810) continue;
+        colors = both(light, FERRY_GREEN); ferry_put((u32)(E_DAWN_POOL + 8 * FERRY_GLOWS[i].image + (t / 5 & 7)), x, FERRY_GLOWS[i].y); cmd[cmds - 1].alpha = (u8)(14 + (si(t * 3) * 2 >> 16)); ferry_put((u32)(E_DAWN_HALO + FERRY_GLOWS[i].image), x, FERRY_GLOWS[i].y);
+        colors = both(light, FERRY_HOT); ferry_put((u32)(E_DAWN_CORE + FERRY_GLOWS[i].image), x, FERRY_GLOWS[i].y);
+    }
+}
 static void on_the_ferry(void)                      /* What is drawn first is furthest away */
 {
-    s32 i, x, t = (s32)(g.t - g.since), cam = ferry.x >> 8, bob = si(t * 2 / 3) * 5 >> 18, at[N(DAWN_CLOUD)], view_[N(DAWN_CLOUD)], oar = ferry.row / 3;
-    colors = 0x010101 * (u32)ferry_light();
+    s32 i, x, t = (s32)(g.t - g.since), cam = ferry.x >> 8, bob = si(t * 2 / 3) * 5 >> 18, at[N(DAWN_CLOUD)], view_[N(DAWN_CLOUD)], oar = ferry.row / 3; const u32 light = 0x010101 * (u32)ferry_light(), all = g.way ? both(light, FERRY_STALE) : light;
+    colors = all;
     for (i = 0; i < (s32)N(DAWN_CLOUD); i++) {      /* They turn as they go by */
         x = DAWN_CLOUD[i][0] - (s32)(((s64)cam * 12 * DAWN_CLOUD[i][1]) >> 16) - (s32)((u32)t * (u32)DAWN_CLOUD[i][2] >> 16); x = (x + 350) % 1340; if (x < 0) x += 1340;
         at[i] = x -= 350; view_[i] = max_(0, min_(DAWN_VIEWS - 1, (x + 200) * DAWN_VIEWS / 1040)); ferry_put((u32)(E_DAWN_CLOUD + i * DAWN_VIEWS + view_[i]), x, 0);
@@ -55,11 +70,12 @@ static void on_the_ferry(void)                      /* What is drawn first is fu
     ferry_round(E_DAWN_MIST, t / 9, 512);
     for (i = 0; i < (s32)N(DAWN_PACE); i++) ferry_round((u32)(E_DAWN_WATER + i), (s32)(((s64)cam * DAWN_PACE[i]) >> 16) + t / 8, 512);
     ferry_put((u32)(E_DAWN_GLITTER + (t / 9 & 3)), 446, 0);
-    for (i = 0; i < (s32)N(DAWN_LILY); i++) { x = ferry_at(DAWN_LILY[i][0], DAWN_LILY[i][1], cam); if (x > -40 && x < 680) ferry_put((u32)(E_DAWN_LILY + DAWN_LILY[i][3]), x, DAWN_LILY[i][2]); }
-    ferry_put(E_DAWN_MIRROR, FERRY_BOAT, FERRY_LINE - bob); ferry_put(E_DAWN_BOAT, FERRY_BOAT, FERRY_LINE + bob); ferry_put((u32)(E_DAWN_MAN + oar), FERRY_BOAT, FERRY_LINE + bob);
+    if (g.way) ferry_glows(cam, t, light);
+    for (i = 0; i < (s32)N(DAWN_LILY); i++) { x = ferry_at(DAWN_LILY[i][0], DAWN_LILY[i][1], cam); colors = g.way && i % 7 == 6 ? both(light, 0x433626) : all; if (x > -40 && x < 680) ferry_put((u32)(E_DAWN_LILY + DAWN_LILY[i][3]), x, DAWN_LILY[i][2]); }
+    colors = all; ferry_put(E_DAWN_MIRROR, FERRY_BOAT, FERRY_LINE - bob); ferry_put(E_DAWN_BOAT, FERRY_BOAT, FERRY_LINE + bob); ferry_put((u32)(E_DAWN_MAN + oar), FERRY_BOAT, FERRY_LINE + bob);
     ferry_put(E_DAWN_SIDE, FERRY_BOAT, FERRY_LINE + bob); ferry_put((u32)(E_DAWN_OAR + oar), FERRY_BOAT, FERRY_LINE + bob);
     x = (s32)(((s64)cam * 16384) >> 16); ferry_round(E_DAWN_BANK, x, 640);                                  /* 5 m away: 128 dots to the metre */
-    for (i = 0; i < (s32)N(DAWN_FLOWER); i++) { x = ferry_at(DAWN_FLOWER[i][0], 16384, cam); if (x > -40 && x < 680) ferry_put((u32)(E_DAWN_FLOWER + 4 * DAWN_FLOWER[i][1] + ((t / 15 + i) & 3)), x, 478 - DAWN_FLOWER[i][2]); }
+    for (i = 0; i < (s32)N(DAWN_FLOWER); i++) { x = ferry_at(DAWN_FLOWER[i][0], 16384, cam); if (x <= -40 || x >= 680) continue; if (g.way && i % 5 == 2) { colors = both(light, FERRY_WILTED); ferry_put((u32)(E_DAWN_WILT + DAWN_FLOWER[i][1]), x, 478 - DAWN_FLOWER[i][2]); colors = all; } else ferry_put((u32)(E_DAWN_FLOWER + 4 * DAWN_FLOWER[i][1] + ((t / 15 + i) & 3)), x, 478 - DAWN_FLOWER[i][2]); }
     for (i = 0; i < 26; i++) {          /* Fireflies */
         u32 k = (u32)(i + 1) * 2654435761u;
         if (((t / 7 + i * 5) & 15) > 4) { x = ((s32)(k >> 8) % 640 - t * (1 + i % 3) / 4 - cam / 16) % 640; ferry_put(E_DAWN_FLY, x < 0 ? x + 640 : x, 190 + (s32)(k >> 20) % 250 + (si(t * (1 + i % 3) + 40 * i) * 6 >> 16)); }
