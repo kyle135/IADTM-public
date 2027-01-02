@@ -21,7 +21,7 @@ over Ethernet; [doc/GREEK_GATES.md](doc/GREEK_GATES.md) the gates, and what is s
 | **DDR** | Plays a recorded fight with textures from DDR: right to the pixel in simulation, and seen on the ZedBoard (2026-12-30) |
 | **Sound** | The program plays a tune and the fight's effects. In simulation it writes what it should to the sample engine, which is right to the bit; heard by the author on the ZedBoard (2026-12-30), LD1 and LD2 off |
 | **Works** | A C program in the boot ROM makes textures, a palette and a new sprite list for each picture, and the sprites move. In simulation every pixel of three pictures is right, and the picture has been seen on the ZedBoard |
-| **Fit** | On the ZedBoard's XC7Z020: 26,529 LUTs (50%), 111 block RAM tiles (79%), 66 DSPs (30%); 100 MHz met by 0.047 ns, the SH-2 at 50 MHz with SHAD and SHLD (2027-01-02, not on the board yet; what is there has 26,259 LUTs and 0.380 ns). Greek alone (`make fit`), before the DDR: 16,762 LUTs, met by 0.265 ns |
+| **Fit** | On the ZedBoard's XC7Z020: 26,529 LUTs (50%), 111 block RAM tiles (79%), 66 DSPs (30%); 100 MHz met by 0.047 ns, the SH-2 at 50 MHz with SHAD and SHLD (2027-01-02). Greek alone (`make fit`), before the DDR: 16,762 LUTs, met by 0.265 ns |
 | **Missing** | Games from a card |
 | **Boards** | [ZedBoard](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/greek/README.md): Hardware Verified for the demo (2026-12-30) |
 
