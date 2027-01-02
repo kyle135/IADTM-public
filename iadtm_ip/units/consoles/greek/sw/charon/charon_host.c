@@ -31,10 +31,10 @@ void sprite_engine_poke(void *h, u32 adr, u32 data), sprite_engine_frame_go(void
 void sprite_engine_background_on(void *h, int on), sprite_engine_background(void *h, int x, int y, u32 rgb, int pri);
 u32 sprite_engine_shown(void *h, int x);
 unsigned triangle_engine_cut(int part); int triangle_engine_lost(void);
-static int host_draws;
+static int host_draws, host_handed;                 /* host_handed: triangles that the program has given the engine */
 static void *host_sprites;
 #define SE_PUT(o, v)    sprite_engine_write(host_sprites, o, v, 15)
-#define TE_PUT(o, v)    do { if (host_draws) triangle_engine_write(o, v); } while (0)
+#define TE_PUT(o, v)    do { if (host_draws) triangle_engine_write(o, v); if ((o) == 0x34u) host_handed++; } while (0)
 static u32 host_get(u32 o)                          /* What the program reads of the triangle engine: it is never busy here, and has the list of what is to be cut */
 {
     u32 v;
@@ -83,18 +83,19 @@ static int drawn(const u32 *art, long size, const char *name, int n)
 /* What is behind the road from wherever the camera gets: nothing has to be cut, nothing is lost, and a line has time for it */
 static int seen_from_everywhere(const u32 *art)
 {
-    int k, y, busy, line = 0, most = 0, n = 0; long i; s32 cx, cy, z, t, at[4] = { 0, 0, 0, 0 };
+    int k, y, busy, line = 0, most = 0, n = 0, missing = 0, handed = 0; long i; s32 cx, cy, z, t, at[4] = { 0, 0, 0, 0 };
     triangle_engine_reset(); host_draws = 1; behind_begin();
     for (k = 0; k < (int)N(BEHIND_TEXTURE); k++) { u32 a = BEHIND_TEXTURE[k] & ~63u, bytes = 64u << (BEHIND_TEXTURE[k] >> 3 & 7) << (BEHIND_TEXTURE[k] & 7); for (i = 0; i < (long)bytes; i += 4) triangle_engine_poke(a + (u32)i, art[(a - 0x04040000u + (u32)i) / 4]); }
     for (z = F(1); z <= F(1.5); z += F(.125)) for (cx = 0; cx <= 1040; cx += 52) for (cy = 0; cy <= ROAD_HIGH; cy += 25) {
         g.z = z; g.y = U(ROAD_Y + 200); g.cx = U(cx); g.cy = U(ROAD_Y + cy); g.shake = 0; view(); if (cx % 104) g.shake = F(4);
         for (t = 0; t < 2; t++) {
-            now_ = (u32)(cx * 7 + cy * 3 + t * 460) % 920; g.t = now_; behind_triangles(0x808080); k = triangle_engine_kept(); if (k > most) most = k; triangle_engine_frame_go(1); n++;
+            now_ = (u32)(cx * 7 + cy * 3 + t * 460) % 920; g.t = now_; behind_all = 1; behind_triangles(0x808080); k = triangle_engine_kept(); triangle_engine_frame_go(1);          /* All of it, and then only what the table says: as many have to be seen */
+            host_handed = 0; behind_all = 0; behind_triangles(0x808080); if (triangle_engine_kept() != k) missing++; if (host_handed > handed) handed = host_handed; if (k > most) most = k; triangle_engine_frame_go(1); n++;
             for (y = 0; y < 480; y += 3) if ((busy = triangle_engine_budget(y)) > line) { line = busy; at[0] = cx; at[1] = cy; at[2] = z; at[3] = y; }
         }
     }
-    printf("behind the road, %d pictures: %u had to be cut, at most %d triangles kept, a line takes %d of 3200: line %d at %d, %d, %.3f times\n", n, behind.wrong, most, line, at[3], at[0], at[1], at[2] / 65536.);
-    return behind.wrong || triangle_engine_lost() || line > 2700;
+    printf("behind the road, %d pictures: %u had to be cut, at most %d of %d triangles handed over and %d kept, %d pictures in which one is missing, a line takes %d of 3200: line %d at %d, %d, %.3f times\n", n, behind.wrong, handed, BEHIND_TRIANGLES, most, missing, line, at[3], at[0], at[1], at[2] / 65536.);
+    return behind.wrong || missing || triangle_engine_lost() || line > 2550;        /* The engine itself takes up to 430 more: it wipes a line first, 640 clocks, and waits for texels (measured in its RTL, where a read takes 30) */
 }
 static void frames(u32 pad, int n) { while (n--) { host_pads = 0x8000 | pad; game_picture(list[0]); game_sound(); } }
 static int wrong;

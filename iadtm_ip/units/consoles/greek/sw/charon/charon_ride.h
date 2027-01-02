@@ -191,7 +191,6 @@ static void ride_triangles(s32 ride, s32 at)        /* ride: 0 up from the basem
     ride_doors(ride, at); ride_cut(ride);
     ride_flames(ride, at, RIDE[ride].corners);      /* Light and glass come after all that is solid */
     ride_hand(RIDE[ride].solid, RIDE[ride].shapes); ride_cut(ride);
-    TE_PUT(TE_COMMIT, 1);
 }
 static void ride_place(s32 on, s32 *x, s32 *y)      /* Where he stands on the screen, in units of the map; on: how far he has gone to the door */
 {

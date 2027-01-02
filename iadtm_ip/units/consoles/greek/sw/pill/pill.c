@@ -23,7 +23,7 @@ typedef long long s64;
 static volatile u32 loaded;
 static sprite_t list[2][3];
 #define options pill_options
-#define triangles(t) pill_triangles(t, 2253)
+#define triangles(t) (pill_triangles(t, 2253), TE_PUT(TE_COMMIT, 1))
 #define corner pill_corner
 
 static void sprites(sprite_t *s, s32 t)

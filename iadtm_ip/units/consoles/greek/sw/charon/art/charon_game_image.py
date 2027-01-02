@@ -171,8 +171,8 @@ def road():
     L = charon_road.layers(); K = gs.K; W, H = charon_road.W, charon_road.H; name = lambda n: A.get(("road", n), lambda: L[n][0], 0, 0, None, True); piece = W // 5; new = []
     def one(i): new.append(i); return add(i)
     say(f"enum {{ ROAD_Y = {RUNS}, ROAD_HIGH = {H // K}, ROAD_PIECE = {piece}, RAIL_Y = {charon_road.RAIL}, ROAD_KERB = {charon_road.KERB // K}, ROAD_NEAR = {charon_road.NEAR // K} }};")
-    house = np.array(L["house"][0]); house[:, :charon_backdrop.NEXT, 3] = 0; flat = {**L, "house": (Image.fromarray(house, "RGBA"), *L["house"][1:])}        # The first house and the gap are in space, charon_backdrop.py, and so are the city and the train
-    for n in ("house", "ground"): say(f"#define E_{n.upper()}_ROAD {[one(A.get(('road', n, k), lambda: flat[n][0].crop((k * piece, 0, (k + 1) * piece, L[n][0].height)), 0, 0, None, True)) for k in range(5)][0]}"); say(f"#define {n.upper()}_TOP {L[n][2]}")
+    # The houses, the train and the city are in space: charon_backdrop.py
+    for n in ("ground",): say(f"#define E_{n.upper()}_ROAD {[one(A.get(('road', n, k), lambda: L[n][0].crop((k * piece, 0, (k + 1) * piece, L[n][0].height)), 0, 0, None, True)) for k in range(5)][0]}"); say(f"#define {n.upper()}_TOP {L[n][2]}")
     say(f"enum {{ E_BRIDGE = {one(name('bridge'))}, BRIDGE_X0 = {charon_road.BRIDGE[0] // K}, BRIDGE_X1 = {charon_road.BRIDGE[1] // K}, BRIDGE_TOP = {L['bridge'][2]} }};")
     rain = Image.new("RGBA", (5, 16)); [rain.putpixel((4 - y // 4, y), (122, 136, 158, 255)) for y in range(16)]; say(f"#define E_RAIN {one(A.get('rain', lambda: rain, 0, 0, None, True))}")
     def flame(k):                              # Added to what is behind it: a tongue that rises, thins and is gone

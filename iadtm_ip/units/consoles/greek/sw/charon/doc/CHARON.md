@@ -249,11 +249,13 @@ open and lit, some are shut, one house burns. Behind the roofs trains pass, some
 while somebody is under it. He keeps his score, his debt and the gun in his hand. Level 2 is clear when he is at the far end and nobody is left; after
 that come the second crossing and level 3.
 
-**What is behind him is in space** (`charon_backdrop.h`, shapes from `art/charon_backdrop.py`), drawn by the triangle engine at 640 x 480 while the fight stays 2D. So far that is the first of five blocks: the
-pharmacy with its roof and sides, the gap beside it, and along the whole street the railway with its train and the city. The camera goes along with the 2D one. At the depth of the fronts a dot of
-the triangle engine is a dot of the sprites, so a front stands on the pavement as its picture did, and what is farther moves less. The other houses are still sprites. Lightning and the drugs tint the palette. On Lethe the
-houses that are sprites sway, and the first one doesn't. The SH-2 needs about 60,000 clocks a picture for it (*simulation*). `greek_game_host art.bin behind` looks at it from 3,150 places of the camera: nothing has to be cut, and a line takes at most
-2,604 of 3,200 clocks (*model*).
+**What is behind him is in space** (`charon_backdrop.h`, shapes from `art/charon_backdrop.py`), drawn by the triangle engine at 640 x 480 while the fight stays 2D: the six houses with
+their roofs and sides, the gaps between them, the yard under the bridge and the bridge's way to the railway, and along the whole street the train and the city. The roof of the house on fire has
+fallen in, and flames stand in it. The camera goes along with the 2D one. At the depth of the fronts a dot of the triangle engine is a dot of the sprites, so a front stands on the pavement as its
+picture did, and what is farther moves less. Lightning and the drugs tint the palette. On Lethe the houses sway as the pavement does where they stand on it, all lines by the same number of dots.
+The SH-2 hands over only what can be seen from where the camera is, at most 498 of 998 triangles: `BEHIND_SEEN` and `BEHIND_RUN`, made with the shapes, list it for every 32 dots of the street.
+`greek_game_host art.bin behind` looks at it from 3,150 places of the camera: nothing has to be cut, no triangle that is seen is missing, and a line takes at most 2,516 of 3,200 clocks (*model*).
+In the engine's RTL the 30 dearest of 10,000 views take at most 1,911 clocks a line if the memory answers after 30 clocks, and 2,310 after 60 (*measured* in simulation). Hidden dots still cost something, so the nearest row of the city is cut into layers, and those that the railway hides are left out.
 
 | Who | What he does | Points |
 | --- | --- | --- |
@@ -444,4 +446,4 @@ and the truck drive in and employees get out. All can be shot to wrecks.
 
 ## Open
 
-The road's other four blocks in 3D, if the author likes the first; what comes after the second crossing, a bonus for a wave, high scores, whether vehicles can be driven.
+What comes after the second crossing, a bonus for a wave, high scores, whether vehicles can be driven.

@@ -114,10 +114,10 @@ static void pieces(u32 image, s32 y, s32 left, s32 right)
     s32 i;
     for (i = 0; i < 5; i++) if (ROAD_PIECE * (i + 1) > left && ROAD_PIECE * i < right) draw(image + (u32)i, (ROAD_PIECE * i) << 15, (2 * ROAD_Y + y) << 15, MUST);
 }
-static void street_back(void)                       /* The houses, but for the first, and the ground; what is behind them is charon_backdrop.h's */
+static void street_back(void)                       /* The ground; the houses and what is behind them are charon_backdrop.h's */
 {
     s32 i, half = 2 * (40960 / (g.z >> 8) + 8), left = view_x / 32768 - half, right = view_x / 32768 + half;
-    pieces(E_HOUSE_ROAD, HOUSE_TOP, left, right); pieces(E_GROUND_ROAD, GROUND_TOP, left, right);
+    pieces(E_GROUND_ROAD, GROUND_TOP, left, right);
     for (i = 0; i < (s32)N(ROAD_FIRE); i++) { s32 z = 700 + (si((s32)now_ * 9 + 90 * i) >> 10); draw_sized(E_LAMP, U(ROAD_FIRE[i][0]), U(ROAD_Y + ROAD_FIRE[i][1]), LIGHT, z, z); }
 }
 static void street_front(void)                      /* The bridge over him, and rain over all */

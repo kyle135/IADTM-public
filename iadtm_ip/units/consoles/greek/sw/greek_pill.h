@@ -55,7 +55,7 @@ static void pill_beam(s32 from, s32 x, s32 wide, u32 w, u32 bright, u32 dim)
     pill_corner += 4;
 }
 
-static void pill_triangles(s32 t, s32 high)         /* high: of the large one, in 1/4096 */
+static void pill_triangles(s32 t, s32 high)         /* high: of the large one, in 1/4096. TE_COMMIT is left to the program, so that it can go with the list */
 {
     static const u32 UPPER[3] = { 0xC83028, 0x2C968C, 0xE2AA32 }, LOWER[3] = { 0xE2D6BA, 0xE2D6BA, 0x3C3C46 };
     pill_t p, big; s32 a = 2 * t, i; u32 at, glass = !(pill_options & 8);
@@ -78,5 +78,4 @@ static void pill_triangles(s32 t, s32 high)         /* high: of the large one, i
         pill_hand_over(BIG_TRI + 3 * (BIG_TRIANGLES / 2), BIG_TRIANGLES / 2, at, TRI_CLEAR(4), 0);
     }
     pill_beam(280, 160 - (120 * pill_si(2 * t + 200) >> 14), 30, 9000, 0x384C60, 0x12191F);  /* In front of it */
-    TE_PUT(TE_COMMIT, 1);
 }

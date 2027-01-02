@@ -93,7 +93,6 @@ static void styx_triangles(void)
     eye.corner = RIDE[RIVER].corners;
     styx_hand(0, RIDE[RIVER].solid); styx_boat(); ride_cut(RIVER);
     styx_hand(RIDE[RIVER].solid, RIDE[RIVER].shapes); ride_cut(RIVER); styx_glow();
-    TE_PUT(TE_COMMIT, 1);
 }
 static void styx_spot(const corner_t *c, s32 *x, s32 *y) { u32 xy = 0, w; ride_project(c->x, c->y, c->z, &xy, &w); *x = ((s32)xy >> 16) * 4096; *y = (s32)(s16)xy * 4096; }      /* In units of the map, as ride_place */
 static void styx_begin(void) { styx.z = styx.x = styx.v = styx.lean = 0; styx.lamp = 256; }

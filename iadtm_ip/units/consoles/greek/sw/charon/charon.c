@@ -1561,9 +1561,10 @@ static void measure_walk(void)                      /* 3 units further in each p
     g.z = k < 280 ? F(1) : F(1.5); g.cx = U(100 + 3 * (s32)(k % 280)); g.cy = U(ROAD_Y); g.shake = 0; g.safe = 9;
 }
 #endif
+static u32 drew;                                    /* The triangle engine has been given a set for the picture that is made now */
 static void game_picture(sprite_t *s)
 {
-    static u32 drew; u32 what;
+    u32 what;
     press(); if (!g.paused) step();
     what = three(); behind.off = what && what != behind.tables && drew;      /* Other textures: it is off for one picture, so that nobody sees them change */
     if (what && !behind.off) {
@@ -1586,7 +1587,7 @@ static void game_picture(sprite_t *s)
 }
 #define THREE           (three() && !behind.off)                                 /* The triangle engine draws */
 #define THREE_HOW       (!THREE ? 0 : three() == 1 ? TE_CTRL_ON | TE_CTRL_DOUBLE : TE_CTRL_ON)
-static void game_show(const sprite_t *s) { TE_PUT(TE_CTRL, THREE_HOW); show_list(s); }       /* Both from the next picture on */
+static void game_show(const sprite_t *s) { TE_PUT(TE_CTRL, THREE_HOW); if (drew) TE_PUT(TE_COMMIT, 1); show_list(s); }       /* Both from the next picture on. The set isn't ended before: if a picture ended while the list is still made, the 3D would be ahead of the sprites */
 static u32 say_(u32 which)                          /* The recorded voice, on a drum's; the music steps back for it */
 {
     u32 o = SM_VOICE(12);
