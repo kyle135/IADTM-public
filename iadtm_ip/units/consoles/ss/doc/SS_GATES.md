@@ -319,7 +319,7 @@ CD-DA tracks (D5).
 **Closes when** every command has a directed check, the test disc reads and plays
 exactly, and the BIOS boots it.
 
-**Plan.** [`SS_GATE10.md`](SS_GATE10.md), proposed 2026-12-27, in seven steps; 1-6 are done in simulation. The formats of the
+**Plan.** [`SS_GATE10.md`](SS_GATE10.md), proposed 2026-12-27, in seven steps; 1-6 are done in simulation, and of 7 the disc check. The formats of the
 commands are in [`SS_CD_COMMANDS.md`](SS_CD_COMMANDS.md) (its decision A).
 
 <a id="gate-11"></a>

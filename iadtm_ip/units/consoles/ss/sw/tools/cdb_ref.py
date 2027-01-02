@@ -83,6 +83,7 @@ class CdBlock:
         self.full = False
         self.h = 0
         self.job = self.files = None            # A file command at work; the files held
+        self.kind = 0                           # What the disc check found
         self.defaults()
         self.h = 0
 
@@ -235,6 +236,7 @@ class CdBlock:
 
     def lid_(self, is_open, disc):
         self.job = self.files = None
+        self.kind = 0
         if is_open:
             if self.lid != 'close': self.later = None
             self.disc, self.lid, self.plan, self.st, self.home, self.full = None, None, [], OPEN, False, False
@@ -478,7 +480,7 @@ class CdBlock:
     # ---- 6, 8.2.8: files. A file is (FAD, bytes, unit, gap, file number, attributes)
     def break_off(self):
         if not self.job: return
-        if self.job['what'] != 'file': self.files = None
+        if self.job['what'] in ('volume', 'directory'): self.files = None
         self.job, self.h = None, self.h | EFLS
 
     @staticmethod
@@ -502,6 +504,9 @@ class CdBlock:
     def directory(self):
         """The sector at self.fad is a volume descriptor's or a directory's. True: the drive goes elsewhere"""
         j = self.job
+        if j['what'] == 'check':
+            self.kind = 4 if self.disc.fs.get(self.fad, b'').startswith(b'SEGA SEGASATURN ') else 0
+            return False
         if j['what'] == 'volume':
             b = self.disc.fs.get(self.fad, bytes(2048))
             j['done'] = True
@@ -562,12 +567,12 @@ class CdBlock:
         return self.open_directory(i, self.files['two'][0], max(fid, 2))
 
     def scope(self):
-        if self.job and self.job['what'] != 'file': return WAIT, ''
+        if self.job and self.job['what'] in ('volume', 'directory'): return WAIT, ''
         f = self.files
         return (OK, f"{f['first']} {len(f['held'])} {f['end']}") if f else (REJECT, '')
 
     def finfo(self, fid):
-        if self.job and self.job['what'] != 'file': return WAIT, ''
+        if self.job and self.job['what'] in ('volume', 'directory'): return WAIT, ''
         l = (self.files['held'] if self.files else []) if fid == 0xFFFFFF else [f for f in [self.file(fid)] if f]
         return OK if l else REJECT, ''.join('%08x%08x%02x%02x%02x%02x' % f for f in l)
 
@@ -589,6 +594,16 @@ class CdBlock:
         if self.job: self.break_off(); self.begin(('init',))
         self.h |= EFLS
         return OK, ''
+
+    # ---- Commands E0, E1 (doc/SS_CD_COMMANDS.md)
+    def check(self):
+        if self.job or (not self.disc and self.st not in (OPEN, NODISC) and not self.lid): return WAIT, ''
+        self.kind = 0
+        if self.disc and not self.lid and self.disc.data(150): self.begin_job('check', 150, 1)
+        else: self.h |= EFLS
+        return OK, ''
+
+    def checked(self): return OK, str(self.kind)
 
     # ---- 7.2.3 (TOC), 7.2.4 (report), 7.2.5 (subcode Q)
     def toc(self):

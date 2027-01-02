@@ -156,9 +156,9 @@ static void cr_command(const u8 c[8], u8 r[8])
         break;
     case 0x74: data = 0; k = cdb_read_file(c[4], cr24(c + 5), cr24(c + 1)); break;
     case 0x75: data = 0; k = cdb_abort_file(); break;
-    /* The disc check: step 7. As before step 5: done, and not a Saturn disc. VERIFY */
-    case 0xE0: data = 0; cdb_hirq |= c[3] == 1 ? 0x800 : H_EFLS; break;
-    case 0xE1: break;
+    /* The disc check (step 7). There is no MPEG card: checked at once, nothing found */
+    case 0xE0: data = 0; if (c[3] == 1) cdb_hirq |= 0x800; else k = cdb_check(); break;
+    case 0xE1: if (c[3] != 1) d[3] = cdb_checked(); break;
     default: k = CDB_REJECT;                    /* The MPEG card's too */
     }
 

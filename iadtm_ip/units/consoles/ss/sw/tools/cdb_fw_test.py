@@ -236,8 +236,8 @@ def host_common(t):
     t.cr('subcode R-W: none', '20 01', '81 80 41 01 01 000096'); t.cr('subcode 2', '20 02', 'FF' * 8)
     for c in 0x13, 0x33, 0x57, 0x68, 0x6F, 0x76, 0x90, 0x93, 0x99, 0xE2, 0xFF: t.cr(f'{c:02x} is refused', f'{c:02x}01020304050607', 'FF' * 8)
     t.cr('stop a file', '75', '01 80 41 01 01 000096', EFLS)
-    t.cr('check the disc', 'E0', '01 80 41 01 01 000096', EFLS); t.cr('check the MPEG card', 'E0 00 00 01', '01 80 41 01 01 000096', MPED)
-    t.cr('its result', 'E1', '01')
+    t.cr('check the MPEG card', 'E0 00 00 01', '01 80 41 01 01 000096', MPED)
+    t.cr('its result', 'E1 00 00 01', '01'); t.cr("the disc's: not checked", 'E1', '01')
     t.cr('initialise', '04 00 0005 0000 00 05', '00 80 41 01 01 000096'); t.wait(PAUSE, 0, 'initialised')
     t.cr('a transfer', '02', '41 0000CC', DRDY); t.host('rd', 5)
     t.cr('soft reset', '04 01', '01 80 41 01 01 000096', ESEL); t.ck('the transfer has gone', t.host('rd', 1).split()[2:], ['ffff'])
@@ -420,11 +420,31 @@ def host_files(t):
     h = int(t.host('until', f'{EFLS:x}', 200 * SECTOR), 16); t.ck('and to its end', h & EFLS, EFLS)
     want = b[10 * 2048:]; secs = (len(want) + 2047) // 2048
     t.cr('get', '63 00 0000 05 00 FFFF', f'41 80 41 01 01 {fad + 10 + secs:06x}', DRDY); t.read('BIG.BIN from its 11th', want.ljust(2048 * secs, b'\0')); t.cr('its end', '06', f'01 {1024 * secs:06x}', EHST)
+    # One before PLAY is seen, 12 in six periods at 2x, and about 2 while the bench's own command is at work
     t.cr('BIG.BIN again', f'74 000000 05 {k + 2:06x}', rep(fad, '00')); t.wait(PLAY, 20, 'BIG.BIN again'); t.do('run', 6 * SECTOR)
-    t.cr('stopped', '75', '00 80 41 01 01 ??????', EFLS); t.do('run', 1); t.wait(PAUSE, 5, 'stopped'); t.do('run', 1); n = len(t.parts[5]); t.ck('about 12 sectors', 9 <= n <= 14, True)
+    t.cr('stopped', '75', '00 80 41 01 01 ??????', EFLS); t.do('run', 1); t.wait(PAUSE, 5, 'stopped'); t.do('run', 1); n = len(t.parts[5]); t.ck('about 15 sectors', n if not 13 <= n <= 17 else 15, 15)
     t.data('those before it', 5, list(range(fad, fad + n))); t.do('run', 1); t.cr('the files are still held', '72', f'01 00 {len(names):04x} 01 000002')
     t.do('run', 1); t.ck('none late', t.x, '0')
     print(f'  {n_files} files of the test disc, byte for byte')
+
+def host_check(t):
+    """Commands E0, E1 (step 7): the test disc is no Saturn disc; a copy whose first sector begins with the system's name is"""
+    t.ready()
+    def check(want):
+        t.cr('connect', '30 000000 00', '01 80 41 01 01 ??????', ESEL)
+        t.cr('check the disc', 'E0', '00 80 41 01 01 000096'); t.cr('another meanwhile', 'E0', '80 80 41 01 01 000096'); t.cr('not known yet', 'E1', '00')
+        h = int(t.host('until', f'{EFLS:x}', 60 * SECTOR), 16); t.ck('its end', h & EFLS, EFLS)
+        t.cr('its result', 'E1', f'01 00 {want:04x}'); t.cr('the MPEG card has none', 'E1 00 00 01', '01')
+        t.cr('status', '00', '01 80 41 01 01 000097'); t.cr('nothing stored', '50', '01 00 00C8 18 00 00C8')
+    check(0)
+    t.end(); first = t.n, t.fails, t.told
+    img = f'{t.args[3]}/saturn.img'
+    b = bytearray(t.disc.b); b[512 + 16:512 + 32] = b'SEGA SEGASATURN '; pathlib.Path(img).write_bytes(b)
+    t.__init__([*t.args[:2], img, *t.args[3:]], t.name)
+    t.n, t.fails = first[0], first[1]; t.told |= first[2]
+    t.ready(); check(4)
+    t.cr('the card goes: open', '05', '00 80 41 01 01 000097'); t.host('card', 0); t.wait(OPEN, 300, 'the card goes')
+    t.cr('the tray is open: at once', 'E0', '06 FFFFFFFFFFFFFF', EFLS); t.cr('nothing', 'E1', '06')
 
 def run(a):
     f, args = a
@@ -436,7 +456,7 @@ def main():
     n = bad = 0; slow = 0, ''
     told, only = set(), [a[7:] for a in sys.argv if a.startswith('--only=')]
     if only: sys.argv = [a for a in sys.argv if not a.startswith('--only=')]
-    groups = [f for f in (disc, data, full, errors, audio, mixed, host_common, host_drive, host_select, host_buffer, host_files) if not only or f.__name__ in only]
+    groups = [f for f in (disc, data, full, errors, audio, mixed, host_common, host_drive, host_select, host_buffer, host_files, host_check) if not only or f.__name__ in only]
     with concurrent.futures.ThreadPoolExecutor(6) as ex:
         for name, k, fails, c, sl in ex.map(run, [(f, sys.argv[1:]) for f in groups]):
             print(f'{name}: {k} checks, {len(fails)} failed')

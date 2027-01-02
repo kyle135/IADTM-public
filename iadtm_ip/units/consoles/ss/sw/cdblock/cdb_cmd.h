@@ -90,6 +90,8 @@ static const char *run_line(char *line)
     else if (IS("rddir")) r = cdb_read_dir(a[0], a[1]);
     else if (IS("rdfile")) r = cdb_read_file(a[0], a[1], a[2]);
     else if (IS("abort")) r = cdb_abort_file();
+    else if (IS("check")) r = cdb_check();
+    else if (IS("checked")) sprintf(x, "%d", cdb_checked());
     else if (IS("scope")) { u32 s = 0; u16 k = 0; u8 q = 0; r = cdb_file_scope(&s, &k, &q); if (!r) sprintf(x, "%lu %d %d", (long)s, k, q); }
     else if (IS("finfo")) {
         const u32 *w; u16 k; char *p = x;

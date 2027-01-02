@@ -44,7 +44,8 @@ def volume(root, size, ident=b'\1CD001\1\0'):
 
 def many(n): return [rec(b'%c' % (65 + i % 26), 300 + i, 100 * i) for i in range(n)]
 
-BIG = {**volume(170, 4096), **directory(170, 2, (170, 4096), [
+SATURN = b'SEGA SEGASATURN '
+BIG = {150: (SATURN + b'SEGA TP T-1  ').ljust(2048, b' '), **volume(170, 4096), **directory(170, 2, (170, 4096), [
     rec(b'EMPTY.BIN;1', 400, 0), rec(b'ONE.BIN;1', 400, 1), rec(b'TWO.BIN;1', 404, 2049),           # fid 2-4
     rec(b'INTER.XA;1', 410, 10 * 2048, unit=2, gap=1, xa=(0x38, 1)),                                # 5: every 4th sector is its
     rec(b'XAR.BIN;1', 430, 3 * 2048, xar=2), rec(b'FORM2.XA;1', 440, 7 * 2048, xa=(0x10, 2)),       # 6, 7
@@ -71,6 +72,8 @@ DISCS = [
     Disc([(1, 0x41, {1: 150})], 800, volume(170, 2048, b'\1CD-01\1\0')),
     Disc([(1, 0x41, {1: 150})], 800, BIG),
 ]
+# One letter of the name wrong, each in turn
+ALMOST = [Disc([(1, 0x41, {1: 150})], 200, {150: (SATURN[:i] + bytes((SATURN[i] ^ 1,)) + SATURN[i + 1:]).ljust(2048, b' ')}) for i in range(16)]
 
 
 def disc_line(d):
@@ -215,6 +218,7 @@ class CrRun(Run):
             'rddir': lambda i, f: by((0x71, 1), (0, 3), (i, 1), (f, 3)),
             'rdfile': lambda i, f, o: by((0x74, 1), (o, 3), (i, 1), (f, 3)),
             'abort': lambda: by((0x75, 1), (0, 7)),
+            'check': lambda: by((0xE0, 1), (0, 7)),
             'copy': lambda p, o, n, t, mv: by((0x66 if mv else 0x65, 1), (t, 1), (o, 2), (p, 1), z, (n, 2)),
         }.get(name)
         if cmd:
@@ -267,6 +271,9 @@ class CrRun(Run):
             for c, d in ((0x41, by((fad, 3), z, (num, 3))), (0x43, bytes((cn, sm, cm, 0, fn, sv, cv))),
                          (0x45, bytes((mode, 0, 0, 0, 0, 0, 0))), (0x47, bytes((0, yes, no, 0, 0, 0, 0)))):
                 self.cr(bytes((c, 0, 0, 0, a[0], 0, 0, 0)), r, d)
+        elif name == 'checked':
+            r, x = m.checked()
+            self.cr(b'\xE1' + bytes(7), OK, bytes((0, 0, int(x), 0, 0, 0, 0)))
         elif name == 'info':
             r, x = m.info(*a)
             fad, *s = map(int, x.split() or [0] * 5)
@@ -287,8 +294,8 @@ class CrRun(Run):
             c = (0x13, 0x33, 0x57, 0x69, 0x76, 0x90, 0x99, 0xA0, 0xE2, 0xFF)[len(self.lines) // 11 % 10]
             self.cr(bytes((c, 1, 2, 3, 4, 5, 6, 7)), REJECT)
         elif k == 8 and not m.job: m.h |= EFLS; self.cr(b'\x75' + bytes(7), OK)
-        elif k == 9: v = len(self.lines) // 11 % 2; m.h |= 0x800 if v else EFLS; self.cr(bytes((0xE0, 0, 0, v, 0, 0, 0, 0)), OK)
-        else: self.cr(b'\xE1' + bytes(7), OK, bytes(7))
+        elif k == 9: m.h |= 0x800; self.cr(bytes((0xE0, 0, 0, 1, 0, 0, 0, 0)), OK)
+        else: v = len(self.lines) // 11 % 2; self.cr(bytes((0xE1, 0, 0, v, 0, 0, 0, 0)), OK, bytes((0, 0, 0 if v else m.kind, 0, 0, 0, 0)))
         self.r, self.x, self.h = r, x, h
         return r
 
@@ -537,7 +544,34 @@ def files(t):
     t.do('lid', 1, 0); t.disc(DISCS[0]); t.do('lid', 0, 1); t.periods(12); go('chdir', 0, root); t.do('rdfile', 0, 4, 0); t.periods(12)
     t.report('a file of CD audio plays', PLAY, 0, 1, 2, 2, 560); t.sectors(10); t.ck('EFLS at its end', (t.h, t.m.st), (EFLS, PAUSE))
 
-HAND = [lid, toc, play, repeat, positions, audio, standby, full, errors, filters, buffer, reset, scan, files]
+def check(t):
+    def found(what, v): t.do('checked'); t.ck(what, t.x, str(v))
+    t.ck('the disc is still looked at', t.do('check'), WAIT)
+    t.ready(DISCS[3]); found('not checked yet', 0)
+    t.do('setcd', 0); t.do('play', FAD, 300, FAD, 5, 3); t.periods(12); t.sectors(2)
+    t.ck('the check', (t.do('check'), t.h), (OK, 0)); t.report('goes to the first sector', BUSY, 0x80, 0x41, 1, 1, 150)
+    t.ck('while it reads', (t.do('check'), t.do('chdir', 0, 0xFFFFFF)), (WAIT, WAIT)); found('not known yet', 0)
+    t.periods(12); t.do('sector'); t.ck('EFLS, no PEND', t.h, CSCT | EFLS); t.report('PAUSE behind it', PAUSE, 0x80, 0x41, 1, 1, 151)
+    found('a Saturn disc', 4); t.ck('the sector is not stored', t.names(0), [300, 301]); t.ck('CD device', t.m.cd, 0)
+    t.do('init', 1, 0, 0, 0); found('a soft reset keeps it', 4); t.periods()
+    t.do('chdir', 2, 0xFFFFFF); t.periods(12); t.do('sector'); t.periods(12); t.sectors(2); t.do('scope'); t.ck('files', t.r, OK)
+    t.do('check'); found('forgotten when a new one begins', 0); t.ck('the files stay held', t.do('scope'), OK)
+    t.do('finfo', 0); t.ck('and can be asked for', t.r, OK); t.do('end', 0)
+    t.do('play', FAD, 200, FAD, 2, 0); t.ck('a drive command ends it', t.h, EFLS); found('nothing found', 0); t.ck('files', t.do('scope'), OK)
+    t.periods(12); t.do('check'); t.periods(12); t.do('sector', 1); t.ck('a read error too', (t.h, t.m.st), (EFLS, ERROR)); found('nothing found', 0)
+    t.do('check'); t.periods(12); t.do('sector'); found('and again', 4)
+    t.do('put', 5, t.m.free(), 0); t.do('end', 0)
+    t.do('check'); t.periods(11); t.ck('a full buffer: it waits', (t.m.free(), t.m.st, t.h & BFUL), (0, PAUSE, BFUL))
+    t.do('resetsel', 0, 5); t.do('sector'); found('until there is room', 4)
+    t.do('lid', 1, 0); found('the disc has gone', 0); t.ck('tray open: at once', (t.do('check'), t.h), (OK, EFLS))
+    t.do('lid', 0, 0); t.ck('no disc: at once', (t.do('check'), t.h), (OK, EFLS)); found('no disc', 0)
+    t.do('lid', 1, 0); t.disc(DISCS[1]); t.do('lid', 0, 1); t.periods(12); t.ck('audio only: at once', (t.do('check'), t.h), (OK, EFLS)); found('no Saturn disc', 0)
+    for i, d in enumerate([DISCS[0], *ALMOST]):
+        t.do('lid', 1, 0); t.disc(d); t.do('lid', 0, 1); t.periods(12); t.do('check'); t.periods(12); t.do('sector')
+        t.ck('EFLS', t.h, CSCT | EFLS); found(f'another name, {i}', 0)
+    t.do('open'); t.ck('the tray is to open', (t.do('check'), t.h), (OK, EFLS))
+
+HAND = [lid, toc, play, repeat, positions, audio, standby, full, errors, filters, buffer, reset, scan, files, check]
 
 
 # ==== Random =====================================================================================
@@ -609,9 +643,13 @@ def sequence(rng, steps, kind=Run):
             for _ in range(rng.choice([0, 1, 2, 4])):
                 if t.m.st == SEEK or t.m.st == BUSY: t.periods(12)
                 for _ in range(rng.choice([1, 3, 12])): t.do('sector', int(rng.random() < .01))
-    def ask(): t.do(rng.choice(['toc', 'subq', 'audio', 'audio']))
+    def ask(): t.do(rng.choice(['toc', 'subq', 'audio', 'audio', 'checked']))
+    def chk():
+        t.do('check')
+        if t.m.job and rng.random() < .8:
+            t.periods(rng.choice([1, 12])); t.do('sector', int(rng.random() < .1)); t.do('checked')
     while len(t.lines) < steps:
-        rng.choices([go, drive, lid, read, select, buf, file, ask], [2, 2, .3, 5, 4, 8, 3, .5])[0]()
+        rng.choices([go, drive, lid, read, select, buf, file, ask, chk], [2, 2, .3, 5, 4, 8, 3, .5, .3])[0]()
         if rng.random() < .1 and t.m.cd == NUL: t.do('setcd', rng.randrange(few))
     return t
 
@@ -665,7 +703,7 @@ def main():
     done = [0, 1, 2, 3, 4, 5, 6, 0x10, 0x11, 0x12, 0x20, 0x30, 0x31, 0x32, *range(0x40, 0x49), *range(0x50, 0x57), *range(0x60, 0x68),
             *range(0x70, 0x76), 0xE0, 0xE1]
     need += [f'command {c:02x} done' for c in done]
-    need += [f'command {c:02x} WAIT' for c in (2, 3, 0x20, 0x52, 0x54, 0x55, *range(0x61, 0x67), *range(0x70, 0x75))]
+    need += [f'command {c:02x} WAIT' for c in (2, 3, 0x20, 0x52, 0x54, 0x55, *range(0x61, 0x67), *range(0x70, 0x75), 0xE0)]
     need += [f'command {c:02x} REJECT' for c in (0x10, 0x30, *range(0x40, 0x49), 0x51, 0x52, 0x54, 0x55, 0x60, *range(0x61, 0x67), *range(0x70, 0x75))]
     missing = [k for k in need if not seen[k]] if o.runs >= 100 else []
     if missing: print('Never happened:', ', '.join(missing))

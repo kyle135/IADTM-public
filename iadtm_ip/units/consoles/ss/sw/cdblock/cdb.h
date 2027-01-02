@@ -117,4 +117,7 @@ cdb_ret cdb_file_scope(u32 *first, u16 *n, u8 *end);
 cdb_ret cdb_file_info(u32 fid, const u32 **w, u16 *files);      /* Three longwords a file; CDB_NOFID: all */
 cdb_ret cdb_read_file(u8 filter, u32 fid, u32 offset);
 cdb_ret cdb_abort_file(void);
+/* ---- The disc check: read the first sector; then (EFLS) 4 for a Saturn disc, else 0 */
+cdb_ret cdb_check(void);
+u8      cdb_checked(void);
 #endif

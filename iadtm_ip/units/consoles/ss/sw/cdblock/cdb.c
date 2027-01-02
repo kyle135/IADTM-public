@@ -141,8 +141,9 @@ static u32 seconds;
 static u8  i_flags, i_ecc, i_retry; static u16 i_standby;
 static u8  ring[CDB_AHEAD], ring_n; static u32 rd_fad;  /* Asked for ahead */
 /* A file command at work reads sectors f_from to f_to, whatever the play range is */
-static enum { F_NONE, F_VOLUME, F_DIR, F_FILE } f_op;
+static enum { F_NONE, F_VOLUME, F_DIR, F_FILE, F_CHECK } f_op;
 static u32 f_from, f_to;
+static u8  disc_kind;                           /* The last disc check found: 4, a Saturn disc; else 0 */
 static u8  f_held;                              /* The table has a directory's files */
 static int  f_sector(const entry *x);
 static void f_done(void);
@@ -318,7 +319,7 @@ cdb_ret cdb_open(void)
 
 void cdb_lid(int open, const cdb_disc *d)
 {
-    f_op = F_NONE; f_held = 0;                  /* Another disc's */
+    f_op = F_NONE; f_held = 0; disc_kind = 0;   /* Another disc's */
     if (open) {
         if (disc) stop_reading();
         if (wait != W_CLOSE) have_pend = 0;
@@ -375,7 +376,7 @@ void cdb_sector(int err)
         entry x;
         x.fad = fad; x.slot = slot; header(&x);
         cdb_hirq |= H_CSCT;
-        if (f_op == F_VOLUME || f_op == F_DIR) { enough = f_sector(&x); s_ref[slot]--; }
+        if (f_op && f_op != F_FILE) { enough = f_sector(&x); s_ref[slot]--; }
         else {
             last_buf = route(cd_con, &x);
             if (last_buf != CDB_NUL) { u8 i = e_new(); e[i] = x; append(last_buf, i); b_used++; }
@@ -683,6 +684,11 @@ static int is_dir(const u32 w[3]) { return (w[2] & 0xF8 ? w[2] & 0x80 : w[2] & 2
 static int f_sector(const entry *x)             /* 1: no more of them are needed */
 {
     f_line = 0xFFFF;
+    if (f_op == F_CHECK) {                      /* "SEGA SEGASATURN " */
+        if (four(x, 0) == 0x53454741 && four(x, 4) == 0x20534547 && four(x, 8) == 0x41534154 && four(x, 12) == 0x55524E20)
+            disc_kind = 4;
+        return 1;
+    }
     if (f_op == F_VOLUME) {
         if (four(x, 0) != 0x01434430 || byte(x, 4) != '0' || byte(x, 5) != '1') return 1;
         record(x, 156, f_tab[0]);
@@ -786,6 +792,20 @@ cdb_ret cdb_abort_file(void)                    /* 8.6 */
     return CDB_OK;
 }
 
+/* The disc check (commands E0, E1; no manual has it). A real one reads what an image doesn't have, so
+ * ours reads the disc's first sector, which begins with the system's name on a Saturn disc. VERIFY: its
+ * time, and the values other than 4 */
+static int looking(void);
+cdb_ret cdb_check(void)
+{
+    if (looking() || f_op) return CDB_WAIT;
+    disc_kind = 0;
+    if (disc && wait == W_NONE && is_data(CDB_FAD0)) f_begin(F_CHECK, CDB_FAD0, 1);
+    else cdb_hirq |= H_EFLS;
+    return CDB_OK;
+}
+u8 cdb_checked(void) { return disc_kind; }
+
 /* ==== Common (8.2.1), and the subcode ======================================================= */
 static void defaults(void)                      /* Host information (5.5) */
 {
@@ -803,7 +823,7 @@ void cdb_power_on(void)
     for (int i = 0; i < CDB_SLOTS; i++) s_ref[i] = 0;
     for (int i = 0; i < CDB_BUF; i++) e[i].next = i + 1 < CDB_BUF ? i + 1 : CDB_NUL;
     for (int i = 0; i < CDB_SEL; i++) part[i].n = 0;
-    e_free = 0; b_used = 0; ring_n = 0; f_op = F_NONE; f_held = 0; x_kind = X_NONE; x_n = x_held = 0;
+    e_free = 0; b_used = 0; ring_n = 0; f_op = F_NONE; f_held = 0; disc_kind = 0; x_kind = X_NONE; x_n = x_held = 0;
     disc = 0; st = ST_BUSY; wait = W_NONE; have_pend = timer = home = full = 0; seconds = 0; fad = CDB_FAD0;
     defaults();
     cdb_hirq = 0;

@@ -88,13 +88,13 @@ only the status.
 | 75 | Stop a file command | | | EFLS |
 | 90-99, E2 | MPEG card | not wanted | | |
 | E0 | Check the disc | B3 0 for the disc, 1 for the MPEG card; B4 | | EFLS (MPEG card: bit 11) |
-| E1 | Its result | B3 as in E0 | B2-B3 result, B6-B7 | |
+| E1 | Its result | B3 as in E0 | B2-B3 result: 4 for a disc that passes; B6-B7, for the MPEG card only | |
 
 ## Open
 
 - Command 20, the subcode, is not in this library; the manuals describe the function. Its format is VERIFY: ours (step 5) is the
   TOC's, B1 0 for Q, which has 5 words, and 1 for R-W.
 - Which status bit says that a transfer waits to be ended: ours is bit 6 (VERIFY).
-- What values E0's B4 and E1's B2-B3 take for a disc: read when step 7 needs them.
+- E0's B4, and what E1 answers for a disc that is not a Saturn's, other than "not 4".
 - What the response has in the bytes the BIOS doesn't look at. Our firmware gives the report there where the manual says a
   function returns the status, else 0 (VERIFY).

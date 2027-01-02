@@ -1,7 +1,7 @@
 # Saturn Gate 10: CD block and discs from the SD card
 
 `FEAT-082`, Gate 10 of [`SS_GATES.md`](SS_GATES.md#gate-10). Author: Kyle D. Gilsdorf.
-**Status (2026-12-29): plan proposed, steps 1-6 done in simulation: the console gives the CD block commands and reads sectors and files. Steps 5 and 6 are not built in Vivado, nothing has run on a board, and no BIOS has run with them. Decision A is made: the formats are in [`SS_CD_COMMANDS.md`](SS_CD_COMMANDS.md).**
+**Status (2027-01-01): steps 1-6 done in simulation, and the disc check of step 7. Steps 5 and 6 met timing in a trial build. The US BIOS's CD player reads an audio disc's contents. No BIOS has started a disc yet, and nothing has run on a board. Decision A is made: the formats are in [`SS_CD_COMMANDS.md`](SS_CD_COMMANDS.md).**
 
 Before this gate [`ss_cdblock`](../hdl/ss_cdblock.sv) answered as a drive without a disc (it still does with `FIRMWARE = 0`, for benches
 without a processor). This gate puts our own CD block behind it:
@@ -209,7 +209,7 @@ command is in `cdfw_sim`, where the real firmware answers.
 - The hardware information is what the no-disc drive gave.
 
 **Not in it yet:** the file commands (70-74) came with step 6. The MPEG card's (90-99, E2) are answered REJECT; the disc check (E0, E1)
-always says that it is not a Saturn disc (step 7), so a BIOS will not start one. An opened tray stays BUSY until the card is
+came with step 7. An opened tray stays BUSY until the card is
 taken out, as there is no lid.
 
 ### Step 6: the file commands
@@ -244,3 +244,28 @@ functions (ST-162, 6 and 8.2.8), commands 70-75. The CD block reads the disc's I
 - A read error that ends the drive's retries ends the file command, with EFLS and the status ERROR.
 
 **Not covered:** a real Saturn disc; its CUE/BIN is still to be tried (step 7).
+
+### Step 7: the disc check and the BIOS
+
+**In progress (2027-01-01).** The disc check is done in simulation; no BIOS has started a disc with it yet.
+
+- **Disc check.** Command E0 reads the disc's first data sector (FAD 150); E1 then answers 4, a Saturn disc, if the sector begins with
+  the name that Sega's header has there, else 0 for none. It compares nothing else. The firmware is now 30,400 bytes of its 32 KB.
+- **Our boot disc.** `make boot_disc CODES=<track>` makes a disc with a Saturn header that starts
+  [`disc_boot.S`](../sw/cpu/disc_boot.S): it checks its own 100,000 bytes, starts the slave through the SMPC and exchanges 16 messages with
+  it. Sega's security and area codes, which every disc needs, are copied from a disc of yours when it is made; they are not stored here.
+- **A BIOS with a disc.** `make bios_disc SS_BIOS=<bios> DISC=<image>` runs your BIOS on the whole image with fast stand-ins for the
+  card and the DDR3 ([`ss_qk7_bios_tb`](../../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/ss/hvl/ss_qk7_bios_tb.sv)). It writes each new CD command, pictures and the sound. A frame takes several
+  seconds or more, so a start takes hours.
+
+| Command | Result |
+| --- | --- |
+| `make cdblock_test` | 638 checks by hand, 130 of them new, and 2,000 random sequences, 6.1 million commands. 18 planted faults in the disc check are all caught |
+| `make cdfw_sim` | 1,664 checks over the host's bus, the same with a jittering memory. The host tests' random commands on the simulated processor are still running with this firmware |
+| `make bios_disc` | The US BIOS (1.01a) with an audio-only disc made from a game's CD-DA tracks: with A held it opens its CD player and shows the disc's 4 tracks and 00:49, its right length. None of its commands so far was refused. Playing it is still to come. With our boot disc it has not asked for the disc check yet: the screen stays off after the BIOS has unpacked its program, which is being looked into |
+
+Trial build for the XC7K160T with steps 5 and 6: timing met, setup 0.407 ns, hold 0.050 ns; 74,712 LUTs, 38,953 registers, 283.5 block RAMs, 42
+DSPs. With step 7's firmware it is still to be done (fit checkpoint 4).
+
+**Still open:** the BIOS starting our disc and a game's, the slave started by the disc's program, the BIOS's CD player with the audio-only disc (D5),
+and the final trial build.

@@ -38,6 +38,11 @@
 #   make cdfw_sim                the CD block's firmware on its processor and sector buffer
 #   make cdb_fw                  that firmware's program, hdl/ss_qk7_cdfw_pkg.sv (tracked), from
 #                                its source; cdb_fw_check compares the two
+#   make bios_disc SS_BIOS=<path> DISC=<image> [BIOS_ARGS=..]   your BIOS with a disc in simulation, the
+#                                image's top with fast stand-ins around it: the CD commands and a picture
+#                                every so many frames in build/bios_sim/<BIOS_RUN> (hvl/ss_qk7_bios_tb.sv)
+#   make boot_disc CODES=<track> our test disc with a Saturn header, build/bios_sim/boot_disc/disc.img: a BIOS
+#                                starts it (sw/cpu/disc_boot.S; CODES: the first track of a game disc of yours)
 #   make sim_check               sim, then in the 352 mode, with DDR jitter, the probe's and
 #                                the line doubler's benches (probe_sim, vga_sim), and top_sim
 #
@@ -364,6 +369,41 @@ top_sim: $(TOP_BIN) $(CARD_SIM)/card.img
 		+DISC=$(CARD_SIM)/disc.img +CRC=$(VDP2_CRC) +PPM=top_$$t.ppm > top_$$t.log 2>&1 & done; wait; \
 		grep -hE '^(PASS|FAIL|\[FAIL\])' top_dual.log top_vdp2.log top_cd.log top_cart.log; \
 		grep -q '^PASS' top_dual.log && grep -q '^PASS' top_vdp2.log && grep -q '^PASS' top_cd.log && grep -q '^PASS' top_cart.log
+
+# The user's BIOS with a disc (Gate 10 step 7), the image's top with fast stand-ins around it:
+# SS_BIOS=<dump> DISC=<image>, BIOS_ARGS the bench's plusargs. BIOS_RUN names the run's directory
+BIOS_SIM   := $(BUILD_DIR)/bios_sim
+BIOS_BIN   := $(BIOS_SIM)/obj_dir/Vss_qk7_bios_tb
+BIOS_RUN   ?= run
+BIOS_ARGS  ?=
+BIOS_OUT   := $(addsuffix .sv, qk7_clk_rst qk7_console_clk qk7_ddr3_hp qk7_hp_port qk7_hp_bridge qk7_jtag_mem qk7_line_scaler \
+	qk7_dvi_out zedboard_usb_pad ss_qk7_card adau1761_out tg16_sd_card_model zedboard_sd_card_model bscane2_model \
+	qk7_ui_model ddr3_mig_timed_model ss_qk7_tb)
+BIOS_SOURCES := $(foreach f,$(TOP_SOURCES),$(if $(filter $(BIOS_OUT),$(notdir $(f))),,$(f))) \
+	$(SS_ROOT)/hvl/ss_qk7_fast_models.sv $(SS_ROOT)/hvl/ss_qk7_bios_tb.sv
+$(BIOS_BIN): $(BIOS_SOURCES)
+	mkdir -p $(BIOS_SIM)
+	$(VERILATOR) --binary --timing -sv -O3 --x-assign fast --x-initial fast --no-assert -CFLAGS "-O3 -march=native" \
+		-MAKEFLAGS "OPT_FAST=-O3 OPT_SLOW=-O1" -Wno-fatal -Wno-lint -Wno-TIMESCALEMOD -j $(VERILATOR_BUILD_JOBS) --top-module ss_qk7_bios_tb \
+		$(addprefix -I,$(INCLUDES) $(MIPS_INCLUDES)) --Mdir $(BIOS_SIM)/obj_dir $(BIOS_SOURCES) > $(BIOS_SIM)/build.log 2>&1 \
+		|| { grep -m10 -E '%Error|error:' $(BIOS_SIM)/build.log; exit 1; }
+# Our own bootable disc. Sega's security and area codes come from CODES, a disc of the user's
+BOOT_DISC  := $(BIOS_SIM)/boot_disc
+.PHONY: boot_disc bios_disc
+boot_disc:
+	@test -n "$(CODES)" || { echo "make boot_disc CODES=<the first track of a Saturn game disc of yours>"; exit 1; }
+	mkdir -p $(BOOT_DISC)
+	$(SH_CROSS)gcc -nostdlib -m2 -mb -Wl,--section-start=.aip=0x06002E20,--section-start=.first=0x06010000,-e,0x06010000 \
+		-Wl,--defsym=first_longs=25000 -o $(BOOT_DISC)/boot.elf $(SS_CORE)/sw/cpu/disc_boot.S
+	$(SH_CROSS)objcopy -O binary -j .aip $(BOOT_DISC)/boot.elf $(BOOT_DISC)/aip.bin
+	$(SH_CROSS)objcopy -O binary -j .first $(BOOT_DISC)/boot.elf $(BOOT_DISC)/first.bin
+	$(PYTHON) $(SS_CORE)/sw/tools/ss_test_disc.py $(BOOT_DISC) --boot $(BOOT_DISC)/aip.bin $(BOOT_DISC)/first.bin --codes "$(CODES)"
+	$(PYTHON) $(SS_CORE)/sw/tools/ss_disc_image.py $(BOOT_DISC)/test.cue $(BOOT_DISC)/disc.img
+bios_disc: $(BIOS_BIN)
+	@test -n "$(SS_BIOS)" || { echo "make bios_disc SS_BIOS=<path to a 512 KB Saturn BIOS> [DISC=<image>]"; exit 1; }
+	mkdir -p $(BIOS_SIM)/$(BIOS_RUN)
+	cd $(BIOS_SIM)/$(BIOS_RUN) && $(BIOS_BIN) +BIOS="$(abspath $(SS_BIOS))" $(if $(DISC),+DISC="$(abspath $(DISC))") $(BIOS_ARGS) > log; \
+		grep -E '^(PASS|FAIL|\[FAIL\])' log; grep -q '^PASS' log
 
 VGA_SIM := $(BUILD_DIR)/vga_sim
 vga_sim:
