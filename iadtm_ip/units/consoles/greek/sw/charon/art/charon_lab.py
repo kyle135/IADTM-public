@@ -1,170 +1,160 @@
-#!/usr/bin/env python3
 # Author: Kyle D. Gilsdorf
-"""The laboratory on wheels, the boss of the road: charon_lab.py <out.png> draws all of it on a sheet.
-
-A lorry that has been everywhere: dirty panels with rivets, rust under every seam, and behind thick glass what the makers are working
-on. All five have their mark on it, and it has their one address. It only ever drives along the street, so it is drawn from its two
-sides, by hand and in the street's materials (charon_street.py), two dots to a unit. What moves has pictures of its own: the wheels,
-what is in the tanks, the gun on its roof, the lamps.
-"""
-import math, os, sys
-os.environ.setdefault("HI", "2")
-import numpy as np
+"""The laboratory on wheels, the boss of the road: a solid body like the other vehicles (charon_vehicles.py), in the way of charon_staff.
+A tractor with a plough, and behind it three tanks of glass in a cage with what the makers are working on, pipes and drums, and a container with a door for their people.
+It only ever drives to the left. What moves has pictures of its own, which fit in exactly: the wheels, what floats in the tanks, the gun on the roof."""
+import math, numpy as np, charon_figure as c, charon_vehicles as v
 from PIL import Image
-import charon_people as gp, charon_street as st
+from charon_figure import V, F, ball, cone, box, Part, turn, frame, noise3
+SCALE, TILT, SIZE = .86, 52, (480, 380, 250)
+c.RGB.update({"w_hull": (70, 72, 66), "w_cab": (62, 26, 21), "w_board": (92, 30, 22), "w_frame": (54, 56, 58), "w_liquid": (255, 0, 255), "w_empty": (10, 12, 12), "w_blade": (120, 98, 44), "w_pipe": (96, 62, 38), "w_drum": (98, 84, 36), "w_door": (78, 82, 80), "w_dark": (9, 11, 12), "w_glass": (96, 104, 100), "w_gun": (66, 70, 72), "w_shot": (70, 128, 66), "w_flesh": (150, 148, 116), "w_pale": (156, 164, 142), "w_cloth": (30, 36, 44), "w_eye": (196, 255, 120), "w_tie": (110, 26, 22)})
+c.SHINE.update({**{k: (.04, 9) for k in ("w_board", "w_hull", "w_cab", "w_frame", "w_blade", "w_pipe", "w_drum", "w_door", "w_gun")}, **{k: (.02, 7) for k in ("w_dark", "w_empty", "w_cloth", "w_tie")}, "w_liquid": (0, 1), "w_glass": (.2, 24), "w_shot": (.2, 20), "w_flesh": (.10, 12), "w_pale": (.10, 12), "w_eye": (0, 1)})
+OURS = {k for k in c.RGB if k.startswith("w_")}
+HURT = [0]
+TANKS = (43, -2, -47); RADIUS, TALL = 19.5, 96       # x of their middles. They lean back, so that one looks into them
+AXLES = (122, -84, -124); LONG = 352
+GUN = (-122, 0, 141)
+def tank(x): return frame(turn('x', -TILT) @ turn('z', 180), (0, 0, 0), (x, -41, 47))       # In a tank: z along it, y to whoever looks
+_colour = c.colour
+mix = v.mix
+def colour(m, p, n):
+    if m not in OURS: return _colour(m, p, n)
+    q = np.tile(np.array(c.RGB[m], F), (len(p), 1)); x, y, z = p.T; side = np.abs(y) > 42
+    if m in ("w_dark", "w_empty", "w_eye", "w_tie", "w_shot", "w_liquid"): return q
+    if m in ("w_flesh", "w_pale"): return q * (1 + .18 * noise3(p, 5, 3) + .12 * noise3(p, 2, 4))[:, None]
+    if HURT[0] == 3:
+        f = noise3(p, 30, 3) + .5 * noise3(p, 8, 9) + .25 * noise3(p, 2.5, 10); q = np.tile(np.array((34, 31, 30), F), (len(p), 1)) * (1 + .25 * noise3(p, 3, 1))[:, None]
+        q = mix(q, np.clip(f * 1.1 - .28, 0, .62), (70, 43, 30)); q = mix(q, np.clip((noise3(p, 20, 21) + .4 * noise3(p, 4, 22)) * 1.3 - .5, 0, .5), (88, 85, 81)); return mix(q, np.clip(-f * 2 - .6, 0, .9), (12, 11, 12)) * (.8 + .2 * np.clip(z / 90, 0, 1))[:, None]
+    if m == "w_hull":
+        r = np.abs((x + 200) % 19 - 9.5); q *= (1 - .30 * np.exp(-((r - 9.5) / .9) ** 2))[:, None]; rv = (np.abs(r - 6.5) < .9) & (np.abs(z % 7 - 3.5) < .9); q *= (1 - .35 * rv)[:, None]
+        q = mix(q, ((np.abs(z - 41) < 6) & side) * .8, (92, 30, 22)); q = mix(q, v.wrote(p, "ONE OVERHEAD WAY", -124, 117, 7.5) * side * .95, (236, 226, 196))
+    if m == "w_cab": q = mix(q, v.wrote(p, "LAB", 94, 61, 13) * side * .95, (226, 214, 184))
+    if m == "w_board": q = mix(q, v.wrote(p, "FREE SAMPLES", -2, 36.5, 12.5) * side * .95, (236, 222, 188))
+    if m == "w_blade": q = mix(q, ((y + z * .8) // 13 % 2 == 0) * .9, (38, 35, 33)); b = noise3(p, 11, 71) + .4 * noise3(p, 4, 72); q = mix(q, np.clip(b * 4 - .9, 0, .9), (74, 15, 12))
+    if m == "w_drum": q *= (1 - .35 * (np.abs(z % 11 - 5.5) < .9))[:, None]
+    low = np.clip(1.05 - z / 50, 0, 1); q = mix(q, np.clip(low * (.62 + .55 * noise3(p, 9, 2)), 0, .82), (56, 47, 38)); q = mix(q, np.clip(noise3(p * np.array((1, 1, .12), F), 4.5, 7) * 1.6 - .2, 0, .6) * side, (66, 42, 28)); q *= (1 + .12 * noise3(p, 18, 6) + .06 * noise3(p, 3, 8))[:, None]
+    f = .62 * noise3(p, 24, 31) + .5 * noise3(p, 7, 32) + .3 * noise3(p, 2.6, 33) + .35 * low; q = mix(q, np.clip(f * 3.2 - 1.6 + .5 * low, 0, .8), (78, 50, 34)); q = mix(q, np.clip(f * 5 - 3.8, 0, .85), (42, 30, 25)); sc = np.abs(noise3(p * np.array((.25, 1, 2.4), F), 7, 51)); q = mix(q, np.clip(1 - sc / .035, 0, 1) * (noise3(p, 26, 52) > .1) * .6, (122, 122, 114))
+    if HURT[0]:                                    # What he has done to it: holes with bare metal round them, and soot
+        r = np.random.default_rng(5); k = (0, 34, 80)[HURT[0]]; at = np.stack([r.uniform(-165, 120, k), r.choice((-1, 1), k) * 47, r.uniform(30, 120, k)], 1); top = np.stack([r.uniform(-165, 120, k // 2), r.uniform(-44, 44, k // 2), np.full(k // 2, 124)], 1); d = np.full(len(p), 99., F)
+        for a in np.concatenate([at, top]): w = V(*a); d = np.minimum(d, np.sqrt((((p - w) * V(1, .25, 1) if abs(a[1]) == 47 else (p - w) * V(1, 1, .25)) ** 2).sum(1)) / r.uniform(.8, 1.5))
+        q = mix(q, (d < 3.5) * .45, (112, 110, 102)); q = mix(q, (d < 2.5) * 1., (9, 9, 10)); s = noise3(p, 26, 61) + .35 * noise3(p, 8, 62); q = mix(q, np.clip(s * 3 - (1.9 if HURT[0] == 1 else .7), 0, .88), (19, 18, 18))
+    return q
+c.colour = colour
 
-W, H, GROUND = 312, 176, 166                       # Of its picture, and where its wheels stand
-TRAILER, CAB = (74, 304), (8, 70)                  # From x to x, when it drives to the left
-ROOF, SIDE, SILL = 34, 78, 146                     # Lines: where the roof begins, where the side does, and where that ends
-WHEELS = 40, 212, 250                              # Their middles
-TANKS = (92, 132), (138, 178), (184, 224)          # From x to x
-COLORS = 72                                        # Of all of it together
-GUN = 150, 50                                      # Where the gun turns, on the roof
-HATCH = 262, 296                                   # The door that the employees come out of
-Y, X = np.mgrid[0:H, 0:W]
-fine, soft, wide = (a[:H, :W] for a in (st.fine, st.noise(5), st.noise(17)))
+def wheels(roll=0.0, only=None):
+    P = []
+    for i, x in enumerate(AXLES):
+        for s in (1, -1):
+            if only is not None and (i != only or s < 0): continue
+            y = s * 43; r = 21; P += [Part("v_tyre", 1, ball((x, y + s, r), (r, 8, r)), cut=None), Part("v_rim", 1, ball((x, y + 5 * s, r), (r * .58, 5, r * .58)))]
+            P += [Part("v_under", .4, *[ball((x + r * .36 * math.cos(a), y + 9.6 * s, r + r * .36 * math.sin(a)), (2.3, 1.3, 2.3)) for a in roll + np.arange(5) * 2 * math.pi / 5]), Part("v_bare", .5, ball((x, y + 9.4 * s, r), (3, 2, 3))), Part("v_plastic", .4, *[cone((x + 15 * math.cos(a), y + 7 * s, r + 15 * math.sin(a)), (x + 18.6 * math.cos(a), y + 5.2 * s, r + 18.6 * math.sin(a)), 1.2) for a in roll + np.arange(15) * 2 * math.pi / 15])]
+    return P
 
-def text(a, x, y, s, c, size=1, worn=0.0):
-    """In the letters of the game, size dots each; worn: how much of it has come off."""
-    r = np.random.default_rng(len(s) + x)
-    for k in s:
-        for j, row in enumerate(gp.FONT[k]) if k != " " else ():
-            for i, v in enumerate(row):
-                if v == "#":
-                    q = (slice(y + j * size, y + j * size + size), slice(x + i * size, x + i * size + size)); m = r.random(a[q].shape[:2]) >= worn; a[q][m] = a[q][m] * .15 + np.array(c) * .85
-        x += (len(gp.FONT[k][0]) if k != " " else 2) * size + size
-    return x
-def width(s, size=1): return sum((len(gp.FONT[k][0]) if k != " " else 2) * size + size for k in s) - size
+def truck(hurt=0):
+    """It stands along x, its front at +x."""
+    P = []; H = 46; gone = hurt == 3
+    P += [Part("w_frame", 1, box((-62, 0, 30), (112, H - 2, 5), 1.5)), Part("v_under", 2, box((0, 0, 22), (150, 32, 7), 2), *[box((x, 0, 30), (25, 44, 10), 8) for x in (122,)], box((-104, 0, 26), (48, 44, 12), 8))]
+    # The cab, an old lorry's
+    P += [Part("w_cab", 4, box((92, 0, 66), (22, H - 3, 38), 6)), Part("w_cab", 5, box((132, 0, 56), (26, 32, 20), 7)), Part("w_cab", 3, *[box((126, s * 40, 46), (27, 9, 5), 4) for s in (-1, 1)]), Part("w_cab", 2, box((88, 0, 106), (17, 34, 4), 3))]
+    P += [Part("v_pane" if not gone else "w_dark", 1, box((0, 0, 0), (2, H - 9, 15), 2), fr=v.lean(-14, (113, 0, 86))), *[Part("v_pane" if not gone else "w_dark", 1, box((94, s * (H - 3), 86), (13, 1.6, 11), 2)) for s in (-1, 1)], Part("w_frame", .6, *[cone((118, y, 70), (112, y, 102), 1.3) for y in (-27, -9, 9, 27)], cone((116, -36, 86), (116, 36, 86), 1.3))]
+    P += [Part("v_under", .3, *[box((x, s * (H - 2.6), 62), (.7, 1, 30), .3) for s in (-1, 1) for x in (76, 110)]), Part("v_bare", .5, *[box((80, s * (H - 1.8), 50), (4, 1.3, 1.3), .6) for s in (-1, 1)])]
+    P += [Part("v_bare", 1, *[cone((66, s * 37, 40), (66, s * 37, 128 if not gone or s > 0 else 96), 4) for s in (-1, 1)]), Part("v_plastic", 1, *[cone((66, s * 37, 128), (61, s * 37, 138), 4, 3.4) for s in ((-1, 1) if not gone else (1,))]), *[Part("v_lampwhite" if not gone else "w_dark", 1, ball((x, s * y, z), (3, 4.5, 4.5))) for s in (-1, 1) for x, y, z in ((153, 36, 50), (103, 24, 109), (103, 9, 109))]]
+    if not gone: P += [Part("v_lampamb", 1, ball((84, s * 24, 112), (4, 4, 4))) for s in (-1, 1)]
+    # The plough, with teeth, for whoever is in the way
+    P += [Part("w_blade", 1, *[box((0, 0, 0), (2.4, 29, 21), 1.2)], fr=frame(turn("z", s * 24) @ turn("y", -14), (0, 0, 0), (168, s * 25, 23))) for s in (-1, 1)]
+    P += [Part("v_bare", .6, *[cone((178 - abs(y) * .42, y, 9), (187 - abs(y) * .42, y, 3), 3, .7) for y in range(-48, 49, 12)]), Part("w_frame", 1, *[cone((146, s * 20, 28), (166, s * 20, 24), 3.5) for s in (-1, 1)], cone((161, -22, 46), (161, 22, 46), 2.4))]
+    # The bed with the tanks: they lean in a rack, in rings of steel; what is broken has an edge of glass
+    P += [Part("w_board", .8, *[box((-2, q * 45, 36.5), (70, 1.6, 10), .8) for q in (-1, 1)]), Part("w_dark", 1, box((-2, 6, 36), (68, 36, 3), 1)), Part("w_frame", 1, box((-2, 41, 72), (70, 3, 32 if not gone else 14), 1))]
+    for k, x in enumerate(TANKS):
+        T = tank(x); foot = box((0, -2, -3), (RADIUS + 2.6, RADIUS - 1, 4.5), 2)
+        if not gone:
+            P += [Part("w_liquid", .5, cone((0, 0, RADIUS - 3), (0, 0, TALL - RADIUS + 3), RADIUS), fr=T), Part("w_frame", 1, foot, box((0, -2, TALL + 1), (RADIUS + 2.6, RADIUS - 1, 5), 2), fr=T), Part("w_hull", 1.5, ball((0, -4, TALL + 5), (RADIUS - 4, RADIUS - 5, 5)), fr=T)]
+            P += [Part("v_bare", .6, *[ball((q * 9.3, RADIUS - 2.6, z), (1.8, 1.6, 1.8)) for q in (-2, -1, 0, 1, 2) for z in (-3, TALL + 1)], fr=T), Part("w_frame", .5, *[cone((q * (RADIUS + 1.5), 7, 2), (q * (RADIUS + 1.5), 7, TALL - 3), 1.5) for q in (-1, 1)], fr=T)]
+        else:
+            P += [Part("w_frame", 1, foot, fr=T), Part("w_dark", 1, cone((0, -5, 14), (0, -5, 20 + 7 * k), RADIUS - 3), fr=T), Part("w_glass", .4, *[cone((RADIUS * math.cos(a), RADIUS * math.sin(a), 3), (RADIUS * math.cos(a), RADIUS * math.sin(a), 12 + 22 * abs(math.sin(a * 2.7 + k * 1.3))), 2.6, .3) for a in np.arange(13) * .4833], fr=T)]
+            if k != 1: P += [Part("w_frame", 1, box((0, 0, 0), (RADIUS + 2.6, RADIUS - 1, 5), 2), fr=frame(turn("x", -70 + 30 * k) @ turn("y", 24 - 20 * k), (0, 0, 0), (x + 4, 12, 50)))]
+    if not gone: P += [Part("w_pipe", 1.5, cone((-70, 41, 110), (64, 41, 110), 3.4)), Part("w_pipe", 1.5, *[cone((x, 40, 110), (x, 33, 106), 3) for x in TANKS])]
+    P += [Part("w_frame", .8, *[cone((x, y, 34), (x + (0 if not gone else 5 * math.sin(x)), y, (52 if y < 0 else 114) if not gone else 46 + 16 * abs(math.sin(x * 2.1))), 2.3) for x in (66, 20.5, -24.5, -70) for y in (43, -43)])]
+    # The container at its back: dented steel, a door to the side, a fan, and the mount of the gun
+    P += [Part("w_hull", 1.2, box((-124, 0, 78), (50, H, 46), 2.5), *([] if not gone else []), cut=None)] + ([Part("w_dark", 1, box((-112, 6, 122), (26, 24, 4), 3))] if gone else [])
+    P += [Part("w_frame", .8, *[box((x, s * (H - .5), 78), (2, 2, 47), 1) for s in (-1, 1) for x in (-74, -174)], *[box((-124, s * (H - .5), z), (50, 2, 2), 1) for s in (-1, 1) for z in (124, 33)])]
+    for s in (-1, 1): P += [Part("w_dark" if hurt >= 2 else "w_door", .8, box((-124, s * (H + .6), 84), (17, 1.3, 27), 1)), Part("w_frame", .6, *[box((-124 + q * 18.5, s * (H + .8), 84), (1.6, 1.8, 29), .6) for q in (-1, 1)], box((-124, s * (H + .8), 113), (20, 1.8, 1.6), .6))]
+    if hurt < 2: P += [Part("v_pane", .6, *[box((-124, s * (H + 1.8), 96), (8, .9, 6), .8) for s in (-1, 1)]), Part("v_bare", .6, *[ball((-124 + 11, s * (H + 3), 80), (2, 1.4, 4)) for s in (-1, 1)])]
+    elif not gone: P += [Part("w_door", .8, box((0, 0, 0), (17, 1.3, 27), 1), fr=frame(turn("z", -70), (-17, 0, 0), (-141, H + 2, 84)))]
+    P += [Part("w_hull", 1.5, cone((-92, -24, 124), (-92, -24, 131), 14)), Part("w_dark", 1, cone((-92, -24, 131), (-92, -24, 132.2), 11)), Part("v_bare", .5, *[box((0, 0, 0), (10.5, 1.6, .8), .4) for _ in (0,)], fr=frame(turn("z", 30), (0, 0, 0), (-92, -24, 133))), Part("w_hull", 1, box((-92, 20, 128), (11, 15, 5), 2)), Part("w_frame", .5, *[box((-98 + 4 * k, 20, 133.5), (.9, 13, 1), .4) for k in range(4)])]
+    if not gone: P += [Part("w_gun", 1.5, cone((GUN[0], GUN[1], 124), (GUN[0], GUN[1], 132), 17)), Part("v_bare", .6, *[ball((GUN[0] + 14 * math.cos(a), GUN[1] + 14 * math.sin(a), 132), (1.6, 1.6, 1.6)) for a in np.arange(8) * math.pi / 4])]
+    else: P += [Part("w_gun", 1.5, cone((GUN[0], GUN[1], 122), (GUN[0] + 8, GUN[1] + 4, 128), 17))]
+    for s in (-1, 1): P += [Part("v_plastic", 2, cone((-2, s * 38, 20), (44, s * 38, 20), 10)), Part("w_frame", .6, *[box((x, s * 38, 20), (1.5, 11, 11), 1) for x in (8, 32)]), *[Part("v_lampred" if not gone else "w_dark", 1, box((-176, s * 38, 50), (2, 4, 6), 1))]]
+    return P
 
-def lab(right=False, hurt=0):
-    """hurt: 0 whole, 1 shot at, 2 nearly done, 3 burnt out. To the right it is the same lorry from its other side."""
-    a = np.zeros((H, W, 3)); on = np.zeros((H, W), bool); U = W - 1 - X if right else X; lit = 1.0 if not right else .93; r = np.random.default_rng(5)
-    def box(x0, x1, y0, y1): return (U >= x0) & (U < x1) & (Y >= y0) & (Y < y1)
-    def paint(m, c, grain=5.0, k=1.0): a[m] = ((np.array(c, float) + fine[..., None] * grain) * k)[m]; on[m] = True
-    def shade(m, k): a[m] *= (k[..., None] if isinstance(k, np.ndarray) else k)[m] if isinstance(k, np.ndarray) else k
-    def line(m, k): a[m] *= k
-    # Under it: the frame, tanks and what hangs there
-    paint(box(20, 300, SILL - 4, SILL + 8), (34, 34, 38), 3); paint(box(96, 190, SILL + 2, SILL + 13), (52, 50, 48)); line(box(96, 190, SILL + 2, SILL + 4), 1.5); line(box(96, 190, SILL + 10, SILL + 13), .55)
-    for x in (118, 142, 166): line(box(x, x + 2, SILL + 2, SILL + 13), .5)
-    # The trailer: its roof from above, its side
-    x0, x1 = TRAILER; roof, side = box(x0, x1, ROOF, SIDE), box(x0, x1, SIDE, SILL)
-    paint(roof, (118, 122, 116), 5); paint(side, (136, 138, 126), 4, lit); shade(side, 1.06 - .40 * (Y - SIDE) / (SILL - SIDE)); shade(roof, .84 + .2 * (Y - ROOF) / (SIDE - ROOF))
-    line(box(x0, x1, SIDE - 2, SIDE), 1.32); line(box(x0, x1, SIDE, SIDE + 2), .62); line(box(x0, x1, ROOF, ROOF + 2), .6); line(box(x0, x0 + 2, ROOF, SILL), 1.18); line(box(x1 - 2, x1, ROOF, SILL), .6)
-    for x in range(x0 + 23, x1 - 8, 23):                                                            # Panels, riveted
-        line(box(x, x + 1, ROOF + 2, SILL), .66); line(box(x + 1, x + 2, ROOF + 2, SILL), 1.13)
-        for y in range(ROOF + 5, SILL - 2, 6): line(box(x - 3, x - 2, y, y + 1), .55); line(box(x + 3, x + 4, y, y + 1), 1.3)
-    band = box(x0, x1, SILL - 15, SILL - 2); paint(band, (128, 44, 32), 4, lit); line(box(x0, x1, SILL - 15, SILL - 14), 1.3); line(box(x0, x1, SILL - 2, SILL - 1), .5)
-    # The tanks: thick frames, and a green dark behind the glass. What floats there is drawn by inside()
-    for q0, q1 in TANKS:
-        paint(box(q0 - 4, q1 + 4, SIDE + 6, SILL - 16), (84, 88, 88), 4); line(box(q0 - 4, q1 + 4, SIDE + 6, SIDE + 8), 1.5); line(box(q0 - 4, q1 + 4, SILL - 18, SILL - 16), .5)
-        for x in (q0 - 3, q1 + 2):
-            for y in range(SIDE + 9, SILL - 18, 7): line(box(x, x + 1, y, y + 1), 1.7); line(box(x, x + 1, y + 1, y + 2), .5)
-        paint(box(q0, q1, SIDE + 9, SILL - 19), (18, 46, 30), 2)
-    # The door at the back, hazard stripes round it
-    d0, d1 = HATCH; m = box(d0 - 3, d1 + 3, SIDE + 7, SILL - 1); paint(m, (150, 118, 34), 4, lit); a[m & ((U + Y) // 5 % 2 == 0)] = (34, 32, 32); m = box(d0, d1, SIDE + 10, SILL - 1)
-    if hurt < 2: paint(m, (92, 96, 94), 4, lit); line(box((d0 + d1) // 2, (d0 + d1) // 2 + 1, SIDE + 10, SILL - 1), .45); paint(box(d0 + 12, d0 + 15, SILL - 32, SILL - 24), (150, 146, 130)); paint(box(d0 + 3, d0 + 14, SIDE + 14, SIDE + 24), (30, 62, 40))
-    else: paint(m, (14, 16, 18), 2); m = box(d0 + 3, d1 - 3, SIDE + 14, SILL - 1); a[m] += np.array((10, 44, 20)) * ((Y - SIDE) / (SILL - SIDE))[..., None][m]
-    # On the roof: vats, pipes, a hatch, a fan; each throws a shadow
-    def lump(x0, x1, y0, y1, h, c):
-        line(box(x0 + 3, x1 + 5, y0 + 4, y1 + 4), .55); paint(box(x0, x1, y0 - h, y1 - h), c, 5); line(box(x0, x1, y0 - h, y0 - h + 1), 1.35); paint(box(x0, x1, y1 - h, y1), c, 4, .62); line(box(x1 - 2, x1, y0 - h, y1), .7)
-    for x in (180, 200, 220): lump(x, x + 15, 48, 62, 7, (70, 80, 76)); paint(box(x + 3, x + 12, 44, 52), (48, 104, 50), 4); line(box(x + 3, x + 8, 44, 47), 1.5)
-    lump(84, 112, 46, 64, 4, (88, 90, 88)); [line(box(86, 110, y, y + 1), .5) for y in range(45, 58, 3)]; lump(244, 266, 44, 64, 3, (58, 60, 64)); paint((U - 255) ** 2 + ((Y - 51) * 1.3) ** 2 < 64, (26, 26, 30), 2)
-    for y, c in ((68, (112, 74, 44)), (72, (76, 84, 88))): paint(box(112, 296, y, y + 3), c, 4); line(box(112, 296, y, y + 1), 1.4); line(box(112, 296, y + 3, y + 5), .6)
-    line((U - GUN[0] - 3) ** 2 + ((Y - GUN[1] - 3) * 1.5) ** 2 < 260, .6); paint((U - GUN[0]) ** 2 + ((Y - GUN[1]) * 1.5) ** 2 < 220, (62, 64, 66), 4); paint((U - GUN[0]) ** 2 + ((Y - GUN[1] + 2) * 1.5) ** 2 < 130, (88, 90, 90), 4)
-    # The cab: an older lorry's, with a snow plough for whoever is in the way
-    c0, c1 = CAB; paint(box(c0 + 8, c1, 70, 96), (112, 48, 36), 5); shade(box(c0 + 8, c1, 70, 96), .8 + .25 * (Y - 70) / 26); paint(box(c0 + 8, c1, 96, SILL + 2), (122, 50, 36), 4, lit); shade(box(c0 + 8, c1, 96, SILL + 2), 1.05 - .42 * (Y - 96) / 52)
-    line(box(c0 + 8, c1, 94, 96), 1.35); line(box(c0 + 8, c1, 96, 97), .6); paint(box(c0 + 8, c0 + 16, 74, 120), (40, 52, 60), 3); line(box(c0 + 8, c0 + 10, 74, 120), 1.5)                                     # The windscreen, from the side
-    paint(box(c0 + 22, c0 + 46, 101, 119), (26, 36, 42), 2); m = box(c0 + 22, c0 + 46, 101, 119); a[m & ((U + Y) % 23 < 5)] += (26, 32, 34); paint(box(c0 + 20, c0 + 48, 99, 101), (62, 34, 30)); paint(box(c0 + 20, c0 + 48, 119, 121), (170, 92, 70))
-    line(box(c0 + 50, c0 + 51, 98, SILL), .5); line(box(c0 + 51, c0 + 52, 98, SILL), 1.2); paint(box(c0 + 42, c0 + 48, 125, 127), (150, 146, 136)); paint(box(c1 - 4, c1, 62, 128), (70, 72, 74), 4); line(box(c1 - 4, c1 - 3, 62, 128), 1.6); paint(box(c1 - 5, c1 + 1, 58, 63), (20, 20, 22))        # The exhaust
-    paint(box(c0 + 2, c0 + 10, 122, SILL + 2), (74, 76, 78), 4); [line(box(c0 + 2, c0 + 10, y, y + 1), .5) for y in range(124, SILL, 4)]; paint(box(c0 + 4, c0 + 9, 126, 134), (206, 196, 150), 4)
-    blade = (U >= c0 - 7 + np.abs(Y - 144) * .22) & (U < c0 + 2 + np.abs(Y - 144) * .22) & (Y >= 126) & (Y < GROUND - 1); paint(blade, (118, 104, 52), 5); a[blade & ((U + Y) // 6 % 2 == 0)] = (44, 40, 36); line(blade & (U < c0 - 5 + np.abs(Y - 144) * .22), 1.5)
-    splash = blade & (soft + .5 * fine > .55); a[splash] = a[splash] * .25 + np.array((86, 18, 16)) * .75
-    # Where the wheels go
-    for x in WHEELS: paint((np.hypot(U - x, Y - 150) < 19) & (Y < SILL + 6), (18, 18, 20), 1)
-    # What is written on it: the makers' five marks are all there, and the one address
-    at = lambda x, w: W - x - w if right else x
-    w = width("FREE SAMPLES", 2); signs = [(at(86, w), SILL - 13, "FREE SAMPLES", (232, 218, 186), 2)]; w = width("ONE OVERHEAD WAY"); signs.append((at(108, w), SILL + 5, "ONE OVERHEAD WAY", (188, 180, 160), 1))
-    w = width("LAB", 2); text(a, at(24, w), 102 + 24, "LAB", (206, 190, 160), 1, .1)
-    for k, maker in enumerate(("crate", "crate2", "fuel", "toxic", "rust")):
-        name, ink, ink2, mark = gp.MAKERS[maker]; rows = mark.split(); x = at(232 + 15 * (k % 2), len(rows[0])); y = SIDE + 9 + 12 * (k // 2)
-        for j, row in enumerate(rows):
-            for i, v in enumerate(row):
-                if v != "." and r.random() > .12 and y + j < H and 0 <= x + i < W: a[y + j, x + i] = np.array(gp.PROPS[ink if v == "#" else ink2][2]) * .72
-    # Years of it: dirt from below, rust that runs from the seams, soot behind the exhaust
-    body = on & (Y < SILL + 2) & ~np.any([box(q0, q1, SIDE + 9, SILL - 19) for q0, q1 in TANKS], 0)
-    k = np.clip((Y - SILL + 34) / 42 + .22 * wide, 0, .74)[..., None] * (Y > SIDE)[..., None]; a[body] = (a * (1 - k) + np.array((46, 40, 34)) * k)[body]
-    run = np.zeros(W)
-    for x in r.integers(x0, x1, 46): run[x:x + r.integers(1, 4)] = r.uniform(.3, 1)
-    for top, long in ((SIDE, 26), (SILL - 16, 14), (ROOF + 3, 18)): k = (run[U] * np.clip(1 - (Y - top) / (long * (.4 + run[U[:, :]])), 0, 1) * (Y >= top) * .62)[..., None]; a[body] = (a * (1 - k) + np.array((98, 50, 26)) * k)[body]; run = np.roll(run, 37)
-    m = body & (soft * .7 + wide * .5 > 1.05); a[m] = a[m] * .45 + np.array((92, 52, 30)) * .55; k = np.clip(1 - np.hypot(U - 78, (Y - 62) * 1.2) / 46, 0, 1)[..., None] * .7; a[body] = (a * (1 - k) + np.array((20, 19, 20)) * k)[body]
-    for x, y, t, c, n in signs: text(a, x, y, t, c, n, .05)
-    # And what he has done to it
-    if hurt:
-        for _ in range((0, 26, 64, 84)[hurt]):
-            x, y, s = r.integers(x0 - 50, x1 - 4), r.integers(ROOF + 4, SILL - 4), r.uniform(1.2, 2.6 + hurt); q = np.hypot(U - x, (Y - y) * 1.1); m = on & (q < s + 1.6) & body; a[m] = a[m] * .4 + np.array((150, 150, 142)) * .35; a[on & (q < s)] = (12, 11, 13)
-        if hurt > 1:
-            for x, y, s in ((118, 60, 15), (236, 92, 13), (52, 84, 12), (170, 80, 10)): q = np.hypot(U - x, Y - y) + 3.4 * soft; m = on & (q < s + 7); a[m] *= .42; m = on & (q < s); a[m] = (10, 9, 11); m = on & (q >= s) & (q < s + 1.6); a[m] = (122, 92, 66)
-    if hurt == 3:
-        g = a.mean(-1, keepdims=True); a = g * .34 + a * .10 + np.clip(wide, 0, 1)[..., None] * np.array((34, 16, 8)); hole = on & (Y < SIDE - 4) & (U > x0 + 20) & (wide + .4 * soft > .75); a[hole] = (9, 9, 11)
-        for q0, q1 in TANKS: m = box(q0, q1, SIDE + 9, SILL - 19); a[m] = (10, 11, 12); m &= (soft + .6 * np.sin(U * .9) > .9) & (Y > SILL - 30); a[m] = (70, 84, 80)
-        bust = on & (Y < ROOF + 16) & (soft + .05 * (ROOF + 8 - Y) > .7); on &= ~bust
+def battery(a):
+    """Its gun: a battery of syringes, pointing to +x turned by a degrees."""
+    R = frame(turn("z", a), (0, 0, 0), GUN); P = [Part("w_gun", 2, box((-4, 0, 2), (13, 11, 7), 2.5), fr=R), Part("w_cab", 1.5, box((-17, 0, 3), (6, 8, 5), 2), fr=R), Part("w_frame", .8, box((5, 0, 2), (2, 12.5, 8.5), 1), box((14, 0, 2), (1.5, 12.5, 8.5), 1), fr=R), Part("v_lampred", 1, ball((-5, 0, 9), (2.6, 2.6, 2)), fr=R)]
+    for y in (-8, -2.7, 2.7, 8):
+        for z in (-1.8, 5): P += [Part("w_shot", .5, cone((3, y, z), (23, y, z), 2.3), fr=R), Part("v_bare", .5, cone((23, y, z), (25, y, z), 1.6, .8), cone((25, y, z), (36, y, z), .7, .5), fr=R)]
+    return P
+
+def who(n, t, mad=False):
+    """What floats in tank n: a customer with no face, hung by tubes; something with a long head and too many arms; a suit whose owner has dissolved."""
+    b = 1.5 * math.sin(t + 2 * n); s = lambda f, k=3: k * math.sin(t + f); P = []; T = tank(TANKS[n]); k_ = 1.0
+    def part(m, k, *shapes): P.append(Part(m, k, *shapes, fr=T))
+    if n == 0:
+        part("w_flesh", 3, ball((0, 0, 73 + b), (7, 7, 9))); part("w_flesh", 3, cone((0, 0, 66 + b), (0, 0, 61 + b), 3), cone((0, 0, 56 + b), (s(1, 1), 0, 40 + b), 8.6, 6.4, .8), *[ball((q * 8, 0, 59 + b), (3.4, 3.4, 3.4)) for q in (-1, 1)])
+        for q in (-1, 1):
+            e, h = (q * (12.5 + s(q, 1.5)), 2, 47 + b), (q * (9 + s(q + 1, 2)), 8, 35 + b + s(q + 1)); part("w_flesh", 1.5, cone((q * 9, 0, 59 + b), e, 2.8, 2.3), cone(e, h, 2.2, 1.6), ball(h, (2.2, 2, 3)))
+            e, h = (q * (5.5 + s(q + 3, 1.2)), 4, 26 + b), (q * 4.5, -2, 12 + b * .6); part("w_flesh", 1.5, cone((q * 4, 0, 40 + b), e, 4.2, 3.2), cone(e, h, 3, 2), ball((h[0], 1, h[2] - 2), (2.3, 4, 2)))
+        part("w_cloth", 1, cone((0, 8, 69 + b), (5 + s(4, 1), 12, 60 + b), 1.5), cone((5 + s(4, 1), 12, 60 + b), (12 + s(5, 2), 10, 78), 1.5), cone((12 + s(5, 2), 10, 78), (11, 8, 98), 1.5)); part("w_dark", 1, ball((0, 6.2, 70.5 + b), (4, 2, 2.6))); part("w_dark", .5, *[ball((q * 2.9, 6.1, 75.5 + b), (1.7, 1.2, 1.2)) for q in (-1, 1)])
+    elif n == 1:
+        part("w_pale", 4, ball((0, 0, 74 + b), (9.5, 8.5, 12.5)), ball((0, 1, 62 + b), (5, 5, 6))); part("w_pale", 3, cone((0, 0, 58 + b), (s(0, 1), 0, 30 + b), 5, 3.4), cone((s(0, 1), 0, 30 + b), (s(2, 4), 0, 11), 3.2, 1))
+        for q in (-1, 1):
+            for k in range(3): e, h = (q * (13.5 + s(k + q, 1.5)), 3, 47 - 9 * k + b), (q * (10 + s(k * 2 + q, 3)), 10, 56 - 11 * k + b); part("w_pale", 1.2, cone((q * 4, 0, 55 - 7 * k + b), e, 2, 1.5), cone(e, h, 1.4, .8), *[cone(h, (h[0] + j * 1.6, h[1] + 1, h[2] + 4), .7, .3) for j in (-1, 0, 1)])
+        part("w_eye" if mad or math.sin(t + .5) > -.3 else "w_dark", .5, *[ball((q * 4.4, 7, 70 + b), (2.8 + .7 * mad, 1.8, 3.8 + .8 * mad)) for q in (-1, 1)])
+    else:
+        part("w_cloth", 3, cone((0, 0, 62 + b), (s(1, 1), 0, 36 + b), 10.5, 8.5, .65), *[ball((q * 9.5, 0, 64 + b), (4, 4, 3.6)) for q in (-1, 1)])
+        for q in (-1, 1):
+            e, h = (q * (14 + s(q, 1.5)), 2, 49 + b), (q * (12 + s(q + 1, 2)), 9, 58 + b + s(q + 2)) if q > 0 else (q * (11 + s(q + 1, 2)), 6, 34 + b); part("w_cloth", 1.5, cone((q * 10, 0, 62 + b), e, 3.6, 3.2), cone(e, h, 3.1, 3)); part("w_dark", .4, ball((h[0], h[1] + .6, h[2] + (2.4 if q > 0 else -2.4)), (2.1, 2.1, 1.5)))
+            part("w_cloth", 1.5, cone((q * 4.5, 0, 37 + b), (q * (5 + s(q + 2, 2)), 2, 12 + b * .5), 4.4, 3.6))
+        part("v_lampwhite", .8, *[cone((q * 4, 6.2, 66 + b), (0, 7.4, 53 + b), 2.2, .6) for q in (-1, 1)]); part("w_dark", .5, ball((0, 1, 67.5 + b), (4, 3.4, 1.8))); part("w_tie", .5, cone((0, 8, 62 + b), (s(0, 3), 10.5, 42 + b), 1.3, 2.2))
+    return P
+
+def shot(parts, ss=2, game=True): return c.draw(SCALE, 180, TILT, ss, {}, game, SIZE, 1.0, parts=parts, light=V(-.38, .80, .50))
+def find(x, y, z):
+    """Where a place of it is in the picture."""
+    t = math.radians(TILT); return SIZE[0] / 2 * SCALE - x * SCALE, (SIZE[2] - 90) * SCALE + (-(z - 90) * math.cos(t) - 90 + 90 + (y * math.sin(t))) * SCALE
+
+def pink(a): return (a[..., 0] > a[..., 1] * 1.5 + 9) & (a[..., 2] > a[..., 1] * 1.35 + 9)
+def liquid(im, n, parts, k):
+    """The k-th of eight pictures of what is behind the glass of tank n: im is the whole lorry, where the liquid is w_liquid's pink."""
+    a = np.asarray(im).astype(float); m = pink(a); x0 = find(TANKS[n], 0, 0)[0]; r = 45 * SCALE / 2 + 1; X = np.arange(a.shape[1]); m &= (np.abs(X - x0) < r)[None]
+    ys, xs = np.nonzero(m); top, bot, lo, hi = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1; m = m[top:bot, lo:hi]; h, w = m.shape; y, x = np.mgrid[0:h, 0:w].astype(float); t = 2 * math.pi * k / 8
+    u = (x + lo - x0) / (RADIUS * SCALE); q = y / h; g = np.stack([np.zeros((h, w)) + 12, 44 + 34 * np.exp(-((q - .12) / .3) ** 2) + 20 * np.exp(-((q - 1) / .2) ** 2), np.zeros((h, w)) + 28], -1) * (1.12 - .78 * u[..., None] ** 2)
+    g += ((np.sin(x * .32 + 2 * np.sin(y * .1 + t) + n) + np.sin(y * .17 - x * .2 + 1.3 * np.sin(x * .2 - t))) > 1.35)[..., None] * np.array((8, 22, 10))
+    b = np.asarray(shot(parts, game=False)).astype(float)[top:bot, lo:hi]; on = b[..., 3] > 127; c_ = b[..., :3] * .98; deep = .34 + .16 * q; col = c_ * (1 - deep[..., None]) * np.array((.80, 1.06, .78)) + g * deep[..., None] * 1.3; g[on] = col[on]
     e = np.zeros_like(on)
     for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)): e |= np.roll(on, (dy, dx), (0, 1))
-    a[e & ~on] = (10, 9, 12); on |= e; return Image.fromarray(np.dstack([a.clip(0, 255), on * 255]).astype(np.uint8), "RGBA")
+    g[e & ~on] *= .5
+    for i in range(6): d = np.hypot(x - (5 + i * 23 % (w - 9)) - 1.5 * math.sin(t + i), y - (h - (k * h / 8 * (1 + i % 2) + i * 17) % h)); R = 1.8 - i % 3 * .45; g[np.abs(d - R) < .55] = (84, 138, 84); g[np.hypot(d, 0) < .5] += 20
+    g += (np.exp(-((u + .62) / .10) ** 2) * (.6 + .4 * np.sin(q * 9) ** 2))[..., None] * np.array((38, 56, 46)) + (np.exp(-((u - .72) / .05) ** 2))[..., None] * np.array((20, 34, 26))
+    return Image.fromarray(np.dstack([g.clip(0, 255), m * 255]).astype(np.uint8), "RGBA"), lo, top
 
-def inside(n, k, mad=False):
-    """What floats in tank n, in the k-th of eight pictures: somebody, hung upside down, with too many arms, or only a suit."""
-    w, h = TANKS[n][1] - TANKS[n][0], SILL - 19 - SIDE - 9; y, x = np.mgrid[0:h, 0:w].astype(float); t = 2 * math.pi * k / 8; a = np.zeros((h, w, 3)); u = np.abs(x - w / 2) / (w / 2)
-    a[:] = np.array((26, 84, 44)) * (1.25 - .7 * u[..., None] ** 2) * (1.12 - .4 * (y / h)[..., None]); a += (np.sin(x * .5 + 2 * np.sin(y * .22 + t)) > .93)[..., None] * np.array((10, 26, 12))
-    bob = 1.6 * math.sin(t + n * 2); cx = w / 2 + 1.2 * math.cos(t + n); dark = np.array((10, 26, 16)); skin = np.array((52, 104, 56))
-    def limb(x0, y0, x1, y1, r, c=dark):
-        d = np.array((x1 - x0, y1 - y0)); q = np.clip(((x - x0) * d[0] + (y - y0) * d[1]) / (d @ d + 1e-6), 0, 1); z = np.hypot(x - x0 - q * d[0], y - y0 - q * d[1]); a[z < r] = c; a[(z < r - .9) & (x - x0 - q * d[0] < -.2 * r)] = c * 1.5 + 6
-    wave = lambda f: 2.2 * math.sin(t + f)
-    if n == 0:                                                                                    # Somebody, asleep
-        y0 = 9 + bob; limb(cx, y0 + 8, cx + wave(1) * .4, y0 + 19, 4.4, skin); limb(cx - 3, y0 + 8, cx - 9 + wave(0), y0 + 16, 1.6, skin); limb(cx + 3, y0 + 8, cx + 9 + wave(2), y0 + 13, 1.6, skin); limb(cx - 2, y0 + 19, cx - 4 + wave(3), h - 1, 1.9, skin); limb(cx + 2, y0 + 19, cx + 4 + wave(4), h - 1, 1.9, skin); limb(cx, y0, cx, y0 + 1, 4.2, skin); a[(np.hypot(x - cx + 1.6, y - y0) < 1) | (np.hypot(x - cx - 1.6, y - y0) < 1)] = (8, 16, 10)
-    elif n == 1:                                                                                  # Not from here: a long head, no mouth, eyes that are open
-        y0 = 11 + bob; limb(cx, y0 + 10, cx, y0 + 20, 2.6, skin * .9); [limb(cx, y0 + 11, cx + s * (10 + q) + wave(q), y0 + 14 + 4 * q, 1.1, skin * .9) for s in (-1, 1) for q in range(3)]; limb(cx, y0 - 3, cx, y0 + 3, 6.2, skin); q = (np.hypot((x - cx + 2.8) * 1.0, (y - y0 - 1.5) * .7) < 1.7) | (np.hypot((x - cx - 2.8) * 1.0, (y - y0 - 1.5) * .7) < 1.7); a[q] = (196, 255, 120) if mad or k in (3, 4) else (6, 10, 8)
-    else:                                                                                         # A suit and a tie; whoever was in it has dissolved
-        y0 = 8 + bob; limb(cx, y0 + 2, cx, y0 + 15, 5.4, np.array((22, 30, 40))); limb(cx - 5, y0 + 2, cx - 11 + wave(1), y0 + 14, 2, np.array((22, 30, 40))); limb(cx + 5, y0 + 2, cx + 11 + wave(2), y0 + 9, 2, np.array((22, 30, 40))); limb(cx - 2, y0 + 16, cx - 3 + wave(3), h - 1, 2.1, np.array((22, 30, 40))); limb(cx + 2, y0 + 16, cx + 3 + wave(4), h - 1, 2.1, np.array((22, 30, 40))); limb(cx, y0, cx + wave(0) * .5, y0 + 10, 1, np.array((120, 34, 30)))
-    for i in range(7): q = np.hypot(x - (5 + i * 29 % (w - 9)) - math.sin(t + i), y - (h - (k * h / 8 * (1 + i % 2) + i * 13) % h)); a[q < 1.5 - i % 2 * .5] = (150, 220, 140)
-    a[(x - y * .5 > 4) & (x - y * .5 < 7)] += (20, 34, 26); a[(x - y * .5 > 9) & (x - y * .5 < 10)] += (16, 28, 20); a[:2] *= .5; a[:, :2] *= .6; a[:, -2:] *= .5
-    return Image.fromarray(np.dstack([a.clip(0, 255), np.full((h, w), 255)]).astype(np.uint8), "RGBA")
-
-def wheel(k):
-    """In the k-th of four positions."""
-    n = 35; y, x = np.mgrid[0:n, 0:n] - 17.0; d = np.hypot(x, y); q = np.arctan2(y, x) + k * math.pi / 2 / 4 * .8; a = np.zeros((n, n, 3)); a[:] = np.array((30, 29, 31)) + fine[:n, :n, None] * 4; a[(d > 13.6) & (np.sin(q * 22) > .2)] = (16, 15, 17); a[d < 9.5] = np.array((86, 76, 66)) * .8 + fine[:n, :n, None][d < 9.5] * 5; a[(d < 9.5) & (d > 8.3)] = (126, 112, 96); a[(d < 7.6) & (d > 3.6) & (np.sin(q * 5) > .15)] = (24, 22, 24); a[d < 2.6] = (128, 120, 106); a *= (1.1 - .018 * (y + x * .5))[..., None]
-    a[(y > 9) & (d > 10)] = a[(y > 9) & (d > 10)] * .7 + np.array((14, 12, 10)); return Image.fromarray(np.dstack([a.clip(0, 255), (d < 17) * 255]).astype(np.uint8), "RGBA")
-
-def gun(k, n=16):
-    """A battery of syringes on a mount, seen from above, in the k-th of n directions: 0 is right, and on clockwise."""
-    s = 56; im = np.zeros((s, s, 4)); y, x = np.mgrid[0:s, 0:s] - s / 2 + .5; t = 2 * math.pi * k / n; c, q = math.cos(t), math.sin(t); v = y / gp.SI; f, g = x * c + v * q, -x * q + v * c; up = 0
-    def part(m, col): im[m, :3] = np.array(col) + fine[:s, :s, None][m] * 4; im[m, 3] = 255
-    part(np.hypot(x, v) < 10, (60, 62, 66)); part((f > -12) & (f < 9) & (np.abs(g) < 9), (84, 88, 88)); part((f > -12) & (f < 9) & (np.abs(np.abs(g) - 8.2) < 1), (46, 48, 52))
-    for j in (-6, -2, 2, 6): part((f > 2) & (f < 17) & (np.abs(g - j) < 1.5), (118, 150, 128)); part((f > 8) & (f < 15) & (np.abs(g - j) < .9), (96, 196, 84)); part((f >= 17) & (f < 24) & (np.abs(g - j) < .7), (176, 180, 176))
-    part((f > -16) & (f < -11) & (np.abs(g) < 6), (120, 46, 36)); part(np.hypot(f + 4, g) < 4, (40, 42, 46)); part(np.hypot(f + 4, g) < 2.2, (188, 60, 40)); on = im[..., 3] > 0
-    im[on & (y - .6 * x > 9), :3] *= .72; e = np.zeros_like(on)
-    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)): e |= np.roll(on, (dy, dx), (0, 1))
-    im[e & ~on] = (10, 9, 12, 255); return Image.fromarray(im.clip(0, 255).astype(np.uint8), "RGBA")
-
-def whole(right=False, hurt=0, k=0, aim=None):
-    """All of it together, as the game puts it together."""
-    im = lab(right, hurt); at = lambda x, w: W - x - w if right else x
-    if hurt < 3:
-        for n, (q0, q1) in enumerate(TANKS): im.alpha_composite(inside(n, k % 8, hurt > 1), (at(q0, q1 - q0), SIDE + 9))
-    for x in WHEELS: w = wheel(k % 4); w = Image.fromarray((np.asarray(w) * np.array((.4, .38, .4, 1))).astype(np.uint8), "RGBA") if hurt == 3 else w; im.alpha_composite(w, (at(x - 17, 35), GROUND - 35))
-    if hurt < 3: im.alpha_composite(gun(aim if aim is not None else 0 if right else 8), (at(GUN[0] - 28, 56), GUN[1] - 32))
-    return im
-
+MID = round(SIZE[0] / 2 * SCALE); GROUND = round(find(0, 44, 0)[1])
+MUZZLE = [round((a - b) / 2) for a, b in zip(find(GUN[0], GUN[1], GUN[2] + 2), (MID, 0))]; MUZZLE[1] -= GROUND // 2          # Where the gun turns, from the middle of it on the ground, in units of the map
+DOOR = round((find(-124, 0, 0)[0] - MID) / 2)
+def still(hurt):
+    """Without what moves: the liquid is only dark here."""
+    HURT[0] = hurt; im = shot(truck(hurt) + wheels()); HURT[0] = 0; return im
 def parts():
-    """For the game: {name: [(picture, where in it the middle of the lorry on the ground is)]}, all in the same few colours."""
-    mid = W // 2; dead = Image.fromarray((np.asarray(wheel(0)) * np.array((.4, .38, .4, 1))).astype(np.uint8), "RGBA")
-    out = {"lab": [(lab(False, h), mid, GROUND) for h in range(4)], "tank": [(inside(n, k, m), mid - TANKS[n][0], GROUND - SIDE - 9) for n, m in ((0, 0), (1, 0), (2, 0), (1, 1)) for k in range(8)],
-           "wheel": [(w, 17, 35) for w in (*map(wheel, range(4)), dead)], "labgun": [(gun(k), mid - GUN[0] + 28, GROUND - GUN[1] + 32) for k in range(16)]}
-    flat = [np.asarray(p) for v in out.values() for p, _, _ in v]; dots = np.concatenate([a[a[..., 3] > 127][:, :3] for a in flat]); dots = dots[:len(dots) // 400 * 400]; pal = Image.fromarray(dots.reshape(-1, 400, 3), "RGB").quantize(COLORS, dither=0)
-    few = lambda p: Image.merge("RGBA", (*p.convert("RGB").quantize(palette=pal, dither=0).convert("RGB").split(), p.getchannel("A"))); return {k: [(few(p), x, y) for p, x, y in v] for k, v in out.items()}
-
-def main():
-    o = Image.new("RGBA", (2 * W, 4 * H), (58, 56, 54, 255))
-    for i in range(4): o.alpha_composite(whole(False, i, i, 8 + i), (0, i * H)); o.alpha_composite(whole(True, i, i + 4, 16 - 2 * i & 15), (W, i * H))
-    o.save(sys.argv[1])
-if __name__ == "__main__": main()
+    """For the game: {name: [(picture, where in it the middle of the lorry on the ground is)]}. Whole, shot at, nearly done, burnt out; what is in the three tanks, and in the second when it
+    is angry, eight each; the three wheels, four each, which fit in where the body doesn't hide them; the gun in 16 directions, from right on clockwise."""
+    bodies = [still(h) for h in range(4)]; out = {"tank": [(q, MID - x, GROUND - y) for n, m in ((0, 0), (1, 0), (2, 0), (1, 1)) for k in range(8) for q, x, y in (liquid(bodies[0], n, who(n, 2 * math.pi * k / 8, m), k),)]}
+    bare = np.asarray(shot(truck())).astype(int); roll = [np.asarray(shot(truck() + wheels(k * math.pi / 10))) for k in range(4)]; on = np.any([np.abs(a.astype(int) - bare).max(-1) > 0 for a in roll], 0); out["wheel"] = []
+    for x in AXLES:
+        at = MID - x * SCALE; m = on & (np.abs(np.arange(on.shape[1]) - at) < (18.5 if x < 0 else 24))[None]; ys, xs = np.nonzero(m); cut = np.s_[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+        for a in roll: q = a[cut].copy(); q[..., 3] = np.minimum(q[..., 3], m[cut] * 255); out["wheel"].append((Image.fromarray(q, "RGBA"), MID - xs.min(), GROUND - ys.min()))
+    def tight(im): b = im.getbbox(); return im.crop(b), MID - b[0], GROUND - b[1]
+    def dark(im): a = np.asarray(im).copy(); a[pink(a.astype(float)), :3] = (8, 30, 16); return Image.fromarray(a, "RGBA")
+    out["lab"] = [tight(dark(b)) for b in bodies]; out["labgun"] = [tight(shot(battery(180 + 22.5 * k))) for k in range(16)]; return out
+def whole(p, hurt=0, k=0, aim=8, roll=0):
+    """All of it together, as the game puts it together."""
+    im = Image.new("RGBA", (MID * 2, GROUND + 30)); put = lambda q: im.alpha_composite(q[0], (MID - q[1], GROUND - q[2])); put(p["lab"][hurt])
+    if hurt < 3: [put(p["tank"][8 * (3 if n == 1 and hurt == 2 else n) + (k + 3 * n) % 8]) for n in range(3)]; [put(p["wheel"][4 * n + roll]) for n in range(3)]; put(p["labgun"][aim])
+    return im

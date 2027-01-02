@@ -7,9 +7,9 @@
 #define LAB_DONE        55                          /* Now the door opens */
 #define LAB_HOME        F(930)
 #define LAB_HALF        F(76)
-#define LAB_DEEP        F(24)
-#define LAB_UP          U(ROAD_Y + 262)             /* Its lanes: below the burnt ambulance, above the army's lorry */
-#define LAB_LOW         U(ROAD_Y + 284)
+#define LAB_DEEP        F(30)
+#define LAB_UP          U(ROAD_Y + 266)             /* Its lanes: below the burnt ambulance, above the army's lorry */
+#define LAB_LOW         U(ROAD_Y + 281)
 #define LAB_TO          F(590)                      /* As far as it rams */
 enum { LAB_NONE, LAB_COMES, LAB_STANDS, LAB_BACKS, LAB_HORN, LAB_RAMS, LAB_STOPS, LAB_DIES, LAB_WRECK };
 static struct { s32 x, y, v, hp, aim, t, state, salvos, wheels, open, plan, lit; } lab;
@@ -49,7 +49,7 @@ static s32 lab_shot(s32 x, s32 y, s32 harm)         /* A shot of his: x, y as th
 }
 static void lab_fires(s32 n, s32 wide)
 {
-    s32 i, j, x = lab.x - F(3), y = lab.y - F(58), c = co(lab.aim), q = si(lab.aim);
+    s32 i, j, x = lab.x + U(LAB_GUN_X), y = lab.y + U(LAB_GUN_Y), c = co(lab.aim), q = si(lab.aim);
     for (i = 0; i < n; i++) {
         s32 t = lab.aim + (2 * i - n + 1) * wide / 2; shot_t *s = 0;
         for (j = 0; j < (s32)N(shot); j++) if (!shot[j].on) s = &shot[j];
@@ -96,11 +96,11 @@ static void lab_step(void)
         }
         return;
     }
-    to = angle(g.x - lab.x + F(3), g.y - F(16) - lab.y + F(58)); d = (s32)(signed char)(to - lab.aim); lab.aim = (lab.aim + max_(-2, min_(2, d))) & 255;
+    to = angle(g.x - lab.x - U(LAB_GUN_X), g.y - F(16) - lab.y - U(LAB_GUN_Y)); d = (s32)(signed char)(to - lab.aim); lab.aim = (lab.aim + max_(-2, min_(2, d))) & 255;
     if (hurt_ && g.t % 12 == 0) { i = below(80) - 40; puff(E_DUST16, 5, 7, lab.x + (i * 65536), lab.y - F(56), F(.2), F(-.5), 0, 0); }
     if (hurt_ == 2 && g.t % 7 == 0) { i = below(60) - 50; puff(E_FLAME, FLAMES, 4, lab.x + (i * 65536), lab.y - F(46), 0, F(-.4), 1, 0); }
     if (lab.open && lab.open < 200 && lab.v == 0) {                                     /* To save the samples: one of each of the four makers */
-        if (lab.open % 24 == 1) { come("ylkr"[lab.open / 24 & 3], lab.x + F(61), lab.y + F(8)); dust(lab.x + F(61), lab.y, 3, E_DUST16, F(.6)); }
+        if (lab.open % 24 == 1) { come("ylkr"[lab.open / 24 & 3], lab.x + U(LAB_DOOR), lab.y + F(8)); dust(lab.x + U(LAB_DOOR), lab.y, 3, E_DUST16, F(.6)); }
         if (++lab.open > 96) lab.open = 200;
     }
     switch (lab.state) {
@@ -130,10 +130,10 @@ static void lab_step(void)
 static void lab_draw(void)
 {
     s32 i, hurt_ = lab_hurt(), x = lab.x + (lab.state == LAB_DIES ? (s32)(g.t & 2) * 32768 - 32768 : 0), mad = hurt_ == 2;
-    static const s16 wheel[3] = { LAB_WHEEL0, LAB_WHEEL1, LAB_WHEEL2 };
+    draw_sized(E_SHADE46, x + F(2), lab.y - F(9), 0, 760, 460);
     draw((u32)(E_LAB + hurt_), x, lab.y, MUST);
     if (hurt_ < 3) for (i = 0; i < 3; i++) draw((u32)(E_TANK + 8 * (i == 1 && mad ? 3 : i)) + ((now_ >> 3) + 3 * (u32)i) % 8, x, lab.y, MUST);
-    for (i = 0; i < 3; i++) draw((u32)(E_WHEEL + (hurt_ == 3 ? 4 : lab.wheels >> 18 & 3)), x + wheel[i] * 32768, lab.y, MUST);
+    if (hurt_ < 3) for (i = 0; i < 3; i++) draw((u32)(E_WHEEL + 4 * i + ((lab.wheels >> 16) * 23 >> 6 & 3)), x, lab.y, MUST);      /* 2.8 to a picture, as they roll */
     if (hurt_ < 3) draw((u32)(E_LABGUN + ((lab.aim + 8) >> 4 & 15)), x, lab.y, MUST | (lab.lit ? HIT : 0));
     if (lab.state == LAB_HORN && lab.t / 6 % 2 == 0) { draw_sized(E_LAMP, x - F(84), lab.y + F(2), LIGHT, 420, 420); draw_sized(E_LAMP, x - F(112), lab.y + F(3), LIGHT, 640, 420); }
 }

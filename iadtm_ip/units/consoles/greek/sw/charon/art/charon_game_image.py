@@ -39,7 +39,7 @@ BANKS = ("ate", "ker", "ara")                   # Of the palette, after the firs
 # What carries letters stays sharp when the camera is near, and so do the rain and the darkness, which are dots. What meets others of its kind repeats its edge; all else gets a soft one
 LETTERS = ("plate", "poster", "order", "denied", "words", "glyph", "big", "charon", "solid", "goods", "icon", "works", "gloom", "rain", "dark"); LETTERED = ("tv", "machine", "desk", "barrier", "screen", "tank", "pallet")
 MEETS = ("ground", "across", "down", "leaf", "panel", "walkway")
-def look(k, clear): k = k if isinstance(k, tuple) else (k,); return 0 if k[0] in LETTERS or k[0] == "thing" and k[1] in LETTERED or k[:2] == ("road", "house") or k[:2] in (("lab", "lab"), ("walkway", "rain")) else 3 << 22 if k[0] in MEETS or not clear else 1 << 22
+def look(k, clear): k = k if isinstance(k, tuple) else (k,); return 0 if k[0] in LETTERS or k[0] == "thing" and k[1] in LETTERED or k[:2] == ("road", "house") or k[:2] == ("walkway", "rain") else 3 << 22 if k[0] in MEETS or not clear else 1 << 22
 TURNS = ("WOOD", "RAG", "FLUNG")                 # Of the effects
 CAST = ("soldier", "soldier2", "scrapper", "burner", "ghoul", "bystander", "bystander2")     # Of the road
 RUNS = 1792                                    # The road is one more floor of the map, below the others, that no lift or stairs go to
@@ -205,9 +205,9 @@ def road():
         return Image.fromarray(a, "RGBA")
     flames = [A.get(("flame", k), lambda: flame(k), 13, 34, None, True) for k in range(6)]; new.extend(flames); say(f"enum {{ E_FLAME = {add(*flames)}, FLAMES = 6 }};")
     say("static const s16 ROAD_FIRE[][2] = {" + ", ".join("{%d, %d}" % (x // K, y // K) for x, y in charon_road.FIRES) + "};")
-    lab = charon_lab.parts(); ids = {k: [A.get(("lab", k, n), lambda p=p: p, ax / 2, ay / 2, None, True) for n, (p, ax, ay) in enumerate(v)] for k, v in lab.items()}; [new.extend(v) for v in ids.values()]
-    say("/* The boss: whole, shot at, nearly done, burnt out; what is in its three tanks, and in the second when it is angry, eight each; a wheel, and a burnt one; its gun */")
-    say("enum { " + ", ".join(f"E_{k.upper()} = {add(*v)}" for k, v in ids.items()) + ", " + ", ".join(f"LAB_WHEEL{i} = {x - charon_lab.W // 2}" for i, x in enumerate(charon_lab.WHEELS)) + " };")
+    lab = charon_lab.parts(); ids = {k: [A.get(("lab", k, n), lambda p=p: p, ax / 2, ay / 2, None, True) for n, (p, ax, ay) in enumerate(v)] for k, v in lab.items()}
+    say("/* The boss: whole, shot at, nearly done, burnt out; what is in its three tanks, and in the second when it is angry, eight each; its three wheels, four each; its gun */")
+    say("enum { " + ", ".join(f"E_{k.upper()} = {add(*v)}" for k, v in ids.items()) + ", " + f"LAB_GUN_X = {charon_lab.MUZZLE[0]}, LAB_GUN_Y = {charon_lab.MUZZLE[1]}, LAB_DOOR = {charon_lab.DOOR}" + " };")
     things, solid = [], []
     for n, (kind, _, x, y, on) in enumerate(charon_road.CARS):
         _, x0, y0 = L[f"car{n}"]; things.append((16 * (RUNS + y // K), x0, y0 + K * RUNS, one(name(f"car{n}")), -1, 2)); w = charon_road.gc.LONG[kind] * charon_road.gc.SCALE / 4; solid.append((x / K - w, RUNS + y / K - 22, x / K + w, RUNS + y / K + 11))
@@ -300,7 +300,7 @@ def main():
     for k, i in A.ids.items():                     # Lethe's people are on the road as well, where the staff's colours aren't
         n = k if isinstance(k, str) else k[1] if k[0] == "head" else k[0]; n = str(n).split(":")[0].rstrip("+-")
         if n in FOES and n not in charon_cast.MAKERS: of_staff.add(i)
-    deep.update(i for k, i in A.ids.items() if k == "order" or k[0] in ("thing", "goods", "poster", "plate", "leaf", "title3") or k[0] == "road" and str(k[1]).startswith("car") or k[0] == "icon" and k[1] in ("suit", "card", "permit")); deep.intersection_update(images); assert not deep & (on_road | on_works | of_staff | of_hero | turned)
+    deep.update(i for k, i in A.ids.items() if k == "order" or k[0] in ("lab", "thing", "goods", "poster", "plate", "leaf", "title3") or k[0] == "road" and str(k[1]).startswith("car") or k[0] == "icon" and k[1] in ("suit", "card", "permit")); deep.intersection_update(images); assert not deep & (on_road | on_works | of_staff | of_hero | turned)
     bare.update(i for k, i in A.ids.items() if k[0] == "even"); bare.intersection_update(images)
     ids = sorted(i for i in set(images) if i < ONES); dots = {}; street = {}; shades_ = {}; plant = {}; air = {}; dawn = {}; staff = {}; his = {}; found = {}
     group = lambda i: street if i in on_road else shades_ if i in on_light else plant if i in on_works else air if i in on_walkway else dawn if i in on_river else staff if i in of_staff else his if i in of_hero else dots

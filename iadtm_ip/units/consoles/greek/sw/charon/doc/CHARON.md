@@ -246,7 +246,7 @@ everyone but the hounds, the rats and the two bosses, who only take 2 from it. I
 
 **The X-ray room** on floor three works while he is in it, 66 pictures of 110: whoever is there is bones. **Explosions** throw things at the screen.
 
-**Light and shadows.** Shots, explosions, the burning lorry on the road and whoever burns light the floor, and tint who and what stands near. It is one soft picture, `E_GLOW`, drawn as added light in
+**Light and shadows.** Shots, explosions, the burning truck on the road and whoever burns light the floor, and tint who and what stands near. It is one soft picture, `E_GLOW`, drawn as added light in
 any size and colour; six such lights at most (`glows_are()`). Shadows have soft edges, and near a light they get longer and fall away from it. These pictures have no palette but 256 steps of opacity
 (`even()` in `charon_game_image.py`). Large soft sprites take much of a line's time, so the light on the floor comes last and gets smaller where a line is full (`LIGHT_MOST`).
 After an explosion a **wave** goes up and down the picture from it for 24 pictures: lines go up to seven dots to the side, by the same line table that sways the building on Lethe. What is written on the
@@ -320,8 +320,8 @@ Each side fights the others. If **he** kills a bystander it says "NOT COVERED", 
 They come in twelve waves, from the right, the left or both, the further he goes; if he stays where he is, the next one comes after seven seconds of quiet.
 
 **The boss: the laboratory on wheels** (`charon_lab.h`, drawn by `art/charon_lab.py`). When the last wave is gone it drives in from the right, over whoever is there:
-THE LAB MAKES HOUSE CALLS. FREE SAMPLES is written on it, all five makers' marks, and, small, their one address. In its tanks float somebody, somebody who isn't from here, and a suit
-with nobody in it. Its bar is at the top right. It takes 170 hits:
+THE LAB MAKES HOUSE CALLS. It is an old truck with a plough, three tanks of glass, and a container for their people; a solid body like the other vehicles. FREE SAMPLES is written on it,
+and, small, the makers' one address. In its tanks float somebody, somebody who isn't from here, and a suit with nobody in it; when it is nearly done, the one in the middle opens its eyes wide. Its bar is at the top right. It takes 170 hits:
 
 1. It stands, and the gun on its roof follows him and shoots three needles at a time.
 2. THIS VEHICLE IS REVERSING: it beeps, goes back, and into his lane. Then it sounds its horn, its headlights flash, and it rams as far as he is. That takes 5; it throws
