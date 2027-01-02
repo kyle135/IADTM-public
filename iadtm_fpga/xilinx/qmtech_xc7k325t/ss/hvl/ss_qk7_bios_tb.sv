@@ -16,6 +16,7 @@
 //        +SHOT=<n>       every n frames (30) the picture, if it has changed: shot_<frame>.ppm
 //        +PRESS0=<frame>:<buttons> ... +PRESS15  pad 1 from then on (hex: Start Select R L X Y
 //                        A B Right Left Down Up)
+//        +SND=1          the sound CPU's work, each key-on, the SH-2s' writes to its mailbox
 //        +AUDIO=<file>   the sound, 16-bit stereo, 44.1 kHz; +WRAMH=<file> WRAM-H at the end
 //        +AREA=<n>  +CART=<n>  the area code (4, North America; 1 Japan) and the cartridge (0
 //                        none, 1 or 2: 1 MB or 4 MB), as the card would give them
@@ -256,6 +257,39 @@ module ss_qk7_bios_tb;
         end
     end
 
+    // +SND=1: the sound CPU and the keys. A write with KYONEX prints the slots whose KYONB is
+    // set; the SH-2s' writes to the first 4 KB of sound RAM (a driver's mailbox) print too
+    `define SCS dut.u_core.u_ss.u_scsp
+    int          snd = 0, sc_cyc = 0, sc_iack = 0, sc_regw = 0, n_mail = 0, n_key = 0;
+    logic [23:0] sc_pc = '0;
+    logic        sc_as_q = 1, sb_q = 0;
+    initial void'($value$plusargs("SND=%d", snd));
+    always @(posedge clk) if (snd != 0) begin
+        sc_as_q <= `SCS.w_as_n;
+        sb_q    <= `SCS.i_b_req && !`SCS.o_b_ready;
+        if (sc_as_q && !`SCS.w_as_n) begin
+            sc_cyc++;
+            if (`SCS.w_fc == 3'b110) sc_pc = {`SCS.w_adr, 1'b0};
+            if (`SCS.w_fc == 3'b111) sc_iack++;
+            if (!`SCS.w_rd_wr_n && `SCS.w_adr[20]) sc_regw++;
+        end
+        if (`SCS.i_b_req && !sb_q && `SCS.i_b_we && !`SCS.i_b_sel && `SCS.i_b_ofs < 19'h1000 && !dut.u_core.u_ss.u_scu.o_dma_busy && n_mail < 2000) begin
+            n_mail++;
+            $display("frame %0d: sound RAM %h <- %h, be %b", frames, `SCS.i_b_ofs, `SCS.i_b_wdat, `SCS.i_b_be);
+        end
+        if (`SCS.w_rf_take && `SCS.w_rf_we && `SCS.w_rf_idx[9:8] == 2'd0 && `SCS.w_rf_idx[2:0] == 3'd0 && `SCS.w_rf_be[3] && `SCS.w_rf_wdat[28] && n_key < 2000) begin
+            n_key++;
+            for (int i = 0; i < 32; i++) begin
+                automatic logic [31:0] w0 = i == int'(`SCS.w_rf_idx[7:3]) ? {`SCS.w_rf_wdat[31:16], `SCS.w_rf_be[1:0] == 2'b11 ? `SCS.w_rf_wdat[15:0] : sc_reg[8 * i][15:0]} : sc_reg[8 * i];
+                if (w0[27]) $display("frame %0d: key on, slot %0d: %h %h %h %h %h %h", frames, i, w0, sc_reg[8 * i + 1], sc_reg[8 * i + 2], sc_reg[8 * i + 3], sc_reg[8 * i + 4], sc_reg[8 * i + 5]);
+            end
+        end
+    end
+    task automatic snd_line();
+        $display("             sound CPU: on %b, code at %h, %0d cycles, %0d acknowledges, %0d register writes, level %0d", `SCS.i_snd_on, sc_pc, sc_cyc, sc_iack, sc_regw, `SCS.w_ipl);
+        sc_cyc = 0; sc_iack = 0; sc_regw = 0;
+    endtask
+
     int afd = 0;
     always @(posedge clk) if (afd != 0 && dut.w_smp_ce)
         $fwrite(afd, "%c%c%c%c", dut.w_snd_l[7:0], dut.w_snd_l[15:8], dut.w_snd_r[7:0], dut.w_snd_r[15:8]);
@@ -310,6 +344,7 @@ module ss_qk7_bios_tb;
                          dut.u_core.u_ss.u_scsp.u_slot.r_mvol, mpro_n, out_peak);
                 cd_peak = 0; out_peak = 0;
                 if (prof >= 0 && frames >= prof) prof_line();
+                if (snd != 0) snd_line();
                 dma_line();
                 if (dut.w_crc != crc_q) shot(frames);
                 crc_q = dut.w_crc;

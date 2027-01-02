@@ -385,6 +385,12 @@ module ss_cdblock_fw_check (input wire clk);
         up <= rst_n && cd_on;
     end
 
+    // One of the data port's addresses: 2 more for a word in the low half (b)
+    function automatic logic [19:0] port_at(input logic wide, input logic b);
+        port_at = $urandom_range(1) != 0 ? 20'h18000 : wide ? 20'h98000 : 20'h90000;
+        if (!wide && b) port_at = port_at + 20'd2;
+    endfunction
+
     initial begin
         logic [63:0] c, a, p;
         logic [31:0] q;
@@ -459,7 +465,7 @@ module ss_cdblock_fw_check (input wire clk);
             n = $urandom_range(40); k0 = k_rd; n_more = n;
             for (int j = 0; j < n + 4; ) begin
                 wide = 1'($urandom); b = 1'($urandom);
-                cyc(1'b0, wide ? 20'h98000 : b ? 20'h90002 : 20'h90000, wide ? 4'b1111 : b ? 4'b0011 : 4'b1100, 0, q);
+                cyc(1'b0, port_at(wide, b), wide ? 4'b1111 : b ? 4'b0011 : 4'b1100, 0, q);
                 if ((wide || !b) && q[31:16] !== (j < n ? f(k0 + j) : 16'hFFFF))
                     fail($sformatf("fw_port: word %0d of %0d read %04x", j, n, q[31:16]));
                 if (wide) j++;
@@ -472,7 +478,7 @@ module ss_cdblock_fw_check (input wire clk);
             for (int j = 0; j < n; ) begin
                 wide = 1'($urandom); b = 1'($urandom);
                 if (j == n - 1) wide = 1'b0;
-                cyc(1'b1, wide ? 20'h98000 : b ? 20'h90002 : 20'h90000, wide ? 4'b1111 : b ? 4'b0011 : 4'b1100,
+                cyc(1'b1, port_at(wide, b), wide ? 4'b1111 : b ? 4'b0011 : 4'b1100,
                     wide ? {f(j), f(j + 1)} : b ? {16'hBAD0, f(j)} : {f(j), 16'hBAD0}, q);
                 j += wide ? 2 : 1;
             end
@@ -480,6 +486,11 @@ module ss_cdblock_fw_check (input wire clk);
             if (got.size() != n) fail($sformatf("fw_port: %0d words written, %0d came", n, got.size()));
             foreach (got[j]) if (got[j] !== f(j)) fail("fw_port: a wrong word written");
         end
+
+        // H'18000 has the port alone: no register answers or changes there
+        wr16(HMASK, 16'h0A5A);
+        wr16(20'h1800C, 16'hFFFF); wr16(20'h10000, 16'hFFFF);
+        expect_rd("fw_area1", 20'h1800C, 16'hFFFF); expect_rd("fw_area1", HMASK, 16'h0A5A);
 
         wr16(CR1, 16'h1234); wr16(CR4, 16'h5678); wr16(HMASK, 16'hFFFF);
         cd_on <= 1'b0;

@@ -23,8 +23,9 @@
 //          read gives H'FFFF at once. A write waits for i_wr_ready.
 //        * After reset: HIRQ H'0BE1 (CMOK, the command end flags; DCHG), the mask 0 (Sega's
 //          ST-162, 3.1), CR1-CR4 "CDBLOCK" until the host has read CR4, as below.
-//      Registers as below; the port answers at each address whose bits 5-2 are 0, H'98000
-//      among them, where the BIOS reads it.
+//      Registers as below; the port answers at each H'9xxxx address whose bits 5-2 are 0
+//      (H'98000 among them) and at H'18000-H'1FFFF likewise. The BIOS uses both: H'18000 is
+//      the address its CD routines give a program for the port.
 //
 //      FIRMWARE = 0: a drive with no disc, in RTL, for the benches without a CD block's
 //      processor.
@@ -143,7 +144,8 @@ module ss_cdblock
     endfunction
 
     // The data port with FIRMWARE: a word a clock, the high half first.
-    wire        w_port = FIRMWARE && w_first && w_area && (w_reg == 4'd0);
+    wire        w_area1 = (i_ofs[19:15] == 5'b00011);           // H'18000: the port alone
+    wire        w_port = FIRMWARE && w_first && (w_area || w_area1) && (w_reg == 4'd0);
     logic       r_mid;                          // Inside a cycle, the first word done
     wire        w_two  = (i_be[3:2] != 2'b00) && (i_be[1:0] != 2'b00);
     wire        w_step = w_port && (i_we ? i_wr_ready : (i_rd_valid || !i_rd_more));
@@ -246,6 +248,6 @@ module ss_cdblock
     assign o_rdat     = w_on ? {r_rd, r_rd2} : '0;
     assign o_irq      = w_on && |(r_hirq & r_mask);
 
-    wire unused = &{1'b0, i_ofs[15:6], i_ofs[1:0]};
+    wire unused = &{1'b0, i_ofs[14:6], i_ofs[1:0]};
 endmodule
 `default_nettype wire

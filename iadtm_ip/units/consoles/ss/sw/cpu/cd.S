@@ -22,6 +22,7 @@
 #define SHARED  0x26000100
 #define CDB     0x25890000
 #define PORT    0x25898000
+#define PORT2   0x25818000                      /* The same port, where the BIOS reads it */
 #define SCU     0x25FE0000
 
 .macro LI val, reg
@@ -118,7 +119,7 @@ _start:
         STEP    2
         CMD     0x02000000, 0, 0x410000CC
         UNTIL   2
-        LI      PORT, r1
+        LI      PORT2, r1
         LI      0x26001000, r2
         mov     #102, r3
 2:      mov.l   @r1, r0
@@ -172,7 +173,7 @@ _start:
         CMD     0x72000000, 0, 0x01000007
         CMD     0x73000000, 0x00000008, 0x41000006
         UNTIL   2
-        LI      PORT, r1
+        LI      PORT2, r1
         LI      0x26030000, r2
         mov     #3, r3
 5:      mov.l   @r1, r0

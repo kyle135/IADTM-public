@@ -286,5 +286,18 @@ Trial builds for the XC7K160T, all with timing met:
 
 The setup slack has become thin: the next larger addition may need work on the longest paths.
 
+**The BIOS refused our disc (2027-01-01).** With our disc in, the US BIOS shows its animation and logo, passes
+the disc check (`E1` answers 4), plays and takes the first 16 sectors, and then opened its CD player instead
+of starting the disc. Its `06` after those sectors was answered with 0 words: it had read none of them
+from our data port. The BIOS's CD routines give a program `0x25818000` as the port's address; ours
+answered at `0x2589xxxx` only, and read H'FFFF there. `ss_cdblock` now answers at both. `ss_cdblock_tb`
+reads and writes runs of words through the two at random, and `cd.S` reads the contents and a file's entry at the new
+one; with the old decoding the bench fails.
+
+**The start-up sound needs the SCSP's DSP.** The BIOS bench's `+SND=1` prints every key-on. The note at the
+animation's start (frame 109, slot 0) has DISDL 0 and IMXL 7: all of it goes to the DSP, which is off here
+(Gate 7, decision 1), so the run is silent, as the CD player is. Not explained: on the ZedBoard, also with the DSP
+off, the user heard a start-up chime on 2026-12-26.
+
 **Still open:** the BIOS starting our disc and a game's, the slave started by the disc's program, the BIOS's CD player heard with the audio-only disc
 (D5), and the final trial build.
