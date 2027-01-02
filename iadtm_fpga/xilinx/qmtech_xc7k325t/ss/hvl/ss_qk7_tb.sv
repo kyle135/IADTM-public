@@ -304,6 +304,20 @@ module ss_qk7_tb;
     endtask
 
     bit [7:0] disc [1 << 21];
+    // The CD's sound as it leaves the SCSP: the test disc's track 2 counts up on the left, its
+    // complement is on the right. So each sample is known from the one before
+    int          au_n = 0, au_bad = 0, au_tail = 0;
+    logic [15:0] au_l = 0;
+    always @(posedge dut.u_core.i_clk) if (test == "cd" && dut.w_smp_ce) begin
+        if (au_n == 0) begin
+            if (dut.w_snd_l == 16'd0 && dut.w_snd_r == 16'hFFFF) au_n = 1;
+            else if (dut.w_snd_l != 0 || dut.w_snd_r != 0) au_bad++;
+        end
+        else if (au_tail == 0 && dut.w_snd_l == au_l + 16'd1 && dut.w_snd_r == ~dut.w_snd_l) begin au_n++; au_l = dut.w_snd_l; end
+        else if (dut.w_snd_l == 0 && dut.w_snd_r == 0) au_tail++;
+        else au_bad++;
+    end
+
     task automatic cd();
         automatic int fd, n, bad = 0, t;
         automatic logic [31:0] w;
@@ -335,6 +349,9 @@ module ss_qk7_tb;
         end
         check("the file", bad == 0 && t > 20 && wh(28'h3_0004) == 2049 && wh(28'h3_0008) == 0,
               $sformatf("%0d bytes wrong, sector %0d, %0d bytes, %h", bad, t, wh(28'h3_0004), wh(28'h3_0008)));
+        for (int i = 0; i < 400 && au_tail < 20; i++) #100us;
+        check("the audio track", au_n == 6 * 588 && au_bad == 0 && au_tail >= 20,
+              $sformatf("%0d samples, %0d wrong, %0d of silence after", au_n, au_bad, au_tail));
         $display("done at %0t", $time);
     endtask
 

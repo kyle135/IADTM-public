@@ -256,7 +256,7 @@ module ss
     // CPUs
     //-----------------------------------------------------------------------------------
     /* verilator lint_off PINCONNECTEMPTY */
-    hit_sh2 #(.MASTER(1'b1)) u_sh2_master
+    hit_sh2 #(.MASTER(1'b1), .WBUF(1'b1)) u_sh2_master
     (   .i_clk        ( i_clk         ),
         .i_ce         ( i_ce_sys      ),
         .i_rst_n      ( r_m_rst_n     ),
@@ -282,7 +282,7 @@ module ss
         .o_retire     (               ));
 
     // Slave: its interrupt wiring is decided at Gate 4.
-    hit_sh2 #(.MASTER(1'b0)) u_sh2_slave
+    hit_sh2 #(.MASTER(1'b0), .WBUF(1'b1)) u_sh2_slave
     (   .i_clk        ( i_clk         ),
         .i_ce         ( i_ce_sys      ),
         .i_rst_n      ( r_s_rst_n     ),

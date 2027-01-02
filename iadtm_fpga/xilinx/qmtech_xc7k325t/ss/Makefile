@@ -25,7 +25,7 @@
 #   SS_TEST=tone                 test tones (Saturn Gate 7 step 6): sw/cpu/snd_pcm.S starts the
 #                                68000's sw/snd/snd_tone.s (a scale, A4 middle / right / left, a
 #                                chord), round and round
-#   SS_TEST=cd                   the CD block asked by the SH-2 (sw/cpu/cd.S, Saturn Gate 10 steps 5, 6);
+#   SS_TEST=cd                   the CD block asked by the SH-2 (sw/cpu/cd.S, Saturn Gate 10 steps 5 to 7);
 #                                needs DISC=<our test disc>
 #   SS_TEST=cart                 the expansion RAM cartridge (sw/cpu/cart.S, Gate 12), with CART= (sim too)
 #   SS_TEST=scu_probe            the SCU probe (sw/scu_probe) in WRAM-H, started by

@@ -19,11 +19,19 @@
 //        +AUDIO=<file>   the sound, 16-bit stereo, 44.1 kHz; +WRAMH=<file> WRAM-H at the end
 //        +AREA=<n>  +CART=<n>  the area code (4, North America; 1 Japan) and the cartridge (0
 //                        none, 1 or 2: 1 MB or 4 MB), as the card would give them
+//        +STATE=<n>     at frame n, and every +EVERY=<n> frames after it, what the video chips
+//                        hold: vdp2_<frame>.bin and vdp1_<frame>.bin for vdp2_ref.py and
+//                        vdp1_ref.py, fb_<frame>.bin VDP1's two framebuffers as they lie, and
+//                        WRAM-H: wram_<frame>.bin
+//        +PROF=<n>       from frame n on, with each line of the log: the master SH-2's accesses by
+//                        area, its divisions and the SCU DSP's starts
 //        +KIND=<n>       what the disc check must have found (4, a Saturn disc); none: no check
 //      The log has every command to the CD block that differs from the one before, its answer,
 //      and every +SHOT frames where the SH-2s are, whether the screen is on (TVMD bit 15), how
-//      many drawings VDP1 has ended and which interrupts are masked (IMS). Passes when the disc check's result is +KIND,
-//      +DONE's word came, no sector was late and no access went beside the memory.
+//      many drawings VDP1 has ended and which interrupts are masked (IMS); then the CD's
+//      sound as it reaches the SCSP, how the program mixes it, and what comes out. Passes when
+//      the disc check's result is +KIND, +DONE's word came, no sector was late and no access
+//      went beside the memory.
 //  Date:        2027-01-01
 //---------------------------------------------------------------------------------------
 `timescale 1ns/1ps
@@ -100,12 +108,108 @@ module ss_qk7_bios_tb;
         end
     end
 
+    // +PROF=<frame>: from there on, with each line of the log, the master's external accesses by
+    // area, its divisions and the SCU DSP's starts; for 4 frames the first divisions, the DSP's
+    // starts and the writes to the head of VDP1's command table in full
+    logic v1_q = 0;
+    `define MST dut.u_core.u_ss.u_sh2_master
+    int   prof = -1;
+    int   ar [256], aw [256], divs = 0, dsps = 0, shown = 0;
+    logic [5:0]  dc_q = 0;
+    logic [63:0] dvd_q;
+    logic        ex_q = 0;
+    initial begin void'($value$plusargs("PROF=%d", prof)); foreach (ar[i]) begin ar[i] = 0; aw[i] = 0; end end
+    always @(posedge clk) if (prof >= 0 && frames >= prof) begin
+        if (`MST.i_ce && `MST.e_req && `MST.bus_rdy) begin
+            if (`MST.e_we) aw[`MST.e_adr[26:19]]++; else ar[`MST.e_adr[26:19]]++;
+        end
+        dc_q <= `MST.u_divu.r_cnt;
+        if (`MST.u_divu.r_cnt == 0) dvd_q <= {`MST.u_divu.r_dvdnth, `MST.u_divu.r_dvdntl};
+        if (dc_q != 0 && `MST.u_divu.r_cnt == 0) begin
+            divs++;
+            if (frames < prof + 4 && shown < 400) begin
+                shown++;
+                $display("frame %0d: %h / %h = %h rest %h", frames, dvd_q, `MST.u_divu.r_dvsr, `MST.u_divu.r_dvdntl, `MST.u_divu.r_dvdnth);
+            end
+        end
+        ex_q <= dut.u_core.u_ss.u_scu.u_dsp.r_ex;
+        if (dut.u_core.u_ss.u_scu.u_dsp.r_ex && !ex_q) dsps++;
+        if (frames < prof + 4 && dut.u_core.u_ss.u_vdp1.i_b_req && !v1_q && dut.u_core.u_ss.u_vdp1.i_b_we
+            && dut.u_core.u_ss.u_vdp1.i_b_sel == 2'd0 && dut.u_core.u_ss.u_vdp1.i_b_ofs < 19'h200)
+            $display("frame %0d: VDP1 table %h: %h %h", frames, {dut.u_core.u_ss.u_vdp1.i_b_ofs[18:2], 2'b00}, dut.u_core.u_ss.u_vdp1.i_b_wdat, dut.u_core.u_ss.u_vdp1.i_b_be);
+    end
+    task automatic prof_line();
+        $write("             %0d divisions, %0d DSP starts; reads, writes:", divs, dsps);
+        foreach (ar[i]) if (ar[i] + aw[i] != 0) begin $write(" %07x %0d,%0d", i << 19, ar[i], aw[i]); ar[i] = 0; aw[i] = 0; end
+        $write("\n"); divs = 0; dsps = 0;
+    endtask
+
     // VDP1's drawings that came to their end
     int   draws = 0;
     logic cef_q = 0;
     always @(posedge clk) begin
         cef_q <= dut.u_core.u_ss.u_vdp1.r_cef;
         if (dut.u_core.u_ss.u_vdp1.r_cef && !cef_q) draws++;
+    end
+
+    // The video chips' registers, VRAM and colour RAM, kept from the writes on the B-bus
+    logic [7:0] v2 [512 + 4096 + 524288], v1 [32];
+    logic       v2_q = 0;
+    initial begin foreach (v2[i]) v2[i] = '0; foreach (v1[i]) v1[i] = '0; end
+    always @(posedge clk) begin
+        v2_q <= dut.u_core.u_ss.u_vdp2.i_b_req && !dut.u_core.u_ss.u_vdp2.o_b_ready;
+        v1_q <= dut.u_core.u_ss.u_vdp1.i_b_req && !dut.u_core.u_ss.u_vdp1.o_b_ready;
+        for (int k = 0; k < 4; k++) begin
+            if (dut.u_core.u_ss.u_vdp2.i_b_req && !v2_q && dut.u_core.u_ss.u_vdp2.i_b_we && dut.u_core.u_ss.u_vdp2.i_b_be[3 - k])
+                v2[v2_at(dut.u_core.u_ss.u_vdp2.i_b_sel, {dut.u_core.u_ss.u_vdp2.i_b_ofs[18:2], 2'(k)})]
+                    = dut.u_core.u_ss.u_vdp2.i_b_wdat[31 - 8 * k -: 8];
+            if (dut.u_core.u_ss.u_vdp1.i_b_req && !v1_q && dut.u_core.u_ss.u_vdp1.i_b_we && dut.u_core.u_ss.u_vdp1.i_b_be[3 - k]
+                && dut.u_core.u_ss.u_vdp1.i_b_sel == 2'd2)
+                v1[{dut.u_core.u_ss.u_vdp1.i_b_ofs[4:2], 2'(k)}] = dut.u_core.u_ss.u_vdp1.i_b_wdat[31 - 8 * k -: 8];
+        end
+    end
+    function automatic int v2_at(input logic [1:0] sel, input logic [18:0] a);
+        case (sel)
+            2'd0:    return 4608 + int'(a);
+            2'd1:    return 512 + int'(a[11:0]);
+            default: return int'(a[8:0]);
+        endcase
+    endfunction
+    task automatic save_state(input int f);
+        automatic int fd = $fopen($sformatf("vdp2_%05d.bin", f), "wb");
+        foreach (v2[i]) $fwrite(fd, "%c", v2[i]);
+        $fclose(fd);
+        fd = $fopen($sformatf("vdp1_%05d.bin", f), "wb");       // no clipping: a list sets its own
+        for (int i = 0; i < 48; i++) $fwrite(fd, "%c", i < 32 ? v1[i] : 8'h00);
+        for (int i = 32'h50_0000; i < 32'h58_0000; i++) $fwrite(fd, "%c", dut.u_mem.mem[i >> 3][8 * (i & 7) +: 8]);
+        for (int i = 0; i < 262144; i++) $fwrite(fd, "%c", 8'h00);
+        $fclose(fd);
+        fd = $fopen($sformatf("fb_%05d.bin", f), "wb");
+        for (int i = 0; i < 524288; i++) $fwrite(fd, "%c", dut.u_core.u_ss.u_vdp1.u_fbram.r_mem[i >> 3][8 * (i & 7) +: 8]);
+        $fclose(fd);
+        fd = $fopen($sformatf("wram_%05d.bin", f), "wb");       // WRAM-H
+        for (int a = 0; a < 1 << 20; a += 4) begin automatic logic [31:0] w = wh(20'(a)); $fwrite(fd, "%c%c%c%c", w[31:24], w[23:16], w[15:8], w[7:0]); end
+        $fclose(fd);
+        $display("frame %0d: state saved", f);
+    endtask
+
+    // The CD's sound at the SCSP: its peak since the last line, and how the program mixes it:
+    // slots 16 and 17's EFSDL and EFPAN, the master volume
+    int         cd_peak = 0, out_peak = 0;
+    logic [31:0] sc_reg [1024];                 // The SCSP's registers as they were written
+    int         mpro_n = 0;                     // Writes that put a DSP step that is not 0
+    initial for (int i = 0; i < 1024; i++) sc_reg[i] = '0;
+    always @(posedge clk) begin
+        if (dut.w_cdda_ce && int'($signed(dut.w_cdda_l)) > cd_peak) cd_peak = int'($signed(dut.w_cdda_l));
+        if (dut.w_smp_ce && int'($signed(dut.w_snd_l)) > out_peak) out_peak = int'($signed(dut.w_snd_l));
+        if (dut.u_core.u_ss.u_scsp.w_rf_take && dut.u_core.u_ss.u_scsp.w_rf_we) begin : SHADOW
+            automatic logic [9:0]  a = dut.u_core.u_ss.u_scsp.w_rf_idx;
+            automatic logic [31:0] q = sc_reg[a];
+            for (int b = 0; b < 4; b++) if (dut.u_core.u_ss.u_scsp.w_rf_be[b]) sc_reg[a][8 * b +: 8] = dut.u_core.u_ss.u_scsp.w_rf_wdat[8 * b +: 8];
+            if (a[9:8] == 2'd2 && sc_reg[a] != 0) mpro_n++;
+            if ((a == 10'h085 || a == 10'h08D) && sc_reg[a] != q)
+                $display("frame %0d: SCSP slot %0d EFSDL/EFPAN %h", frames, a == 10'h085 ? 16 : 17, sc_reg[a][7:0]);
+        end
     end
 
     int afd = 0;
@@ -115,12 +219,14 @@ module ss_qk7_bios_tb;
     int unsigned press_at [16], n_press = 0;
     logic [11:0] press_btn [16];
     initial begin
-        automatic int n_frames = 900, every = 30, set_clock = 1, after = 0, fd, c, n = 0, f;
+        automatic int state_at = -1, state_every = 1_000_000_000, n_frames = 900, every = 30, set_clock = 1, after = 0, fd, c, n = 0, f;
         automatic logic [31:0] done_at = '0, done_is = 32'd1, crc_q = '1;
         automatic bit done = 0;
         automatic string s;
         void'($value$plusargs("FRAMES=%d", n_frames));
         void'($value$plusargs("SHOT=%d", every));
+        void'($value$plusargs("STATE=%d", state_at));
+        void'($value$plusargs("EVERY=%d", state_every));
         void'($value$plusargs("CLOCK=%d", set_clock));
         void'($value$plusargs("DONE=%h", done_at));
         void'($value$plusargs("DONEIS=%h", done_is));
@@ -150,11 +256,16 @@ module ss_qk7_bios_tb;
                 $display("frame %0d: pad %03x", frames, press_btn[k]);
                 dut.u_mem.gpio[27:16] = press_btn[k];
             end
+            if (state_at >= 0 && frames >= state_at && (frames - state_at) % state_every == 0) save_state(frames);
             if (done) after--;
             else if (done_at != 0 && wh(20'(done_at)) == done_is) begin done = 1; $display("frame %0d: the word at %h is %h", frames, done_at, done_is); end
             if (frames % every == 0) begin
                 $display("frame %0d: PC %h %h, CRC %h, %0d commands, drive %h, TVMD %h, %0d drawings, IMS %h", frames, dut.w_m_pc, dut.w_s_pc, dut.w_crc, cmds, dut.w_cd_status,
                          dut.u_core.u_ss.u_vdp2.r_tvmd, draws, dut.u_core.u_ss.u_scu.r_ims);
+                $display("             sound: CD peak %0d, mix %h %h, MVOL %h, DSP steps %0d, out peak %0d", cd_peak, sc_reg[10'h085][7:0], sc_reg[10'h08D][7:0],
+                         dut.u_core.u_ss.u_scsp.u_slot.r_mvol, mpro_n, out_peak);
+                cd_peak = 0; out_peak = 0;
+                if (prof >= 0 && frames >= prof) prof_line();
                 if (dut.w_crc != crc_q) shot(frames);
                 crc_q = dut.w_crc;
                 $fflush;

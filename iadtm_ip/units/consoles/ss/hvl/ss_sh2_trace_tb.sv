@@ -31,6 +31,10 @@
 //      the CPU asks for, the wanted longword last (HM figure 8.4); the run fails
 //      otherwise, and the SLEEP line counts the fills.
 //
+//      Writes: each one that the CPU or the DMAC was told is done comes out on the pins once,
+//      in order, and no read is asked for before it has; the SLEEP line counts those for
+//      which neither had to wait (WBUF = 1).
+//
 //      Timing: +ZERO_WAIT answers every access in the cycle it is requested (ready
 //      and read data combinational), as the cache does on a hit, so each access takes
 //      one state, an external vector fetch (iack) too; +TIMING=<file> writes "E <pc> <clock>" when each instruction's EX
@@ -53,7 +57,8 @@
 module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0,     // -GSH1=1: the SH-1 build
                          parameter bit FAST = 1'b0,    // -GFAST=1: hit_sh2's shorter paths
                          parameter bit PAIR = 1'b0,    // -GPAIR=1: a cache line in two reads of 8 bytes
-                         parameter bit DMAC = 1'b1);   // -GDMAC=0: hit_sh2 without its DMA controller
+                         parameter bit DMAC = 1'b1,    // -GDMAC=0: hit_sh2 without its DMA controller
+                         parameter bit WBUF = 1'b0);   // -GWBUF=1: hit_sh2 with its write buffer
     localparam int MEM_WORDS = (1024 * 1024) / 4;
 
     logic        clk = 1'b0;
@@ -99,7 +104,7 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0,     // -GSH1=1: the SH-1 buil
         end
     end
 
-    hit_sh2 #(.MASTER(1'b1), .SH1(SH1), .FAST(FAST), .PAIR(PAIR), .DMAC(DMAC)) u_cpu (
+    hit_sh2 #(.MASTER(1'b1), .SH1(SH1), .FAST(FAST), .PAIR(PAIR), .DMAC(DMAC), .WBUF(WBUF)) u_cpu (
         .i_clk        ( clk        ),
         .i_ce         ( ce         ),
         .i_rst_n      ( rst_n      ),
@@ -151,9 +156,9 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0,     // -GSH1=1: the SH-1 buil
         .i_e_ctl_wd  ( u_cpu.u_core.w_tre_ctl_wd ),
         .i_s         ( u_cpu.u_core.w_trs   ),
         .i_s_pc      ( u_cpu.u_core.w_trs_pc ),
-        .i_bus_adr   ( bus_adr              ),
-        .i_bus_be    ( bus_be               ),
-        .i_bus_wdat  ( bus_wdat             ),
+        .i_bus_adr   ( u_cpu.e_adr          ),
+        .i_bus_be    ( u_cpu.e_be           ),
+        .i_bus_wdat  ( u_cpu.e_wdat         ),
         .i_x         ( u_cpu.u_core.w_trx   ),
         .i_xvec      ( u_cpu.u_core.r_xvec  ),
         .i_xpc       ( u_cpu.u_core.r_xpc   ),
@@ -271,6 +276,24 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0,     // -GSH1=1: the SH-1 buil
         end
     end
 
+    logic [62:0] wq [$];                        // writes accepted, not yet done outside
+    int          posted;
+    always @(posedge clk) begin
+        if (!rst_n) posted <= 0;
+        else if (ce) begin
+            if (u_cpu.e_req && u_cpu.e_we && u_cpu.bus_rdy) begin
+                wq.push_back({u_cpu.e_adr, u_cpu.e_be, u_cpu.e_wdat});
+                if (!(bus_req && bus_ready)) posted <= posted + 1;
+            end
+            if (bus_req && bus_ready && bus_we) begin
+                if (wq.size() == 0 || wq.pop_front() != {bus_adr, bus_be, bus_wdat})
+                    $fatal(1, "ss_sh2_trace_tb: a write at %07x that was not asked for, or out of order", bus_adr);
+            end
+            if (bus_req && !bus_we && wq.size() != 0)
+                $fatal(1, "ss_sh2_trace_tb: a read at %07x before the write in front of it", bus_adr);
+        end
+    end
+
     longint clock;
     always @(posedge clk) begin
         if (!rst_n) clock <= 0;
@@ -327,8 +350,9 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0,     // -GSH1=1: the SH-1 buil
             $finish(1);
         end
         if (timing_fd != 0) $fclose(timing_fd);
-        $display("ss_sh2_trace_tb: SLEEP after %0d cycles, %0d instructions, %0d retired, %0d line fills",
-                 cycles, icount, retired, fills);
+        $display("ss_sh2_trace_tb: SLEEP after %0d cycles, %0d instructions, %0d retired, %0d line fills, %0d writes without waiting",
+                 cycles, icount, retired, fills, posted);
+        if (wq.size() != 0) $fatal(1, "ss_sh2_trace_tb: %0d writes never left", wq.size());
         $finish;
     end
 

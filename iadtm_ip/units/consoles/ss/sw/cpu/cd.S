@@ -14,6 +14,7 @@
     5. A sector put by the CPU into partition 1, got back by DMA to H'0602_0000 and compared
     6. Step 6: the root directory; the information of its seventh file (SIZE2049.BIN) to
        H'0603_0000; the file read through filter 2, and fetched to H'0603_1000
+    7. Six sectors of track 2, audio, played through the SCSP at full volume
   Results in WRAM-H: STAT_M (H'10C) = 1 at the end, H'100 + step when a response or the data
   are wrong, H'7E for an exception; H'110 = the step; H'114, H'118 the last response, H'11C
   what CR1 and CR2 should have been.
@@ -186,6 +187,27 @@ _start:
         UNTIL   2
         DMA     0x06031000, 4096
         CMD     0x06000000, 0, 0x01000800
+
+        STEP    7
+        LI      0x25B00400, r1                  /* MVOL 15 */
+        LI      0x020F, r0
+        mov.w   r0, @r1
+        LI      0x25B00216, r1                  /* The CD's left: EFSDL 7, EFPAN left */
+        LI      0x00FF, r0
+        mov.w   r0, @r1
+        LI      0x25B00236, r1                  /* Its right */
+        LI      0x00EF, r0
+        mov.w   r0, @r1
+        LI      0x26001004, r1                  /* Track 2's start, from the TOC */
+        mov.l   @r1, r4
+        LI      0x00FFFFFF, r0
+        and     r0, r4
+        LI      0x10800000, r0
+        or      r0, r4
+        LI      0x00800006, r5
+        bsr     command
+        nop
+        UNTIL   0x10
 
         mov     #1, r0
         mov.l   r0, @(0x0C, r14)

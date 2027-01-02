@@ -33,6 +33,11 @@
 //      A31-A29 (HM table 8.2); o_bus_burst marks the four longword reads of a line
 //      fill. A26-A0 only.
 //
+//      Write buffer (WBUF = 1; HM 7.11.2): an external write, the CPU's or the DMAC's, ends
+//      at once and goes out from a register. The next external access waits until it is
+//      done, an on-chip one or a cache hit does not. So a program that must know that a
+//      write has arrived reads the address back, as the HM says.
+//
 //      Clock: i_clk may run faster than the SH-2; i_ce marks the SH-2's clocks. Every
 //      register moves only on i_ce, except the synchronous reset and o_retire's
 //      one-clock pulse, and every input is sampled only on i_ce: the system holds
@@ -54,7 +59,8 @@ module hit_sh2
     parameter bit         SCI    = 1'b0,        // 1: the serial port (hit_sh2_sci); 0: its registers only
     parameter bit         FAST   = 1'b0,        // 1: shorter paths, not quite the SH7604's states (hit_sh2_core)
     parameter bit         PAIR   = 1'b0,        // 1: a cache line comes in two reads of 8 bytes (hit_sh2_cache)
-    parameter bit         DMAC   = 1'b1         // 0: no DMA controller; its registers read 0 and ignore writes
+    parameter bit         DMAC   = 1'b1,        // 0: no DMA controller; its registers read 0 and ignore writes
+    parameter bit         WBUF   = 1'b0         // 1: the bus state controller's write buffer, as in the SH7604
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -143,7 +149,7 @@ module hit_sh2
     logic         r_yield;                      // a cycle-steal unit ended: CPU first
     wire          cpu_req   = x_req || cpb_req;
     wire          grant_dma = !r_lock_cpu && dm_own && !(r_yield && cpu_req);
-    wire          bus_rdy   = i_bus_ready;
+    logic         bus_rdy;                      // the external access ends, for the one who asked
     wire          cpu_done  = !grant_dma && ((x_req && bus_rdy) || (cpb_req && pb_ready));
     wire          dm_done   = grant_dma && dm_req && (dm_onc ? pb_ready : bus_rdy);
 
@@ -159,25 +165,62 @@ module hit_sh2
         end
     end
 
-    // External bus
+    // External bus: what the CPU or the DMAC asks for
+    logic         e_req, e_we, e_burst;
+    logic [26:0]  e_adr;
+    logic [3:0]   e_be;
+    logic [31:0]  e_wdat;
     always_comb begin
         if (grant_dma) begin
-            o_bus_req  = dm_req && !dm_onc;
-            o_bus_adr  = dm_adr[26:0];
-            o_bus_we   = dm_we;
-            o_bus_be   = dm_be;
-            o_bus_wdat = dm_wdat;
-            o_bus_burst = 1'b0;
+            e_req   = dm_req && !dm_onc;
+            e_adr   = dm_adr[26:0];
+            e_we    = dm_we;
+            e_be    = dm_be;
+            e_wdat  = dm_wdat;
+            e_burst = 1'b0;
         end else begin
-            o_bus_req  = x_req;
-            o_bus_adr  = x_adr;
-            o_bus_we   = x_we;
-            o_bus_be   = x_be;
-            o_bus_wdat = x_wdat;
-            o_bus_burst = x_burst;
+            e_req   = x_req;
+            e_adr   = x_adr;
+            e_we    = x_we;
+            e_be    = x_be;
+            e_wdat  = x_wdat;
+            e_burst = x_burst;
         end
     end
-    assign x_ready = !grant_dma && i_bus_ready;
+    assign x_ready = !grant_dma && bus_rdy;
+
+    // The write buffer, or the pins
+    generate if (WBUF) begin : g_wbuf
+        logic         r_full;                   // a write is on its way
+        logic [26:0]  r_adr;
+        logic [3:0]   r_be;
+        logic [31:0]  r_wdat;
+        // A write may come in as the one before it ends
+        assign bus_rdy = e_we ? !r_full || i_bus_ready : !r_full && i_bus_ready;
+        always_ff @(posedge i_clk) begin
+            if (!i_rst_n) r_full <= 1'b0;
+            else if (i_ce) begin
+                if (e_req && e_we && bus_rdy) begin
+                    r_full <= 1'b1;
+                    r_adr  <= e_adr; r_be <= e_be; r_wdat <= e_wdat;
+                end else if (i_bus_ready) r_full <= 1'b0;
+            end
+        end
+        assign o_bus_req   = r_full || (e_req && !e_we);
+        assign o_bus_we    = r_full;
+        assign o_bus_adr   = r_full ? r_adr : e_adr;
+        assign o_bus_be    = r_full ? r_be  : e_be;
+        assign o_bus_wdat  = r_wdat;
+        assign o_bus_burst = !r_full && e_burst;
+    end else begin : g_no_wbuf
+        assign bus_rdy     = i_bus_ready;
+        assign o_bus_req   = e_req;
+        assign o_bus_we    = e_we;
+        assign o_bus_adr   = e_adr;
+        assign o_bus_be    = e_be;
+        assign o_bus_wdat  = e_wdat;
+        assign o_bus_burst = e_burst;
+    end endgenerate
 
     // Peripheral bus. Its address, write, enables and data are picked by pb_dma, which is
     // grant_dma without x_req: the cache's hit decides x_req late, and it cannot matter
