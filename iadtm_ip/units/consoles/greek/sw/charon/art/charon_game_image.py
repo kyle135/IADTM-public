@@ -152,11 +152,17 @@ def even(name, w, h, v, most, steep):
     def make():
         y, x = np.mgrid[:h, :w] + .5; d = np.minimum(1, np.hypot(x / w * 2 - 1, y / h * 2 - 1)); q = np.full((h, w, 4), v, np.uint8); q[..., 3] = np.round(255 * most * (1 - d * d) ** steep); return Image.fromarray(q, "RGBA")
     return A.get(("even", name), make, w / 4, h / 4, None, True)
+def mist(w, h):
+    """Mist that repeats in both directions: slow noise, in its opacity alone."""
+    def make():
+        r = np.random.default_rng(7); f = np.hypot(np.fft.fftfreq(h)[:, None] * h * 1.9, np.fft.fftfreq(w)[None] * w * 1.3); v = np.real(np.fft.ifft2(np.fft.fft2(r.normal(size=(h, w))) / np.maximum(f, 1.6) ** 1.9)); v = np.clip(((v - v.min()) / (v.max() - v.min()) - .18) / .72, 0, 1)
+        q = np.full((h, w, 4), 255, np.uint8); q[..., 3] = np.maximum(1, np.round(255 * v * v * (3 - 2 * v))); return Image.fromarray(q, "RGBA")
+    return A.get(("even", "mist"), make, 0, 0, None, True)
 def effects():
     """Short things: E_<name> is the first of its images, one after the other."""
     soft, art = gs.soft, gs.art; tiny = lambda n, cs: [soft((n, i, c), 2, 2, c, ((2, 255),)) for i, c in enumerate(cs)]
     e = {**{f"DUST{s}": [gs.puff(k, s, (112, 104, 98)) for k in range(5)] for s in (12, 16, 26)}, "BOOM": [art(f"boom{k}", 64) for k in range(6)], "BOOM2": [art(f"boom{k}", 48) for k in range(6)],
-         "GLOW": [even("glow", 128, 84, 255, .95, 2)], "SPARK": [soft(("spark", k), 3 - k // 2, 3 - k // 2, c, ((2, 255),)) for k, c in enumerate(((255, 240, 160), (252, 183, 58), (238, 106, 30), (160, 42, 18)))],
+         "MIST": [mist(256, 128)], "GLOW": [even("glow", 128, 84, 255, .95, 2)], "SPARK": [soft(("spark", k), 3 - k // 2, 3 - k // 2, c, ((2, 255),)) for k, c in enumerate(((255, 240, 160), (252, 183, 58), (238, 106, 30), (160, 42, 18)))],
          "HIT": [art(f"boom{i}", z) for i, z in ((1, 9), (2, 12), (4, 13))], "GOO": tiny("bit", ((178, 226, 92), (110, 160, 50), (60, 96, 30))), "STEEL": tiny("bit", ((255, 226, 150), (238, 130, 40), (120, 60, 30))), "BLOOD": tiny("bit", ((214, 60, 44), (150, 30, 28), (90, 16, 20))),
          "FLASH": [art(f"flash{k}", 14, 22.5 * i) for i in range(16) for k in (0, 1)], "LAMP": [soft(("lamp", o), 84, 52, (255, 170, 80), ((1, o // 3), (.65, o * 2 // 3), (.35, o))) for o in (48, 24)],
          "SPLAT": [gs.splat(k, gs.GOO) for k in range(4)], "OIL": [gs.splat(k, gs.OIL) for k in range(4)], "SCORCH": [soft("scorch", 72, 44, (10, 8, 10), ((1, 60), (.75, 110), (.45, 150)))], "CRATER": [A.get("crater", gs.crater, 24, 15)], "DENIED": [A.get("denied", gs.denied, 30, 12)],

@@ -171,6 +171,7 @@ static struct { u16 image; s16 n, each; u32 cost, at, ends; } bill[14];     /* T
 static s32     bills;
 static s16     door[DOOR_N];                        /* 0 shut to 256 open */
 static s16     fade[ROOM_N];                        /* 0 light to 256 dark */
+static s16     haze[ROOM_N];                       /* How much mist there is, to 256. Where a line has no time for it there is none, and it waits before it comes again: it must not flicker */
 static u32     marks, fxs;                 /* How many there were */
 static s32     sort_at[7];              /* Where each floor's things begin in THING */
 
@@ -940,9 +941,18 @@ static void begin(void)
     for (i = 0; i < (s32)N(label); i++) label[i].t = 99;
     for (i = 0; i < GOODS_N; i++) { crate[i].x = GOODS[i].x; crate[i].y = GOODS[i].y; crate[i].kind = GOODS[i].kind; crate[i].hp = 3; }
     for (i = 0; i < DOOR_N; i++) { door[i] = 0; carve(&DOOR[i], 1); }
-    for (i = 0; i < ROOM_N; i++) fade[i] = 256;
+    for (i = 0; i < ROOM_N; i++) { fade[i] = 256; haze[i] = 0; }
     g.score = g.shown = score_kept; g.cost = 5000; g.lit_rooms[0] = g.lit_rooms[1] = g.beaten = 0; g.dressed = 0; rolls = F(BED_AT); rolling = 0; g.told = 0u - 999u;
     g.arm = RIFLE; g.ammo = g.armour = 0; seed = 7; g.t = 0; marks = fxs = 0; g.chat = 60; g.thrown = -99; g.popped = g.beam = g.beamed = 0; g.debt = g.ker = g.ker_there = g.way = 0; g.sold = 0; g.asks = 0; g.deaths = g.news = g.news_t = 0; g.news_at = 600; paid_up(); g.goal_t = g.lost = g.demo_x = g.demo_y = 0; g.stuck = g.stuck_x = g.stuck_y = 0;
+}
+/* ---- A mood for each place ---- */
+static const u32 TONE[6] = { 0x748880, 0x587499, 0x7E7294, 0x947A62, 0x808080, 0x748C70 };      /* By floor: sickly; the basement, cold; like a bruise; near the fire outside; the road, as it is; and the makers' building, green */
+static s32 tone[3];                                 /* The one that there is: red, green and blue, 128 is as it is drawn */
+static u32 plain;                                   /* What all is tinted with apart from it */
+static void toned(s32 at_once)                      /* It gets there slowly, and steps back for what colours everything: a drug, or the X-ray's beam */
+{
+    const u32 to = g.lyssa > 0 || g.lethe > 0 || beamed(g.x, g.y) ? 0x808080 : TONE[max_(0, min_(5, (g.y >> 16) / FLOOR))]; s32 i;
+    for (i = 0; i < 3; i++) { const s32 d = (s32)(to >> (16 - 8 * i) & 255) - tone[i]; tone[i] += at_once ? d : max_(-1, min_(1, d)); }
 }
 static void wake(s32 x, s32 y)
 {
@@ -950,7 +960,7 @@ static void wake(s32 x, s32 y)
     g.x = x; g.y = y; g.health = HEALTH; g.safe = 120; g.mode = PLAYS; g.since = g.t; g.aim = 4; g.face = g.tread = 128; g.go = -1; g.recoil = 99; g.gun = g.lit = g.turned = g.stand = 0; g.phase = 0;
     g.lethe = g.lyssa = g.kills = g.chain = g.lift = g.came = g.ride = g.lids = g.out = 0; g.cx = x; g.cy = y; g.z = F(1.5); g.stairs = 60; g.shake = g.near = 0;
     for (i = 0; i < (s32)N(flung); i++) flung[i].on = 0;
-    field_begin(); while (g.head != g.tail) { s32 old = g.field_new; field_more(1); if (g.field_new != old) break; }
+    toned(1); field_begin(); while (g.head != g.tail) { s32 old = g.field_new; field_more(1); if (g.field_new != old) break; }
 }
 static void wake_below(void) { wake(F(351), F(575)); title(B_TITLE); g.aim = 4; }        /* Where a new game begins */
 static void view(void)
@@ -1056,6 +1066,7 @@ static void step(void)
 {
     s32 i, floor_ = (g.y >> 16) / FLOOR;
     now_++; g.t++; g.shake = g.shake * 14 / 16; g.title_t++;
+    if (g.mode >= BILL) toned(1); else if (now_ & 1) toned(0);
     if (g.shown < g.score) g.shown += min_((s32)(g.score - g.shown), 10 * (((s32)(g.score - g.shown) + 119) / 120));
     if (g.shown > g.score) g.shown = g.score;
     if (g.mode == TITLE) return;
@@ -1222,6 +1233,11 @@ static u32 foe_image(const foe_t *a)
     return look_image(a->look, a->act, a->act == DIE || !SMOOTH_(a) ? a->turn * 32u : a->face, a->c, a->silly);
 }
 static s32 small(const foe_t *a) { return a->kind == AGENT && !a->headless && beamed(a->x, a->y); }        /* In a man in black is a smaller one */
+static void mist_(u32 image, s32 x, s32 y, s32 w, s32 h, s32 u, s32 v, u32 tint, u32 alpha)     /* A picture that repeats, two dots a texel: how large it is, in the place's dots, and how far it has gone, in 1/16 texels */
+{
+    s32 n = cmds;
+    draw_at(image, x, y, SOLID); if (n < cmds) { cmd_t *c = &cmd[n]; c->w = (u16)w; c->h = (u16)h; c->ax = (s16)u; c->ay = (s16)v; c->tint = tint; c->alpha = (u8)alpha; c->foot = 0; }
+}
 static void block_(s32 x, s32 y, s32 w, s32 h, u32 tint, u32 alpha, u32 how)
 {
     s32 n = cmds;
@@ -1343,6 +1359,17 @@ static void shadow(u32 image, s32 x, s32 y)         /* Longer, and away from the
     if (!q) { draw(image, x, y, 0); return; }
     k = angle(x - q->x, y - q->y); draw_sized(image, x + co(k) * 12, y + si(k) * 8, 0, 340, 340);
 }
+#define MIST_THICK      13                          /* Of 16, where the picture of it is thickest */
+#define MIST_WAITS      240                         /* A second, at 4 a picture */
+static void misty(s32 floor_, u32 all)              /* On the floor of the rooms that he has seen, behind who is there. It drifts to the left, and sways */
+{
+    s32 i; const s32 u = (s32)(now_ * 2 & 4095), v = (si((s32)(now_ / 3)) >> 9) & 2047;
+    for (i = 0; i < ROOM_N; i++) if (ROOM[i].y0 / FLOOR == floor_ && !fade[i]) {
+        const room_t *q = &ROOM[i]; const u32 k = (u32)(MIST_THICK * max_(0, haze[i]) >> 8); const s32 n = cmds;
+        if (!g.paused) haze[i] = (s16)min_(256, haze[i] + 4);
+        if (k) { mist_(E_MIST, 2 * q->x0, 2 * q->y0, 2 * (q->x1 - q->x0), 2 * (q->y1 - q->y0), u, v, both(0xA0B8D8, all), k); if (n < cmds) cmd[n].angle = (u8)i; }
+    }
+}
 static void scene(void)
 {
     static order_t o[90]; s32 i, k, n = 0, half_w = 40960 / (g.z >> 8) + 8, half_h = 30720 / (g.z >> 8) + 8, top = view_y / 32768 - 2 * half_h, bottom = view_y / 32768 + 2 * half_h, left = view_x / 32768 - 2 * half_w, right = view_x / 32768 + 2 * half_w, floor_ = (g.y >> 16) / FLOOR;
@@ -1358,6 +1385,7 @@ static void scene(void)
     }
     for (i = 0; i < MARKS; i++) if (mark[i].image) draw(mark[i].image, mark[i].x, mark[i].y, 0);
     glows_are(); light_floor();
+    if (floor_ == 1) misty(1, all);
     for (i = 0; i < FOES; i++) if (foe[i].on && foe[i].down && (foe[i].gone < 150 || foe[i].gone / 4 % 2)) { dye = foe[i].dye; colors = shine(all, foe[i].x, foe[i].y); if (small(&foe[i])) draw_sized(foe_image(&foe[i]), foe[i].x, foe[i].y, 0, 115, 115); else draw(foe_image(&foe[i]), foe[i].x, foe[i].y, 0); dye = 0; colors = all; }
     for (i = 0; i < (s32)N(drop); i++) if (drop[i].on && (drop[i].stays || drop[i].t < 750 || drop[i].t / 6 % 2)) { if (drop[i].t > 26) draw((u32)(E_FIND + (drop[i].what >= ARMOUR)), drop[i].x, drop[i].y, LIGHT); PUT(drop[i].y, 3, i); }
     shadow(E_SHADE22, g.x + F(2), g.y + F(1)); PUT(g.y, 0, 0);
@@ -1407,6 +1435,7 @@ static void scene(void)
     }
     colors = all;
     if (floor_ == 1) { unseen(1); in_the_dark(); }
+    colors = plain;                                 /* What gives light itself, and what is written, has no mood */
     for (i = 0; i < (s32)N(shot); i++) if (shot[i].on) {
         const shot_t *s = &shot[i];
         if (s->side && s->gun) { const u32 was = colors; colors = both(colors, ICE_TINT); draw((u32)(E_AIR + min_(3, (150 - s->left) / 9)), s->x, s->y, MUST); colors = was; }
@@ -1562,7 +1591,7 @@ static u32 sharp;                                   /* 1: nothing is smooth. Z w
 static s32 clocks(s32 i)                            /* That it takes of a line, about; turned, some of its texels have to be waited for, the more the smaller it is */
 {
     s32 w = box[i].w;
-    if (!(cmd[i].how & SOLID) && IMAGES[4 * cmd[i].image + 2] >> 22 & 1) w += w >> 4;      /* Smooth */
+    if (cmd[i].how & SOLID ? cmd[i].image : IMAGES[4 * cmd[i].image + 2] >> 22 & 1) w += w >> 4;      /* Smooth */
     return (cmd[i].how & TURN ? w + w * 96 / max_(32, cmd[i].w) : w) + 12;
 }
 static void dark(s32 n) { if (n > 0) block_(0, 0, 640, 480, 0x000000, (u32)(min_(256, n) >> 4), STILL | MUST); }       /* n of 256 */
@@ -1574,6 +1603,7 @@ static void tinted(void)                            /* What all that he sees is 
     else if (g.lethe > 0) colors = (u32)(0x80 + (si((s32)g.t * 2) >> 11)) << 16 | (u32)(0x80 + (si((s32)g.t * 2 + 85) >> 11)) << 8 | (u32)(0x80 + (si((s32)g.t * 2 + 170) >> 11));
     if (g.drowsy > 0 && g.mode == PLAYS) { const u32 k = (u32)(0x80 - min_(64, min_(g.drowsy, 170 - g.drowsy + 8) * 2)); colors = both(colors, (k + 8) << 16 | (k - 8) << 8 | (k + 16)); }      /* It gets dim */
     if (ON_ROAD && road_flash() && g.mode < BILL) colors = 0x808080 + 0x0E1012 * (u32)road_flash();         /* Lightning */
+    plain = colors; if (g.mode < BILL) colors = both(colors, (u32)(tone[0] << 16 | tone[1] << 8 | tone[2]));
 }
 #define PARTS(image)    ((image)[2] >> 24 & 1)      /* It is a picture of people: its first word leads to its two parts. See in_two() in charon_game_image.py */
 static s32 parts_of(const cmd_t *c) { const u32 *image = &IMAGES[4 * c->image]; return c->how & SOLID || !PARTS(image) || !((const u32 *)image[0])[1] ? 1 : 2; }
@@ -1597,7 +1627,7 @@ static void make_list(sprite_t *s)
     cmds = dims = 0; dye = 0; tinted();
     view(); cx = view_x; cy = view_y;
     if (g.mode == SPANS) { colors = 0x808080; on_the_span(); cx = view_x; cy = view_y; } else if (g.mode == ROWS) { colors = 0x808080; on_the_ferry(); } else if (g.mode >= BILL) { colors = 0x808080; screen(); } else if (g.ride) riding(); else {
-        if (g.ker) { u32 f = (u32)max_(0, 128 - (s32)g.ker * 2); colors = f << 16 | f << 8 | f; }      /* It gets dark */
+        if (g.ker) { u32 f = (u32)max_(0, 128 - (s32)g.ker * 2); f = f << 16 | f << 8 | f; plain = f; colors = both(colors, f); }      /* It gets dark */
         scene(); colors = 0x808080;
         if (g.ker > 24) words(B_KER1, 160, 90);
         if (g.ker > 74) words(ON_ROAD ? B_KER3 : B_KER2, 160, 112);
@@ -1626,9 +1656,13 @@ static void make_list(sprite_t *s)
         else {
             s32 most = LINE_MOST, m;
             if (c->image == E_GLOW && !(c->how & SOLID)) { most = LIGHT_MOST; for (m = 0; m < 4 && b->w && !fits(b->y, b->h, clocks(i), most); m++) { c->w = c->h = (u16)(c->w * 3 >> 2); resize(c); place(i, x0, y0); } if (!b->w) continue; }
-            if (n + must + k > MOST || !fits(b->y, b->h, clocks(i), most)) { g.dropped++; continue; } takes(b->y, b->h, clocks(i)); }
+            if (c->how & SOLID && c->image) { most = LIGHT_MOST; if (!fits(b->y, b->h, clocks(i), LINE_MOST)) haze[c->angle] = (s16)max_(0, haze[c->angle] - 20); }     /* It thins out before it has to go */
+            if (n + must + k > MOST || !fits(b->y, b->h, clocks(i), most)) { g.dropped++; if (c->how & SOLID && c->image) haze[c->angle] = -MIST_WAITS; continue; } takes(b->y, b->h, clocks(i)); }
         s->xy = XY(b->x, b->y); s->box = SIZE(b->w, b->h); s->color = c->how & HIT ? MIX(6) | COLOR(c->alpha, 0xFFFFFF) : COLOR(c->alpha, c->tint);
-        if (c->how & SOLID) { s->ctrl = SPR_SOLID | (c->how & TOP ? SPR_PRI(2) : 0); s->tex_size = s->box; s->tex_adr = 0; s->tex_row = 0; s->u0 = s->v0 = 0; }
+        if (c->how & SOLID && c->image) {          /* It repeats: bit 12 */
+            image = &IMAGES[4 * c->image]; s->ctrl = SPR_ARGB8888 | SPR_AFFINE | 1u << 12 | (sharp ? 0 : SPR_LOOK(1)); s->tex_adr = image[0]; s->tex_size = image[1]; s->tex_row = image[2] & 0xFFFF;
+            s->a = s->d = (u32)step_ >> 1; s->b = s->c = 0; s->u0 = (u32)mul(b->x * 65536 + 32768 - b->l, step_ >> 1) + ((u32)c->ax << 12); s->v0 = (u32)mul((b->y << 16) + 32768 - b->t, step_ >> 1) + ((u32)c->ay << 12);
+        } else if (c->how & SOLID) { s->ctrl = SPR_SOLID | (c->how & TOP ? SPR_PRI(2) : 0); s->tex_size = s->box; s->tex_adr = 0; s->tex_row = 0; s->u0 = s->v0 = 0; }
         else {
             image = &IMAGES[4 * c->image]; a = d = c->how & STILL ? F(1) : step_;
             if (c->how & SIZED) { s32 z = (c->how & STILL ? F(1) : g.z) >> 8; a = 0x40000000 / (z * c->w >> 2); d = 0x40000000 / (z * c->h >> 2); }

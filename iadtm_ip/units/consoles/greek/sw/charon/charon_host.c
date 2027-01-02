@@ -420,6 +420,17 @@ static int rules(void)                              /* What a person can do, tri
         waves(); for (i = 0; i < 480; i++) { const s32 v = host_wave[i]; big = max_(big, abs_(v)); } T("by at most as many dots as are drawn beyond the edges", big > 2 && big <= SHOCK);
         for (i = 0; i < BLAST_LASTS; i++) { g.safe = 9; frames(0, 1); } for (k = 0, still = 0; list[0][k].ctrl != SPR_END; k++) still += list[0][k].box >> 31; T("and then it is over", !still && shock.t < 0);
     }
+    {                                               /* A mood for each place, and mist in the basement */
+        s32 i, k, n, most = 0, was, is, hazy = 0, out = 0, flips = 0, on = -1; const u32 mist = IMAGES[4 * E_MIST];
+#define IS_TONE(c)      (tone[0] == (s32)((c) >> 16) && tone[1] == (s32)((c) >> 8 & 255) && tone[2] == (s32)((c) & 255))
+#define MISTS(n)        for (k = 0, n = 0; list[0][k].ctrl != SPR_END; k++) n += list[0][k].tex_adr == mist
+        begin(); wake(F(140), F(130)); frames(0, 2); T("where he wakes up the mood is there at once", IS_TONE(TONE[0])); MISTS(n); T("and there is no mist in the hospital", !n); T("but what is written has no mood", plain == 0x808080);
+        nobody(); change_floor(3); n = 0; for (i = 0; i < 200; i++) { g.safe = 9; was = tone[0] + tone[1] + tone[2]; frames(0, 1); is = tone[0] + tone[1] + tone[2]; most = max_(most, abs_(is - was)); n += !IS_TONE(TONE[3]); } T("to the next floor's it goes slowly", most <= 3 && n > 30 && IS_TONE(TONE[3]));
+        g.lethe = LETHE_LASTS; frames(0, 130); T("it steps back for a drug", IS_TONE(0x808080)); g.lethe = 0; frames(0, 130); T("and comes again", IS_TONE(TONE[3]));
+        begin(); road_begin(); frames(0, 2); T("the road keeps its own colours", IS_TONE(0x808080));
+        start_at(0); for (i = 0; i < 600; i++) { frames(i % 90 < 45 ? PAD_RIGHT : PAD_DOWN, 1); MISTS(n); hazy += n > 0; flips += on >= 0 && on != (n > 0); on = n > 0; for (k = 0; list[0][k].ctrl != SPR_END; k++) if (list[0][k].tex_adr == mist) { const s32 x = (s32)(list[0][k].xy & 0xFFFF), w = (s32)(list[0][k].box & 1023) + 1; out += x < dim_x - POOL || x + w > dim_x + POOL + 1 || !(list[0][k].ctrl & 1u << 12); } }
+        T("the basement has mist, and it does not flicker", hazy > 500 && flips <= 2); T("and only where there is light", !out); printf("    %d pictures of 600, on or off %d times\n", hazy, flips);
+    }
     {                                               /* The dark basement, where he wakes up, and the bed in front of the door */
         s32 i, k, n, at, lit = 0, out = 0; static const u32 way[3] = { PAD_DOWN, PAD_RIGHT, PAD_LEFT }; static const s16 from[3][2] = { { 358, 575 }, { 325, 610 }, { 405, 610 } };
         start_at(0); frames(0, 90); T("a new game begins in the basement, in the old room", g.y >> 16 > FLOOR && room_at(g.x, g.y) == R_TRIALS && g.mode == PLAYS); T("nobody is there", alive() == 0);

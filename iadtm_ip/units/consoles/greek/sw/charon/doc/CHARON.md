@@ -224,6 +224,11 @@ any size and colour; six such lights at most (`glows_are()`). Shadows have soft 
 After an explosion a **wave** goes up and down the picture from it for 24 pictures: lines go up to seven dots to the side, by the same line table that sways the building on Lethe. What is written on the
 screen stays still, and so do the houses behind the road, which are the triangle engine's.
 
+**A mood for each place.** A slight tint of all that is drawn there (`TONE` in `charon.c`): a sickly green on the first floor, cold blue in the basement, violet like a bruise on the second, the fire's warmth
+on the third, and green in the makers' building. The road and the river keep their own colours. From one place to the next it changes slowly, in two seconds at most. It steps back while a drug or the
+X-ray's beam colours everything, and comes again after it. Shots, flashes, lights and all that is written have none.
+In the basement **mist** drifts over the floor, behind who is there (`misty()`), only in rooms that he has seen and only in his pool of light. It is one picture, `E_MIST`, that the sprite engine repeats in both directions.
+
 **Voices.** Whoever is near is heard: patients and nurses moan, those in hazmat suits talk through a mask, suits mumble, men in black have a radio, hounds growl, rats squeak, the bosses roar.
 Most cry out when they are hit or killed. Two effects at a time at most, besides his guns; idle talk never cuts anything off.
 
