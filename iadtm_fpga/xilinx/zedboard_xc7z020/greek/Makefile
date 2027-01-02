@@ -7,6 +7,8 @@
 #                   ("PROG") USB-JTAG port (xsdb)
 #   make send       the scene over Ethernet, in about two seconds (../net): Greek is held in reset meanwhile, keeps its bitstream and
 #                   starts again. If the loader isn't running on the board's ARM, make loader comes first
+#   make send_bit   the bitstream BIT and the scene over Ethernet, without JTAG: what runs goes on until the bitstream is there and right.
+#                   SCENE= (empty): the bitstream alone, and the console starts with what the DDR has
 #   make loader     resets the board and starts the loader and the bitstream over J17; Greek waits in reset. About 20 s
 #   make reset_check   Greek's DDR test over Ethernet, TIMES times (100) while it runs: does a reset in the middle of a write do harm? After make loader
 #   make budget_board   the sprite engine's own count of its clocks, in 101 scenes of its clock budget, held against
@@ -64,7 +66,7 @@ SOURCES    := $(sort $(ALL_VERILOG_HDL_FILES)) $(addprefix $(ZED_ROOT)/hdl/, zed
               $(addprefix $(IP_ROOT)/units/peripheral/pmod/iCESugar_usbhost/hdl/, usbh_phy.sv usbh_xact.sv usbh_hid_host.sv) $(BOARD_ROOT)/hdl/$(TOP).sv
 INCLUDES   := $(BUILD_DIR) $(sort $(ALL_VERILOG_INCLUDE))
 
-.PHONY: bit program send loader reset_check budget_board measure_board measure_read sim clean FORCE
+.PHONY: bit program send send_bit loader reset_check budget_board measure_board measure_read sim clean FORCE
 
 $(BUILD_DIR)/greek_zedboard_hex.svh: $(HEX) FORCE
 	mkdir -p $(RUN_DIR)
@@ -89,6 +91,8 @@ NET         = python3 $(ZED_ROOT)/net/ps7_net.py --board $(BOARD)
 send: $(SCENE)
 	@$(NET) --patience 1 hello 2> /dev/null || { echo "no loader at $(BOARD): starting it over JTAG"; $(MAKE) --no-print-directory loader; }
 	$(NET) send $(SCENE)@10000000
+send_bit: $(SCENE)
+	$(NET) send $(BIT) $(if $(SCENE),$(SCENE)@10000000)
 loader:
 	$(MAKE) --no-print-directory -C $(ZED_ROOT)/net
 	$(XSDB) $(ZED_ROOT)/tcl/ps7_net.tcl $(ZED_ROOT)/net/build/ps7_net.elf $(PS7_INIT) $(HW_SERVER) $(BIT)

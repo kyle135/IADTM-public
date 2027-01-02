@@ -11,11 +11,13 @@ typedef unsigned long long u64;
 
 /* ---- What both sides know; ps7_net.py has the same ---- */
 enum { MAGIC = 0x4C4B5247, VERSION = 1, PORT = 18258, CHUNK = 1408, WINDOW = 384 };     /* "GRKL" */
-enum { HELLO = 1, BEGIN, DATA, CHECK, RUN, ANSWER = 0x80 };
-enum { GOOD = 0, WORKS, NO_SESSION, BAD_RANGE, NOT_ALL, DAMAGED, NOT_CHECKED };
+enum { HELLO = 1, BEGIN, DATA, CHECK, RUN, PL, ANSWER = 0x80 };
+enum { GOOD = 0, WORKS, NO_SESSION, BAD_RANGE, NOT_ALL, DAMAGED, NOT_CHECKED, WRONG_PART, PL_FAILED, PL_EMPTY };
 typedef struct { u32 magic, kind, session, word; } head_t;
 #define LOW             0x10000000u                     /* All that may be written: Greek's 256 MB, to the DDR's end */
 #define SIZE            0x10000000u
+#define PL_LOW          0x00400000u                     /* And a bitstream, which waits here for the PL */
+#define PL_ROOM         0x00800000u
 #define BOARD_IP        0xC0A84D02u                     /* 192.168.77.2 */
 static const u8 board_mac[6] = { 0x02, 0x47, 0x52, 0x4B, 0x00, 0x02 };
 
@@ -35,17 +37,32 @@ static void write_back(const u8 *p, u32 n) { u32 a = (u32)p & ~31u, e = (u32)p +
 static u32 now(void) { return REG(0xF8F00200); }        /* The global timer, half the CPU's clock: 333 MHz, around in 12.9 s */
 #define MS              333333u
 static void wait_ms(u32 n) { while (n--) { u32 t = now(); while (now() - t < MS) { } } }
+#ifndef PL_MODEL
+static u32 pl_read(u32 a) { return REG(a); }
+static void pl_write(u32 a, u32 v) { REG(a) = v; }
+#else
+#define SEEN            ((volatile u32 *)0x00300000u)
+static u32 crc_more(u32 c, const u8 *p, u32 n);
+#include "ps7_net_pl_model.h"
+#endif
 static void console_reset(int on)
 {
-    REG(0xF8000008) = 0xDF0D; REG(0xF8000240) = on ? 1 : 0; REG(0xF8000004) = 0x767B;      /* FPGA_RST_CTRL: FCLK_RESET0_N */
+    REG(0xF8000008) = 0xDF0D; pl_write(0xF8000240, on ? 1 : 0); REG(0xF8000004) = 0x767B;  /* FPGA_RST_CTRL: FCLK_RESET0_N */
     dsb(); wait_ms(1);                                  /* What it had asked of the DDR comes back meanwhile */
 }
 #else
-static u8 *ddr;
+static u8 *ddr, *pl_ddr;
 static int held;
-#define DDR(a)          (ddr + ((a) - LOW))
+#define DDR(a)          ((a) < LOW ? pl_ddr + ((a) - PL_LOW) : ddr + ((a) - LOW))
+#define MS              100u
+static u32 now(void) { static u32 t; return t++; }
+static void dsb(void) { }
+static u32 slcr[2], SEEN[4];
+#define REG(a)          slcr[(a) >> 3 & 1]
+static u32 crc_more(u32 c, const u8 *p, u32 n);
+#include "ps7_net_pl_model.h"
 static void write_back(const u8 *p, u32 n) { (void)p; (void)n; }
-static void console_reset(int on) { held = on; }
+static void console_reset(int on) { held = on; pl_write(0xF8000240, on ? 1 : 0); }
 #endif
 
 static struct { u32 link, frames, bad_sum, refused, no_room, rx_lost, restarts, no_sum; } counts;
@@ -121,17 +138,19 @@ static void answer(const u8 *in, u32 kind, u32 session, u32 word, u32 words)    
 }
 
 /* ---- A file on its way ---- */
-enum { NONE, FILLS, CHECKS, CHECKED, FAILED };
+enum { NONE, FILLS, CHECKS, CHECKED, FAILED, IN_PL, NOT_IN_PL };
 static struct { u32 state, session, at, size, crc, chunks, base, done, sum; } job;
 static u32 have[(SIZE / CHUNK + 32) / 32];
 static u32 last_run, ran, unsafe;                       /* unsafe: what is in the DDR is only a part, or damaged */
+static struct { u32 state, stage, ints, status, time; } last_pl;      /* state: 0 as it was at the start, 1 from here, 2 empty */
 
 static u32 begin(u32 session, const u32 *w)
 {
     u32 i;
     if (job.state != NONE && job.session == session && job.at == w[0] && job.size == w[1] && job.crc == w[2]) return GOOD;     /* Asked again */
-    if (w[0] < LOW || w[0] - LOW >= SIZE || (w[0] & 31) || !w[1] || w[1] > SIZE - (w[0] - LOW)) return BAD_RANGE;
-    unsafe = 1; console_reset(1);
+    if (w[0] == PL_LOW) { if (!w[1] || w[1] > PL_ROOM || (w[1] & 3)) return BAD_RANGE; }       /* The console goes on meanwhile */
+    else if (w[0] < LOW || w[0] - LOW >= SIZE || (w[0] & 31) || !w[1] || w[1] > SIZE - (w[0] - LOW)) return BAD_RANGE;
+    else { unsafe = 1; console_reset(1); }
     job.session = session; job.at = w[0]; job.size = w[1]; job.crc = w[2]; job.chunks = (w[1] + CHUNK - 1) / CHUNK; job.base = job.done = 0;
     for (i = 0; i < sizeof have / 4; i++) have[i] = 0;
     job.state = FILLS; return GOOD;
@@ -153,7 +172,7 @@ static u32 check(u32 session)
 {
     if (job.state == NONE || job.session != session) return NO_SESSION;
     if (job.state == FILLS) { if (job.base < job.chunks) return NOT_ALL; job.sum = ~0u; job.state = CHECKS; }
-    return job.state == CHECKS ? WORKS : job.state == CHECKED ? GOOD : DAMAGED;
+    return job.state == CHECKS ? WORKS : job.state == FAILED ? DAMAGED : GOOD;
 }
 /* A piece of the check, as the DDR has it: the cache has forgotten what was written */
 static void check_more(void)
@@ -163,12 +182,48 @@ static void check_more(void)
     if (n > 65536) n = 65536;
     job.sum = crc_more(job.sum, DDR(job.at + job.done), n); job.done += n;
     if (job.done < job.size) return;
-    job.state = ~job.sum == job.crc ? CHECKED : FAILED; if (job.state == CHECKED) unsafe = 0;
+    job.state = ~job.sum == job.crc ? CHECKED : FAILED; if (job.state == CHECKED && job.at != PL_LOW) unsafe = 0;
+}
+/* The bitstream into the PL through the PCAP, in the order of AMD's first-stage boot loader. 0, or the step at which it stopped */
+enum { DEVCFG = 0xF8007000u, CTRL = DEVCFG, INT_STS = DEVCFG + 0xC, STATUS = DEVCFG + 0x14, PROG_B = 1u << 30, INIT = 1u << 4, DONE = 1u << 2, DMA_DONE = 1u << 13 | 1u << 12, ERRORS = 0x00F4C840 };
+static int pl_wait(u32 a, u32 mask, u32 want, u32 ms) { u32 t = now(); while ((pl_read(a) & mask) != want) if (now() - t > ms * MS || (a == INT_STS && (pl_read(a) & ERRORS))) return 0; return 1; }
+static u32 pl_load(void)
+{
+    u32 ctrl;
+    pl_write(DEVCFG + 0x34, 0x757BDF0D);                /* Unlocked, if it wasn't */
+    if (!(pl_read(DEVCFG + 0x80) & 1u << 8)) return 1;  /* The PL has no power */
+    REG(0xF8000008) = 0xDF0D; pl_write(0xF8000240, 15); pl_write(0xF8000900, 10); REG(0xF8000004) = 0x767B; dsb();     /* All of its resets; nothing comes from the PL */
+    ctrl = (pl_read(CTRL) | 3u << 26 | PROG_B) & ~(1u << 25 | 7u << 9);                  /* The PCAP, a word each clock, no decryption */
+    pl_write(CTRL, ctrl); pl_write(CTRL, ctrl & ~PROG_B); if (!pl_wait(STATUS, INIT, 0, 100)) return 2;       /* Empty it */
+    pl_write(CTRL, ctrl); if (!pl_wait(STATUS, INIT, INIT, 100)) return 3;
+    pl_write(INT_STS, ~0u); pl_write(DEVCFG + 0x80, pl_read(DEVCFG + 0x80) & ~(1u << 4));       /* No loop back */
+    pl_write(DEVCFG + 0x18, PL_LOW | 1); pl_write(DEVCFG + 0x1C, ~0u); pl_write(DEVCFG + 0x20, job.size / 4); pl_write(DEVCFG + 0x24, 0);
+    if (!pl_wait(INT_STS, DMA_DONE, DMA_DONE, 500)) return 4;
+    if (!pl_wait(INT_STS, DONE, DONE, 100)) return 5;
+    if (pl_read(INT_STS) & ERRORS) return 6;
+    REG(0xF8000008) = 0xDF0D; pl_write(0xF8000900, 15); REG(0xF8000004) = 0x767B; dsb();        /* The console stays in reset until RUN */
+    return 0;
+}
+static u32 pl_in(u32 session)
+{
+    const u32 *w = (const u32 *)(const void *)DDR(PL_LOW); u32 i, t;
+    if (job.state == NONE || job.session != session) return NO_SESSION;
+    if (job.at != PL_LOW) return BAD_RANGE;
+    if (job.state == IN_PL) return GOOD;                /* Asked again */
+    if (job.state == NOT_IN_PL) return PL_FAILED;
+    if (job.state != CHECKED) return NOT_CHECKED;
+    for (i = 0; i < 256 && i + 1 < job.size / 4 && w[i] != 0x30018001; i++) { }          /* It writes the part's number, which must be this one's */
+    if (i == 256 || i + 1 >= job.size / 4 || ((w[i + 1] ^ pl_read(0xF8000530)) & 0x0FFFFFFF)) return WRONG_PART;
+    console_reset(1); t = now(); last_pl.stage = pl_load(); last_pl.time = (now() - t) / (MS / 100);
+    last_pl.ints = pl_read(INT_STS); last_pl.status = pl_read(STATUS);
+    if (last_pl.stage != 1) last_pl.state = last_pl.stage ? 2 : 1;
+    job.state = last_pl.stage ? NOT_IN_PL : IN_PL; return last_pl.stage ? PL_FAILED : GOOD;
 }
 static u32 run(u32 number)
 {
     if (ran && number == last_run) return GOOD;         /* Asked again */
     if (unsafe) return NOT_CHECKED;
+    if (last_pl.state == 2) return PL_EMPTY;
     console_reset(1); console_reset(0); ran = 1; last_run = number; return GOOD;
 }
 
@@ -196,7 +251,8 @@ static void udp_in(const u8 *in, u32 n)                 /* n: of the UDP part, 8
     case HELLO:
         a[0] = VERSION; a[1] = WINDOW; a[2] = CHUNK; a[3] = LOW; a[4] = SIZE; a[5] = job.state; a[6] = unsafe;
         a[7] = counts.link; a[8] = counts.frames; a[9] = counts.bad_sum; a[10] = counts.refused; a[11] = counts.no_room; a[12] = counts.rx_lost; a[13] = counts.restarts; a[14] = counts.no_sum;
-        answer(in, HELLO, h->session, GOOD, 15); break;
+        a[15] = PL_LOW; a[16] = PL_ROOM; a[17] = last_pl.state;
+        answer(in, HELLO, h->session, GOOD, 18); break;
     case BEGIN:
         if (n != 12) return;
         r = begin(h->session, w); counts.refused += r != GOOD; answer(in, BEGIN, h->session, r, 0); break;
@@ -216,6 +272,9 @@ static void udp_in(const u8 *in, u32 n)                 /* n: of the UDP part, 8
     case RUN:
         if (n) return;
         r = run(h->session); counts.refused += r != GOOD; answer(in, RUN, h->session, r, 0); break;
+    case PL:                                            /* Up to 0.8 s without another answer */
+        if (n) return;
+        r = pl_in(h->session); counts.refused += r != GOOD; a[0] = last_pl.stage; a[1] = last_pl.ints; a[2] = last_pl.status; a[3] = last_pl.time; answer(in, PL, h->session, r, 4); break;
     }
 }
 static void frame_in(const u8 *in, u32 n)
@@ -342,6 +401,32 @@ static void frame_out(u32 n)
     }
 }
 static u32 seed;
+static u32 any(u32 n);
+static u32 frame_make(u8 *f, u32 kind, u32 session, u32 word, const u8 *more, u32 n);
+static void must(int yes, const char *what) { if (!yes) { printf("FAIL: %s\n", what); exit(1); } }
+/* A bitstream: made up, whole or hurt, for this part or another, with the port's faults. The console must not notice before it is known to be good */
+static u32 bitstreams[2];
+static void bitstream(u8 *f, u32 session, u32 was)
+{
+    static u32 b[20000], frame[CHUNK / 4 + 1]; u32 words = 12 + any(19000), i, w[3], k, n, fault = any(2) ? NO_FAULT : any(FAULTS), other = !any(5), cut = !any(5), hurt = !any(5), good, before[3] = { SEEN[0], last_pl.state, (u32)held };
+    for (i = 0; i < words; i++) b[i] = any(0x7FFFFFFF);
+    b[2] = 0xAA995566; b[5] = 0x30018001; b[6] = other ? 0x0372C093 : 0x03727093; b[words - 2] = 0x30008001; b[words - 1] = cut ? 7 : 13;
+    w[0] = PL_LOW; w[1] = words * 4; w[2] = ~crc_more(~0u, (u8 *)b, w[1]) ^ hurt; pl.fault = fault;
+    n = frame_make(f, BEGIN, session, 0, (u8 *)w, 12); frame_in(f, n); must(answered_word == GOOD, "begin of a bitstream");
+    n = frame_make(f, PL, session, 0, f, 0); frame_in(f, n); must(answered_word == NOT_CHECKED, "a bitstream that isn't here yet");
+    for (k = job.chunks; k--; ) { u32 m = w[1] - k * CHUNK < CHUNK ? w[1] - k * CHUNK : CHUNK; frame[0] = k; memcpy(frame + 1, (u8 *)b + k * CHUNK, m); n = frame_make(f, DATA, session, 0, (u8 *)frame, 4 + m); frame_in(f, n); }
+    n = frame_make(f, CHECK, session, 0, f, 0); frame_in(f, n); while (job.state == CHECKS) check_more(); frame_in(f, n); must(answered_word == (hurt ? DAMAGED : GOOD), "the check of a bitstream");
+    must(held == (int)before[2] && unsafe == was, "the console has noticed");
+    good = !hurt && !other && !cut && !fault; n = frame_make(f, PL, session, 0, f, 0); frame_in(f, n);
+    must(answered_word == (hurt ? NOT_CHECKED : other ? WRONG_PART : good ? GOOD : PL_FAILED), "the answer to a bitstream");
+    { static const u8 steps[FAULTS] = { 0, 2, 3, 4, 4, 5, 1 }; must(hurt || other || last_pl.stage == (fault ? steps[fault] : cut ? 5u : 0u), "the step at which it stopped"); }
+    must(SEEN[0] == before[0] + good && (!good || (SEEN[2] == words && SEEN[3] == w[2])), "what came to the PL");
+    must(last_pl.state == (hurt || other || fault == NO_POWER ? before[1] : good ? 1 : 2), "the PL's state");
+    must(hurt || other ? held == (int)before[2] : held, "the reset"); must(hurt || other || fault == NO_POWER || pl.shifters == (good ? 15 : 10), "the level shifters");
+    k = answered_word; frame_in(f, n); must(answered_word == k && SEEN[0] == before[0] + good, "asked twice");
+    n = frame_make(f, RUN, ~session, 0, f, 0); frame_in(f, n); k = was ? NOT_CHECKED : last_pl.state == 2 ? PL_EMPTY : GOOD; must(answered_word == k && held == (k != GOOD), "run after a bitstream");
+    bitstreams[!good]++;
+}
 static u32 any(u32 n) { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return seed % n; }
 static u32 frame_make(u8 *f, u32 kind, u32 session, u32 word, const u8 *more, u32 n)
 {
@@ -355,7 +440,7 @@ int main(int c, char **v)
 {
     u32 rounds = c > 1 ? (u32)atoi(v[1]) : 1000, r, files = 0, damaged = 0; u8 *buffer = aligned_alloc(32, 2048), *f = buffer + 2, *want = calloc(SIZE, 1), more[1500];
     seed = c > 2 ? (u32)atoi(v[2]) : 1; crc_begin();
-    ddr = calloc(SIZE, 1);
+    ddr = calloc(SIZE, 1); pl_ddr = calloc(PL_ROOM, 1);
     if (crc_more(~0u, (const u8 *)"123456789\0\0", 9) != ~0xCBF43926u) { puts("FAIL: the CRC"); return 1; }
     for (r = 0; r < rounds; r++) {
         /* A file in any order, with chunks lost, twice, and damaged frames in between, at either end or anywhere */
@@ -387,11 +472,12 @@ int main(int c, char **v)
         n = frame_make(f, CHECK, r + 1, 0, more, 0); frame_in(f, n); while (job.state == CHECKS) check_more(); frame_in(f, n);
         if (answered_word != (hurt ? DAMAGED : GOOD)) { printf("FAIL: round %u, the check says %u\n", r, answered_word); return 1; }
         n = frame_make(f, RUN, r + 1, 0, more, 0); frame_in(f, n);
-        if (answered_word != (hurt ? NOT_CHECKED : GOOD) || held != (int)hurt) { puts("FAIL: run"); return 1; }
+        if (answered_word != (hurt ? NOT_CHECKED : last_pl.state == 2 ? PL_EMPTY : GOOD) || held != (answered_word != GOOD)) { puts("FAIL: run"); return 1; }
         if (r % 256 == 255 && memcmp(ddr, want, SIZE)) { puts("FAIL: the DDR differs"); return 1; }
         files++; damaged += hurt;
+        if (!any(4)) bitstream(f, 0x40000000 + r, hurt);
     }
     if (memcmp(ddr, want, SIZE)) { puts("FAIL: the DDR differs"); return 1; }
-    printf("PASS: %u files, %u of them with a wrong CRC, which were refused; %u answers\n", files, damaged, sent); return 0;
+    printf("PASS: %u files, %u of them with a wrong CRC, which were refused; %u bitstreams taken, %u not; %u answers\n", files, damaged, bitstreams[0], bitstreams[1], sent); return 0;
 }
 #endif

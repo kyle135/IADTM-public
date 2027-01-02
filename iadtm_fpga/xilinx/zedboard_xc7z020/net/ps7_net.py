@@ -4,20 +4,38 @@
 
   ps7_net.py hello                        is the loader there, and what has it counted
   ps7_net.py send FILE@ADDRESS [...]      hold the console in reset, write, check by CRC-32, let the console start
+  ps7_net.py send FILE.bit [...]          a bitstream into the PL, first of all: the console goes on until all of it is there and right.
+                                          Alone, the console starts with what the DDR has
   ps7_net.py run                          reset the console and let it start
       --board ADDRESS[:PORT]              192.168.77.2:18258 unless given
       --stay                              with send: leave the console in reset
       --patience SECONDS                  how long to wait for an answer, 5 unless given"""
-import argparse, mmap, os, random, select, socket, struct, sys, time, zlib
+import argparse, array, mmap, os, random, select, socket, struct, sys, time, zlib
 
 MAGIC, VERSION, PORT = 0x4C4B5247, 1, 18258
-HELLO, BEGIN, DATA, CHECK, RUN, ANSWER = 1, 2, 3, 4, 5, 0x80
-GOOD, WORKS, NO_SESSION, BAD_RANGE, NOT_ALL, DAMAGED, NOT_CHECKED = range(7)
+HELLO, BEGIN, DATA, CHECK, RUN, PL, ANSWER = 1, 2, 3, 4, 5, 6, 0x80
+GOOD, WORKS, NO_SESSION, BAD_RANGE, NOT_ALL, DAMAGED, NOT_CHECKED, WRONG_PART, PL_FAILED, PL_EMPTY = range(10)
 SAYS = {NO_SESSION: "the loader was started again, or another PC has begun to send", BAD_RANGE: "an address outside what may be written",
-        NOT_ALL: "parts are missing", DAMAGED: "the CRC of what is in the DDR is wrong", NOT_CHECKED: "what is in the DDR is incomplete or damaged, so the console stays in reset"}
+        NOT_ALL: "parts are missing", DAMAGED: "the CRC of what is in the DDR is wrong", NOT_CHECKED: "what is in the DDR is incomplete or damaged, so the console stays in reset",
+        WRONG_PART: "the bitstream is for another part", PL_EMPTY: "the last bitstream failed, so the PL is empty: send a good one"}
+STEPS = {1: "the PL has no power", 2: "it can't be emptied", 3: "it isn't ready for a bitstream", 4: "the bitstream didn't get there", 5: "it didn't take the bitstream", 6: "errors on the way"}
 ASK_EVERY, LATE = 32, 8             # An answer every so many packets; one is lost if it is missing and was sent this many before one that came
 
 class Error(Exception): pass
+
+def bitstream(name):
+    """A .bit file's words as the PL's port wants them, each turned around, and its design's name"""
+    with open(name, "rb") as f: d = f.read()
+    at, says = 13, {}
+    if d[:13] != bytes.fromhex("00090ff00ff00ff00ff0000001"): raise Error(f"{name} isn't a .bit file")
+    try:
+        while d[at:at + 1] != b"e": n, = struct.unpack_from(">H", d, at + 1); says[d[at:at + 1]] = d[at + 3:at + 3 + n].rstrip(b"\0").decode("latin1"); at += 3 + n
+        n, = struct.unpack_from(">I", d, at + 1)
+    except struct.error: raise Error(f"{name} is cut short")
+    d = d[at + 5:]
+    if len(d) != n or n & 3 or not n: raise Error(f"{name} should have {n} bytes for the PL, but has {len(d)}")
+    if not says.get(b"b", "").startswith("7z020"): raise Error(f"{name} is for a {says.get(b'b')}, not for the ZedBoard's 7z020")
+    w = array.array("I", d); w.byteswap(); return w.tobytes(), says.get(b"a", "").partition(";")[0]
 
 class Board:
     def __init__(self, where="192.168.77.2", patience=5.0, most=1 << 20):
@@ -52,7 +70,8 @@ class Board:
     def hello(self):
         _, d = self.ask(HELLO, random.getrandbits(32))
         names = "version window chunk low size state unsafe link frames bad_sum refused no_room rx_lost restarts no_sum".split()
-        h = dict(zip(names, struct.unpack_from("<15I", d)))
+        names += "pl_low pl_room pl_state".split()
+        h = dict(zip(names, struct.unpack_from(f"<{min(len(d) // 4, len(names))}I", d)))
         if h["version"] != VERSION: raise Error(f"the loader speaks version {h['version']}, this is {VERSION}")
         return h
 
@@ -60,11 +79,20 @@ class Board:
         w, _ = self.ask(RUN, random.getrandbits(32))
         if w != GOOD: raise Error(SAYS.get(w, w))
 
+    def configure(self, data):
+        """A bitstream's words into the PL; the console is in reset after it. The seconds for sending, for the check and in the PL's port"""
+        h = self.hello()
+        if "pl_low" not in h: raise Error("the loader on the board is an older one, without bitstreams: make loader starts this one")
+        sent, checked = self.send(data, h["pl_low"]); w, d = self.ask(PL, self.session); stage, ints, status, time = struct.unpack_from("<4I", d)
+        if w == PL_FAILED: raise Error(f"the PL is empty now, or as it was: {STEPS.get(stage, stage)} (INT_STS {ints:08X}h, STATUS {status:08X}h)")
+        if w != GOOD: raise Error(SAYS.get(w, w))
+        return sent, checked, time / 1e5
+
     def send(self, data, at, tries=3):
         """data into the DDR, checked there. The seconds for sending and for the check"""
         h = self.hello(); crc = zlib.crc32(data)
         for left in reversed(range(tries)):
-            session, t0 = random.getrandbits(32), time.monotonic()
+            session = self.session = random.getrandbits(32); t0 = time.monotonic()
             w, _ = self.ask(BEGIN, session, struct.pack("<3I", at, len(data), crc))
             if w != GOOD: raise Error(f"{at:#x}, {len(data)} bytes: {SAYS.get(w, w)}")
             self.chunks(data, session, h["chunk"], min(h["window"], self.most)); t1 = time.monotonic()
@@ -114,25 +142,32 @@ class Board:
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("what", choices=("hello", "send", "run")); p.add_argument("files", nargs="*", metavar="FILE@ADDRESS")
-    p.add_argument("--board", default="192.168.77.2"); p.add_argument("--stay", action="store_true"); p.add_argument("--patience", type=float, default=5); a = p.parse_args()
+    p.add_argument("what", choices=("hello", "send", "run")); p.add_argument("files", nargs="*", metavar="FILE[@ADDRESS]")
+    p.add_argument("--board", default="192.168.77.2"); p.add_argument("--stay", action="store_true"); p.add_argument("--patience", type=float, default=5); a = p.parse_intermixed_args()
     if (a.what == "send") != bool(a.files): p.error("send takes files, the others none")
     try:
         b = Board(a.board, a.patience)
         if a.what == "hello":
             h = b.hello(); print(f"the loader at {a.board}: link {h['link']} Mbit/s, {h['frames']} frames, {h['bad_sum']} damaged, {h['no_sum']} without a sum, {h['rx_lost']} lost for want of room, "
                                  f"{h['refused']} refused; it writes {h['low']:08X}h to {h['low'] + h['size'] - 1:08X}h" + ("; what is there is incomplete" if h["unsafe"] else ""))
-        files = []
+        files, bits = [], []
         for f in a.files:
+            if f.endswith(".bit"):
+                try: bits.append((f, *bitstream(f))); continue
+                except OSError as e: raise Error(f"{f}: {e}")
             name, _, at = f.rpartition("@")
             try: files.append((name, int(at, 16), os.path.getsize(name)))
             except (ValueError, OSError) as e: raise Error(f"{f}: {e}")
             if not files[-1][2]: raise Error(f"{name} is empty")
+        if len(bits) > 1: raise Error("one bitstream at a time")
+        for name, words, design in bits:
+            before = b.again; sent, checked, inside = b.configure(words)
+            print(f"{name}: {design}, {len(words)} bytes in {sent:.2f} s, CRC right after {checked:.2f} s, in the PL after {inside * 1000:.0f} ms more, {b.again - before} packets sent again")
         for name, at, size in files:
             with open(name, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m:
                 before = b.again; sent, checked = b.send(m, at)
                 print(f"{name}: {size} bytes to {at:08X}h in {sent:.2f} s ({size / sent / 1e6:.0f} MB/s), CRC right after {checked:.2f} s, {b.again - before} packets sent again")
-        if a.what == "run" or (files and not a.stay): b.run(); print("the console starts")
+        if a.what == "run" or ((files or bits) and not a.stay): b.run(); print("the console starts")
     except Error as e: sys.exit(f"ps7_net: {e}")
 
 if __name__ == "__main__": main()

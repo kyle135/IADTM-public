@@ -2,7 +2,7 @@
 # Author: Kyle D. Gilsdorf
 """ps7_net.elf in QEMU's Zynq, with ps7_net.py at the other end and a cable between them that is made here.
 
-  ps7_net_check.py QEMU ELF [FILE]        FILE: this one too, as a whole, over the good cable
+  ps7_net_check.py QEMU ELF [FILE [BITSTREAM]]        FILE: this one too, as a whole, over the good cable. ELF has the model of the PL's port
 
 The cable turns the PC tool's packets into Ethernet frames for QEMU's port and back. It can lose, double, delay and damage
 them, in both directions. What the DDR holds afterwards is read through QEMU's monitor and compared. QEMU has no caches and no real
@@ -98,7 +98,41 @@ def refused(board, *a):
     except net.Error as e: return str(e)
     raise AssertionError("taken, but it should have been refused")
 
-def checks(z, file):
+def made_bit(r, words, part=b"7z020clg484", idcode=0x03727093, end=13):
+    """A .bit file as Vivado writes it, as far as anybody here looks"""
+    w = [0xFFFFFFFF] * 8 + [0xAA995566, 0x20000000, 0x30018001, idcode] + [r.getrandbits(31) for _ in range(words - 14)] + [0x30008001, end]; d = struct.pack(f">{words}I", *w)
+    field = lambda k, s: k + struct.pack(">H", len(s) + 1) + s + b"\0"
+    return bytes.fromhex("00090ff00ff00ff00ff0000001") + field(b"a", b"made_up;Version=1") + field(b"b", part) + field(b"c", b"2027/01/01") + field(b"d", b"00:00:00") + b"e" + struct.pack(">I", len(d)) + d, d
+
+def pl_checks(z, board, file, say):
+    c, r = z.cable, random.Random(3); tool = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ps7_net.py"); name = z.d + "/a.bit"; LOW = 0x10000000
+    seen = lambda: struct.unpack("<4I", z.memory(0x300000, 16)); shifters = lambda: int(z.ask("xp /1wx 0xf8000900").rpartition(": ")[2].split()[0], 16)
+    def send(d, *more):
+        with open(name, "wb") as f: f.write(d)
+        p = subprocess.run([sys.executable, tool, "--board", c.where, "send", *more, name], capture_output=True, text=True); return p.returncode, p.stdout + p.stderr
+    game = r.randbytes(3000000); board.send(game, LOW); board.run(); before = seen(); assert not z.held()
+    d, words = made_bit(r, 1000000)
+    for what, bad in {"not one": b"x" * 100, "cut short": d[:-4], "cut in its head": d[:30], "for another part": made_bit(r, 99, b"7z010clg400")[0], "with another part's number": made_bit(r, 99, idcode=0x13722093)[0]}.items():
+        code, out = send(bad); assert code and "ps7_net:" in out and "Traceback" not in out, (what, out)
+        assert seen() == before and not z.held(), what
+    for at, n in ((0x400004, 64), (0x400000, 6), (0x400000, 0x800004), (0x3FFFE0, 64), (0xC00000, 64)): refused(board, bytes(n), at)
+    assert not z.held(); say("five kinds of wrong bitstreams and five wrong places are refused, and the console goes on")
+    for bad in (0, .1):
+        c.bad = bad; before = seen(); code, out = send(d); c.bad = 0; s = seen(); assert not code and "made_up" in out, out
+        assert s[0] == before[0] + 1 and s[1] == before[1] and s[2] == len(words) // 4 and s[3] == net.zlib.crc32(b"".join(words[i:i + 4][::-1] for i in range(0, len(words), 4))), s
+        assert not z.held() and shifters() == 15 and z.memory(LOW, len(game)) == game
+        say(f"a bitstream of {len(words)} bytes, {bad:.0%} of the packets hit: word for word in the PL's port, the console starts with the game that was there")
+    code, out = send(d, "--stay"); assert not code and z.held() and shifters() == 15; board.run(); assert not z.held()
+    code, out = send(made_bit(r, 5000, end=7)[0]); assert code and "didn't take" in out and z.held() and shifters() == 10, out
+    try: board.run(); raise AssertionError("it let the console start without a bitstream")
+    except net.Error as e: assert "empty" in str(e)
+    board.send(game, LOW); assert z.held(); code, out = send(d); assert not code and not z.held() and shifters() == 15, out
+    say("one that the PL doesn't take keeps the console in reset until a good one comes")
+    c.cut = True; t = threading.Timer(.7, lambda: setattr(c, "cut", False)); t.start(); code, out = send(d); assert not code, out
+    if file:
+        before = seen(); out = subprocess.run([sys.executable, tool, "--board", c.where, "send", file], capture_output=True, text=True, check=True).stdout; assert seen()[0] == before[0] + 1; say(out.splitlines()[0])
+
+def checks(z, file, bit=None):
     c, r = z.cable, random.Random(2); board = net.Board(c.where, most=48); LOW, ALL = 0x10000000, 1 << 28; say = lambda *a: print("PASS:", *a, flush=True)
     h = board.hello(); assert h["link"] and h["low"] == LOW and h["size"] == ALL, h
 
@@ -147,6 +181,8 @@ def checks(z, file):
     except net.Error as e: assert "another PC" in str(e); m.close()
     say("a second PC that begins takes over, and the first is told")
 
+    pl_checks(z, board, bit, say)
+
     for bad in (.02, .1, .4):
         c.bad, c.seen, again = bad, dict.fromkeys(c.seen, 0), board.again; data = r.randbytes(4000003 if bad < .3 else 1000003); t = time.monotonic()
         board.patience = 20; put(data, LOW + 0x1000000); compare_one = z.memory(LOW + 0x1000000, len(data)) == data; t = time.monotonic() - t; c.bad = 0; assert compare_one
@@ -170,5 +206,5 @@ def checks(z, file):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as d:
         z = Zynq(sys.argv[1], sys.argv[2], d)
-        try: checks(z, sys.argv[3] if len(sys.argv) > 3 else None)
+        try: checks(z, *(a or None for a in sys.argv[3:5]))
         finally: z.end()

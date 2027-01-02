@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | **On the board (2027-01-01):** 64 MB arrive right in 1.1 to 2.4 s, and a game of 60 MB was loaded with it. Loading while Greek runs was tried 1,000 times without harm. `FEAT-119`, [plan](../../../../iadtm_ip/units/consoles/greek/doc/GREEK_ETHERNET_PLAN.md) |
+| Status | **On the board (2027-01-01):** 64 MB arrive right in 1.1 to 2.4 s, and a game of 60 MB was loaded with it. Loading while Greek runs was tried 1,000 times without harm. **Bitstreams over Ethernet: in tests only, not yet on the board.** `FEAT-119`, [plan](../../../../iadtm_ip/units/consoles/greek/doc/GREEK_ETHERNET_PLAN.md) |
 | Needs | The ARM GCC that Vivado brings, Python 3; QEMU for `make qemu` |
 
 A small program on the Zynq's own processor (CPU 0) takes files from the PC over the board's Ethernet port and writes them into the PS DDR.
@@ -11,7 +11,8 @@ It stays there while the console in the PL runs, and holds it in reset while it 
 | File | What it does |
 | --- | --- |
 | `ps7_net.c`, `ps7_net.ld` | The loader: the Ethernet port and its PHY, ARP, ping and the protocol below. It starts with [`../unpack/ps7_unpack_start.S`](../unpack/ps7_unpack_start.S) |
-| `ps7_net.py` | The PC's side: `hello`, `send FILE@ADDRESS ...`, `run` |
+| `ps7_net.py` | The PC's side: `hello`, `send FILE@ADDRESS ...`, `send FILE.bit`, `run` |
+| `ps7_net_pl_model.h` | For the tests: a model of the Zynq's configuration port and the PL, which QEMU doesn't have |
 | [`../tcl/ps7_net.tcl`](../tcl/ps7_net.tcl) | Starts the loader over JTAG, with or without a bitstream; the console then waits in reset for `send` or `run` |
 | `ps7_net_check.py` | The test in QEMU, with a cable that loses, doubles, delays and damages packets |
 
@@ -20,6 +21,7 @@ make                                        # build/ps7_net.elf
 xsdb ../tcl/ps7_net.tcl build/ps7_net.elf <ps7_init.tcl> localhost:3121 <bitstream>   # resets the board and starts the loader: 20 s
 python3 ps7_net.py hello                    # is it there
 python3 ps7_net.py send game.bin@10000000   # write, check, start the console; --stay: leave it in reset
+python3 ps7_net.py send top.bit game.bin@10000000   # a bitstream first; alone, the console starts with what the DDR has
 ```
 
 The board is 192.168.77.2, the PC's port 192.168.77.1/24, with a cable between them. **There is no password:** whoever reaches the
@@ -32,7 +34,8 @@ board can write its DDR, so keep it off other networks.
 | On-chip memory, 0 to 2FFFFh | The program and its variables |
 | On-chip memory, from FFFF0000h | The port's descriptors and what is sent, uncached |
 | DDR, 200000h to 2FFFFFh | 512 buffers for what is received |
-| DDR, 10000000h to 1FFFFFFFh | All that a PC may write: Greek's 256 MB |
+| DDR, 400000h to BFFFFFh | A bitstream on its way to the PL |
+| DDR, 10000000h to 1FFFFFFFh | Greek's 256 MB. A PC may write these and the bitstream's place, nothing else |
 
 ## Protocol
 
@@ -42,20 +45,32 @@ word of its own. An answer has bit 7 of the kind set. The PC asks again until it
 | Kind | From the PC | Answer |
 | --- | --- | --- |
 | 1 `HELLO` | | Version, packets on their way at most, bytes in each, the range, state and counts |
-| 2 `BEGIN` | Address (a multiple of 32), size, CRC-32 | The result. The console goes into reset |
+| 2 `BEGIN` | Address (a multiple of 32), size, CRC-32 | The result. The console goes into reset, but not for a bitstream (address 400000h) |
 | 3 `DATA` | The packet's number, 1,408 bytes | If bit 31 of the number is set: the first packet that is missing, and which of the 384 from there on are here |
 | 4 `CHECK` | | Works, right or damaged. The loader reads the DDR again for it, not what it has in the cache |
-| 5 `RUN` | | The console is reset and starts. Refused after a file that is incomplete or damaged |
+| 5 `RUN` | | The console is reset and starts. Refused after a file that is incomplete or damaged, and while the PL is empty after a bitstream that failed |
+| 6 `PL` | | After a bitstream's `CHECK`: the result, the step at which it stopped, two registers of the port and the time it took |
 
 A damaged packet is found by its UDP sum and counts as lost. So does one without a sum: from WSL through Windows about one packet in 65,536
 comes with a 0 there (*measured*: 9 of 572,379, all with the right data). It is the sum that decides which, so no packet is sent twice with the same content:
 the last word is a number that goes up. A new `BEGIN` takes over from a PC that was sending.
 
+## Bitstreams
+
+The PC takes the `.bit` file apart, looks at its part and turns each word around, as the port wants them. The loader compares the
+CRC and the part's number in the bitstream with the chip's own; only then does it stop the console, empty the PL and hand the bitstream to the Zynq's
+configuration port (PCAP), in the order of AMD's first-stage boot loader. So a wrong or damaged file doesn't disturb what runs. If the PL
+doesn't take one, it is empty and the console stays in reset until a good one comes, also without JTAG. The DDR keeps its contents.
+
+A loader from before 2027-01-01's bitstreams says so; `make loader` in `../greek` replaces it once, over JTAG.
+
 ## Tests
 
 - `make check`: the loader's own code on the PC, under the address and undefined-behaviour sanitizers: 4,000 files in random order, with damaged, cut and made-up frames in between.
 - `make qemu`: the board's program in QEMU's Zynq. ARP and ping; wrong frames and addresses; files of 1 byte to 64 MB, compared byte for byte; 2, 10 and 40% of all packets hit; the cable out for 5 s. `IMAGE=<file>` takes a game.
-- 21 planted faults, one at a time: each was found by at least one of the two (2027-01-01).
+  Bitstreams too, with the model: wrong ones, damaged cables, one that the PL doesn't take; `BITSTREAM=<file>` takes a real one.
+  **The model is written from AMD's sources, so it shows that the loader follows them, not that the real port behaves so.**
+- 21 planted faults, one at a time: each was found by at least one of the two (2027-01-01). 22 more in the bitstreams' part: all found by `make check`.
 
 - On the board (2027-01-01), from WSL over a straight cable: 64 MB of random data twelve times to ten places, every CRC right, in 1.1 to 2.4 s (28 to 59 MB/s) while the PC was
   busy with simulations; the fastest of all runs had 93 MB/s. The check takes 0.5 s. The port counted no damaged frames. Of 572,400 packets 33 were sent again, 4 of them for a missing
