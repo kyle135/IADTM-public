@@ -10,7 +10,7 @@ the memory does, so they have to be equal. The others depend on the clocks from 
 the budget takes as given: the check looks for the delay at which the budget gives each scene's count, and that delay has to
 be about the same for all."""
 import os, struct, sys
-from multiprocessing import Pool
+from concurrent.futures import ProcessPoolExecutor, as_completed
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../../graphics/sprite_engine/scripts"))
 import sprite_engine_budget as b
 
@@ -98,10 +98,10 @@ def check(path):
     table = {}
     off = lambda n, d: (got[n][1] - table[n, d][0]) / table[n, d][0]
     mean = lambda d: sum(abs(off(n, d)) for n in fits) / len(fits)
-    with Pool(min(12, os.cpu_count())) as pool:
+    with ProcessPoolExecutor(min(12, os.cpu_count())) as pool:  # unlike a Pool it stops with an error if a worker dies, rather than wait for ever
         def fill(some, delays):
             jobs = [(n, [d for d in delays if (n, d) not in table]) for n in some]
-            for t in pool.imap_unordered(expected, [j for j in jobs if j[1]]): table.update(t)
+            for t in as_completed([pool.submit(expected, j) for j in jobs if j[1]]): table.update(t.result())
         fill([n for n in got if is_solid(n)], [30])
         best = 30
         if fits:
