@@ -74,9 +74,10 @@ def effect(pose={}):
     add("x_pale", 3.2, cone((0, 8, 104), (0, 8, 116), 5.2, 4.8), fr=B); add("x_pale", 4, ball((0, 9, 126), (9.4, 9.6, 9.5)), ball((0, -5, 138), (10.4, 15, 11.5)), ball((0, -19, 146), (8.8, 11.5, 9.4)), cone((0, 14, 120), (0, 17, 116), 5.2, 3.6), fr=H); add("x_spot", 1, *[ball((0, 6 - 8.5 * i, 140.4 + 3.6 * i - .6 * i * i), (1.7, 3.4, 1.7)) for i in range(4)], fr=H)
     JW = inside(H, frame(turn("x", -26 * J), (0, 6, 117), (0, 6, 117))); add("x_pale", 1.6, cone((0, 7, 114.5), (0, 16.5, 112.5), 4.9, 3.1), fr=JW); add("x_gum", .4, cone((0, 9, 116.4), (0, 16, 114.6), 3.6, 2.5), fr=JW); add("x_tooth", .1, *[cone((x, 17.3 - .32 * x * x, 114.0), (x * 1.05, 17.7 - .32 * x * x, 116.8), .42, .08) for x in np.linspace(-3.5, 3.5, 10)], fr=JW); add("x_tooth", .1, *[cone((x, 19.0 - .32 * x * x, 115.4), (x * 1.05, 19.2 - .32 * x * x, 112.6 - 1.2 * (abs(x) > 2.4)), .42, .08) for x in np.linspace(-3.9, 3.9, 11)], fr=H)
     add("x_hole", .8, *two(lambda s: ball((s * 5.6, 14.2, 127.0), (4.3, 3.0, 5.0))), fr=H); add("x_eye", .2, *two(lambda s: ball((s * 5.5, 16.5, 126.6), (1.1 + .5 * J, 1.0, 1.1 + .9 * J))), fr=H)
+    if q.get("only") == "reach": P[:] = [v for v in P if v.fr is H or v.fr is JW]
     root = ((9.5, 9, 102), (11, -4, 86), (9.5, -26, 68)); size_ = ((25, 27), (37, 40), (35, 38)); A = q["arms"]
     for i, s in enumerate((-1, 1)):
-        for k in range(3):
+        for k in range(3 if q.get("only") != "reach" else 1):
             a = w(B, s * root[k][0], *root[k][1:]); x, y, z = A[k][i]; hd = w(B, s * x, y, z) if k == 0 else V(s * x, y, z); pole = V(s * 1.0, -.3, -.2) if k == 0 else V(s * .75, .25 if k == 1 else -.5, 1.0); el, hd = joint(a, hd + V(0, 0, 3), *size_[k], pole); r = (3.0, 4.2, 4.2)[k]; add("x_pale", 2.2, ball(a, (r + 1.6,) * 3), cone(a, el, r, r * .66), ball(el, (r * .86,) * 3), cone(el, hd, r * .70, r * .48)); d = (hd - el) / np.linalg.norm(hd - el); add("x_spot", .4, cone(el, el - d * 5 + V(s * 2, 0, 1), 1.9, .3))
             for j in (-1, 0, 1, 2):                                                                 # Fingers that are too long
                 o = V(s * .5 + j * .55 * s, 1, 0); o = o / np.linalg.norm(o); m = hd + o * 5.5 + V(0, 0, 1.5 if k else 2.5); e_ = hd + o * 12 + V(0, 0, -2.4 if k else -2 - 2 * J); add("x_pale", .6, cone(hd, m, 1.5, 1.1), cone(m, e_, 1.1, .8)); add("x_claw", .2, cone(e_, e_ + o * 3.5 + V(0, 0, -1), .8, .15))
@@ -144,19 +145,27 @@ def volunteer_out(t):
     if .62 < t < .88: p["side"] = 2.5 * math.sin(t * 60); p["roll"] = 4 * math.sin(t * 47)
     d = keys(t, (0, 0), (.10, 1), (.52, 1), (.64, 0), (1, 0)); g = [put(p, i, 21, 42 - p["shift"][1] * .0, 5 - p["shift"][2]) for i in (0, 1)]; h = keys(t, (0, 0), (.54, 0), (.64, 1), (.80, 1), (.90, 0), (1, 0)); up_ = ((18, 22, 150 + 8 * math.sin(t * 60)), (18, 26, 140 - 8 * math.sin(t * 60))); rest_ = ((25, 16, 104), (25, 16, 104)); free = tuple(tuple(a + (b - a) * h for a, b in zip(rest_[i], up_[i])) for i in (0, 1)); first = p["hand"]
     p["hand"] = tuple(tuple((f_ if t < .1 else o) * (1 - d) + w_ * d for f_, o, w_ in zip(first[i], free[i], g[i])) for i in (0, 1)); fl = max(0, 1 - t / .3); p["whip"] = ((fl * .9, -20 * math.sin(t * 40), 70 * fl), (fl * .8, 16 * math.sin(t * 34), 50 * fl)); p["drag"] = math.sin(t * 20) * fl; return p
+def effect_path(t):
+    """Where it is while it gets out, for whoever moves it: how far from the tube to where it lands, how far up the picture from there (in dots of the map), and how high above the ground its shadow lies."""
+    up_ = keys(t, (0, 0), (.20, .12), (.40, 1), (.66, 1), (1, 1)); j = min(1, max(0, (t - .66) / .12)); return j, (1 - j) * (34 + 66 * up_) + 26 * math.sin(math.pi * j) * (j < 1), (1 - j) * 60 + 26 * math.sin(math.pi * j)
 def effect_out(t):
-    """The long hands first, feeling for the ground. It pours after them, folded like something from a store, lies there, ticks; and opens, all of it at once."""
-    fold = [(13, 24, 2), (30, 16, 0), (25, -20, 0)]; wide = [(36, 16, 138), (50, 20, 0), (44, -56, 0)]; go = [(17, 32, 106), (41, 16, 0), (36, -52, 0)]
-    p = film(t, (0, "s", dict(shift=(0., -46., 42.), up=-20., lean=16., nod=0., jaw=.2, tail=0., look=0., tip=0., roll=0., twist=0., side=0.)), (.12, "s", dict(shift=(0., -38., 34.), lean=44., nod=-8.)), (.30, "f", dict(shift=(0., -4., 0.), up=-40., lean=58., nod=30., jaw=0.)), (.36, "h", dict(up=-44., lean=62.)), (.56, "s", dict(up=-43., lean=60., nod=34.)), (.60, "h", dict(look=24., tip=22.)), (.68, "s", dict(look=24.)),
-             (.76, "h", dict(up=15., lean=-30., nod=-22., look=0., tip=0., jaw=1.5, shift=(0., 0., 0.))), (.90, "s", dict(up=13., lean=-26., jaw=1.3)), (1, "s", dict(up=0., lean=7., nod=0., jaw=.35)))
-    o = keys(t, (0, 0), (.68, 0), (.76, 1), (1, 1)); n = keys(t, (0, 0), (.90, 0), (1, 1)); rch = keys(t, (0, 0), (.10, 1), (1, 1)); sz = p["shift"][2]; sy = p["shift"][1]; A = []
-    for k in range(3):
-        b = [fold[k][j] * (1 - o) + wide[k][j] * o for j in range(3)]; b = [b[j] * (1 - n) + go[k][j] * n for j in range(3)]
-        if k == 0: wl = V(b[0], b[1], b[2]); lo = o < .5; B = frame(turn("z", p["twist"]) @ turn("x", -p["lean"]) @ turn("y", p["roll"]), (0, 0, 72), (p["side"], 0, 72 + p["up"])); loc = (B[0].T @ (V(b[0], b[1] + (0 if sz < 1 else 30), max(3, 5 - sz * .6)) - B[1])) if lo else wl; A.append([tuple(map(float, loc))] * 2)
-        else: late = keys(t, (0, 0), (.06 * k, 0), (.06 * k + .14, 1), (1, 1)); A.append([(b[0] * late + 12 * (1 - late), (b[1] - sy * late * .5) * late + 2 * (1 - late), (b[2] - sz * .9) * late + (40 - 14 * k) * (1 - late)) for _ in (0, 1)])
-    if .36 < t < .68: k = (abs(math.sin(t * 75)) > .93) * 1.; p["tip"] += 9 * k; p["roll"] += 4 * k                      # It ticks
-    if .76 < t < .92: p["look"] += 4 * math.sin(t * 190); p["tail"] = 10 * math.sin(t * 50)
-    p["arms"] = A; return p
+    """Its hands come round the frame and hold on. Then it goes up, not down: out of the tube and onto the roof, as fast as a spider. Up there it turns round, sits quite still, ticks once or twice; and jumps."""
+    fold = [(16, 30, 2), (32, 14, 0), (27, -24, 0)]; wide = [(38, 18, 142), (52, 24, 0), (46, -58, 0)]; fly = [(34, 44, 130), (52, 34, 52), (46, -52, 44)]; go = [(17, 32, 106), (41, 16, 0), (36, -52, 0)]
+    c_ = crawl(t * 11, 1.25); walk_ = [(17, 40 + 8 * math.sin(t * 69), 84), c_[1][0], c_[2][0]]
+    p = film(t, (0, "s", dict(up=-30., lean=34., nod=-16., jaw=.1, tail=0., look=0., tip=0., roll=0., twist=0., side=0., spin=0.)), (.10, "s", dict(up=-26., lean=40., tip=-16.)), (.19, "s", dict(up=-22., lean=46., tip=18.)), (.24, "s", dict(up=-14., lean=30., spin=70., tip=0.)), (.30, "s", dict(spin=180., up=-12., lean=34., nod=-10.)), (.40, "s", dict(spin=180.)), (.47, "s", dict(spin=345., up=-26., lean=40.)), (.50, "s", dict(spin=360., up=-38., lean=52., nod=18.)), (.60, "s", dict(nod=18., up=-38.)), (.655, "s", dict(up=-46., lean=58., nod=-12., jaw=.3)),
+             (.70, "h", dict(up=6., lean=12., nod=-18., jaw=1.4)), (.78, "s", dict(up=0., lean=26., jaw=1.5)), (.81, "h", dict(up=-44., lean=54., nod=-26.)), (.90, "h", dict(up=14., lean=-28., nod=-22.)), (.95, "s", dict(up=12., lean=-24.)), (1, "s", dict(up=0., lean=7., nod=0., jaw=.35)))
+    sets = [(0, fold), (.20, fold), (.25, walk_), (.43, walk_), (.49, fold), (.655, fold), (.70, fly), (.77, fly), (.81, [(30, 40, 3), wide[1], wide[2]]), (.90, wide), (.95, wide), (1, go)]
+    for (u, m), (v, n) in zip(sets, sets[1:]):
+        if t <= v: break
+    k = min(1, max(0, (t - u) / (v - u))); k = k * k * (3 - 2 * k); A = [tuple(x + (y - x) * k for x, y in zip(a, b)) for a, b in zip(m, n)]
+    if .25 <= t <= .43: A2 = [[walk_[0]] * 2, c_[1], c_[2]]
+    else: A2 = [[w] * 2 for w in A]
+    if A[0][2] < 60:                                                                                # The front hands on the ground too, wherever the chest is
+        B = frame(turn("z", p["twist"]) @ turn("x", -p["lean"]) @ turn("y", p["roll"]), (0, 0, 72), (p["side"], 0, 72 + p["up"])); g = tuple(map(float, B[0].T @ (V(*A[0]) - B[1]))); A2[0] = [g, g]
+    if t < .21: A2[0] = [(24 + 3 * math.sin(t * 40 + i), 30 + 10 * min(1, max(0, t / .05 - i)), 100 + 10 * min(1, max(0, t / .05 - i))) for i in (0, 1)]
+    if .50 < t < .64: q = (abs(math.sin(t * 62)) > .9) * 1.; p["tip"] = 26 * q * (1 if t < .57 else -1); p["look"] = 20 * q
+    if .88 < t < .96: p["look"] = 4 * math.sin(t * 190)
+    p["tail"] = (16 * math.sin(t * 70) if .22 < t < .44 else 6 * math.sin(t * 16)); p["arms"] = A2; return p
 def suit_out(t):
     """A suit slides out, and there is nobody in it. Then what ran out with it runs back in: a sleeve, a leg, the chest. He gets up like the thing that waves in front of a car dealer's; and straightens his tie."""
     flat_ = dict(up=-82., lean=90., nod=0., feet=((15, -70, 3, 74), (17, -66, 3, 74)))
