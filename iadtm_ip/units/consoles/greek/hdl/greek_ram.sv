@@ -37,11 +37,13 @@ module greek_ram
     // SH-2                                     // Descriptions
     //------------------------------------------//---------------------------------------
     input  wire            i_ena,               // Read or write in this clock
+    input  wire            i_pair,              // Read the other word of the 8 bytes as well
     input  wire            i_we,                // Write
     input  wire  [AW-1:2]  i_adr,               // Word
     input  wire  [3:0]     i_be,                // Bit 3: bits 31:24
     input  wire  [31:0]    i_wdat,
     output logic [31:0]    o_rdat,              // From the next clock on, until the next i_ena
+    output logic [31:0]    o_rdat_mate,         // The other word, with i_pair
     //------------------------------------------//---------------------------------------
     // Sprite engine, AXI read                  // Descriptions
     //------------------------------------------//---------------------------------------
@@ -74,6 +76,7 @@ module greek_ram
 
     assign o_arready = !r_busy;
     assign o_rdat    = w_cpu[r_odd];
+    assign o_rdat_mate = w_cpu[!r_odd];
 
     //-----------------------------------------------------------------------------------
     // Sequential logic
@@ -131,7 +134,7 @@ module greek_ram
                 .i_aclk     ( i_clk             ), // [I][1]    The SH-2's port
                 .i_arst_n   ( i_rst_n           ), // [I][1]    Not used (RESET_RDAT 0)
                 .i_aadr     ( i_adr[AW-1:3]     ), // [I][AW-3]
-                .i_aena     ( i_ena && (i_adr[2] == gb[0]) ), // [I][1]
+                .i_aena     ( i_ena && (i_pair || (i_adr[2] == gb[0])) ), // [I][1]
                 .i_awena    ( i_we              ), // [I][1]
                 .i_awstrb   ( i_be              ), // [I][4]
                 .i_awdat    ( i_wdat            ), // [I][32]

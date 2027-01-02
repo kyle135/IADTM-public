@@ -73,7 +73,7 @@ set_property IOB TRUE [get_ports { o_vga_r[*] o_vga_g[*] o_vga_b[*] o_vga_hs o_v
 ## clocks. Every other path has one.
 set sh2      [get_cells -hier -filter { IS_SEQUENTIAL && NAME =~ u_greek/u_sh2/* }]
 set to_bus   [get_cells -hier -filter { IS_SEQUENTIAL && (NAME =~ u_greek/u_bus/r_on_reg* || NAME =~ u_greek/u_bus/r_free_reg* || NAME =~ u_greek/u_bus/r_post_reg* || NAME =~ u_greek/u_bus/r_line_reg* || NAME =~ u_greek/u_bus/r_left_reg* || NAME =~ u_greek/u_bus/o_adr_reg* || NAME =~ u_greek/u_bus/o_ram_adr_reg* || NAME =~ u_greek/u_bus/o_ram_wdat_reg* || NAME =~ u_greek/u_bus/*r_region_reg* || NAME =~ u_greek/u_bus/o_we_reg* || NAME =~ u_greek/u_bus/o_be_reg* || NAME =~ u_greek/u_bus/o_wdat_reg*) }]
-set from_bus [get_cells -hier -filter { IS_SEQUENTIAL && (NAME =~ u_greek/u_bus/r_ready_reg* || NAME =~ u_greek/u_bus/r_free_reg* || NAME =~ u_greek/u_bus/o_rdat_reg* || NAME =~ u_greek/r_irl_reg* || NAME =~ u_greek/r_sh2_rst_n_reg*) }]
+set from_bus [get_cells -hier -filter { IS_SEQUENTIAL && (NAME =~ u_greek/u_bus/r_ready_reg* || NAME =~ u_greek/u_bus/r_free_reg* || NAME =~ u_greek/u_bus/o_rdat_reg* || NAME =~ u_greek/u_bus/o_rdat_mate_reg* || NAME =~ u_greek/r_irl_reg* || NAME =~ u_greek/r_sh2_rst_n_reg*) }]
 set_multicycle_path 2 -setup -from $sh2 -to $sh2
 set_multicycle_path 1 -hold  -from $sh2 -to $sh2
 set_multicycle_path 2 -setup -from $sh2 -to $to_bus

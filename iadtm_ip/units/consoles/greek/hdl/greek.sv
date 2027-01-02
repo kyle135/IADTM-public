@@ -89,14 +89,15 @@ module greek
     wire             w_req, w_we, w_burst, w_ready;
     wire  [26:0]     w_adr;
     wire  [3:0]      w_be;
-    wire  [31:0]     w_wdat, w_rdat;
+    wire  [31:0]     w_wdat, w_rdat, w_rdat_mate;
     wire  [26:0]     w_cyc_adr;                 // The cycle that greek_bus has taken
     wire             w_cyc_we;
     wire  [3:0]      w_cyc_be;
     wire  [31:0]     w_cyc_wdat;
     wire             w_ram_ena;
     wire  [16:2]     w_ram_adr;
-    wire  [31:0]     w_ram_wdat, w_ram_rdat;
+    wire             w_ram_pair;
+    wire  [31:0]     w_ram_wdat, w_ram_rdat, w_ram_rdat_mate;
     wire             w_psel, w_penable;
     wire             w_se_psel = w_psel && !w_cyc_adr[12], w_sm_psel = w_psel && w_cyc_adr[12];
     wire  [31:0]     w_te_araddr;               // Textures
@@ -173,11 +174,11 @@ module greek
     //-----------------------------------------------------------------------------------
     // Module instances
     //-----------------------------------------------------------------------------------
-    hit_sh2 #( .MASTER ( 1'b1 ), .FAST ( 1'b1 ), .DMAC ( 1'b0 ) ) u_sh2 (
+    hit_sh2 #( .MASTER ( 1'b1 ), .FAST ( 1'b1 ), .PAIR ( 1'b1 ), .DMAC ( 1'b0 ) ) u_sh2 (
         .i_clk        ( i_clk       ), .i_ce         ( r_ce        ), .i_rst_n      ( r_sh2_rst_n),
         .o_bus_req    ( w_req       ), .o_bus_adr    ( w_adr       ), .o_bus_we     ( w_we       ),
         .o_bus_be     ( w_be        ), .o_bus_wdat   ( w_wdat      ), .o_bus_burst  ( w_burst    ),
-        .i_bus_ready  ( w_ready     ), .i_bus_rdat   ( w_rdat      ),
+        .i_bus_ready  ( w_ready     ), .i_bus_rdat   ( w_rdat      ), .i_bus_rdat_mate ( w_rdat_mate ),
         .i_irl        ( r_irl       ), .o_iack       ( w_iack      ), .o_iack_lvl   ( w_iack_lvl ),
         .i_ivec_ready ( 1'b1        ), .i_ivec       ( 8'd0        ),   // The SH-2's own vectors
         .i_nmi        ( 1'b1        ), .i_fti        ( 1'b1        ), .i_dreq       ( 2'b00      ),
@@ -189,10 +190,11 @@ module greek
         .i_clk        ( i_clk       ), .i_ce         ( r_ce        ), .i_rst_n      ( i_rst_n    ),
         .i_req        ( w_req       ), .i_adr        ( w_adr       ), .i_we         ( w_we       ),
         .i_be         ( w_be        ), .i_wdat       ( w_wdat      ), .i_burst      ( w_burst    ),
-        .o_ready      ( w_ready     ), .o_rdat       ( w_rdat      ),
+        .o_ready      ( w_ready     ), .o_rdat       ( w_rdat      ), .o_rdat_mate ( w_rdat_mate ),
         .o_adr        ( w_cyc_adr   ), .o_we         ( w_cyc_we    ), .o_be         ( w_cyc_be   ),
         .o_wdat       ( w_cyc_wdat  ),
         .o_ram_ena    ( w_ram_ena   ), .o_ram_adr    ( w_ram_adr  ), .o_ram_wdat   ( w_ram_wdat  ), .i_ram_rdat   ( w_ram_rdat  ),
+        .o_ram_pair   ( w_ram_pair  ), .i_ram_rdat_mate ( w_ram_rdat_mate ),
         .o_ddr_ena    ( w_ddr_ena   ), .i_ddr_done   ( w_ddr_done  ), .i_ddr_line   ( w_ddr_data ), .o_ddr_line   ( w_ddr_line ),
         .o_psel       ( w_psel      ), .o_tri_psel   ( w_te_psel   ), .o_penable    ( w_penable   ),
         .i_pready     ( w_te_psel ? w_te_pready  : w_cyc_adr[12] ? w_sm_pready  : w_se_pready  ),
@@ -225,6 +227,7 @@ module greek
         .i_clk        ( i_clk       ), .i_rst_n      ( i_rst_n     ),
         .i_ena        ( w_ram_ena   ), .i_we         ( w_cyc_we    ), .i_adr        ( w_ram_adr   ),
         .i_be         ( w_cyc_be    ), .i_wdat       ( w_ram_wdat  ), .o_rdat       ( w_ram_rdat ),
+        .i_pair       ( w_ram_pair  ), .o_rdat_mate  ( w_ram_rdat_mate ),
         .i_araddr     ( w_araddr    ), .i_arlen      ( w_arlen     ), .i_arvalid    ( w_ram_arvalid ),
         .o_arready    ( w_ram_arready ), .o_rdata    ( w_ram_rdata ), .o_rresp      ( w_ram_rresp ),
         .o_rlast      ( w_ram_rlast ), .o_rvalid     ( w_ram_rvalid ), .i_rready    ( w_ram_rready ));

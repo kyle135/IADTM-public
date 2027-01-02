@@ -15,7 +15,7 @@ create_clock -name clk -period 10.000 [get_ports i_clk]
 # clocks. Every other path has one.
 set sh2      [get_cells -hier -filter { IS_SEQUENTIAL && NAME =~ u_sh2/* }]
 set to_bus   [get_cells -hier -filter { IS_SEQUENTIAL && (NAME =~ u_bus/r_on_reg* || NAME =~ u_bus/r_free_reg* || NAME =~ u_bus/r_post_reg* || NAME =~ u_bus/r_line_reg* || NAME =~ u_bus/r_left_reg* || NAME =~ u_bus/o_adr_reg* || NAME =~ u_bus/o_ram_adr_reg* || NAME =~ u_bus/o_ram_wdat_reg* || NAME =~ u_bus/*r_region_reg* || NAME =~ u_bus/o_we_reg* || NAME =~ u_bus/o_be_reg* || NAME =~ u_bus/o_wdat_reg*) }]
-set from_bus [get_cells -hier -filter { IS_SEQUENTIAL && (NAME =~ u_bus/r_ready_reg* || NAME =~ u_bus/r_free_reg* || NAME =~ u_bus/o_rdat_reg* || NAME =~ r_irl_reg* || NAME =~ r_sh2_rst_n_reg*) }]
+set from_bus [get_cells -hier -filter { IS_SEQUENTIAL && (NAME =~ u_bus/r_ready_reg* || NAME =~ u_bus/r_free_reg* || NAME =~ u_bus/o_rdat_reg* || NAME =~ u_bus/o_rdat_mate_reg* || NAME =~ r_irl_reg* || NAME =~ r_sh2_rst_n_reg*) }]
 set_multicycle_path 2 -setup -from $sh2 -to $sh2
 set_multicycle_path 1 -hold  -from $sh2 -to $sh2
 set_multicycle_path 2 -setup -from $sh2 -to $to_bus

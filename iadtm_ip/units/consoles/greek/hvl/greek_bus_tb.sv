@@ -45,17 +45,19 @@ module greek_bus_tb;
     wire  [63:0]   rdata, wdata;
     wire  [7:0]    wstrb;
     int            m_errors, m_reads, m_writes;
+    wire           ram_pair;
+    wire  [31:0]   mate, ram_mate;              // The other word of 8 bytes
 
     greek_bus #( .HEX_FILE ( "sw/greek_demo.hex" ) ) u_dut (
         .i_clk ( clk ), .i_ce ( ce ), .i_rst_n ( rst_n ),
-        .i_req ( req ), .i_adr ( adr ), .i_we ( we ), .i_burst ( burst ), .i_be ( be ), .i_wdat ( wdat ), .o_ready ( ready ), .o_rdat ( rdat ),
+        .i_req ( req ), .i_adr ( adr ), .i_we ( we ), .i_burst ( burst ), .i_be ( be ), .i_wdat ( wdat ), .o_ready ( ready ), .o_rdat ( rdat ), .o_rdat_mate ( mate ),
         .o_adr ( c_adr ), .o_we ( c_we ), .o_be ( c_be ), .o_wdat ( c_wdat ),
-        .o_ram_ena ( ram_ena ), .o_ram_adr ( ram_adr ), .o_ram_wdat ( ram_wdat ), .i_ram_rdat ( ram_rdat ),
+        .o_ram_ena ( ram_ena ), .o_ram_adr ( ram_adr ), .o_ram_wdat ( ram_wdat ), .i_ram_rdat ( ram_rdat ), .o_ram_pair ( ram_pair ), .i_ram_rdat_mate ( ram_mate ),
         .o_ddr_ena ( ddr_ena ), .o_ddr_line ( ddr_line ), .i_ddr_done ( ddr_done ), .i_ddr_line ( ddr_data ),
         .o_psel ( psel ), .o_tri_psel ( tri_psel ), .o_penable ( penable ), .i_pready ( pready ), .i_prdata ( prdata ), .i_pslverr ( 1'b0 ),
         .i_pads ( 32'h1234_5678 ), .i_sticks ( 32'h9ABC_DEF0 ), .o_fault ( fault ));
     greek_ram u_ram (
-        .i_clk ( clk ), .i_rst_n ( rst_n ), .i_ena ( ram_ena ), .i_we ( c_we ), .i_adr ( ram_adr ), .i_be ( c_be ), .i_wdat ( ram_wdat ), .o_rdat ( ram_rdat ),
+        .i_clk ( clk ), .i_rst_n ( rst_n ), .i_ena ( ram_ena ), .i_we ( c_we ), .i_adr ( ram_adr ), .i_be ( c_be ), .i_wdat ( ram_wdat ), .o_rdat ( ram_rdat ), .i_pair ( ram_pair ), .o_rdat_mate ( ram_mate ),
         .i_araddr ( 32'd0 ), .i_arlen ( 4'd0 ), .i_arvalid ( 1'b0 ), .o_arready (), .o_rdata (), .o_rresp (), .o_rlast (), .o_rvalid (), .i_rready ( 1'b1 ));
     greek_ddr u_way (
         .i_clk ( clk ), .i_rst_n ( rst_n ), .i_ena ( ddr_ena ), .i_line ( ddr_line ), .i_we ( c_we ), .i_adr ( c_adr[25:2] ), .i_be ( c_be ), .i_wdat ( c_wdat ),
@@ -87,14 +89,20 @@ module greek_bus_tb;
     // The engines: eight registers, which answer after 0 to 3 clocks
     logic [31:0]   regs [0:7];
     int            ram_writes, ram_asked, ddr_asked, reg_cycles;
+    typedef struct { int ram, ddr; } asked_t;
+    asked_t        due [$];                     // For each register's cycle to come: the writes asked for before it
     always @(posedge clk) begin : ENGINES
         pready <= 1'b0;
         if (!rst_n) ram_writes <= 0;
         else begin
             if (ram_ena && c_we) ram_writes <= ram_writes + 1;
             if ((psel || tri_psel) && !penable) begin
-                check(ram_writes, ram_asked, "writes in the RAM before a register's cycle");
-                check(m_writes, ddr_asked, "writes in the DDR before a register's cycle");
+                check(32'(due.size() != 0), 1, "a register's cycle that was asked for");
+                if (due.size() != 0) begin
+                    check(ram_writes, due[0].ram, "writes in the RAM before a register's cycle");
+                    check(m_writes, due[0].ddr, "writes in the DDR before a register's cycle");
+                    void'(due.pop_front());
+                end
             end
             if (penable && !pready && ($urandom_range(3) == 0)) begin pready <= 1'b1; prdata <= regs[c_adr[4:2]]; end
             if (penable && pready) begin
@@ -106,15 +114,17 @@ module greek_bus_tb;
 
     // The bench's own copies: 64 words of each, at the start and the end of the memory
     logic [31:0]   rom [0:4095], ram [0:63], ddr [0:63], own [0:7];
+    logic [31:0]   mate_q;
     int            clocks;                      // The SH-2's, of the last cycle or line
     // One of the SH-2's clocks: what is there at the edge with ce
     task automatic cycle(input logic [26:0] a, input bit w, input bit b, input logic [3:0] e, input logic [31:0] d, output logic [31:0] q);
         req = 1'b1; adr = a; we = w; burst = b; be = e; wdat = d;
+        if ((a[26:13] == 14'h1000) || (a[26:16] == 11'h201)) due.push_back('{ram: ram_asked, ddr: ddr_asked});
         forever begin
             @(negedge clk);
             if (ce) begin
                 clocks++;
-                if (ready) begin q = rdat; @(posedge clk); #1; req = 1'b0; we = 1'b0; burst = 1'b0; return; end
+                if (ready) begin q = rdat; mate_q = mate; @(posedge clk); #1; req = 1'b0; we = 1'b0; burst = 1'b0; return; end
             end
         end
     endtask
@@ -137,10 +147,11 @@ module greek_bus_tb;
     task automatic line(input int kind, input int n);
         logic [31:0] q;
         int          m;
-        for (int i = 1; i <= 4; i++) begin
-            m = (n & ~3) + ((n + i) & 3);
+        for (int i = 0; i < 2; i++) begin           // The other half, and the half with the word
+            m = n ^ (i == 0 ? 2 : 0);
             cycle(where(kind, m), 1'b0, 1'b1, 4'hF, $urandom, q);
             check(q, holds(kind, m), "word of a line");
+            check(mate_q, holds(kind, m ^ 1), "other word of a line");
         end
     endtask
     task automatic rest(input int n); repeat (n * div) @(posedge clk); while (!ce) @(negedge clk); @(posedge clk); #1; endtask
@@ -164,22 +175,32 @@ module greek_bus_tb;
             for (int i = 0; i < 8; i++) store(1, i, 4'hF, $urandom);
             check(clocks, 8, "clocks of eight writes to the RAM");
             clocks = 0; store(2, 5, 4'hF, $urandom); check(clocks, 1, "clocks of a write to the DDR");
+            rest(40); clocks = 0; own[2] = $urandom; cycle(27'h2018008, 1'b1, 1'b0, 4'hF, own[2], q);
+            check(clocks, 1, "clocks of a corner for the triangle engine");
             rest(40); clocks = 0;
             cycle(where(1, 3), 1'b0, 1'b0, 4'hF, 32'd0, q); check(clocks, 3, "clocks of a word from the RAM"); check(q, ram[3], "word from the RAM");
-            clocks = 0; line(1, 6); check(clocks, 6, "clocks of a line from the RAM");
-            clocks = 0; line(0, 9); check(clocks, 6, "clocks of a line from the ROM");
+            clocks = 0; line(1, 6); check(clocks, 4, "clocks of a line from the RAM");
+            clocks = 0; line(0, 9); check(clocks, 4, "clocks of a line from the ROM");
 
             for (int i = 0; i < OPS; i++) begin
                 k = $urandom_range(2); n = $urandom_range(63); d = $urandom; e = 4'($urandom_range(15));
-                case ($urandom_range(15))
+                case ($urandom_range(16))
                     0, 1, 2, 3, 4: store(k == 0 ? 1 : k, n, e, d);
                     5, 6, 7, 8:    line(k, n);
                     9, 10, 11, 12: begin cycle(where(k, n), 1'b0, 1'b0, e, d, q); check(q, holds(k, n), "word"); end
                     13: begin                                   // A register, of one engine or another
-                        n = $urandom_range(7);
-                        for (int j = 0; j < 4; j++) if (e[j]) own[n][8*j +: 8] = d[8*j +: 8];
+                        n = $urandom_range(11);                 // To H'201002C, the triangle engine's that are waited for
+                        for (int j = 0; j < 4; j++) if (e[j]) own[n & 7][8*j +: 8] = d[8*j +: 8];
                         cycle((k == 0 ? 27'h2000000 : k == 1 ? 27'h2001000 : 27'h2010000) + 27'(4 * n), 1'b1, 1'b0, e, d, q);
-                        check(regs[n], own[n], "register, right after it was written");
+                        check(regs[n & 7], own[n & 7], "register, right after it was written");
+                    end
+                    16: begin                                   // For the triangle engine to draw: taken at once, and there when it is read
+                        for (int c = 0; c <= k; c++) begin
+                            n = $urandom_range(7); d = $urandom; e = 4'($urandom_range(15));
+                            for (int j = 0; j < 4; j++) if (e[j]) own[n][8*j +: 8] = d[8*j +: 8];
+                            cycle(27'h2018000 + 27'(4 * n), 1'b1, 1'b0, e, d, q);
+                        end
+                        if ($urandom_range(1) == 0) begin cycle(27'h2010000 + 27'(4 * n), 1'b0, 1'b0, 4'hF, d, q); check(q, own[n], "a corner, read back"); end
                     end
                     14: begin n = $urandom_range(7); cycle(27'h2000000 + 27'(4 * n), 1'b0, k == 0, 4'hF, d, q); check(q, own[n], "register"); end
                     default: begin n = $urandom_range(1); cycle(27'h2002000 + 27'(4 * n), 1'b0, 1'b0, 4'hF, d, q); check(q, n == 1 ? 32'h9ABC_DEF0 : 32'h1234_5678, n == 1 ? "sticks" : "pads"); end

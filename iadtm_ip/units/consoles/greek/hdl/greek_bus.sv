@@ -28,10 +28,13 @@
 //      the SH-2 wants next waits until it is made. So all cycles are made in the SH-2's order, and
 //      when it writes to an engine's register, what it wrote before is in the memory. Writes to
 //      registers are waited for, or an interrupt that the SH-2 has just cleared would still be there.
+//      So is the triangle engine's control, H'2010000 to H'201002F; what it is given to draw, from
+//      H'2010030 on, is taken as a write to the memory is.
 //
-//      A line of the SH-2's cache (i_burst) is one cycle here. The SH-2 asks for its four words one
-//      by one, upwards from the first and around the line's end, and nothing comes between them; so
-//      after the first the next is ready with each SH-2 clock. From the DDR all four come at once.
+//      A line of the SH-2's cache (i_burst) is one cycle here. The SH-2 asks for its two halves one
+//      after the other, and nothing comes between them; so the second is ready an SH-2 clock after
+//      the first. Of each half the word at i_adr is on o_rdat and the other one on o_rdat_mate.
+//      From the DDR both halves come at once.
 //
 //  Date:        2026-12-30
 //---------------------------------------------------------------------------------------
@@ -53,11 +56,12 @@ module greek_bus
     input  wire            i_req,               // A cycle, until o_ready
     input  wire  [26:0]    i_adr,
     input  wire            i_we,
-    input  wire            i_burst,             // One of a line's four words
+    input  wire            i_burst,             // Half of a line, 8 bytes
     input  wire  [3:0]     i_be,                // Bit 3: bits 31:24
     input  wire  [31:0]    i_wdat,
     output logic           o_ready,             // It is done, or a write is taken
     output logic [31:0]    o_rdat,
+    output logic [31:0]    o_rdat_mate,         // Of a line: the other word of the 8 bytes
     //------------------------------------------//---------------------------------------
     // The cycle, for the RAM and the registers // Descriptions
     //------------------------------------------//---------------------------------------
@@ -70,11 +74,13 @@ module greek_bus
     // Work RAM                                 // Descriptions
     //------------------------------------------//---------------------------------------
     output logic           o_ram_ena,           // Read or write in this clock
+    output logic           o_ram_pair,          // Read 8 bytes
     (* dont_touch = "true" *)                  // Its own copy of o_adr, since its block RAMs lie far apart
     output logic [16:2]    o_ram_adr,
     (* dont_touch = "true" *)                  // And of o_wdat
     output logic [31:0]    o_ram_wdat,
     input  wire  [31:0]    i_ram_rdat,          // From the next clock on
+    input  wire  [31:0]    i_ram_rdat_mate,
     //------------------------------------------//---------------------------------------
     // DDR                                      // Descriptions
     //------------------------------------------//---------------------------------------
@@ -109,22 +115,23 @@ module greek_bus
     region_t         c_region;                  // Of the SH-2's address, for which there are three clocks
     (* dont_touch = "true" *)                   // Not coded anew: the constraints look for it by its name
     region_t         r_region;                  // Of the cycle that is on: always that of o_adr
-    logic [31:0]     c_rdat;
+    logic [31:0]     c_rdat, c_rdat_mate;
     logic            r_on;                      // A cycle is on
     logic            r_free;                    // None is, or it will be made by the next i_ce: the next one can be taken
     logic            r_post;                    // The SH-2 doesn't wait for it
     logic            r_ready;                   // The SH-2's wait is over
     logic            r_line;                    // It is a line
-    logic [1:0]      r_left;                    // Words of it after this one
+    logic            r_left;                    // and this is its first half
     logic            r_begun;                   // and this isn't its first clock
     logic            r_reg_done;                // The registers or the DDR have answered
     logic [31:0]     r_reg_dat;
-    logic [31:0]     r_rom_dat;
+    logic [31:0]     r_rom_dat, r_rom_mate;
     logic [31:0]     m_rom [0:4095];
     wire             w_go   = r_on && !r_begun;
-    wire             w_post = i_we && ((c_region == R_RAM) || (c_region == R_DDR));
+    wire             w_post = i_we && ((c_region == R_RAM) || (c_region == R_DDR) ||
+                                       ((c_region == R_TRI) && ((i_adr[15:6] != 10'd0) || (i_adr[5:4] == 2'b11))));  // Not its first 48 bytes
     wire             w_take = i_req && r_free && !r_ready;
-    wire             w_more = r_line && (r_left != 2'd0);
+    wire             w_more = r_line && r_left;
     wire             w_done = ((r_region == R_REGS) || (r_region == R_TRI) || (r_region == R_DDR)) ? r_reg_done : r_begun;
     wire             w_unused = &{1'b0, o_adr[1:0]};
 
@@ -152,9 +159,15 @@ module greek_bus
             R_PADS:  c_rdat = o_adr[2] ? i_sticks : i_pads;
             default: c_rdat = 32'd0;
         endcase
+        case (r_region)                         // Only of a line
+            R_ROM:   c_rdat_mate = r_rom_mate;
+            R_RAM:   c_rdat_mate = i_ram_rdat_mate;
+            default: c_rdat_mate = i_ddr_line[{o_adr[3], !o_adr[2], 5'd0} +: 32];
+        endcase
     end : READ
 
     assign o_ram_ena = w_go && (r_region == R_RAM);
+    assign o_ram_pair = r_line;
     assign o_ddr_ena = w_go && (r_region == R_DDR) && !r_reg_done;
     assign o_ddr_line = r_line;
     assign o_ready   = r_ready || (r_free && w_post);
@@ -192,14 +205,17 @@ module greek_bus
             o_wdat <= i_wdat;
             r_post <= w_post;
             r_line <= i_burst && ((c_region == R_ROM) || (c_region == R_RAM) || (c_region == R_DDR));
-            r_left <= 2'd3;
+            r_left <= 1'b1;
         end
         else if (i_ce && r_on && w_done && w_more) begin
-            o_adr[3:2]     <= o_adr[3:2] + 2'd1;
-            o_ram_adr[3:2] <= o_ram_adr[3:2] + 2'd1;
-            r_left         <= r_left - 2'd1;
+            o_adr[3]     <= !o_adr[3];
+            o_ram_adr[3] <= !o_ram_adr[3];
+            r_left       <= 1'b0;
         end
-        if (i_ce) o_rdat <= c_rdat;
+        if (i_ce) begin
+            o_rdat      <= c_rdat;
+            o_rdat_mate <= c_rdat_mate;
+        end
     end : SH2_SIDE
 
     always_ff @(posedge i_clk) begin : CYCLE
@@ -209,13 +225,16 @@ module greek_bus
             o_fault    <= 1'b0;
         end
         else begin
-            r_begun <= r_on && !(i_ce && w_done);   // The next cycle, or word of a line, begins anew
+            r_begun <= r_on && !(i_ce && w_done);   // The next cycle, or half of a line, begins anew
             if (!r_on)                      r_reg_done <= 1'b0;
             else if ((o_penable && i_pready) || i_ddr_done) r_reg_done <= 1'b1;
             if (w_go && ((r_region == R_NONE) || (o_we && ((r_region == R_ROM) || (r_region == R_PADS))))) o_fault <= 1'b1;
             if (o_penable && i_pready && i_pslverr) o_fault <= 1'b1;
         end
-        if (w_go) r_rom_dat <= m_rom[o_adr[13:2]];
+        if (w_go) begin
+            r_rom_dat  <= m_rom[o_adr[13:2]];
+            r_rom_mate <= m_rom[{o_adr[13:3], !o_adr[2]}];
+        end
         if (o_penable && i_pready) r_reg_dat <= i_prdata;
     end : CYCLE
 

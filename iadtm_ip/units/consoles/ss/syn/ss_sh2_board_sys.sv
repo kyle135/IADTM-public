@@ -102,7 +102,7 @@ module ss_sh2_board_sys
         .o_bus_wdat   ( bus_wdat       ),
         .o_bus_burst  ( bus_burst      ),
         .i_bus_ready  ( bus_ready      ),
-        .i_bus_rdat   ( bus_rdat       ),
+        .i_bus_rdat   ( bus_rdat       ), .i_bus_rdat_mate ( 32'd0 ),
         .i_irl        ( 4'd0           ),
         .o_iack       ( iack           ),
         .o_iack_lvl   ( iack_lvl       ),

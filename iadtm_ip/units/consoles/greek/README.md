@@ -21,7 +21,7 @@ over Ethernet; [doc/GREEK_GATES.md](doc/GREEK_GATES.md) the gates, and what is s
 | **DDR** | Plays a recorded fight with textures from DDR: right to the pixel in simulation, and seen on the ZedBoard (2026-12-30) |
 | **Sound** | The program plays a tune and the fight's effects. In simulation it writes what it should to the sample engine, which is right to the bit; heard by the author on the ZedBoard (2026-12-30), LD1 and LD2 off |
 | **Works** | A C program in the boot ROM makes textures, a palette and a new sprite list for each picture, and the sprites move. In simulation every pixel of three pictures is right, and the picture has been seen on the ZedBoard |
-| **Fit** | On the ZedBoard's XC7Z020: 26,015 LUTs (49%), 111 block RAM tiles (79%), 66 DSPs (30%); 100 MHz met by 0.321 ns, the SH-2 at 50 MHz and fetching ahead (2027-01-01). Greek alone (`make fit`), before the DDR: 16,762 LUTs, met by 0.265 ns |
+| **Fit** | On the ZedBoard's XC7Z020: 26,259 LUTs (49%), 111 block RAM tiles (79%), 66 DSPs (30%); 100 MHz met by 0.380 ns, the SH-2 at 50 MHz and fetching ahead (2027-01-01). Greek alone (`make fit`), before the DDR: 16,762 LUTs, met by 0.265 ns |
 | **Missing** | Games from a card |
 | **Boards** | [ZedBoard](../../../../iadtm_fpga/xilinx/zedboard_xc7z020/greek/README.md): Hardware Verified for the demo (2026-12-30) |
 
@@ -91,8 +91,8 @@ nothing is: 1,376,811 checks, 0 failures in Questa 2021.1 and in Verilator 5.052
 same program makes on a PC. Both have 0 failures in both simulators (2026-12-30).
 
 `greek_bus_tb` asks `greek_bus` for words, lines, writes and registers at random, with the SH-2 at a half, a third and a fifth of the
-clock. It checks each word, that all writes are made before a register's cycle begins, and the clocks that
-[Greek's hardware](doc/GREEK_HARDWARE.md#address-map) gives: 151,234 checks in Questa 2021.1, 152,519 in Verilator 5.052, 0 failures (2027-01-01). It finds seven of seven faults planted in `greek_bus`.
+clock. It checks each word, that all writes before it are made when a register's cycle begins, that what goes to the triangle engine without being waited for arrives, and the clocks that
+[Greek's hardware](doc/GREEK_HARDWARE.md#address-map) gives: 196,220 checks in Questa 2021.1, 196,210 in Verilator 5.052, 0 failures (2027-01-01). It found seven of seven faults planted in `greek_bus`, and five of five in what CHANGELOG 9.54 changed.
 
 `greek_tb` covers five descriptors a list with no turning, filter, windows or collisions; the sprite
 engine's own benches cover those.

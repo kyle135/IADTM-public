@@ -26,6 +26,7 @@ One clock of 100 MHz. The SH-2 has a clock enable every second clock (`CPU_DIV`)
 instruction's address in the same clock, which took 29.4 ns on the ZedBoard. Greek's SH-2 has
 [`FAST`](../../../cpu/hit_sh2/README.md#parameters) set, which leaves that way out, and
 lets it fetch its next instructions ahead from the cache: 4.3 to 5.0% fewer clocks a picture in four places of Charon.
+It also multiplies without the SH7604's waits.
 It has no DMA controller (`DMAC` = 0): none of the programs here use it.
 `greek_bus` has registers on both sides of the SH-2 that change only on enabled clocks, so all paths
 from, to and inside it have two clocks; `syn/greek_fit.tcl` tells Vivado so.
@@ -49,9 +50,12 @@ The clocks are for reading one word, without the cache.
 - **A write to the work RAM or the DDR takes one clock.** The bus takes it and makes it while the SH-2
   goes on. It has room for one; whatever the SH-2 wants next from the bus waits until it is made. So everything
   happens in the SH-2's order, and what it wrote is in the memory before its next write reaches an engine's register.
-- **A write to a register is waited for,** or an interrupt that the SH-2 has just cleared would still be there.
-- **A line of the cache,** four words, takes six clocks from the work RAM or the ROM, where it took twelve. From the DDR it
-  is one burst, so it takes about as long as one word and three clocks more, where it took as long as four.
+- **A write of what the triangle engine is to draw takes one clock too:** everything from H'2010030 on, so triangles,
+  textures, palette, backdrop, matrices, fog and corners.
+- **A write to any other register is waited for,** or an interrupt that the SH-2 has just cleared would still be there.
+  Of the triangle engine that is H'2010000 to H'201002F.
+- **A line of the cache,** four words, takes four clocks from the work RAM or the ROM: the SH-2 takes 8 bytes at a time
+  ([`PAIR`](../../../cpu/hit_sh2/README.md#parameters)). From the DDR it is one burst, so it takes about as long as one word and one clock more.
 
 With H'20000000 added an access goes past the
 SH-2's cache; registers need that. Anywhere else reads 0, ignores writes and sets `o_fault`, and so

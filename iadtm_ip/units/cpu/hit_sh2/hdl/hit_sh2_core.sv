@@ -49,6 +49,8 @@
 //      registers through a forward of the writes MA makes in the same clock (with
 //      FAST = 1 not of load data, which then always splits the slot).
 //
+//      FAST = 1 also multiplies without the SH7604's waits: MUL.L and DMULx.L take one slot, and
+//      r_mmbusy holds the next user back only until a MAC's sum is written.
 //      FAST = 1 also fetches ahead: in a clock in which neither MA nor IF uses the bus port, the next
 //      longword comes from the cache into a buffer, if it is there (o_bus_ahead; it never
 //      goes to the bus). A slot with an MA then needs no extra state for its fetch. The
@@ -140,6 +142,11 @@ module hit_sh2_core
     localparam logic [7:0]  VEC_DMAE  = 8'd10;
     localparam logic [2:0]  MM_W      = SH1 ? 3'd3 : 3'd2;   // MULS.W, MULU.W, MAC.W
     localparam logic [2:0]  MM_L      = 3'd4;                // MAC.L, MUL.L, DMULx.L
+    // FAST: no longer than the multiplier needs. A MUL's product is written in its MA; a
+    // MAC's accumulate comes one SH-2 clock later. And MUL.L and DMULx.L take one slot, as MULS.W
+    localparam logic [2:0]  MM_FMUL   = 3'd1;
+    localparam logic [2:0]  MM_FMAC   = 3'd2;
+    localparam logic [3:0]  GAP_MUL   = FAST ? 4'd1 : 4'd2;
 
     // Exception sequences that replace an instruction in ID (PM 7.7.6-7.7.7)
     localparam logic [1:0]  SEQ_NONE  = 2'd0;
@@ -734,7 +741,8 @@ module hit_sh2_core
                         e_mv = 1;
                         if (r_ek == 0) begin
                             e_mul = 1; e_mula = {v_rn[31], v_rn}; e_mulb = {v_rm[31], v_rm};
-                        end else begin
+                        end
+                        if (FAST || r_ek != 0) begin
                             e_mk = K_MUL; e_mmult = 1; e_mmm = MM_L; e_mmop = 3'd4;
                         end
                     end
@@ -823,7 +831,8 @@ module hit_sh2_core
                         e_mul = 1;
                         e_mula = {ir[3] & v_rn[31], v_rn};
                         e_mulb = {ir[3] & v_rm[31], v_rm};
-                    end else begin
+                    end
+                    if (FAST || r_ek != 0) begin
                         e_mk = K_MUL; e_mmult = 1; e_mmm = MM_L;
                         e_mmop = ir[3] ? 3'd2 : 3'd3;
                     end
@@ -1001,7 +1010,7 @@ module hit_sh2_core
                     if (ir[5]) begin
                         e_g_we = 1; e_g_wd = r_pr;
                     end else begin
-                        e_mv = 1; e_mk = K_STSM; e_mmult = 1; e_mld = 1;
+                        e_mv = 1; e_mk = K_STSM; e_mmult = 1; e_mld = !FAST;   // FAST: forwarded from MACH, MACL
                         e_mctl = {2'b00, !ir[4]};
                     end
                 end
@@ -1072,7 +1081,7 @@ module hit_sh2_core
                 unique casez (o[7:0])
                     8'b????_0100, 8'b????_0101, 8'b????_0110: d.ill = 1'b0;     // MOV.x Rm,@(R0,Rn)
                     8'b????_1100, 8'b????_1101, 8'b????_1110: d.ill = 1'b0;     // MOV.x @(R0,Rm),Rn
-                    8'b????_0111: begin d.ill = SH1; d.gap = 4'd2; end          // MUL.L
+                    8'b????_0111: begin d.ill = SH1; d.gap = GAP_MUL; end       // MUL.L
                     8'b????_1111: begin d.ill = SH1; d.gap = 4'd2; d.mac = 1; end // MAC.L
                     8'b0000_0010, 8'b0001_0010, 8'b0010_0010,                   // STC
                     8'b0000_1010, 8'b0001_1010, 8'b0010_1010:                   // STS
@@ -1107,7 +1116,7 @@ module hit_sh2_core
                 hn = 1; hm = 1;
                 d.ill = (o[3:0] == 4'h1) || (o[3:0] == 4'h9) ||
                         (SH1 && (o[3:0] == 4'h5 || o[3:0] == 4'hD));
-                if (o[3:0] == 4'h5 || o[3:0] == 4'hD) d.gap = 4'd2;               // DMULx.L
+                if (o[3:0] == 4'h5 || o[3:0] == 4'hD) d.gap = GAP_MUL;               // DMULx.L
             end
             4'h4: begin
                 hn = 1;
@@ -1443,7 +1452,7 @@ module hit_sh2_core
                     if (m_ctl_we[2]) r_mach <= m_ctl_wd[2];
                     if (m_ctl_we[1]) r_macl <= m_ctl_wd[1];
                     if (m_ctl_we[0]) r_pr   <= m_ctl_wd[0];
-                    if (ma_setmm) r_mmbusy <= r_mmm;
+                    if (ma_setmm) r_mmbusy <= !FAST ? r_mmm : (r_mk == K_MUL) ? MM_FMUL : MM_FMAC;
                     if (r_mk == K_RDT) r_tmp <= w_rd_u[7:0];
                     if (r_mk == K_MAC1) r_maca <= w_rd_s;
                     if (r_mk == K_MAC2) begin

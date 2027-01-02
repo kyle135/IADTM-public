@@ -52,6 +52,7 @@
 `default_nettype none
 module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0,     // -GSH1=1: the SH-1 build
                          parameter bit FAST = 1'b0,    // -GFAST=1: hit_sh2's shorter paths
+                         parameter bit PAIR = 1'b0,    // -GPAIR=1: a cache line in two reads of 8 bytes
                          parameter bit DMAC = 1'b1);   // -GDMAC=0: hit_sh2 without its DMA controller
     localparam int MEM_WORDS = (1024 * 1024) / 4;
 
@@ -60,7 +61,7 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0,     // -GSH1=1: the SH-1 buil
     logic        bus_req, bus_we, bus_burst, bus_ready, ready_q;
     logic [26:0] bus_adr;
     logic [3:0]  bus_be;
-    logic [31:0] bus_wdat, bus_rdat, rdat_q;
+    logic [31:0] bus_wdat, bus_rdat, rdat_q, bus_mate, mate_q;
     logic [3:0]  irl;
     logic        iack, ivec_ready, ivec_q, nmi;
     logic [3:0]  iack_lvl;
@@ -98,7 +99,7 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0,     // -GSH1=1: the SH-1 buil
         end
     end
 
-    hit_sh2 #(.MASTER(1'b1), .SH1(SH1), .FAST(FAST), .DMAC(DMAC)) u_cpu (
+    hit_sh2 #(.MASTER(1'b1), .SH1(SH1), .FAST(FAST), .PAIR(PAIR), .DMAC(DMAC)) u_cpu (
         .i_clk        ( clk        ),
         .i_ce         ( ce         ),
         .i_rst_n      ( rst_n      ),
@@ -110,6 +111,7 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0,     // -GSH1=1: the SH-1 buil
         .o_bus_burst  ( bus_burst  ),
         .i_bus_ready  ( bus_ready  ),
         .i_bus_rdat   ( bus_rdat   ),
+        .i_bus_rdat_mate ( bus_burst ? bus_mate : 32'hDEAD_BEEF ),
         .i_irl        ( irl        ),
         .o_iack       ( iack       ),
         .o_iack_lvl   ( iack_lvl   ),
@@ -178,6 +180,7 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0,     // -GSH1=1: the SH-1 buil
     //-----------------------------------------------------------------------------------
     assign bus_ready = zero_wait ? bus_req : ready_q;
     assign bus_rdat  = zero_wait ? mem[bus_adr[19:2]] : rdat_q;
+    assign bus_mate  = zero_wait ? mem[bus_adr[19:2] ^ 18'd1] : mate_q;
     assign ivec_ready = zero_wait ? iack : ivec_q;
     assign ivec       = 8'(irl_vec);
 
@@ -188,6 +191,7 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0,     // -GSH1=1: the SH-1 buil
                 automatic int w = int'(bus_adr[19:2]);
                 ready_q   <= !zero_wait;
                 rdat_q    <= mem[w];
+                mate_q    <= mem[w ^ 1];
                 if (bus_we) begin
                     if (bus_be[3]) mem[w][31:24] <= bus_wdat[31:24];
                     if (bus_be[2]) mem[w][23:16] <= bus_wdat[23:16];
@@ -246,7 +250,8 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0,     // -GSH1=1: the SH-1 buil
     //-----------------------------------------------------------------------------------
     // Line fills (o_bus_burst): four longword reads of the line the CPU asks for, from
     // the longword after the one it wants, wrapping, so that the wanted one comes last
-    // (HM 8.4.1, figure 8.4); never a write, never cut short.
+    // (HM 8.4.1, figure 8.4); never a write, never cut short. With PAIR two reads of 8
+    // bytes, those with the wanted longword last.
     logic [1:0]  beat;
     int          fills;
     always @(posedge clk) begin
@@ -255,11 +260,11 @@ module ss_sh2_trace_tb #(parameter bit SH1 = 1'b0,     // -GSH1=1: the SH-1 buil
         end else if (ce && bus_req && bus_ready) begin
             if (bus_burst) begin
                 if (bus_we || bus_adr[26:4] != u_cpu.c_adr[26:4] ||
-                    bus_adr[3:2] != 2'(u_cpu.c_adr[3:2] + 2'd1 + beat))
+                    bus_adr[3:2] != (PAIR ? {u_cpu.c_adr[3] ^ !beat[0], u_cpu.c_adr[2]} : 2'(u_cpu.c_adr[3:2] + 2'd1 + beat)))
                     $fatal(1, "ss_sh2_trace_tb: line fill beat %0d at %07x for %08x",
                            beat, bus_adr, u_cpu.c_adr);
-                beat <= beat + 2'd1;
-                if (beat == 2'd3) fills <= fills + 1;
+                beat <= (beat == (PAIR ? 2'd1 : 2'd3)) ? 2'd0 : beat + 2'd1;
+                if (beat == (PAIR ? 2'd1 : 2'd3)) fills <= fills + 1;
             end else if (beat != 2'd0) begin
                 $fatal(1, "ss_sh2_trace_tb: line fill cut short after %0d beats", beat);
             end

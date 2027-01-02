@@ -45,6 +45,11 @@
 //           A28-A12 of the data array area are ignored;
 //        M  a fill writes the tag and valid bit with its last longword, not its first.
 //
+//      PAIR = 1: each read of a fill brings two words, the one at o_bus_adr and, on
+//      i_bus_rdat_mate, the other of its 8 bytes: first the 8 bytes without the wanted
+//      word, then those with it, its own address on o_bus_adr. So the wanted one still
+//      comes last.
+//
 //      ENABLE = 0 (the SH-1 build): no cache; every access goes to the bus and CCR
 //      reads 0.
 //  Date:        2026-12-13
@@ -54,7 +59,8 @@ module hit_sh2_cache
 #(  //------------------------------------------//---------------------------------------
     // Parameters                               // Descriptions
     //------------------------------------------//---------------------------------------
-    parameter bit         ENABLE = 1'b1         // 0: no cache (SH-1)
+    parameter bit         ENABLE = 1'b1,        // 0: no cache (SH-1)
+    parameter bit         PAIR   = 1'b0         // 1: a fill is two reads of 8 bytes, not four of 4
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
     //------------------------------------------//---------------------------------------
@@ -88,6 +94,7 @@ module hit_sh2_cache
     output logic          o_bus_more,           // ... and more of the fill follows
     input  wire           i_bus_ready,          // Cycle done
     input  wire  [31:0]   i_bus_rdat,           // Read data
+    input  wire  [31:0]   i_bus_rdat_mate,      // With PAIR, in a line fill: the other word of its 8 bytes
     //------------------------------------------//---------------------------------------
     // Peripheral port (CCR)                    // Descriptions
     //------------------------------------------//---------------------------------------
@@ -118,14 +125,11 @@ module hit_sh2_cache
     // Arrays: tags and data in RAM; valid bits and LRU in flops (CP clears them at once)
     //-----------------------------------------------------------------------------------
     logic [18:0]  r_tag  [256];                 // {way, entry}
-    logic [7:0]   r_data [4][1024];             // byte lane (3 = D31-D24), {way, entry, word}
     logic [3:0]   r_v    [64];                  // valid, by way
     logic [5:0]   r_lru  [64];
 
     initial begin
         for (int i = 0; i < 256; i++) r_tag[i] = '0;
-        for (int l = 0; l < 4; l++)
-            for (int i = 0; i < 1024; i++) r_data[l][i] = '0;
         for (int i = 0; i < 64; i++) begin r_v[i] = '0; r_lru[i] = '0; end
     end
 
@@ -185,17 +189,20 @@ module hit_sh2_cache
 
     logic [1:0]   r_beat;                       // fill longwords done
     logic         r_purge;                      // a purge's second clock
-    wire  [1:0]   w_bword  = i_adr[3:2] + 2'd1 + r_beat;   // wanted longword last
+    wire          w_last   = r_beat == (PAIR ? 2'd1 : 2'd3);
+    wire  [1:0]   w_bword  = PAIR ? {i_adr[3] ^ !r_beat[0], i_adr[2]}
+                                  : i_adr[3:2] + 2'd1 + r_beat;   // wanted longword last
     wire          w_step   = i_ce && i_req;
-    assign o_bus_more = i_req && w_fill && r_beat != 2'd3;
+    assign o_bus_more = i_req && w_fill && !w_last;
 
     // Data array read port: the way that hit, the data array area's own address, or the
     // way a fill writes
     logic [9:0]   w_radr;
     logic [31:0]  w_rword;
+    wire  [31:0]  w_q [2];                      // of the even words, of the odd words
     always_comb begin
         w_radr  = w_darr ? i_adr[11:2] : {w_hway, w_ent, i_adr[3:2]};
-        w_rword = {r_data[3][w_radr], r_data[2][w_radr], r_data[1][w_radr], r_data[0][w_radr]};
+        w_rword = w_q[w_radr[0]];
     end
 
     //-----------------------------------------------------------------------------------
@@ -220,7 +227,7 @@ module hit_sh2_cache
                 o_bus_adr   = {i_adr[26:4], w_bword, 2'b00};
                 o_bus_be    = 4'hF;
                 o_bus_burst = 1'b1;
-                o_ready     = i_bus_ready && r_beat == 2'd3;
+                o_ready     = i_bus_ready && w_last;
             end else begin
                 o_bus_req = 1'b1;
                 o_ready   = i_bus_ready;
@@ -235,16 +242,17 @@ module hit_sh2_cache
     assign o_ahead_rdat = w_rword;
 
     //-----------------------------------------------------------------------------------
-    // Array writes: one port each for the tags and the data
+    // Array writes: one port each for the tags, the even words and the odd words
     //-----------------------------------------------------------------------------------
     logic         w_twe;
     logic [7:0]   w_tadr;
     logic [3:0]   w_dbe;
     logic [9:0]   w_dadr;
     logic [31:0]  w_dwd;
+    logic         w_dpair;                      // The other word of the 8 bytes as well
     always_comb begin
         w_twe = 1'b0; w_tadr = {w_ccrw, w_ent};
-        w_dbe = 4'h0; w_dadr = w_radr; w_dwd = i_wdat;
+        w_dbe = 4'h0; w_dadr = w_radr; w_dwd = i_wdat; w_dpair = 1'b0;
         if (w_step) begin
             if (w_aarr && i_we) begin
                 w_twe = 1'b1;
@@ -254,7 +262,8 @@ module hit_sh2_cache
                 w_dadr = {w_rway, w_ent, w_bword};
                 w_dwd  = i_bus_rdat;
                 w_dbe  = 4'hF;
-                w_twe  = r_beat == 2'd3;
+                w_dpair = PAIR;
+                w_twe  = w_last;
                 w_tadr = {w_rway, w_ent};
             end else if (w_whit && i_bus_ready) begin
                 w_dbe = i_be;
@@ -266,8 +275,21 @@ module hit_sh2_cache
     // which Questa rejects for always_ff (vlog-7061, as in VER-061). Same hardware.
     always @(posedge i_clk) begin
         if (w_twe) r_tag[w_tadr] <= w_tagin;
-        for (int l = 0; l < 4; l++)
-            if (w_dbe[l]) r_data[l][w_dadr] <= w_dwd[8 * l +: 8];
+    end
+
+    // The data: for the even words and the odd ones four byte lanes each (3 = D31-D24), by
+    // {way, entry, word bit 1}. Each is a RAM of its own, or Vivado makes registers of them
+    for (genvar b = 0; b < 2; b++) begin : g_half
+        wire         w_mine = w_dadr[0] == 1'(b);
+        wire  [31:0] w_d    = (!PAIR || w_mine) ? w_dwd : i_bus_rdat_mate;
+        for (genvar l = 0; l < 4; l++) begin : g_lane
+            (* ram_style = "distributed" *)
+            logic [7:0] r_data [512];
+            initial for (int i = 0; i < 512; i++) r_data[i] = '0;
+            always @(posedge i_clk)
+                if (w_dbe[l] && (w_mine || w_dpair)) r_data[w_dadr[9:1]] <= w_d[8 * l +: 8];
+            assign w_q[b][8 * l +: 8] = r_data[w_radr[9:1]];
+        end
     end
 
     //-----------------------------------------------------------------------------------
@@ -282,7 +304,7 @@ module hit_sh2_cache
         end else if (i_ce) begin
             r_purge <= i_req && w_purge && i_we && !r_purge;
             if (w_ccr_wr) r_ccr <= ENABLE ? (i_pb_wdat[15:8] & 8'hCF) : 8'h00;
-            if (w_step && w_fill && i_bus_ready) r_beat <= r_beat + 2'd1;
+            if (w_step && w_fill && i_bus_ready) r_beat <= w_last ? 2'd0 : r_beat + 2'd1;
         end
         if (w_cp) begin
             for (int i = 0; i < 64; i++) begin r_v[i] <= '0; r_lru[i] <= '0; end
@@ -294,7 +316,7 @@ module hit_sh2_cache
                 r_lru[w_ent]       <= i_wdat[9:4];
             end else if (w_rhit) begin
                 r_lru[w_ent] <= lru_use(w_lru, w_hway);
-            end else if (w_fill && i_bus_ready && r_beat == 2'd3) begin
+            end else if (w_fill && i_bus_ready && w_last) begin
                 r_v[w_ent][w_rway] <= 1'b1;
                 r_lru[w_ent]       <= lru_use(w_lru, w_rway);
             end else if (w_whit && i_bus_ready) begin
@@ -303,7 +325,7 @@ module hit_sh2_cache
         end
     end
 
-    wire unused = &{1'b0, i_pb_adr[1:0], i_pb_be[3:2], i_pb_be[0], i_pb_wdat[31:16],
+    wire unused = &{1'b0, PAIR ? 32'd0 : i_bus_rdat_mate, i_pb_adr[1:0], i_pb_be[3:2], i_pb_be[0], i_pb_wdat[31:16],
                        i_pb_wdat[7:0]};
 endmodule
 `default_nettype wire

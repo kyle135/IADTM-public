@@ -53,6 +53,7 @@ module hit_sh2
     parameter bit         SH1    = 1'b0,        // 1: SH-1 instruction set and timing
     parameter bit         SCI    = 1'b0,        // 1: the serial port (hit_sh2_sci); 0: its registers only
     parameter bit         FAST   = 1'b0,        // 1: shorter paths, not quite the SH7604's states (hit_sh2_core)
+    parameter bit         PAIR   = 1'b0,        // 1: a cache line comes in two reads of 8 bytes (hit_sh2_cache)
     parameter bit         DMAC   = 1'b1         // 0: no DMA controller; its registers read 0 and ignore writes
 )  (//------------------------------------------//---------------------------------------
     // Clocks and resets                        // Descriptions
@@ -71,6 +72,7 @@ module hit_sh2
     output logic          o_bus_burst,          // Part of a cache line fill
     input  wire           i_bus_ready,          // Cycle done
     input  wire  [31:0]   i_bus_rdat,           // Read data
+    input  wire  [31:0]   i_bus_rdat_mate,      // With PAIR, in a line fill: the other word of its 8 bytes
     //------------------------------------------//---------------------------------------
     // Interrupts and pins                      // Descriptions
     //------------------------------------------//---------------------------------------
@@ -287,7 +289,8 @@ module hit_sh2
     // Cache (the SH-1 has none)
     //-----------------------------------------------------------------------------------
     hit_sh2_cache #(
-        .ENABLE         ( !SH1          )
+        .ENABLE         ( !SH1          ),
+        .PAIR           ( PAIR          )
     ) u_cache (
         .i_clk          ( i_clk         ),
         .i_ce           ( i_ce          ),
@@ -313,6 +316,7 @@ module hit_sh2
         .o_bus_more     ( x_more        ),
         .i_bus_ready    ( x_ready       ),
         .i_bus_rdat     ( i_bus_rdat    ),
+        .i_bus_rdat_mate ( i_bus_rdat_mate ),
         .i_pb_req       ( pb_req        ),
         .i_pb_adr       ( pb_adr        ),
         .i_pb_we        ( pb_we         ),
