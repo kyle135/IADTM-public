@@ -230,7 +230,7 @@ def host_common(t):
         t.cr('end of the TOC', '06', '01 0000CC'); t.cr('no transfer', '06', '01 FFFFFF')
     t.ck('nothing to read', t.host('rdl', 2).split()[2:], ['ffff'] * 2)
     t.cr('TOC cut short', '02', '41 0000CC', DRDY); t.read('TOC cut short', toc[:14], 'rd'); t.cr('7 words', '06', '01 000007')
-    t.cr('all sessions', '03 00', '01 000000 01' + f'{d.leadout:06x}'); t.cr('session 1', '03 01', '01 000000 01 000096')
+    t.cr('all sessions', '03 00', '01 000000 01' + f'{d.leadout:06x}'); t.cr('session 1', '03 01', '01 000000 01 000000')
     t.cr('session 2', '03 02', '01 000000 FFFFFFFF')
     t.cr('subcode Q', '20 00', '41 000005', DRDY); t.read('subcode Q', bytes.fromhex('41010100000000000096'), 'rd'); t.cr('its end', '06', '01 000005')
     t.cr('subcode R-W: none', '20 01', '81 80 41 01 01 000096'); t.cr('subcode 2', '20 02', 'FF' * 8)

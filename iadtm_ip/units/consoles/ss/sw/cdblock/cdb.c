@@ -901,9 +901,12 @@ cdb_ret cdb_toc(u32 toc[102])                   /* 7.2.3 1) */
     return CDB_OK;
 }
 
-cdb_ret cdb_session(u8 n, u32 *s)               /* 7.2.3 2): one session */
+/* One session (7.2.3 2)): its first track and its start, counted from FAD 150 (the BIOS adds the
+ * 150 itself before it plays the first sectors); 0: how many there are, and the lead-out's FAD
+ * (VERIFY: the BIOS uses the number alone). */
+cdb_ret cdb_session(u8 n, u32 *s)
 {
     if (looking()) return CDB_WAIT;
-    *s = !disc ? 0xFFFFFFFF : n == 0 ? 1u << 24 | disc->leadout : n == 1 ? (u32)disc->first << 24 | CDB_FAD0 : 0xFFFFFFFF;
+    *s = !disc ? 0xFFFFFFFF : n == 0 ? 1u << 24 | disc->leadout : n == 1 ? (u32)disc->first << 24 : 0xFFFFFFFF;
     return CDB_OK;
 }

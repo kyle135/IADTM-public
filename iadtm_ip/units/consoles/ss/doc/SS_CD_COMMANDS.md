@@ -46,7 +46,7 @@ only the status.
 | 00 | Status | | the report | |
 | 01 | Hardware information | | B2 flags, B3 version, B5 MPEG version, B6 drive version, B7 revision | |
 | 02 | TOC | | B1-B3 words to transfer; then the data | |
-| 03 | Session information | B1 session, 0 for all | B4-B7 | |
+| 03 | Session information | B1 session, 0 for all | 0: B4 how many; n: B4 its first track, B5-B7 its start, counted from FAD 150 (the BIOS plays from the start + 150) | |
 | 04 | Initialise | B1 flags, B2-B3 standby time, B6 ECC, B7 retries | | ESEL with a soft reset (B1 bits 7 and 0 = 0 and 1) |
 | 05 | Open the tray | | | |
 | 06 | End of a transfer | | B1-B3 words transferred | |

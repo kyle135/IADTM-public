@@ -294,6 +294,13 @@ answered at `0x2589xxxx` only, and read H'FFFF there. `ss_cdblock` now answers a
 reads and writes runs of words through the two at random, and `cd.S` reads the contents and a file's entry at the new
 one; with the old decoding the bench fails.
 
+**It then read the wrong sectors (2027-01-01).** With the port right, all 16 sectors arrived and the BIOS still opened its
+CD player, with our disc and with a game's. It had asked for FAD 300 instead of 150. It asks `03` for the last session's start and adds 150
+itself; our answer had the 150 in it. The start is now counted from FAD 150, so 0 for the first session. Our tests had the
+same mistake, so they could not find it. With a game's disc in its CD player the BIOS now plays from FAD 150 and puts the disc's header at
+`0x06002000`. The lead-out in the answer to `03 00` is still an FAD (VERIFY: the BIOS uses only the number of sessions).
+The BIOS bench's `+CDT=1` prints how the SH-2 reads each transfer.
+
 **The start-up sound needs the SCSP's DSP.** The BIOS bench's `+SND=1` prints every key-on. The note at the
 animation's start (frame 109, slot 0) has DISDL 0 and IMXL 7: all of it goes to the DSP, which is off here
 (Gate 7, decision 1), so the run is silent, as the CD player is. Not explained: on the ZedBoard, also with the DSP

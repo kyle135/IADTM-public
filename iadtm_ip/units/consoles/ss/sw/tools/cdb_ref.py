@@ -613,7 +613,7 @@ class CdBlock:
         t = {n - 1: c << 24 | i[1] for n, c, i in d.tracks}
         c1, c2 = d.by[d.first][0] << 24, d.by[d.last][0] << 24
         t.update({99: c1 | d.first << 16, 100: c2 | d.last << 16, 101: c2 | d.leadout})
-        return OK, ''.join('%d=%08x ' % x for x in sorted(t.items())) + '%08x %08x' % (1 << 24 | d.leadout, d.first << 24 | 150)
+        return OK, ''.join('%d=%08x ' % x for x in sorted(t.items())) + '%08x %08x' % (1 << 24 | d.leadout, d.first << 24)
 
     def report(self):
         if self.disc is None or self.st == ERROR or self.home: return self.st, 255, 255, 255, 255, 0xFFFFFF

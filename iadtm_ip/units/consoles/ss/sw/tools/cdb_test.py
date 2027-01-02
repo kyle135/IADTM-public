@@ -326,7 +326,7 @@ def toc(t):
     w = t.x.split()
     t.ck('track 1', w[0], '0=41000096'); t.ck('track 2, its index 1', w[1], '1=01000212')
     t.ck('A0, A1, A2', w[4:7], ['99=41010000', '100=01040000', '101=010002bc'])
-    t.ck('sessions', w[7:], ['010002bc', '01000096'])
+    t.ck('sessions', w[7:], ['010002bc', '01000000'])
 
 def play(t):
     t.ready(); t.do('setcd', 0)

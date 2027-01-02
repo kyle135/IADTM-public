@@ -17,6 +17,7 @@
 //        +PRESS0=<frame>:<buttons> ... +PRESS15  pad 1 from then on (hex: Start Select R L X Y
 //                        A B Right Left Down Up)
 //        +SND=1          the sound CPU's work, each key-on, the SH-2s' writes to its mailbox
+//        +CDT=1          how the master SH-2 reads each transfer from the CD block
 //        +AUDIO=<file>   the sound, 16-bit stereo, 44.1 kHz; +WRAMH=<file> WRAM-H at the end
 //        +AREA=<n>  +CART=<n>  the area code (4, North America; 1 Japan) and the cartridge (0
 //                        none, 1 or 2: 1 MB or 4 MB), as the card would give them
@@ -289,6 +290,27 @@ module ss_qk7_bios_tb;
         $display("             sound CPU: on %b, code at %h, %0d cycles, %0d acknowledges, %0d register writes, level %0d", `SCS.i_snd_on, sc_pc, sc_cyc, sc_iack, sc_regw, `SCS.w_ipl);
         sc_cyc = 0; sc_iack = 0; sc_regw = 0;
     endtask
+
+    // +CDT=1: how the master SH-2 takes a transfer from the CD block: each transfer's first
+    // and last reads of the data port, and the first writes after them
+    int          cdt = 0, n_dr = 0, n_pw = 0;
+    logic [63:0] dr_last = '0;
+    initial void'($value$plusargs("CDT=%d", cdt));
+    always @(posedge clk) if (cdt != 0) begin
+        if (dut.h_cmd && !cmd_w) begin
+            if (n_dr != 0) $display("frame %0d: %0d reads of the data port, the last %h", frames, n_dr, dr_last);
+            n_dr = 0; n_pw = 0;
+        end
+        if (dut.u_core.u_ss.i_ce_sys && dut.u_core.u_ss.w_m_req[1] && dut.u_core.u_ss.w_m_ready[1]) begin
+            if (dut.u_core.u_ss.w_m_adr[1][26:16] == 11'h581 || dut.u_core.u_ss.w_m_adr[1][26:15] == 12'hB13) begin
+                n_dr++; dr_last = {5'd0, dut.u_core.u_ss.w_m_adr[1][26:0], dut.u_core.u_ss.w_m_rdat};
+                if (n_dr <= 12) $display("frame %0d: port %h, we %b, be %b: %h", frames, dut.u_core.u_ss.w_m_adr[1], dut.u_core.u_ss.w_m_we[1], dut.u_core.u_ss.w_m_be[1], dut.u_core.u_ss.w_m_rdat);
+            end else if (n_dr != 0 && dut.u_core.u_ss.w_m_we[1] && n_pw < 12) begin
+                n_pw++;
+                $display("frame %0d: then %h <- %h, be %b", frames, dut.u_core.u_ss.w_m_adr[1], dut.u_core.u_ss.w_m_wdat[1], dut.u_core.u_ss.w_m_be[1]);
+            end
+        end
+    end
 
     int afd = 0;
     always @(posedge clk) if (afd != 0 && dut.w_smp_ce)
