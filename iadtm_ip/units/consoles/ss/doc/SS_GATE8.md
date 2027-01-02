@@ -178,8 +178,10 @@ each frame that VDP2 then shows is compared with the models' picture of the same
 Fit checkpoint 3 is the [XC7K325T's image](../../../../../iadtm_fpga/xilinx/qmtech_xc7k325t/ss/README.md) with this gate's
 console. The rotated framebuffer costs most: `ss_vdp1_fbram` is a copy of both framebuffers in 128 block RAMs.
 
-Open for the board run: its line scaler was made for 320 and 352 dots without interlace. With 640 or 704 dots, or an
-interlaced picture, `make read SS_TEST=vdp2b` still checks the console's own frames, but what the monitor shows is untested.
+**To the monitor (2027-01-02).** The image's line doubler kept only the first 352 dots of a line; Radiant Silvergun's first logo,
+in 704 dots, showed it. It takes 640 and 704 now (`make vga_sim`), and the line scaler brings them to DVI's 640. An interlaced picture's
+two fields are shown one after the other on the same lines, and the picture is then 526 and 524 lines long in turn. Open for the board run:
+whether the monitor takes that, and how it looks. `make read SS_TEST=vdp2b` checks the console's own frames.
 
 ## Results
 

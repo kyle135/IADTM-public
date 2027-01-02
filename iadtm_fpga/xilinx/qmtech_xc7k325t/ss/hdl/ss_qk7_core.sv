@@ -97,7 +97,8 @@ module ss_qk7_core
     // VGA                                      // Descriptions
     //------------------------------------------//---------------------------------------
     output logic [23:0]   o_vga_rgb,            // {R, G, B}
-    output logic          o_vga_de,             // The picture's dots, four clocks each
+    output logic          o_vga_de,             // The picture's dots, four clocks each, or
+    output logic          o_vga_wide,           // two: 640 or 704 dots
     output logic          o_vga_hs,             // Active low
     output logic          o_vga_vs,             // Active low
     //------------------------------------------//---------------------------------------
@@ -355,7 +356,7 @@ module ss_qk7_core
     ss_vga_doubler u_vga (
         .i_clk(i_clk), .i_rst_n(i_rst_n), .i_pix_ce(pix_ce),
         .i_rgb({r, g, b}), .i_hs(hs), .i_vs(vs), .i_de(de),
-        .o_rgb(o_vga_rgb), .o_de(o_vga_de), .o_hs(o_vga_hs), .o_vs(o_vga_vs));
+        .o_rgb(o_vga_rgb), .o_de(o_vga_de), .o_wide(o_vga_wide), .o_hs(o_vga_hs), .o_vs(o_vga_vs));
 
     function automatic logic [31:0] crc8(input logic [31:0] c, input logic [7:0] d);
         crc8 = c ^ {24'd0, d};

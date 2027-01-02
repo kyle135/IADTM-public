@@ -321,7 +321,16 @@ counts 224 H-blanks between V-blanks with them (`SS_TEST=slblank` in `make top_s
 that was without its battery, and then formats the backup RAM (frame 528, all 32 KB). On the clock screen A and Start do nothing while
 a number is selected: Right goes from field to field and on to Exit. `+BKOUT=` saves the formatted memory and `+BKIN=` gives it to a later run:
 a game that wants to save stops with the BIOS's message about the system memory without it.
-Panzer Dragoon II Zwei comes to the licence screen and its own program, as NiGHTS does.
+**Three games so far (2027-01-02, in simulation),** each with the formatted backup RAM, started with "Start Application":
+
+| Game | BIOS | What it shows |
+| --- | --- | --- |
+| NiGHTS | US | Makes its save file (frame 790), then plays its logo's video from the disc, "SONIC TEAM PRESENTS" (frames 890 to 1160), and fades it out |
+| Radiant Silvergun | Japanese, area Japan | Makes its save file (frame 654), then its maker's logo in 704 dots, interlaced (from frame 885) |
+| Panzer Dragoon II Zwei | US | "SEGA PRESENTS" (frame 550); makes its save file (frame 674), then gives control back to the BIOS, and the console does not start again. Open |
+
+With the backup RAM blank, NiGHTS and Panzer Dragoon II Zwei stop at a message that the system memory is not ready. The BIOS bench's
+`+JUMPS=` writes down where the master SH-2's program goes, for such questions.
 
 **The start-up sound needs the SCSP's DSP.** The BIOS bench's `+SND=1` prints every key-on. The note at the
 animation's start (frame 109, slot 0) has DISDL 0 and IMXL 7: all of it goes to the DSP, which is off here

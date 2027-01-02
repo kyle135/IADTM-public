@@ -29,6 +29,8 @@
 //                        WRAM-H: wram_<frame>.bin
 //        +PROF=<n>       from frame n on, with each line of the log: the master SH-2's accesses by
 //                        area, its divisions and the SCU DSP's starts
+//        +JUMPS=<n>      from frame n to +JUMPSTO=<n>, in jumps.txt: each jump the master SH-2 makes,
+//                        as frame, from, to, and PR, R0, R4, R5, R6, R7 as they are then
 //        +KIND=<n>       what the disc check must have found (4, a Saturn disc); none: no check
 //      The log has every command to the CD block that differs from the one before, its answer,
 //      and every +SHOT frames where the SH-2s are, whether the screen is on (TVMD bit 15), how
@@ -64,12 +66,12 @@ module ss_qk7_bios_tb;
     endfunction
 
     // The picture, every second of the doubled lines
-    logic [23:0] src [256][352];
+    logic [23:0] src [256][704];
     int  sx = 0, sy = 0, lines = 0, width = 0, frames = 0;
     bit  de_q = 0, vs_q = 1;
     always @(posedge clk) begin
-        if (dut.w_scan_de && dut.r_dot == 2'd1) begin
-            if (!sy[0] && sy < 512 && sx < 352) src[sy >> 1][sx] = dut.w_scan_rgb;
+        if (dut.w_scan_de && dut.w_dot_ce) begin
+            if (!sy[0] && sy < 512 && sx < 704) src[sy >> 1][sx] = dut.w_scan_rgb;
             sx++;
         end
         if (de_q && !dut.w_scan_de) begin width = sx; sx = 0; sy++; end
@@ -112,6 +114,20 @@ module ss_qk7_bios_tb;
         end
     end
 
+    // +JUMPS=<frame> +JUMPSTO=<frame>: where the program of the master SH-2 goes
+    int          jmp_at = -1, jmp_to = 0, jfd = 0;
+    logic [31:0] jmp_q = 0;
+    initial begin
+        void'($value$plusargs("JUMPS=%d", jmp_at)); void'($value$plusargs("JUMPSTO=%d", jmp_to));
+        if (jmp_at >= 0) jfd = $fopen("jumps.txt", "w");
+    end
+    always @(posedge clk) if (jfd != 0 && dut.u_core.u_ss.u_sh2_master.o_retire) begin
+        if (frames >= jmp_at && frames <= jmp_to && dut.w_m_pc != jmp_q + 32'd2)
+            $fdisplay(jfd, "%0d %h %h %h %h %h %h %h %h", frames, jmp_q, dut.w_m_pc, dut.u_core.u_ss.u_sh2_master.u_core.r_pr,
+                      dut.u_core.u_ss.u_sh2_master.u_core.r_gpr[0], dut.u_core.u_ss.u_sh2_master.u_core.r_gpr[4], dut.u_core.u_ss.u_sh2_master.u_core.r_gpr[5],
+                      dut.u_core.u_ss.u_sh2_master.u_core.r_gpr[6], dut.u_core.u_ss.u_sh2_master.u_core.r_gpr[7]);
+        jmp_q <= dut.w_m_pc;
+    end
     // +PROF=<frame>: from there on, with each line of the log, the master's external accesses by
     // area, its divisions and the SCU DSP's starts; for 4 frames the first divisions, the DSP's
     // starts and the writes to the head of VDP1's command table in full

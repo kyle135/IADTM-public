@@ -6,7 +6,7 @@
 //  File:        ss_vga_doubler.sv
 //  Module:      ss_vga_doubler
 //  Description:
-//      VDP2's picture (15.7 kHz, 320 or 352 dots, 224 or 240 lines) in 640 x 480's lines:
+//      VDP2's picture (15.7 kHz, 320, 352, 640 or 704 dots, 224 or 240 lines) in 640 x 480's lines:
 //      each line is stored and shown twice in the time of the next one (Saturn Gate 5,
 //      iadtm_ip/units/consoles/ss/doc/SS_GATE5.md). No frame buffer.
 //
@@ -17,10 +17,12 @@
 //      25.175 MHz):
 //        0    - 217    horizontal sync, low
 //        327  - 1782   the 640 dots' time, the picture in its middle: four clocks a dot,
-//                      1,408 for 352 dots and 1,280 for 320
+//                      1,408 for 352 dots and 1,280 for 320; two clocks a dot for 704
+//                      and 640 (o_wide), which takes the same time
+//      An interlaced picture's fields are shown one after the other, each on all lines.
 //      The vertical sync, low, is VDP2's (three lines, so six here). o_de is high over
 //      the picture's dots only.
-//  Date:        2026-12-27 (8 bits a colour and o_de, for the XC7K325T board's DVI)
+//  Date:        2027-01-02 (640 and 704 dots)
 //---------------------------------------------------------------------------------------
 `default_nettype none
 module ss_vga_doubler
@@ -35,6 +37,7 @@ module ss_vga_doubler
     // 640 x 480's lines
     output logic [23:0]   o_rgb,
     output logic          o_de,
+    output wire           o_wide,               // 640 or 704 dots; changes in the blank
     output logic          o_hs,                 // Active low
     output logic          o_vs
 );
@@ -43,26 +46,28 @@ module ss_vga_doubler
     localparam int MID   = 327 + 728;           // the middle of the 640 dots' time
 
     // Storing: one half of the memory, the other is shown
-    (* ram_style = "block" *) logic [23:0] r_mem [1024];
+    (* ram_style = "block" *) logic [23:0] r_mem [2048];
     logic        r_half;
-    logic [8:0]  r_wx;                          // dots stored in this line
+    logic [9:0]  r_wx;                          // dots stored in this line
     logic        r_hs;
     wire         w_start = i_pix_ce && i_hs && !r_hs;
 
     // Showing
-    logic [8:0]  r_width;                       // dots in the line shown; 0: a blank line
+    logic [9:0]  r_width;                       // dots in the line shown; 0: a blank line
     logic [11:0] r_c;                           // clock in the VGA line
     logic        r_vs;
     logic        r_second;                      // the second showing
     logic [23:0] r_q;
-    wire  [11:0] w_first = 12'(MID) - {2'd0, r_width, 1'b0};    // MID - 2 * width
+    assign       o_wide  = r_width > 10'd352;
+    wire  [11:0] w_first = 12'(MID) - (o_wide ? {2'd0, r_width} : {1'b0, r_width, 1'b0});
     wire  [11:0] w_at    = r_c - w_first;
-    wire         w_on    = (r_c >= w_first) && (w_at[11:2] < {1'b0, r_width});
+    wire  [10:0] w_dot   = o_wide ? w_at[11:1] : {1'b0, w_at[11:2]};
+    wire         w_on    = (r_c >= w_first) && (w_dot < {1'b0, r_width});
 
     always_ff @(posedge i_clk) begin
-        if (i_pix_ce && i_de && r_wx < 9'd352)
+        if (i_pix_ce && i_de && r_wx < 10'd704)
             r_mem[{r_half, r_wx}] <= i_rgb;
-        r_q <= r_mem[{!r_half, w_at[10:2]}];
+        r_q <= r_mem[{!r_half, w_dot[9:0]}];
     end
 
     logic        r_on, r_hs1;
@@ -74,7 +79,7 @@ module ss_vga_doubler
         end else begin
             if (i_pix_ce) begin
                 r_hs <= i_hs;
-                if (i_de && r_wx < 9'd352) r_wx <= r_wx + 9'd1;
+                if (i_de && r_wx < 10'd704) r_wx <= r_wx + 10'd1;
             end
             if (w_start) begin                  // the line is complete: show it
                 r_half   <= !r_half;

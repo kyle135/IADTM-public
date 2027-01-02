@@ -66,7 +66,7 @@ Asia NTSC or North America, to go with the BIOS; both for `sd_card` and `load` (
 - **CD block.** [`ss_qk7_cdcpu`](hdl/ss_qk7_cdcpu.sv), a `mips32_1` with our firmware, finds the disc behind the card's image
   (`make sd_card DISC=<image>`) and reads it into the sector buffer ([`ss_qk7_cdbuf`](hdl/ss_qk7_cdbuf.sv)), which shares port 2 with the
   sound RAM. [`ss_qk7_cdxfer`](hdl/ss_qk7_cdxfer.sv) moves the data between it and the console's data port. After a change of the firmware run `make cdb_fw` ([Gate 10](../../../../iadtm_ip/units/consoles/ss/doc/SS_GATE10.md#step-4-the-processor)).
-- **Picture without a frame buffer.** [`ss_vga_doubler`](hdl/ss_vga_doubler.sv) shows each line twice, and
+- **Picture without a frame buffer.** [`ss_vga_doubler`](hdl/ss_vga_doubler.sv) shows each line twice, of 320 to 704 dots, and
   [`qk7_line_scaler`](../hdl/qk7_line_scaler.sv) moves it to DVI's 25 MHz clock: a doubled line is exactly 795 pixels.
 
 ## Benches

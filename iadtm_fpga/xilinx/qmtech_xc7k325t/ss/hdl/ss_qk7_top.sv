@@ -256,7 +256,7 @@ module ss_qk7_top
     wire  [1:0]           m2_arsize, m2_arburst, m2_rresp, m2_awsize, m2_awburst, m2_bresp;
     wire                  m2_arvalid, m2_arready, m2_rlast, m2_rvalid, m2_rready, m2_awvalid,
                           m2_awready, m2_wlast, m2_wvalid, m2_wready, m2_bvalid, m2_bready;
-    wire                  w_ddr_err, w_clk352, w_vga_hs, w_vga_vs, w_vga_de;
+    wire                  w_ddr_err, w_clk352, w_vga_hs, w_vga_vs, w_vga_de, w_vga_wide;
     wire  [23:0]          w_vga_rgb;
     wire  [31:0]          w_m_pc, w_s_pc, w_ce_count, w_crc, w_frames;
     wire  [1:0]           w_owner;
@@ -276,7 +276,7 @@ module ss_qk7_top
         .o_bk_dirty ( w_bk_dirty ), .i_bk_clean ( w_bk_clean ),
         .o_ddr_err ( w_ddr_err ), .o_clk352 ( w_clk352 ), .o_m_pc ( w_m_pc ), .o_s_pc ( w_s_pc ),
         .o_bus_owner ( w_owner ), .o_ce_count ( w_ce_count ), .o_crc ( w_crc ),
-        .o_frames ( w_frames ), .o_vga_rgb ( w_vga_rgb ), .o_vga_de ( w_vga_de ),
+        .o_frames ( w_frames ), .o_vga_rgb ( w_vga_rgb ), .o_vga_de ( w_vga_de ), .o_vga_wide ( w_vga_wide ),
         .o_vga_hs ( w_vga_hs ), .o_vga_vs ( w_vga_vs ), .o_snd_l ( w_snd_l ), .o_snd_r ( w_snd_r ),
         .o_smp_ce ( w_smp_ce ), .i_cdda_ce ( w_cdda_ce ), .i_cdda_l ( w_cdda_l ), .i_cdda_r ( w_cdda_r ),
         .o_cdb_on ( h_on ), .o_cdb_cmd ( h_cmd ), .o_cdb_cr ( h_cr ), .i_cdb_set ( h_set ), .i_cdb_resp ( h_resp ),
@@ -533,13 +533,14 @@ module ss_qk7_top
         .o_rgb ( w_scan_rgb ), .o_hsync ( w_scan_hs ), .o_vsync ( w_scan_vs ), .o_de ( w_scan_de ),
         .o_level ( ), .o_bar ( ));
 
-    // A dot is four clocks: its second one counts
+    // A dot is four clocks, or two in high resolution: its second one counts
     logic [1:0]           r_dot;
     always_ff @(posedge w_clk) r_dot <= w_scan_de ? r_dot + 2'd1 : 2'd0;
+    wire                  w_dot_ce = w_vga_wide ? r_dot[0] : (r_dot == 2'd1);
 
     // 240 lines fill the 480; 224 have 16 black ones above and below
     qk7_line_scaler #( .H_TOTAL ( 795 ), .V_TOTAL ( 526 ), .V_OFFSET ( 36 ) ) u_scaler (
-        .i_clk ( w_clk ), .i_rst_n ( r_go ), .i_ce ( r_dot == 2'd1 ), .i_de ( w_scan_de ),
+        .i_clk ( w_clk ), .i_rst_n ( r_go ), .i_ce ( w_dot_ce ), .i_de ( w_scan_de ),
         .i_hsync ( w_scan_hs ), .i_vsync ( w_scan_vs ), .i_rgb ( w_scan_rgb ),
         .i_pclk ( w_clk_25 ), .i_prst_n ( w_rst25_n ), .o_rgb ( w_dvi_rgb ),
         .o_hsync ( w_dvi_hs ), .o_vsync ( w_dvi_vs ), .o_de ( w_dvi_de ), .o_resync ( ));
