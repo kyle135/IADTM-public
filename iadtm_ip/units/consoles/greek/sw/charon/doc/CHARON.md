@@ -147,6 +147,10 @@ stood close by was gone, and the doors to the street would never have opened.
 **The first crossing:** dawn, still water, lilies, and a ferry with SELF SERVICE on its side: three wheelchairs, a take-a-number post and one oar. Hold right, and he rows; let go, and he ends the stroke and the boat glides to a stop. Nothing attacks him, and nothing hurts
 him. It takes about 35 seconds if he keeps at it. The river is beautiful the first time only: each later crossing finds it worse. Its pictures are seen by one camera, 2.45 m above the water and 10 m from the boat, so what is further off goes by more slowly (`charon_ferry.h`).
 
+**What stands in the water there is in space,** drawn by the triangle engine at 640 x 480: round temples with a dome, gates of two columns and a beam, single columns, and near the end a rusty pipe that drips green, the first sign of what comes later (`art/charon_dawn.py` has the shapes, `charon_dawn.h` hands them over).
+The largest temple is 26.5 m away and turns as he rows by. Haze and reflections are in the colours of the corners, since the camera only moves sideways. While it gets light and dark, `dawn_sky()` changes the engine's background lines and palette in step with the sprites' tint.
+`greek_game_host <art.bin> dawn` looks at 225 pictures of it: nothing has to be cut, at most 1,017 triangles are handed over, and a line takes at most 2,366 of 3,200 clocks by the model. Played on the ZedBoard (reported by the author, 2027-01-01).
+
 **The river Styx, later:** the ferry goes down a tunnel into the screen, in 3D, past what the five makers pour into the water. A crossing takes 90 seconds. He keeps his health, his gun and its shots. Since the first crossing is in the open, only the second one is down here.
 
 | Button | On the river |

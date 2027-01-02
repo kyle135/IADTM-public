@@ -1353,6 +1353,7 @@ static void name(void)                              /* The title: he crosses the
 #include "charon_works.h"
 #include "charon_backdrop.h"
 #include "charon_city.h"
+#include "charon_dawn.h"
 #include "charon_walkway.h"
 #include "charon_ferry.h"
 static s32 road_flash(void) { return road.flash; }
@@ -1566,15 +1567,16 @@ static void backdrop(const u32 *of)                 /* Behind the triangles, if 
     if (back_is == of) return;
     back_is = of; dawn.is = 0; TE_PUT(TE_BACK_ADR, 0); for (i = 0; i < 240; i++) TE_PUT(TE_BACK_DAT, of[i]);
 }
-static void dawn_sky(void)                          /* When the picture that it belongs to has just begun, as behind_colors() */
+static u32 dimmed(u32 c, u32 l) { return ((c & 0xFF00FF) * l >> 7 & 0xFF00FF) | ((c & 0xFF00) * l >> 7 & 0xFF00); }
+static void dawn_sky(void)                          /* When the picture that it belongs to has just begun, as behind_colors(): the sky's lines, and the colours of what stands in the water */
 {
     u32 i;
-    if (back_is || dawn.want + 1 == dawn.is || g.mode != ROWS) return;
-    dawn.is = dawn.want + 1; TE_PUT(TE_BACK_ADR, 0);
-    for (i = 0; i < 240; i++) { u32 c = DAWN_BACK[i], l = (u32)dawn.want; TE_PUT(TE_BACK_DAT, ((c & 0xFF00FF) * l >> 7 & 0xFF00FF) | ((c & 0xFF00) * l >> 7 & 0xFF00)); }
+    if (behind.tables != 4 || dawn.want + 1 == dawn.is || g.mode != ROWS) return;
+    dawn.is = dawn.want + 1; TE_PUT(TE_BACK_ADR, 0); for (i = 0; i < 480; i++) TE_PUT(TE_BACK_DAT, dimmed(DAWN_LINE[i], (u32)dawn.want));
+    TE_PUT(TE_PAL_ADR, 0); for (i = 0; i < N(DAWN_COLOR); i++) TE_PUT(TE_PAL_DAT, dimmed(DAWN_COLOR[i], (u32)dawn.want));
 }
 #define ON_STREET       (ON_ROAD && g.mode < BILL)
-static u32 three(void) { return NO_3D ? 0 : g.ride || g.mode == TITLE || g.mode == CROSSES || g.mode == ROWS ? 1 : g.mode == SPANS ? 3 : ON_STREET ? 2 : 0; }        /* What the triangle engine has to draw: nothing, something of 320 x 240, what is behind the road, or the city behind the walkway */
+static u32 three(void) { return NO_3D ? 0 : g.ride || g.mode == TITLE || g.mode == CROSSES ? 1 : g.mode == SPANS ? 3 : g.mode == ROWS ? 4 : ON_STREET ? 2 : 0; }        /* What the triangle engine has to draw: nothing, something of 320 x 240, what is behind the road, the city behind the walkway, or the first crossing's columns and temples */
 #ifdef MEASURE
 static void measure_camera(void) { measure.next.x = (u32)view_x; measure.next.y = (u32)view_y; measure.next.z = (u32)g.z; measure.next.now = now_; measure.next.shake = (u32)g.shake; measure.next.t = g.t; }
 #define WALKS           (ON_TOUR && TOUR[0] >> 1 == LOOKS_ALONG)
@@ -1594,13 +1596,13 @@ static void game_picture(sprite_t *s)
 #ifndef HOST
         while (!(TE_STATE & TE_FREE)) ;             /* The set shown before is still there for a moment */
 #endif
-        if (what != behind.tables) { if (behind.tables == 3) city_ends(); if (what == 1) { ride_setup(); behind.turns = 0; } else { if (what == 3) city_begin(); else behind_begin(); back_is = 0; } behind.tables = what; }
+        if (what != behind.tables) { if (behind.tables == 3) city_ends(); if (what == 1) { ride_setup(); behind.turns = 0; } else { if (what == 3) city_begin(); else if (what == 4) { dawn_begin(); dawn.is = 0; } else behind_begin(); back_is = 0; } behind.tables = what; if (what == 4) { dawn.want = ferry_light(); dawn_sky(); } }
     }
     if (!g.ride && g.mode != CROSSES) eye.ride = 0;
     if (behind.off) eye.ride = 0;
     else if (g.ride) { backdrop(RIDE_BACK); ride_triangles(RIDE_OF((g.y >> 16) / FLOOR), g.ride); }
     else if (g.mode == CROSSES) { backdrop(STYX_BACK); styx_triangles(); }
-    else if (g.mode == ROWS) { back_is = 0; dawn.want = ferry_light(); TE_PUT(TE_COMMIT, 1); }     /* Here go dawn_begin() and dawn_triangles(ferry.x >> 8, g.t - g.since), of charon_dawn.h; they have to get as dark as dawn.want, of 128, too */
+    else if (what == 4) { dawn.want = ferry_light(); dawn_triangles(ferry.x >> 8, g.t - g.since); }
     else if (g.mode == TITLE) { backdrop(TITLE_BACK); pill_triangles((s32)(g.t - g.since), PILL_HIGH); }
     else if (what == 3) city_triangles((g.cx >> 7) - 320 * 256, g.t - g.since, (u32)span.back);
 #ifdef MEASURE

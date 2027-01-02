@@ -16,7 +16,7 @@ os.environ.update(LEVEL="charon_hospital", HI="2")
 import numpy as np
 from PIL import Image
 os.environ["CHARON_GAME"] = "1"                   # The hospital as it is in the game
-import charon_scene as gs, charon_hospital as gh, charon_people as gp, charon_drops as gd, charon_sound, charon_ride, charon_road, charon_lab, charon_backdrop, charon_city, charon_works, charon_walkway_image, charon_river_image, charon_voice, charon_metal, charon_light
+import charon_scene as gs, charon_hospital as gh, charon_people as gp, charon_drops as gd, charon_sound, charon_ride, charon_road, charon_lab, charon_backdrop, charon_city, charon_dawn, charon_works, charon_walkway_image, charon_river_image, charon_voice, charon_metal, charon_light
 from charon_salesman import GUNS
 from charon_scene_image import fewer
 
@@ -313,7 +313,7 @@ def main():
         ox, oy = A.off[i]; where[i] = kept[m] if flip else kept[t] if t in kept else kept.setdefault(t, put(t)), h - 1 << 16 | w - 1, flip << 31 | smooth | bank << 16 | row, (oy & 0xFFFF) << 16 | ox & 0xFFFF
     data[:16 * len(images)] = b"".join(words(where[i]) for i in images)
     for k, b in extra.items(): say(f"#define {k} ((u32 *)0x{put(b):08X}u)")
-    charon_ride.write(put, words, say); charon_backdrop.write(put, words, say, charon_road.layers()); charon_city.write(put, words, say)
+    charon_ride.write(put, words, say); charon_backdrop.write(put, words, say, charon_road.layers()); charon_city.write(put, words, say); charon_dawn.write(put, words, say)
     pal = [(int(k & 255) << 24) | int(k >> 8) for k in colors]; pal += [0] * (256 - len(pal))
     shades = lambda name: gp.LONG[gp.NAMES.index(name)]; fine = np.linspace(0, 7, 71); between = lambda name: np.stack([np.interp(fine, range(8), shades(name)[:, k]) for k in range(3)], 1); teal, white = between("teal"), between("white"); turns = set()
     def dye(c, to, seen):

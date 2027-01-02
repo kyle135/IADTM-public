@@ -18,4 +18,3 @@ def tables(say, first):
     say(f"static const s32 DAWN_CLOUD[][3] = {row(p['clouds'])};"); say("/* Lilies: 1/512 m along, its step, the row and which; flowers: along, which, how far up; the water's bands: their steps */")
     say(f"static const s32 DAWN_LILY[][4] = {row(p['lilies'])};"); say(f"static const s16 DAWN_FLOWER[][3] = {row(p['flowers'])};"); say("static const s32 DAWN_PACE[] = { " + ", ".join(map(str, p["pace"])) + " };")
     say("static const s16 DAWN_AT[][2] = { " + ", ".join(f"{{ {x}, {y} }}" for _, _, x, y in pictures()) + " };")
-    say("static const u32 DAWN_BACK[240] = { " + ", ".join("0x%02X%02X%02X" % tuple(c) for c in p["back"]) + " };")
