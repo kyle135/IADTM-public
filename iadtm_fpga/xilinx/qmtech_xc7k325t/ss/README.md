@@ -12,7 +12,7 @@ ZedBoard, up to Gate 9's pads, is in [SS_ZEDBOARD.md](doc/SS_ZEDBOARD.md).
 | Top level | [`hdl/ss_qk7_top.sv`](hdl/ss_qk7_top.sv) around [`hdl/ss_qk7_core.sv`](hdl/ss_qk7_core.sv) (`ss`, its memory masters, the clock enables, the pads); image `IMAGE=ss` of the [board's Makefile](../Makefile) |
 | Constraints | [`ss_qk7.xdc`](ss_qk7.xdc) (two-clock paths inside each SH-2, D7), with the board's [`console.xdc`](../console.xdc), [`console_scaler.xdc`](../console_scaler.xdc) and [`ddr3_port.xdc`](../ddr3_port.xdc) |
 | Clocks | 57.2327 MHz for the console and its three memory ports, as on the ZedBoard. In the 320 mode the system clock's enable comes 427 times in 910 clocks: 26.855 MHz, 0.03 % above the Saturn's, so that a line is exactly 3,640 clocks, which DVI needs |
-| Resources and timing | Trial build for the XC7K160T (Vivado 2024.2, 2027-01-02, CHANGELOG 9.76: with Gate 10's disc check, Gate 12's cartridges, the SH-2s' write buffer and their hold during a DMA, without the slave's blanking interrupts): worst setup slack 0.089 ns, hold 0.051 ns; 75,497 LUTs, 39,203 registers, 283.5 block RAMs, 42 DSPs. Not yet built for the XC7K325T ([why](../README.md#vivado)) |
+| Resources and timing | Trial build for the XC7K160T (Vivado 2024.2, 2027-01-02, CHANGELOG 9.77: with Gate 10's disc check, Gate 12's cartridges, the SH-2s' write buffer and their hold during a DMA): worst setup slack 0.651 ns, hold 0.030 ns; 75,479 LUTs, 39,207 registers, 283.5 block RAMs, 42 DSPs. Not yet built for the XC7K325T ([why](../README.md#vivado)) |
 
 ## Build and run
 

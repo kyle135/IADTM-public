@@ -14,7 +14,7 @@
 //                        is +DONEIS=<hex> (1), then +AFTER=<n> more frames (0)
 //        +CLOCK=0        the SMPC's clock is not set, as on a console's first start
 //        +SHOT=<n>       every n frames (30) the picture, if it has changed: shot_<frame>.ppm
-//        +PRESS0=<frame>:<buttons> ... +PRESS15  pad 1 from then on (hex: Start Select R L X Y
+//        +PRESS0=<frame>:<buttons> ... +PRESS63  pad 1 from then on (hex: Start Select R L X Y
 //                        A B Right Left Down Up)
 //        +BKIN=<file>    backup RAM at the start, 32 KB as on the card (else blank); +BKOUT=<file>
 //                        at each line of the log once it was written
@@ -352,8 +352,8 @@ module ss_qk7_bios_tb;
     always @(posedge clk) if (afd != 0 && dut.w_smp_ce)
         $fwrite(afd, "%c%c%c%c", dut.w_snd_l[7:0], dut.w_snd_l[15:8], dut.w_snd_r[7:0], dut.w_snd_r[15:8]);
 
-    int unsigned press_at [16], n_press = 0;
-    logic [11:0] press_btn [16];
+    int unsigned press_at [64], n_press = 0;
+    logic [11:0] press_btn [64];
     initial begin
         automatic int state_at = -1, state_every = 1_000_000_000, n_frames = 900, every = 30, set_clock = 1, after = 0, fd, c, n = 0, f;
         automatic logic [31:0] done_at = '0, done_is = 32'd1, crc_q = '1;
@@ -370,7 +370,7 @@ module ss_qk7_bios_tb;
         void'($value$plusargs("KIND=%d", want_kind));
         if ($value$plusargs("AREA=%h", r_area)) force dut.r_area = r_area;
         if ($value$plusargs("CART=%d", r_cart)) force dut.r_cart = r_cart;
-        for (int k = 0; k < 16; k++) if ($value$plusargs($sformatf("PRESS%0d=%%s", k), s)) begin
+        for (int k = 0; k < 64; k++) if ($value$plusargs($sformatf("PRESS%0d=%%s", k), s)) begin
             if ($sscanf(s, "%d:%h", press_at[n_press], press_btn[n_press]) != 2) $fatal(1, "+PRESS%0d=%s", k, s);
             n_press++;
         end

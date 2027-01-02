@@ -284,8 +284,10 @@ Trial builds for the XC7K160T, all with timing met:
 | Those, and Gate 13's SH-2 clocks and write buffer | 0.151 ns | 0.053 ns | 75,146 | 39,206 | 283.5 | 42 |
 | Those, the cache's new data RAMs (CHANGELOG 9.54) and the DMA's hold | 0.057 ns | 0.050 ns | 75,463 | 39,203 | 283.5 | 42 |
 | The same at CHANGELOG 9.76 (data port, session start, the SH-2s' signals) | 0.089 ns | 0.051 ns | 75,497 | 39,203 | 283.5 | 42 |
+| Those, and the slave's blanking interrupts (CHANGELOG 9.77) | 0.651 ns | 0.030 ns | 75,479 | 39,207 | 283.5 | 42 |
 
-The setup slack has become thin: the next larger addition may need work on the longest paths.
+The setup slack moves by more than half a nanosecond between builds that are almost the same (the last two rows), so one build's
+figure says little about how much room is left. A larger addition may still need work on the longest paths.
 
 **The BIOS refused our disc (2027-01-01).** With our disc in, the US BIOS shows its animation and logo, passes
 the disc check (`E1` answers 4), plays and takes the first 16 sectors, and then opened its CD player instead
@@ -314,6 +316,12 @@ NiGHTS, started with the CD player's "Start Application" (hold A at the start, p
 **The slave's interrupts from outside.** Sega's developer note STN-28 (2.3) gives the slave two: H-blank IN (level 2, vector H'41) and V-blank IN
 (level 6, vector H'43), each for as long as the blank lasts. Our slave had neither; `ss` gives it both now. [`slblank.S`](../sw/cpu/slblank.S)
 counts 224 H-blanks between V-blanks with them (`SS_TEST=slblank` in `make top_sim`).
+
+**The BIOS's first start (2027-01-02, in simulation).** Without `+CLOCK=1` the US BIOS asks for the language and the date, as a console does
+that was without its battery, and then formats the backup RAM (frame 528, all 32 KB). On the clock screen A and Start do nothing while
+a number is selected: Right goes from field to field and on to Exit. `+BKOUT=` saves the formatted memory and `+BKIN=` gives it to a later run:
+a game that wants to save stops with the BIOS's message about the system memory without it.
+Panzer Dragoon II Zwei comes to the licence screen and its own program, as NiGHTS does.
 
 **The start-up sound needs the SCSP's DSP.** The BIOS bench's `+SND=1` prints every key-on. The note at the
 animation's start (frame 109, slot 0) has DISDL 0 and IMXL 7: all of it goes to the DSP, which is off here
