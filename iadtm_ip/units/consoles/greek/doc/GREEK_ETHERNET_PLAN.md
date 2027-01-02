@@ -23,7 +23,7 @@ hardware doesn't change.
 | 1 | The loader and the PC's tool, in QEMU | Files arrive right with lost, doubled, late and damaged packets | Done, 2027-01-01 |
 | 2 | First time on the board, started over JTAG | The link is up at 1 Gbit/s, 64 MB arrive with the right CRC; the speed is measured | Done, 2027-01-01: 28 to 59 MB/s while the PC was busy |
 | 3 | `make send`: a game over Ethernet, and Greek starts again | Charon plays after it, and a test program finds every word right after many loads in the middle of its writes | Done, 2027-01-01: three games with `make send`, the fastest in 0.53 s and 0.5 s for the check; 1,000 resets with `make reset_check`, every word right |
-| 4 | Bitstreams, and reading the DDR while a game runs | `make measure_board` and `make budget_board` work over it | Done, 2027-01-01. Bitstreams: `make send_bit`: 0.3 s, and 50 of them in the middle of writes did no harm. Reading: the same bytes as over JTAG; `make measure_board` and `make budget_board` work over it, the latter with 101 scenes and 0 wrong |
+| 4 | Bitstreams, and reading the DDR while a game runs | `make measure_board` and `make budget_board` work over it | Done, 2027-01-01. Bitstreams: `make send_bit`: 0.3 s, and 50 of them in the middle of writes did no harm. Reading: the same bytes as over JTAG; `make measure_board` and `make budget_board` work over it, the latter with 101 scenes and 0 wrong, also with 9.54's bitstream |
 | 5 | The loader in a `BOOT.BIN` on the SD card in J12 | The board takes a game after power-up without JTAG | Built, and tested in QEMU (2027-01-01): `make boot`. The card can hold a bitstream and a game too, which then start without a PC. The board: open |
 
 ## What could go wrong
