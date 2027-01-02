@@ -371,16 +371,21 @@ def main():
     say(f"#define SOUND_STEP {round(65536 * charon_sound.RATE / charon_sound.FS)}"); say(f"#define SOUND_PICTURE {round(charon_sound.RATE / charon_sound.PIC)}"); say(f"#define S_FIRST {first}")
     open(f"{out}/charon_art.h", "w").write("/* Made by sw/charon/art/charon_game_image.py: don't change it */\n" + "\n".join(header) + "\n"); 
     parts = put(bytes(20 * len(cast)))             # Of each picture of cast: the addresses of its two parts, x << 16 | width of each, and the row of the cut; 0 where it is whole
-    # Last, and above what the SH-2 and the triangle engine see, the pictures of SMOOTH; and a part of those 64 MB stays free for charon_measure.h
-    low = len(data); print(f"{low} bytes below H'7BFFFE0"); assert BASE + low <= 0x07BFFFE0, "more than the SH-2 sees"; data.extend(bytes(0x08000000 - BASE - low)); at = {}; stored = {}; table_ = []; whole = 0
+    # Last the pictures of SMOOTH: first in what is left of the 64 MB that the SH-2 and the triangle engine see, of which a part stays free for charon_measure.h, then above them
+    low = len(data); print(f"{low} bytes below H'7BFFFE0"); assert BASE + low <= 0x07BFFFE0, "more than the SH-2 sees"; data.extend(bytes(0x08000000 - BASE - low)); at = {}; stored = {}; table_ = []; whole = 0; gap = [low]
     def once(t):                                   # What is the same twice is there once
-        h, w = t.shape; q = np.zeros((h, (w + 7) // 8 * 8), np.uint8); q[:, :w] = t; b = q.tobytes(); k = (q.shape[1], b); return stored[k] if k in stored else stored.setdefault(k, put(b))
+        h, w = t.shape; q = np.zeros((h, (w + 7) // 8 * 8), np.uint8); q[:, :w] = t; b = q.tobytes(); k = (q.shape[1], b)
+        if k not in stored:
+            a = gap[0] + -gap[0] % 32
+            if BASE + a + len(b) <= 0x07BFFFE0: data[a:a + len(b)] = b; gap[0] = a + len(b); stored[k] = BASE + a
+            else: stored[k] = put(b)
+        return stored[k]
     for k, (x, y, c) in cast.items():
         if k[1] == "head": y += charon_cast.neck(cast, k[0])
         h, w = c.shape; t = (code2 if k[0] in (*charon_cast.SHARED, *his_own) else code)[c]; cut = in_two(t); whole += h * ((w + 7) // 8 * 8); at[k] = len(table_), h - 1 << 16 | w - 1, 0, x, y, w
         if cut: n, x1, w1, x2, w2 = cut; table_.append((once(t[:n + 1, x1:x1 + w1]), once(t[n - 1:, x2:x2 + w2]), x1 << 16 | w1, x2 << 16 | w2, n))
         else: table_.append((once(t), 0, w, 0, 0))
-    data[parts - BASE:parts - BASE + 20 * len(cast)] = b"".join(words(q) for q in table_); print(f"{len(cast)} pictures of people: {whole / 1e6:.1f} MB, in two parts and each once {(len(data) + BASE - 0x08000000) / 1e6:.1f} MB")
+    data[parts - BASE:parts - BASE + 20 * len(cast)] = b"".join(words(q) for q in table_); print(f"{len(cast)} pictures of people: {whole / 1e6:.1f} MB, in two parts and each once {(len(data) + BASE - 0x08000000 + gap[0] - low) / 1e6:.1f} MB; {(0x14000000 - BASE - len(data)) / 1e6:.1f} MB of Greek's DDR are left")
     for i, (k, flip) in enumerate(smooth): n, size, row, x, y, w = at[k]; where[ONES + i] = parts + 20 * n, size, flip << 31 | 1 << 24 | 1 << 22 | (32 if k[0] in (*charon_cast.SHARED, *his_own) else 16) << 16 | row, (y & 0xFFFF) << 16 | (-x - w if flip else x) & 0xFFFF
     data[:16 * len(images)] = b"".join(words(where[i]) for i in images); open(f"{out}/art.bin", "wb").write(data)
     print(f"{len(deep)} pictures without a palette"); print(f"art.bin: {len(data)} bytes, {len(images)} images of which {len(kept) + len(blocks)} differ, {len(colors)} colours in {len(pal) // 256} sets"); assert len(data) + BASE <= 0x14000000, "more than Greek's DDR"; assert len(images) < 65536
