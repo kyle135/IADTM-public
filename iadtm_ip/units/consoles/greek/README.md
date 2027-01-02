@@ -32,7 +32,7 @@ make questa_all      # three benches (about 20 minutes, most of it the scenes)
 make verilator_all   # the same in Verilator (seconds, once built)
 make scene           # the recorded fight for the DDR; needs Python 3 with NumPy and Pillow
 make level1          # level 1, the hospital, at 640 x 480; the same needs
-make game            # the game Charon, for the DDR; needs /NAS/tools/sh-elf too. SHIFTS=1: for a bitstream whose SH-2 has SHAD and SHLD only, and faster
+make game            # the game Charon, for the DDR; needs /NAS/tools/sh-elf too. For a bitstream of CHANGELOG 9.79 or later; SHIFTS=0: for an older one, and slower
 make measure         # Charon as it measures how busy the engines are: build/measure/measure.bin for the DDR; the same needs
 make pill            # the pill: build/pill/pill.bin for the DDR; the same needs as make game
 make corridor        # a corridor with textures: build/corridor/corridor.bin for the DDR; the same needs

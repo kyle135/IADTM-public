@@ -38,10 +38,12 @@ C_INCLUDE         :=
 C_FILES           :=
 
 SH_CROSS ?= /NAS/tools/sh-elf/bin/sh-elf-
-# SHIFTS=1: with SHAD and SHLD, the two instructions of the SH-3 that Greek's SH-2 has since CHANGELOG 9.79 (the compiler's -m3 uses no
-# others here). Such a program needs a bitstream with them: on an older one it stops at the first
-SH_CPU   := $(if $(filter 1,$(SHIFTS)),-m3,-m2)
-SH_FLAGS := $(SH_CPU) -mb -O2 -Wall -Wextra -ffreestanding -fno-tree-loop-distribute-patterns -nostdlib \
+# Charon, make game and make measure, is built with SHAD and SHLD, the two instructions of the SH-3 that Greek's SH-2 has since CHANGELOG 9.79
+# (the compiler's -m3 uses no others here). On an older bitstream it stops at the first: SHIFTS=0 builds one for that. All else here is
+# for the SH-2 alone and runs on any
+SHIFTS     ?= 1
+CHARON_CPU := $(if $(filter 0,$(SHIFTS)),-m2,-m3)
+SH_FLAGS := -m2 -mb -O2 -Wall -Wextra -ffreestanding -fno-tree-loop-distribute-patterns -nostdlib \
             -Wl,-e,_start -Wl,--no-warn-rwx-segments
 sw: sw/greek_demo.hex sw/greek_scene.hex
 sw/greek_%.hex: sw/greek_%.c sw/greek_crt0.S sw/greek.h sw/greek_sound.h sw/greek.ld sw/greek_hex.py
@@ -57,9 +59,13 @@ build/game/art.bin: $(GAME_ART) $(wildcard sw/charon/art/voice/*) $(wildcard sw/
 measure: build/measure/measure.bin
 build/game/game.bin build/measure/measure.bin: build/game/art.bin build/pill/art.bin sw/greek_pill.h sw/charon/charon.c sw/charon/charon_ride.h sw/charon/charon_styx.h sw/charon/charon_waders.h sw/charon/charon_road.h sw/charon/charon_works.h sw/charon/charon_backdrop.h sw/charon/charon_city.h sw/charon/charon_dawn.h sw/charon/charon_walkway.h sw/charon/charon_ferry.h sw/charon/charon_lab.h sw/greek_game_crt0.S sw/greek_game.ld sw/greek.h sw/greek_sound.h sw/greek_game_bin.py
 	@mkdir -p $(@D)
-	$(SH_CROSS)gcc $(SH_FLAGS) -ffunction-sections -fdata-sections -Wno-unused-function $(MEASURES) -Isw -Ibuild/game -Ibuild/pill -T sw/greek_game.ld -o build/greek_$(basename $(@F)).elf sw/greek_game_crt0.S sw/charon/charon.c -lgcc
+	$(SH_CROSS)gcc $(SH_FLAGS) $(CHARON_CPU) -ffunction-sections -fdata-sections -Wno-unused-function $(MEASURES) -Isw -Ibuild/game -Ibuild/pill -T sw/greek_game.ld -o build/greek_$(basename $(@F)).elf sw/greek_game_crt0.S sw/charon/charon.c -lgcc
 	$(SH_CROSS)objcopy -O binary -j .text -j .fast build/greek_$(basename $(@F)).elf build/greek_$(basename $(@F)).bin
 	python3 sw/greek_game_bin.py build/greek_$(basename $(@F)).bin build/game/art.bin $@
+build/game/game.bin build/measure/measure.bin: build/charon_cpu
+build/charon_cpu: FORCE                         # What the last one was built for: another choice builds it again
+	@mkdir -p $(@D); echo "$(CHARON_CPU)" | cmp -s - $@ || echo "$(CHARON_CPU)" > $@
+.PHONY: FORCE
 build/measure/measure.bin: MEASURES := -DMEASURE
 build/measure/measure.bin: sw/charon/charon_measure.h
 GAME_HOST := build/greek_game_host
