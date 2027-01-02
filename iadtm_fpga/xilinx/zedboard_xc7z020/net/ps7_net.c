@@ -11,7 +11,7 @@ typedef unsigned long long u64;
 
 /* ---- What both sides know; ps7_net.py has the same ---- */
 enum { MAGIC = 0x4C4B5247, VERSION = 1, PORT = 18258, CHUNK = 1408, WINDOW = 384 };     /* "GRKL" */
-enum { HELLO = 1, BEGIN, DATA, CHECK, RUN, PL, ANSWER = 0x80 };
+enum { HELLO = 1, BEGIN, DATA, CHECK, RUN, PL, READ, ANSWER = 0x80 };
 enum { GOOD = 0, WORKS, NO_SESSION, BAD_RANGE, NOT_ALL, DAMAGED, NOT_CHECKED, WRONG_PART, PL_FAILED, PL_EMPTY };
 typedef struct { u32 magic, kind, session, word; } head_t;
 #define LOW             0x10000000u                     /* All that may be written: Greek's 256 MB, to the DDR's end */
@@ -62,6 +62,8 @@ static u32 slcr[2], SEEN[4];
 static u32 crc_more(u32 c, const u8 *p, u32 n);
 #include "ps7_net_pl_model.h"
 static void write_back(const u8 *p, u32 n) { (void)p; (void)n; }
+static const u8 *forgot; static u32 forgot_bytes;
+static void forget(const u8 *p, u32 n) { forgot = p; forgot_bytes = n; }
 static void console_reset(int on) { held = on; pl_write(0xF8000240, on ? 1 : 0); }
 #endif
 
@@ -251,8 +253,8 @@ static void udp_in(const u8 *in, u32 n)                 /* n: of the UDP part, 8
     case HELLO:
         a[0] = VERSION; a[1] = WINDOW; a[2] = CHUNK; a[3] = LOW; a[4] = SIZE; a[5] = job.state; a[6] = unsafe;
         a[7] = counts.link; a[8] = counts.frames; a[9] = counts.bad_sum; a[10] = counts.refused; a[11] = counts.no_room; a[12] = counts.rx_lost; a[13] = counts.restarts; a[14] = counts.no_sum;
-        a[15] = PL_LOW; a[16] = PL_ROOM; a[17] = last_pl.state;
-        answer(in, HELLO, h->session, GOOD, 18); break;
+        a[15] = PL_LOW; a[16] = PL_ROOM; a[17] = last_pl.state; a[18] = READ;       /* The last kind that it knows */
+        answer(in, HELLO, h->session, GOOD, 19); break;
     case BEGIN:
         if (n != 12) return;
         r = begin(h->session, w); counts.refused += r != GOOD; answer(in, BEGIN, h->session, r, 0); break;
@@ -275,6 +277,12 @@ static void udp_in(const u8 *in, u32 n)                 /* n: of the UDP part, 8
     case PL:                                            /* Up to 0.8 s without another answer */
         if (n) return;
         r = pl_in(h->session); counts.refused += r != GOOD; a[0] = last_pl.stage; a[1] = last_pl.ints; a[2] = last_pl.status; a[3] = last_pl.time; answer(in, PL, h->session, r, 4); break;
+    case READ:                                          /* What the DDR has now, not the cache; the console goes on. The word comes back in the answer */
+        if (n != 8) return;
+        r = w[0] < LOW || w[0] - LOW >= SIZE || (w[0] & 3) || !w[1] || (w[1] & 3) || w[1] > CHUNK || w[1] > SIZE - (w[0] - LOW) ? BAD_RANGE : GOOD; counts.refused += r != GOOD;
+        a[0] = r; a[1] = w[0]; i = r == GOOD ? w[1] : 0;
+        if (i) { forget(DDR(w[0]), i); copy((u8 *)(a + 2), DDR(w[0]), i); }
+        answer(in, READ, h->session, h->word, 2 + i / 4); break;
     }
 }
 static void frame_in(const u8 *in, u32 n)
@@ -406,6 +414,19 @@ static u32 frame_make(u8 *f, u32 kind, u32 session, u32 word, const u8 *more, u3
 static void must(int yes, const char *what) { if (!yes) { printf("FAIL: %s\n", what); exit(1); } }
 /* A bitstream: made up, whole or hurt, for this part or another, with the port's faults. The console must not notice before it is known to be good */
 static u32 bitstreams[2];
+static void reads(u8 *f)
+{
+    u32 k, n, w[2], good, bytes, was = (u32)held;
+    for (k = 0; k < 20; k++) {
+        w[1] = any(8) ? 4 * (1 + any(CHUNK / 4)) : any(2 * CHUNK); w[0] = LOW + (any(4) ? any(60000) & ~3u : SIZE - w[1]) + (any(8) ? 0 : any(4));
+        if (!any(8)) w[0] = any(2) ? LOW - 4 * (1 + any(400)) : LOW + SIZE - 4 * any(400);
+        good = w[0] >= LOW && (u64)w[0] + w[1] <= (u64)LOW + SIZE && !(w[0] & 3) && !(w[1] & 3) && w[1] && w[1] <= CHUNK; forgot = 0; sent_bytes = 0; bytes = 14 + 20 + 8 + 16 + 8 + (good ? w[1] : 0);
+        n = frame_make(f, READ, 5, 77 + k, (u8 *)w, 8); frame_in(f, n);
+        must(sent_bytes == bytes && answered_word == 77 + k && answer_words()[4] == (good ? GOOD : BAD_RANGE) && answer_words()[5] == w[0], "the answer to a read");
+        must(!good || (!memcmp(answer_words() + 6, DDR(w[0]), w[1]) && forgot == DDR(w[0]) && forgot_bytes == w[1]), "what was read"); must(good || !forgot, "a wrong read touched the DDR");
+    }
+    must((u32)held == was, "a read and the reset");
+}
 static void bitstream(u8 *f, u32 session, u32 was)
 {
     static u32 b[20000], frame[CHUNK / 4 + 1]; u32 words = 12 + any(19000), i, w[3], k, n, fault = any(2) ? NO_FAULT : any(FAULTS), other = !any(5), cut = !any(5), hurt = !any(5), good, before[3] = { SEEN[0], last_pl.state, (u32)held };
@@ -475,7 +496,7 @@ int main(int c, char **v)
         if (answered_word != (hurt ? NOT_CHECKED : last_pl.state == 2 ? PL_EMPTY : GOOD) || held != (answered_word != GOOD)) { puts("FAIL: run"); return 1; }
         if (r % 256 == 255 && memcmp(ddr, want, SIZE)) { puts("FAIL: the DDR differs"); return 1; }
         files++; damaged += hurt;
-        if (!any(4)) bitstream(f, 0x40000000 + r, hurt);
+        reads(f); if (!any(4)) bitstream(f, 0x40000000 + r, hurt);
     }
     if (memcmp(ddr, want, SIZE)) { puts("FAIL: the DDR differs"); return 1; }
     printf("PASS: %u files, %u of them with a wrong CRC, which were refused; %u bitstreams taken, %u not; %u answers\n", files, damaged, bitstreams[0], bitstreams[1], sent); return 0;

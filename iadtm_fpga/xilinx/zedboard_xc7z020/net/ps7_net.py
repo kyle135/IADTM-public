@@ -6,14 +6,16 @@
   ps7_net.py send FILE@ADDRESS [...]      hold the console in reset, write, check by CRC-32, let the console start
   ps7_net.py send FILE.bit [...]          a bitstream into the PL, first of all: the console goes on until all of it is there and right.
                                           Alone, the console starts with what the DDR has
+  ps7_net.py read FILE@ADDRESS+BYTES [...]   what the DDR has there, while the console goes on
   ps7_net.py run                          reset the console and let it start
       --board ADDRESS[:PORT]              192.168.77.2:18258 unless given
       --stay                              with send: leave the console in reset
+      --all                               with hello: an error if the loader is an older one that can't do all of this
       --patience SECONDS                  how long to wait for an answer, 5 unless given"""
 import argparse, array, mmap, os, random, select, socket, struct, sys, time, zlib
 
 MAGIC, VERSION, PORT = 0x4C4B5247, 1, 18258
-HELLO, BEGIN, DATA, CHECK, RUN, PL, ANSWER = 1, 2, 3, 4, 5, 6, 0x80
+HELLO, BEGIN, DATA, CHECK, RUN, PL, READ, ANSWER = 1, 2, 3, 4, 5, 6, 7, 0x80
 GOOD, WORKS, NO_SESSION, BAD_RANGE, NOT_ALL, DAMAGED, NOT_CHECKED, WRONG_PART, PL_FAILED, PL_EMPTY = range(10)
 SAYS = {NO_SESSION: "the loader was started again, or another PC has begun to send", BAD_RANGE: "an address outside what may be written",
         NOT_ALL: "parts are missing", DAMAGED: "the CRC of what is in the DDR is wrong", NOT_CHECKED: "what is in the DDR is incomplete or damaged, so the console stays in reset",
@@ -70,7 +72,7 @@ class Board:
     def hello(self):
         _, d = self.ask(HELLO, random.getrandbits(32))
         names = "version window chunk low size state unsafe link frames bad_sum refused no_room rx_lost restarts no_sum".split()
-        names += "pl_low pl_room pl_state".split()
+        names += "pl_low pl_room pl_state kinds".split()
         h = dict(zip(names, struct.unpack_from(f"<{min(len(d) // 4, len(names))}I", d)))
         if h["version"] != VERSION: raise Error(f"the loader speaks version {h['version']}, this is {VERSION}")
         return h
@@ -79,10 +81,34 @@ class Board:
         w, _ = self.ask(RUN, random.getrandbits(32))
         if w != GOOD: raise Error(SAYS.get(w, w))
 
+    @staticmethod
+    def can(h, kind):
+        if h.get("kinds", PL if "pl_low" in h else RUN) < kind: raise Error(f"the loader on the board is an older one, without {'bitstreams' if kind == PL else 'reading'}: make loader starts this one")
+
+    def read(self, at, size):
+        """What the DDR has now, in pieces that are not all from the same moment; the console goes on"""
+        h = self.hello(); self.can(h, READ); low, end = at & ~3, (at + size + 3) & ~3; step = h["chunk"]
+        if size < 1 or low < h["low"] or end > h["low"] + h["size"]: raise Error(f"{at:#x}, {size} bytes: {SAYS[BAD_RANGE]}")
+        todo = list(range(low, end, step))[::-1]; left, out, number, session, got = len(todo), {}, 0, random.getrandbits(32), bytearray(end - low); heard = time.monotonic(); here = set()
+        while left:
+            while todo and len(out) < min(64, self.most):
+                number += 1; k = todo.pop(); self.packet(struct.pack("<4I", MAGIC, READ, session, number), struct.pack("<2I", k, min(step, end - k))); out[number] = k, time.monotonic()
+            a = self.answer(READ, session, .02); now = time.monotonic()
+            if a:
+                heard = now; n, d = a; result, k = struct.unpack_from("<2I", d)
+                if result != GOOD: raise Error(SAYS.get(result, result))
+                out.pop(n, None)
+                if k not in here: here.add(k); left -= 1; got[k - low:k - low + len(d) - 8] = d[8:]
+            elif now - heard > self.patience: raise Error("the board doesn't answer any more")
+            for n in [n for n, (k, t) in out.items() if now - t > .05]:
+                k, _ = out.pop(n)
+                if k not in here: todo.append(k); self.again += 1
+        return bytes(got[at - low:at - low + size])
+
     def configure(self, data):
         """A bitstream's words into the PL; the console is in reset after it. The seconds for sending, for the check and in the PL's port"""
         h = self.hello()
-        if "pl_low" not in h: raise Error("the loader on the board is an older one, without bitstreams: make loader starts this one")
+        self.can(h, PL)
         sent, checked = self.send(data, h["pl_low"]); w, d = self.ask(PL, self.session); stage, ints, status, time = struct.unpack_from("<4I", d)
         if w == PL_FAILED: raise Error(f"{'the PL is as it was' if stage == 1 else 'the PL is empty now'}: {STEPS.get(stage, stage)} (INT_STS {ints:08X}h, STATUS {status:08X}h)")
         if w != GOOD: raise Error(SAYS.get(w, w))
@@ -142,14 +168,30 @@ class Board:
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("what", choices=("hello", "send", "run")); p.add_argument("files", nargs="*", metavar="FILE[@ADDRESS]")
-    p.add_argument("--board", default="192.168.77.2"); p.add_argument("--stay", action="store_true"); p.add_argument("--patience", type=float, default=5); a = p.parse_intermixed_args()
-    if (a.what == "send") != bool(a.files): p.error("send takes files, the others none")
+    p.add_argument("what", choices=("hello", "send", "read", "run")); p.add_argument("files", nargs="*", metavar="FILE[@ADDRESS[+BYTES]]")
+    p.add_argument("--board", default="192.168.77.2"); p.add_argument("--stay", action="store_true"); p.add_argument("--all", action="store_true"); p.add_argument("--patience", type=float, default=5); a = p.parse_intermixed_args()
+    if (a.what in ("send", "read")) != bool(a.files): p.error("send and read take files, the others none")
     try:
         b = Board(a.board, a.patience)
         if a.what == "hello":
-            h = b.hello(); print(f"the loader at {a.board}: link {h['link']} Mbit/s, {h['frames']} frames, {h['bad_sum']} damaged, {h['no_sum']} without a sum, {h['rx_lost']} lost for want of room, "
+            h = b.hello()
+            if a.all: b.can(h, READ)
+            print(f"the loader at {a.board}: link {h['link']} Mbit/s, {h['frames']} frames, {h['bad_sum']} damaged, {h['no_sum']} without a sum, {h['rx_lost']} lost for want of room, "
                                  f"{h['refused']} refused; it writes {h['low']:08X}h to {h['low'] + h['size'] - 1:08X}h" + ("; what is there is incomplete" if h["unsafe"] else ""))
+        if a.what == "read":
+            places = []
+            for f in a.files:
+                name, _, where = f.rpartition("@"); at, _, size = where.partition("+")
+                try: places.append((name, int(at, 16), int(size, 0)))
+                except ValueError: raise Error(f"{f} isn't FILE@ADDRESS+BYTES")
+                if not name: raise Error(f"{f} has no file's name")
+            for name, at, size in places:
+                before, t = b.again, time.monotonic(); d = b.read(at, size); t = time.monotonic() - t
+                try:
+                    with open(name, "wb") as f: f.write(d)
+                except OSError as e: raise Error(f"{name}: {e}")
+                print(f"{name}: {size} bytes from {at:08X}h in {t:.2f} s, {b.again - before} asked for again")
+            return
         files, bits = [], []
         for f in a.files:
             if f.endswith(".bit"):

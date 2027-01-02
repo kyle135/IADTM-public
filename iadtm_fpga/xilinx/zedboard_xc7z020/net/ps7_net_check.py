@@ -132,6 +132,25 @@ def pl_checks(z, board, file, say):
     if file:
         before = seen(); out = subprocess.run([sys.executable, tool, "--board", c.where, "send", file], capture_output=True, text=True, check=True).stdout; assert seen()[0] == before[0] + 1; say(out.splitlines()[0])
 
+def read_checks(z, board, say):
+    c, r = z.cable, random.Random(4); LOW, ALL = 0x10000000, 1 << 28; tool = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ps7_net.py"); name = z.d + "/r"
+    want = r.randbytes(3000000); board.send(want, LOW + 0x5000000); board.send(want[:4096], LOW + ALL - 4096); board.run()
+    for at, n in ((0, 1), (0, 4), (3, 2), (1, 1408), (4, 1408), (0, 1409), (7, 99999), (0, 3000000)): assert board.read(LOW + 0x5000000 + at, n) == want[at:at + n], (at, n)
+    assert board.read(LOW + ALL - 4096, 4096) == want[:4096]
+    for bad in (.05, .3): c.bad = bad; board.patience = 20; again = board.again; assert board.read(LOW + 0x5000000, 1000000) == want[:1000000]; c.bad = 0; assert board.again > again
+    board.patience = 5
+    for at, n in ((LOW - 4, 4), (LOW + ALL - 4, 8), (0, 32), (0x400000, 32), (LOW, 0), (LOW, ALL + 4)):
+        try: board.read(at, n); raise AssertionError("read outside Greek's memory")
+        except net.Error: pass
+    for at, n in ((LOW - 4, 4), (LOW + 2, 4), (LOW, 6), (LOW, 0), (LOW, 1412), (LOW + ALL - 4, 8), (0xFFFF0000, 64), (0, 64)):
+        board.packet(struct.pack("<4I", net.MAGIC, net.READ, 9, at & 0xFFFF), struct.pack("<2I", at, n)); a = board.answer(net.READ, 9, 1); assert a and a[1] == struct.pack("<2I", net.BAD_RANGE, at), hex(at)
+    p = subprocess.run([sys.executable, tool, "--board", c.where, "read", f"{name}1@15000000+5001", f"{name}2@1FFFF000+0x1000"], capture_output=True, text=True); assert not p.returncode, p.stderr
+    assert open(name + "1", "rb").read() == want[:5001] and open(name + "2", "rb").read() == want[:4096]
+    for a in ("x@15000000", "x@zz+4", "@15000000+4", f"{name}3@0+64"): p = subprocess.run([sys.executable, tool, "--board", c.where, "read", a], capture_output=True, text=True); assert p.returncode and "Traceback" not in p.stderr and "ps7_net:" in p.stderr, a
+    assert not os.path.exists(name + "3") and not z.held()
+    w, _ = board.ask(net.BEGIN, 1, struct.pack("<3I", LOW, 5000, 0)); assert w == net.GOOD and z.held() and board.read(LOW + 0x5000000, 5000) == want[:5000]; board.send(want[:100], LOW); board.run()
+    say("reads of 1 byte to 3 MB, also over a bad cable and while a file is on its way; eight kinds of wrong ones are refused; the console goes on")
+
 def checks(z, file, bit=None):
     c, r = z.cable, random.Random(2); board = net.Board(c.where, most=48); LOW, ALL = 0x10000000, 1 << 28; say = lambda *a: print("PASS:", *a, flush=True)
     h = board.hello(); assert h["link"] and h["low"] == LOW and h["size"] == ALL, h
@@ -181,7 +200,7 @@ def checks(z, file, bit=None):
     except net.Error as e: assert "another PC" in str(e); m.close()
     say("a second PC that begins takes over, and the first is told")
 
-    pl_checks(z, board, bit, say)
+    pl_checks(z, board, bit, say); read_checks(z, board, say)
 
     for bad in (.02, .1, .4):
         c.bad, c.seen, again = bad, dict.fromkeys(c.seen, 0), board.again; data = r.randbytes(4000003 if bad < .3 else 1000003); t = time.monotonic()

@@ -16,6 +16,7 @@
 #   make measure_board  Charon as it measures how much the SH-2 and the triangle engine slow the sprites: loads it, waits for the end
 #                   of its tour through the fullest places and says what came out. After that it can be played, and is measured too:
 #   make measure_read   what it has measured by now. BIT=<file> as above
+#                   All three over Ethernet; JTAG=1: over J17 alone, as before
 #   make sim        Verilator: the board's top for two pictures of the demo, which needs no DDR
 #
 # The console is iadtm_ip/units/consoles/greek. PROGRAM=scene (as it is) plays the recorded fight
@@ -102,27 +103,40 @@ reset_check:
 	$(MAKE) --no-print-directory -C $(CORE) ddrtest
 	$(XSDB) $(ZED_ROOT)/tcl/ps7_net_resets.tcl $(CORE)/build/ddrtest/ddrtest.bin $(TIMES) $(BOARD) $(HW_SERVER) $(if $(RELOAD),$(BIT))
 
+# The measuring programs: load_run loads the bitstream and a file@address, read_ddr puts words into a file: $(1), from $(2) on, $(3) words
+ifeq ($(JTAG),1)
+load_run    = $(call load_ddr,$(1))
+read_ddr    = $(XSDB) $(ZED_ROOT)/tcl/ps7_read_ddr.tcl $(1) $(2) $(3) $(HW_SERVER)
+else
+define load_run
+	@$(NET) --patience 1 hello --all 2> /dev/null || { echo "no loader at $(BOARD), or an older one: starting it over JTAG"; $(MAKE) --no-print-directory loader; }
+	$(NET) send $(BIT) $(1)
+endef
+read_ddr    = $(NET) read $(1)@$(2)+$$((4 * $(3)))
+endif
+
 # 4 words, then 2 for each of 101 scenes' 32 pictures
 budget_board:
 	$(MAKE) --no-print-directory -C $(CORE) budget
-	$(call load_ddr,$(CORE)/build/budget/budget.bin@0x10000000)
+	$(call load_run,$(CORE)/build/budget/budget.bin@0x10000000)
 	sleep 75
 	mkdir -p $(BUILD_DIR)
-	$(XSDB) $(ZED_ROOT)/tcl/ps7_read_ddr.tcl $(BUILD_DIR)/budget_board.bin 0x10080000 6468 $(HW_SERVER)
+	$(call read_ddr,$(BUILD_DIR)/budget_board.bin,0x10080000,6468)
 	python3 $(CORE)/sw/budget/budget_scenes.py check $(BUILD_DIR)/budget_board.bin
 
 # What it writes: 8 words at H'7BFFFE0 of the SH-2, the third of them 0 until the tour is over; then 16 words a record from H'7C00000 on
-MEASURE_HEAD = $(XSDB) $(ZED_ROOT)/tcl/ps7_read_ddr.tcl $(BUILD_DIR)/measure_head.bin 0x13BFFFE0 8 $(HW_SERVER) > $(BUILD_DIR)/measure_read.log
+MEASURE_HEAD = $(call read_ddr,$(BUILD_DIR)/measure_head.bin,0x13BFFFE0,8) > $(BUILD_DIR)/measure_read.log
 measure_board:
 	$(MAKE) --no-print-directory -C $(CORE) measure
 	mkdir -p $(BUILD_DIR)
-	$(call load_ddr,$(CORE)/build/measure/measure.bin@0x10000000)
+	$(call load_run,$(CORE)/build/measure/measure.bin@0x10000000)
 	for n in $$(seq 20); do sleep 15; $(MEASURE_HEAD) || exit 1; [ "$$(od -An -tu4 -j8 -N4 $(BUILD_DIR)/measure_head.bin | tr -d ' ')" = 0 ] || break; done
 	$(MAKE) --no-print-directory measure_read
 measure_read:
+	mkdir -p $(BUILD_DIR)
 	$(MEASURE_HEAD)
 	n=$$(od -An -tu4 -j4 -N4 $(BUILD_DIR)/measure_head.bin | tr -d ' '); [ "$$n" -gt 0 ] && [ "$$n" -le 65536 ] && \
-	    $(XSDB) $(ZED_ROOT)/tcl/ps7_read_ddr.tcl $(BUILD_DIR)/measure_records.bin 0x13C00000 $$((16 * n)) $(HW_SERVER) >> $(BUILD_DIR)/measure_read.log
+	    $(call read_ddr,$(BUILD_DIR)/measure_records.bin,0x13C00000,$$((16 * n))) >> $(BUILD_DIR)/measure_read.log
 	python3 $(CORE)/sw/charon/charon_measure.py $(BUILD_DIR)/measure_head.bin $(BUILD_DIR)/measure_records.bin
 
 sim:
