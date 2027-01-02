@@ -1,7 +1,7 @@
 # Saturn Gate 10: CD block and discs from the SD card
 
 `FEAT-082`, Gate 10 of [`SS_GATES.md`](SS_GATES.md#gate-10). Author: Kyle D. Gilsdorf.
-**Status (2027-01-01): steps 1-6 done in simulation, and the disc check of step 7. Steps 5 and 6 met timing in a trial build. The US BIOS's CD player reads an audio disc's contents. No BIOS has started a disc yet, and nothing has run on a board. Decision A is made: the formats are in [`SS_CD_COMMANDS.md`](SS_CD_COMMANDS.md).**
+**Status (2027-01-02): steps 1-6 done in simulation, and the disc check of step 7. Steps 5 and 6 met timing in a trial build. The US BIOS's CD player reads an audio disc's contents, and the BIOS starts our boot disc and NiGHTS, whose program runs; no game has shown a picture of its own yet, and nothing has run on a board. Decision A is made: the formats are in [`SS_CD_COMMANDS.md`](SS_CD_COMMANDS.md).**
 
 Before this gate [`ss_cdblock`](../hdl/ss_cdblock.sv) answered as a drive without a disc (it still does with `FIRMWARE = 0`, for benches
 without a processor). This gate puts our own CD block behind it:
@@ -301,10 +301,20 @@ same mistake, so they could not find it. With a game's disc in its CD player the
 `0x06002000`. The lead-out in the answer to `03 00` is still an FAD (VERIFY: the BIOS uses only the number of sessions).
 The BIOS bench's `+CDT=1` prints how the SH-2 reads each transfer.
 
+**The BIOS starts a disc (2027-01-02, in simulation).** With our boot disc in, the US BIOS loads the first file, shows the licence
+screen (the disc's own code draws it) and runs our program, which finds its file whole. Two faults came out there. The SH-2s' signals were swapped in `ss`:
+a write to `0x21000000` is for the slave and one to `0x21800000` for the master (Sega's ST-202), and ours did the opposite, as did our test programs.
+And our program's handler for the slave restored R0 in the delay slot of `RTE`, where R15 has already moved on, so the
+slave went back to address 0. Both are corrected. NiGHTS, started with the CD player's "Start Application" (hold A at the start, press A at frame
+345), comes to the same licence screen and goes on reading its files.
+
+**Not built:** the same bulletin gives the slave two interrupts from outside, H-blank IN (level 2, vector H'41) and V-blank IN (level 6, vector
+H'43), each for as long as the blank lasts. Our slave gets neither.
+
 **The start-up sound needs the SCSP's DSP.** The BIOS bench's `+SND=1` prints every key-on. The note at the
 animation's start (frame 109, slot 0) has DISDL 0 and IMXL 7: all of it goes to the DSP, which is off here
 (Gate 7, decision 1), so the run is silent, as the CD player is. Not explained: on the ZedBoard, also with the DSP
 off, the user heard a start-up chime on 2026-12-26.
 
-**Still open:** the BIOS starting our disc and a game's, the slave started by the disc's program, the BIOS's CD player heard with the audio-only disc
+**Still open:** our disc's program to its end with the corrected signals, a game beyond its licence screen, the BIOS's CD player heard with the audio-only disc
 (D5), and the final trial build.

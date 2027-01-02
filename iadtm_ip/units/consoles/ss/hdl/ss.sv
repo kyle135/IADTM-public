@@ -356,16 +356,17 @@ module ss
     wire [2:0] w_burst3 = {w_m_burst, w_dma_burst};     // by master; ss_ddr answers from its line buffer
     assign o_cmem_burst = w_c_req && sel_cmem && w_burst3[o_bus_owner];
 
-    // MINIT/SINIT: a write pulls the other side's FTI low until the next i_ce_sys
+    // MINIT, written by the master, pulls the slave's FTI low, and SINIT, written by the
+    // slave, the master's (Sega's ST-202, 2.2 and 5), until the next i_ce_sys
     // clock has sampled it (the write's ready comes at once, so it lasts one clock).
     logic r_fti_m_low, r_fti_s_low;
     always_ff @(posedge i_clk) begin
         if (!i_rst_n) begin
             r_fti_m_low <= 1'b0; r_fti_s_low <= 1'b0;
         end else begin
-            if (w_c_req && w_c_we && (w_rgn == SS_RGN_MINIT)) r_fti_m_low <= 1'b1;
+            if (w_c_req && w_c_we && (w_rgn == SS_RGN_SINIT)) r_fti_m_low <= 1'b1;
             else if (i_ce_sys)                                r_fti_m_low <= 1'b0;
-            if (w_c_req && w_c_we && (w_rgn == SS_RGN_SINIT)) r_fti_s_low <= 1'b1;
+            if (w_c_req && w_c_we && (w_rgn == SS_RGN_MINIT)) r_fti_s_low <= 1'b1;
             else if (i_ce_sys)                                r_fti_s_low <= 1'b0;
         end
     end

@@ -17,7 +17,7 @@
   The first file checks its own sum, starts the slave with SSHON, puts a handler in the
   slave's vector H'64 (the System Program User's Manual: the slave's vectors are at
   H'0600_0400 and its FRT input capture is for messages from the master), and waits for
-  the handler's answer to SINIT. Then the back screen turns green (red after a failure).
+  the handler's answer to MINIT. Then the back screen turns green (red after a failure).
 
   RESULT (H'060C_0000): STATUS = 1 passed, else H'100 + the check's number; then the
   stack pointer, the master's VBR, the slave's VBR and the number of messages answered.
@@ -27,7 +27,7 @@
 #define SVEC64  0x26000590              /* H'0600_0400 + 4 * H'64 */
 #define SMPC_COMREG 0x2010001F
 #define SMPC_SF     0x20100063
-#define SINIT       0x21800000
+#define MINIT       0x21000000              /* the slave's FRT input capture (ST-202) */
 #define FTCSR       0xFFFFFE11
 #define VDP2_VRAM   0x25E00000
 #define VDP2_REGS   0x25F80000
@@ -107,7 +107,7 @@
         LI      SVEC64, r1
         mov.l   r0, @r1
         mov     #0, r10                 /* messages sent */
-next:   LI      SINIT, r1
+next:   LI      MINIT, r1
         mov     #-1, r0
         mov.w   r0, @r1
         add     #1, r10
@@ -167,8 +167,9 @@ slave_msg:
         add     #1, r0
         mov.l   r0, @(16, r1)
         mov.l   @r15+, r1
+        mov.l   @r15+, r0               /* not in the slot: rte has taken PC and SR by then */
         rte
-        mov.l   @r15+, r0
+        nop
 
         .balign 4
 sr_mask: .long  0x000000F0

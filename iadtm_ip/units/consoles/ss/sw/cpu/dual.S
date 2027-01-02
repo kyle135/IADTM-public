@@ -13,13 +13,13 @@
     * clears the shared words, then for each of two rounds sets the round's count and
       first value and starts the slave with SSHON (SF set, COMREG, SF cleared by the
       SMPC, OREG31 = H'02), and waits for the slave's READY;
-    * passes a value back and forth with the slave: it writes M2S, writes SINIT (the
-      slave's FTI), waits for its own ICF (the slave's MINIT write), clears it, and
+    * passes a value back and forth with the slave: it writes M2S, writes MINIT (the
+      slave's FTI), waits for its own ICF (the slave's SINIT write), clears it, and
       checks that S2M is its value + 1;
     * stops the slave with SSHOFF (OREG31 = H'03) once the slave has gone to sleep;
     * round 2 starts the slave again, from its power-on vector.
   Slave: sets READY, then for the round's count waits for ICF, checks M2S, writes
-  S2M = M2S + 1 and MINIT; then adds 1 to SDONE and sleeps.
+  S2M = M2S + 1 and SINIT; then adds 1 to SDONE and sleeps.
   With CFG = 1 (set by the bench) both CPUs run with the cache on.
 
   Results: STAT_M = 1 when the master has passed both rounds, else H'100 + the check's
@@ -179,7 +179,7 @@ round:
         mov     r13, r8
 3:      LI      M2S, r1
         mov.l   r8, @r1
-        LI      SINIT, r1
+        LI      MINIT, r1
         mov.l   r0, @r1                 /* the slave's FTI */
         WAITICF
         LI      S2M, r1
@@ -226,7 +226,7 @@ slave:
 8:      add     #1, r0
         LI      S2M, r1
         mov.l   r0, @r1
-        LI      MINIT, r1
+        LI      SINIT, r1
         mov.l   r0, @r1                 /* the master's FTI */
         add     #2, r8
         dt      r12

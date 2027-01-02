@@ -82,9 +82,9 @@ a transfer, the SH-2s' accesses to the A- and B-bus and their writes to its regi
 
 ## MINIT and SINIT
 
-A write anywhere in `0x100_0000`-`0x17F_FFFF` pulses the master SH-2's FRT input capture
-pin (`i_fti`) for the clock of the write, and `0x180_0000`-`0x1FF_FFFF` the slave's. This
-is how the two CPUs signal each other. The cycle finishes at once.
+A write anywhere in `0x100_0000`-`0x17F_FFFF` pulses the slave SH-2's FRT input capture
+pin (`i_fti`) for the clock of the write, and `0x180_0000`-`0x1FF_FFFF` the master's (Sega's
+ST-202). This is how the two CPUs signal each other. The cycle finishes at once.
 
 ## SMPC data lanes
 
