@@ -66,7 +66,7 @@ It hands on a bit for each dot, so that hidden dots in a group that is walked go
 
 **The first look** at each dot, just before the texture unit divides, stays as it was, with a copy of the depths to itself. Without it dots fetched texels that had become hidden while the walk waited for room, and with a memory that takes 200 clocks the lift ride's busiest line became slower than before (*measured*).
 
-**A triangle still costs at least 11 clocks,** also if all of it is hidden.
+**A triangle still costs at least 11 clocks** (6 with P1 of [TWO_DOTS_SPEC](TWO_DOTS_SPEC.md)), also if all of it is hidden.
 
 **A line that isn't finished** ends where it got to, as now. What counts as far as it got are the dots walked and those passed over, in the order of the list.
 
@@ -135,4 +135,4 @@ The choice between one step and four didn't become the slowest path. That is sti
 ## 9. Open
 
 - What its lines take on the ZedBoard: `make measure_board` of Greek's board directory.
-- Whether a triangle's 11 clocks can come down too: in a busy line behind the road 40 triangles take 440 of them.
+- Whether a triangle's 11 clocks can come down too (they can, see [TWO_DOTS_SPEC](TWO_DOTS_SPEC.md)): in a busy line behind the road 40 triangles take 440 of them.

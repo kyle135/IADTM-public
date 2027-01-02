@@ -10,8 +10,10 @@
 //      dot (specification, section 6), then a step to the right for each (doc/HIDDEN_DOTS_SPEC.md).
 //
 //      START: the planes go one after the other through two multipliers, dx times the first dot and dy times
-//      the line. That takes nine clocks, eleven with a texture, while the triangle before is still being
-//      walked. Only the lower bits are kept, as the specification says; inside the triangle they are right.
+//      the line, and the next triangle's follow at once: six clocks for a triangle with a texture, four for one
+//      without. The values come four clocks later. Only the lower bits are kept, as the specification says; inside
+//      the triangle they are right. Two triangles have a place where they wait to be walked, r_hold, so those
+//      that are narrow don't wait for each other's start (doc/TWO_DOTS_SPEC.md, P1).
 //
 //      LOOK AHEAD: with a W of its own, from the clock in which the first dot's is known, and up to four groups in
 //      front of the walk. A group is four dots whose columns differ in their two lowest bits. It reads the four
@@ -89,12 +91,39 @@ module triangle_engine_walk
 );
 
     //-----------------------------------------------------------------------------------
+    // Types
+    //-----------------------------------------------------------------------------------
+    typedef struct packed {
+        logic [9:0]       first;                // A triangle that waits: its first dot
+        logic [9:0]       last;                 // and its last one
+        logic [15:0]      flags;
+        logic [5:0][36:0] value;                // Its planes' values at the first dot
+        logic [5:0][36:0] dx;                   // and their steps
+    } hold_t;
+    typedef struct packed {
+        logic             on;
+        logic             slot;
+        logic [2:0]       plane;
+        logic             last;                 // The triangle's last plane
+    } tag_t;
+
+    //-----------------------------------------------------------------------------------
     // Local nets
     //-----------------------------------------------------------------------------------
     // Registered signals (flip-flop outputs)
     logic [8:0]         r_line;                 // The line
-    logic               r_start;                // A triangle's start is being worked out, or waits
-    logic [3:0]         r_step;                 // For so many clocks
+    logic               r_run;                  // A triangle's planes go into the multipliers
+    logic [2:0]         r_plane;                // This one now
+    logic               r_slot;                 // Its place in r_hold
+    logic               r_in;                   // The place for the next triangle that is taken,
+    logic               r_scan;                 // for the next one that is looked at,
+    logic               r_out;                  // and for the next one that is walked
+    logic [1:0]         r_full;                 // There is one in it
+    logic [1:0]         r_known;                // Its W is known, and it hasn't been looked at yet
+    logic [1:0]         r_ready;                // All of it is known
+    hold_t              r_hold [0:1];
+    tag_t               r_tag [0:3];            // Whose values are on their way: beside r_ma, r_p1, r_p2 and r_sum
+    logic [36:0]        r_at [0:3];             // The plane's value at dot (0, 0), beside them
     logic [9:0]         r_first;                // Its first dot
     logic [9:0]         r_end;                  // Its last dot
     logic signed [36:0] r_ma;                   // dx
@@ -104,14 +133,12 @@ module triangle_engine_walk
     logic signed [47:0] r_p1 [0:1];             // Products
     logic signed [47:0] r_p2 [0:1];
     logic [36:0]        r_sum;                  // And together
-    logic [36:0]        r_value [0:5];          // The planes' values at the first dot
     logic               r_on;                   // A dot is there
     logic [9:0]         r_x;
     logic [1:0]         r_last;                 // The triangle's last dot, in its group
     logic               r_final;                // The dot's group is the last one
     logic               r_pass;                 // All of it is hidden
     logic [3:0]         r_hidden;               // or these of its dots
-    logic               r_seen;                 // The triangle that waits is being looked at, or has been
     logic               ra_on;                  // Look ahead: there are groups to look at
     logic [9:0]         ra_x;                   // The first dot of the next one
     logic [9:0]         ra_last;                // The triangle's last dot
@@ -153,7 +180,7 @@ module triangle_engine_walk
     logic [3:0]         c_hidden;
     logic               c_done;                 // The triangle's last dots go now
     logic               c_pop;                  // The next group is walked from here on
-    logic [2:0]         c_plane;                // The one that goes into the multipliers
+    logic               c_last;                 // The triangle's last plane goes into the multipliers
     logic [36:0]        c_at [0:5];             // The planes read
     logic [36:0]        c_dx [0:5];
     logic [36:0]        c_dy [0:5];
@@ -167,13 +194,15 @@ module triangle_engine_walk
     //-----------------------------------------------------------------------------------
     // Continuous assignments and combinational logic
     //-----------------------------------------------------------------------------------
-    assign c_take       = i_valid && (!r_start || c_load);
-    assign c_load       = r_start && ((r_step == 4'd11) || (!w_flags[15] && (r_step >= 4'd9))) && i_ready && (!r_on || c_done) && (r_wait != 3'd0);
+    // A place that is free is known a clock later, so what is taken doesn't depend on i_ready
+    assign c_last       = r_run && (r_plane == (w_flags[15] ? 3'd5 : 3'd3));
+    assign c_take       = i_valid && (!r_run || c_last) && !r_full[r_in];
+    assign c_load       = r_ready[r_out] && i_ready && (!r_on || c_done) && (r_wait != 3'd0);
     assign o_ready      = c_take;
-    assign o_busy       = r_start || r_on || o_valid;
+    assign o_busy       = (r_full != 2'b00) || r_on || o_valid;
 
     // Look ahead. The queue has nothing of the triangle before when c_done comes, so c_load finds its own first group
-    assign c_scan       = r_start && !r_seen && (r_step >= 4'd6) && !i_hold && (!ra_on || (c_look && c_ends));
+    assign c_scan       = r_known[r_scan] && !i_hold && (!ra_on || (c_look && c_ends));
     assign c_look       = ra_on && (r_ahead != 3'd4);
     assign c_ends       = (ra_x[9:2] == ra_last[9:2]);
     assign o_look       = ra_x[9:2];
@@ -192,7 +221,6 @@ module triangle_engine_walk
     assign c_done       = r_final && (r_pass || (r_x[1:0] == r_last));
     assign c_pop        = c_load || (r_on && i_ready && !r_final && (r_pass || (r_x[1:0] == 2'd3)));
 
-    assign c_plane      = (r_step <= 4'd6) ? 3'(r_step - 4'd1) : 3'd0;
     always_comb begin : PLANES
         c_at[0] = 37'(w_depth[104:70]);
         c_dx[0] = 37'($signed(w_depth[69:35]));
@@ -209,27 +237,61 @@ module triangle_engine_walk
     // Sequential logic
     //-----------------------------------------------------------------------------------
     always_ff @(posedge i_clk) begin : START
-        // The memories answer at step 1: plane 0 to 5 at steps 1 to 6, their values four clocks later
-        r_ma     <= c_dx[c_plane];
+        // The memories answer when r_plane is 0, and hold their answer until the next triangle is taken
+        r_ma     <= c_dx[r_plane];
         r_mb     <= {1'b0, r_first};
-        r_mc     <= c_dy[c_plane];
+        r_mc     <= c_dy[r_plane];
         r_md     <= {1'b0, r_line};
+        r_at[0]  <= c_at[r_plane];
         r_p1[0]  <= 48'(r_ma * r_mb);
         r_p1[1]  <= 48'(r_mc * r_md);
         r_p2     <= r_p1;
         r_sum    <= r_p2[0][36:0] + r_p2[1][36:0];
-        if ((r_step >= 4'd5) && (r_step <= 4'd10)) r_value[3'(r_step - 4'd5)] <= r_sum + c_at[3'(r_step - 4'd5)];
-        if (r_step != 4'd11) r_step <= r_step + 4'd1;
-        if (c_take) begin
-            r_step  <= 4'd1;
-            r_first <= i_left;
-            r_end   <= i_right;
+        r_tag[0] <= '{on: r_run, slot: r_slot, plane: r_plane, last: c_last};
+        for (int i = 1; i < 4; i++) begin
+            r_at[i]  <= r_at[i-1];
+            r_tag[i] <= r_tag[i-1];
         end
-        if (!i_rst_n || i_stop) r_start <= 1'b0;
-        else if (c_take)        r_start <= 1'b1;
-        else if (c_load)        r_start <= 1'b0;
-        if (c_take)      r_seen <= 1'b0;
-        else if (c_scan) r_seen <= 1'b1;
+        if (r_run && (r_plane == 3'd0)) begin
+            r_hold[r_slot].first <= r_first;
+            r_hold[r_slot].last  <= r_end;
+            r_hold[r_slot].flags <= w_flags;
+            for (int i = 0; i < 6; i++) r_hold[r_slot].dx[i] <= c_dx[i];
+        end
+        if (r_tag[3].on) r_hold[r_tag[3].slot].value[r_tag[3].plane] <= r_sum + r_at[3];
+
+        r_plane <= r_plane + 3'd1;
+        if (c_last) r_run <= 1'b0;
+        if (c_take) begin
+            r_run        <= 1'b1;
+            r_plane      <= 3'd0;
+            r_slot       <= r_in;
+            r_first      <= i_left;
+            r_end        <= i_right;
+            r_full[r_in] <= 1'b1;
+            r_in         <= !r_in;
+        end
+        if (r_tag[3].on && (r_tag[3].plane == 3'd0)) r_known[r_tag[3].slot] <= 1'b1;
+        if (r_tag[3].on && r_tag[3].last)            r_ready[r_tag[3].slot] <= 1'b1;
+        if (c_scan) begin
+            r_known[r_scan] <= 1'b0;
+            r_scan          <= !r_scan;
+        end
+        if (c_load) begin
+            r_full[r_out]  <= 1'b0;
+            r_ready[r_out] <= 1'b0;
+            r_out          <= !r_out;
+        end
+        if (!i_rst_n || i_stop) begin
+            r_run   <= 1'b0;
+            r_full  <= '0;
+            r_known <= '0;
+            r_ready <= '0;
+            r_in    <= 1'b0;
+            r_scan  <= 1'b0;
+            r_out   <= 1'b0;
+            for (int i = 0; i < 4; i++) r_tag[i].on <= 1'b0;
+        end
         if (!i_rst_n)       r_line <= '0;
         else if (i_draw_go) r_line <= i_draw_line;
     end : START
@@ -242,11 +304,11 @@ module triangle_engine_walk
         end
         if (c_scan) begin
             ra_on   <= 1'b1;
-            ra_x    <= r_first;
-            ra_last <= r_end;
-            ra_w    <= r_value[0][34:0];
-            ra_dx   <= c_dx[0][34:0];
-            ra_dx3  <= c_dx[0][34:0] + {c_dx[0][33:0], 1'b0};
+            ra_x    <= r_hold[r_scan].first;
+            ra_last <= r_hold[r_scan].last;
+            ra_w    <= r_hold[r_scan].value[0][34:0];
+            ra_dx   <= r_hold[r_scan].dx[0][34:0];
+            ra_dx3  <= r_hold[r_scan].dx[0][34:0] + {r_hold[r_scan].dx[0][33:0], 1'b0};
         end
         rb_on    <= c_look;
         rb_final <= c_ends;
@@ -282,19 +344,19 @@ module triangle_engine_walk
         if (c_pop) {r_final, r_pass, r_hidden} <= r_queue[r_get];
         if (c_load) begin
             r_on   <= 1'b1;
-            r_x    <= r_first;
-            r_last <= r_end[1:0];
-            r_w    <= r_value[0][34:0];
-            r_w_dx <= c_dx[0][34:0];
+            r_x    <= r_hold[r_out].first;
+            r_last <= r_hold[r_out].last[1:0];
+            r_w    <= r_hold[r_out].value[0][34:0];
+            r_w_dx <= r_hold[r_out].dx[0][34:0];
             for (int i = 0; i < 3; i++) begin
-                r_rgb[i]    <= r_value[i+1][20:0];
-                r_rgb_dx[i] <= c_dx[i+1][20:0];
+                r_rgb[i]    <= r_hold[r_out].value[i+1][20:0];
+                r_rgb_dx[i] <= r_hold[r_out].dx[i+1][20:0];
             end
             for (int i = 0; i < 2; i++) begin
-                r_uv[i]    <= r_value[i+4];
-                r_uv_dx[i] <= c_dx[i+4];
+                r_uv[i]    <= r_hold[r_out].value[i+4];
+                r_uv_dx[i] <= r_hold[r_out].dx[i+4];
             end
-            {r_texture, r_holes, r_tex, r_clear, r_add, r_pri, r_through} <= w_flags;
+            {r_texture, r_holes, r_tex, r_clear, r_add, r_pri, r_through} <= r_hold[r_out].flags;
         end
         if (!i_rst_n || i_stop) r_on <= 1'b0;
     end : WALK

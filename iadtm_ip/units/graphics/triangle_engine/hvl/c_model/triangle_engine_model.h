@@ -18,7 +18,7 @@ using u32 = uint32_t;
 constexpr int LINES = 480;                                  // Of the larger mode: setup leaves out what is above or below these
 constexpr int CORNERS = 2048, TRIANGLES = 1024;             // The most of a picture
 constexpr int SETUP = 12;                                   // What a triangle may cost on a line besides its dots, in clocks
-constexpr int LEAST = 11;                                   // A triangle with a texture takes its dots, and at least so many clocks (measured in the RTL)
+constexpr int LEAST = 6;                                    // A triangle with a texture takes its dots, and at least so many clocks (11 before doc/TWO_DOTS_SPEC.md's P1)
 constexpr int EDGES = 3, FOUND = 32;                        // The set is gone through a triangle a clock, those on the line's height take EDGES more, and FOUND later their dots can begin
 constexpr int AHEAD = 4, FLAGS = 40, ON_WAY = 72;           // doc/HIDDEN_DOTS_SPEC.md: dots looked at at once, clocks to clear a line's flags, and from a dot being walked to its depth being seen
 constexpr int CACHE = 128, MISS = 40;                       // Texture cache: rows of 64 texels, and clocks to fetch one (an estimate)
@@ -60,6 +60,8 @@ struct Painter {
     bool affine = false;
     Fog fog;
     int ahead = 0, on_way = ON_WAY;                         // So many dots are looked at ahead, 0: as the RTL is today. It changes no dot, only Count
+    // doc/TWO_DOTS_SPEC.md, a proposal: dots of columns 2n and 2n + 1 are walked in one clock if they are of one triangle. Changes no dot, only Count
+    struct Pace { int dots = 1, least = LEAST; bool one_row = false; } pace;      // one_row: not if their texels are in two rows of 64
     std::vector<u32> line(const std::vector<Kept> &set, int y, int width, u32 back, Count &count, s64 limit = -1, s64 budget = 0);
 };
 
@@ -78,6 +80,7 @@ public:
     Count count;                                            // Of the last line
     Engine() { painter.table = table; }
     void ahead(int n, int way = ON_WAY) { painter.ahead = n; painter.on_way = way; }
+    void pace(int dots, int least = LEAST, bool one_row = false) { painter.pace = {dots, least, one_row}; }
     void memory(std::function<uint8_t(u32)> f) { painter.texel = f; }     // What a read of a texel gives
 private:
     Corner corner(u32 n) const;

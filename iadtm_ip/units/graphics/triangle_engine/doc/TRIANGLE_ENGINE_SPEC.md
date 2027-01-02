@@ -204,7 +204,7 @@ Line 0 is drawn during lines -2 and -1, which the raster already has. In the 640
 | `triangle_engine_setup` | Section 4, with one divider of a bit a clock |
 | `triangle_engine_find` | Goes through all triangles of the set for each line, one a clock, and queues those on it |
 | `triangle_engine_edges` | Section 5: a divider of 10 steps in a row, which takes an edge a clock, so a triangle every 3 |
-| `triangle_engine_walk` | The planes' values at the first dot, then a dot a clock, or [four that are hidden](HIDDEN_DOTS_SPEC.md#4-hidden-dots-four-at-a-time) |
+| `triangle_engine_walk` | The planes' values at the first dot, [one triangle's after another's](TWO_DOTS_SPEC.md#4-p1-in-rtl), then a dot a clock, or [four that are hidden](HIDDEN_DOTS_SPEC.md#4-hidden-dots-four-at-a-time) |
 | `triangle_engine_texture` | Steps 2 and 3 of section 6. Two dividers in a row, 12 steps each, since the quotient's 4 lowest bits are not needed; then the cache, whose queue holds up to 64 dots while rows are on their way. A row goes straight into its place, so a miss waits while a dot in the queue still needs what is there; finding that out takes each miss a clock of its own. It also keeps two dots of one column four clocks apart |
 | `triangle_engine_fog` | [Fog](FOG_SPEC.md): how much, from the dot's depth while its texel is looked up, and the mix, three clocks |
 | `triangle_engine_line` | Steps 1, 3 and 4 of section 6. Two lines of colour and `PRI`, one shown while the other is drawn, the depth, and a [flag for each dot](HIDDEN_DOTS_SPEC.md#3-a-line-that-neednt-be-wiped) that says whether it has been drawn. A dot takes four clocks from being read to being written, and `triangle_engine_texture` leaves just as many between two of the same column, so the next sees it |
@@ -291,6 +291,7 @@ All *model*; a read is taken as 40 clocks.
 | With the geometry unit | 6,315 | 5,661 | 56.5 | 17 | 0.29 ns |
 | With [flags and the look ahead](HIDDEN_DOTS_SPEC.md) | 6,960 | 6,001 | 58.5 | 17 | 0.45 ns |
 | With [fog](FOG_SPEC.md) | 7,139 | 6,458 | 58.5 | 21 | 0.49 ns |
+| With [starts of 6 clocks](TWO_DOTS_SPEC.md#4-p1-in-rtl) | 7,320 | 7,102 | 58.5 | 21 | 0.26 ns |
 
 The slowest path is in `triangle_engine_line`: what is in the line, weighed and added to the dot. The 512 LUTs of memory in it are the queues and the tags.
 

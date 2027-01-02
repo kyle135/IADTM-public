@@ -147,6 +147,13 @@ int triangle_engine_expected(int y, int way)
 {
     engine->ahead(AHEAD, way < 0 ? ON_WAY : way); engine->line(y, -1); engine->ahead(0); return int(engine->count.line);
 }
+// The same at another pace: doc/TWO_DOTS_SPEC.md; ahead: dots looked at at once
+int triangle_engine_paced(int y, int ahead, int dots, int least, int one_row)
+{
+    engine->ahead(ahead); engine->pace(dots, least, one_row); engine->line(y, -1); engine->ahead(0); engine->pace(1); return int(engine->count.line);
+}
+int triangle_engine_rows() { return int(engine->count.misses); }       // Rows of texels that the line drawn last asked for
+int triangle_engine_on_line() { return int(engine->count.triangles); } // And its triangles
 unsigned triangle_engine_dot(int x) { return x >= 0 && size_t(x) < shown.size() ? shown[x] : 0xFFFFFFFF; }
 int triangle_engine_kept() { return int(engine->back_set().size()); }
 int triangle_engine_handed() { return geometry->stat.handed; }

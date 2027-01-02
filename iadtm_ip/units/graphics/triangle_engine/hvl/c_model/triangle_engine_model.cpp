@@ -81,7 +81,7 @@ std::vector<u32> Painter::line(const std::vector<Kept> &set, int y, int width, u
         count.line = std::max(count.line, found + FOUND);
         count.clocks += SETUP + right - left + 1; count.triangles++;
         if (budget && count.clocks > budget) break;         // What is left of the list isn't drawn on this line
-        s64 steps = 0;
+        s64 steps = 0, row = -1; int walked = -2;           // The dot walked last, and its row of texels, -1: none
         for (int x = left; x <= right; x++, steps++) {
             if (ahead && x % ahead == 0) {                  // A group all of whose dots are hidden takes one clock, but not one that the triangle begins in the middle of. What is still on its way isn't known yet, and only costs time
                 while (!coming.empty() && coming.front().when <= count.line + steps) { known[coming.front().x] = coming.front().w; coming.pop_front(); }
@@ -91,12 +91,14 @@ std::vector<u32> Painter::line(const std::vector<Kept> &set, int y, int width, u
             }
             if (count.dots == limit) return line;
             count.dots++;
+            const bool second = pace.dots == 2 && (x & 1) && walked == x - 1; const s64 before = row; walked = x; row = -1; if (second) steps--;        // It goes with the one before
             s64 w = std::max<s64>(0, s.w(x, y)) >> (W_POINT - 4); int c[3], t[3] = {128, 128, 128};      // 4 bits after the point, 20 in all
             if (w <= depth[x]) continue;
             if (textured) {
                 s64 d = affine ? 1 << 16 : std::max<s64>(1, w);
                 s64 u = std::min<s64>(65535, std::max<s64>(0, s.u(x, y)) / d) >> 4, v = std::min<s64>(65535, std::max<s64>(0, s.v(x, y)) / d) >> 4;
                 u32 place = im.adr + u32((v & ((1 << im.lh) - 1)) << im.lw) + u32(u & ((1 << im.lw) - 1)); uint8_t e = texel(place);
+                row = place / 64; if (second && pace.one_row && before >= 0 && before != row) steps++;
                 if (cache[place / 64 % CACHE] != place / 64) { cache[place / 64 % CACHE] = place / 64; count.misses++; }
                 if (!e && f.holes) continue;
                 for (int i = 0; i < 3; i++) t[i] = palette[e] >> (16 - 8 * i) & 255;
@@ -111,7 +113,7 @@ std::vector<u32> Painter::line(const std::vector<Kept> &set, int y, int width, u
             line[x] = (stays ? line[x] & 0x7000000 : u32(f.pri) << 24) | u32(c[0]) << 16 | u32(c[1]) << 8 | u32(c[2]);
             if (!stays) { depth[x] = w; if (ahead) coming.push_back({count.line + steps + on_way, x, w}); }
         }
-        count.line += std::max<s64>(steps, LEAST);
+        count.line += std::max<s64>(steps, pace.least);
     }
     count.line = std::max<s64>(count.line, found + FOUND); count.line = std::max<s64>(count.line, s64(set.size()));
     return line;

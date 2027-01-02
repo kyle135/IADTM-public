@@ -8,6 +8,7 @@
      greek_game_host <art.bin> behind                                             what is behind the road, from wherever the camera gets
      greek_game_host <art.bin> city                                               what is behind the walkway, the same
      greek_game_host <art.bin> dawn                                               what stands in the water on each ride, the same
+     greek_game_host <art.bin> paces <b, c, 0 or 1>                              what the lines of the road, the city or a ride would take if the triangle engine were faster
      greek_game_host <art.bin> soak <pictures> [<seed of a wild pad> [road]]     what happened, and whether anything was wrong */
 #define _DEFAULT_SOURCE
 #include <stdio.h>
@@ -24,7 +25,7 @@ static FILE *host_log;
 typedef unsigned int u32;
 /* The models: hvl/c_model/..._dpi.cpp of units/graphics/triangle_engine and sprite_engine */
 void triangle_engine_write(u32 adr, u32 data), triangle_engine_frame_go(int ready), triangle_engine_reset(void), triangle_engine_poke(u32 adr, u32 data);
-int triangle_engine_on(void), triangle_engine_budget(int y), triangle_engine_expected(int y, int way), triangle_engine_width(void), triangle_engine_line(int y, int limit), triangle_engine_kept(void);
+int triangle_engine_on(void), triangle_engine_budget(int y), triangle_engine_expected(int y, int way), triangle_engine_width(void), triangle_engine_line(int y, int limit), triangle_engine_kept(void), triangle_engine_paced(int y, int ahead, int dots, int least, int one_row), triangle_engine_rows(void), triangle_engine_on_line(void);
 u32 triangle_engine_dot(int x);
 void *sprite_engine_new(int max_sprites, int line_sprites, int line_width, int cache_kb, int bg_in);
 int sprite_engine_write(void *h, u32 adr, u32 data, u32 strobes);
@@ -89,18 +90,31 @@ static int drawn(const u32 *art, long size, const char *name, int n)
     }
     printf("ride picture %d, at most %d triangles kept, %u corners, %u shapes had no room, %u had to be cut behind the road; a line takes %d of 6400\n", g.ride, most, corners, lost, behind.wrong, line); if (lost || behind.wrong) return 1; return fclose(f) != 0;
 }
+/* doc/TWO_DOTS_SPEC.md of the triangle engine: what lines would take at another pace. The first is the engine as it is */
+static const struct { const char *is; int ahead, dots, least, one_row; } PACE[] = { { "as it is", 4, 1, 11, 0 }, { "a triangle costs 6 at least", 4, 1, 6, 0 }, { "two dots, of one row of texels", 4, 2, 11, 1 }, { "two dots", 4, 2, 11, 0 }, { "two dots, 8 looked at", 8, 2, 11, 0 }, { "two dots, 6 at least", 4, 2, 6, 0 }, { "two dots, 8 looked at, 6 at least", 8, 2, 6, 0 } };
+static int pace_on; static struct { int most, rows, on_line, late; long all, n; } paced[N(PACE)];
+static void paces(int y)
+{
+    int k; if (!pace_on) return;
+    for (k = 0; k < (int)N(PACE); k++) { const int c = triangle_engine_paced(y, PACE[k].ahead, PACE[k].dots, PACE[k].least, PACE[k].one_row), q = triangle_engine_rows(), t = triangle_engine_on_line(); if (c > paced[k].most) { paced[k].most = c; paced[k].rows = q; paced[k].on_line = t; } paced[k].late += c > 3200; paced[k].all += c; paced[k].n++; }
+}
+static void paces_say(const char *what)
+{
+    int k; if (!pace_on) return;
+    printf("%s, %ld lines of 3200 clocks\n", what, paced[0].n); for (k = 0; k < (int)N(PACE); k++) printf("  %-36s busiest %5d (%3d triangles on it, %3d rows of texels), on average %5ld\n", PACE[k].is, paced[k].most, paced[k].on_line, paced[k].rows, paced[k].all / paced[k].n); memset(paced, 0, sizeof paced);
+}
 /* What is behind the road from wherever the camera gets: nothing has to be cut, nothing is lost, and a line has time for it */
 static int seen_from_everywhere(const u32 *art)
 {
     int k, y, busy, line = 0, most = 0, n = 0, missing = 0, handed = 0; long i; s32 cx, cy, z, t, at[4] = { 0, 0, 0, 0 };
-    triangle_engine_reset(); host_draws = 1; behind_begin();
+    triangle_engine_reset(); host_draws = 1; behind_begin(); triangle_engine_write(TE_CTRL, TE_CTRL_ON);
     for (k = 0; k < (int)N(BEHIND_TEXTURE); k++) { u32 a = BEHIND_TEXTURE[k] & ~63u, bytes = 64u << (BEHIND_TEXTURE[k] >> 3 & 7) << (BEHIND_TEXTURE[k] & 7); for (i = 0; i < (long)bytes; i += 4) triangle_engine_poke(a + (u32)i, art[(a - 0x04040000u + (u32)i) / 4]); }
     for (z = F(1); z <= F(1.5); z += F(.125)) for (cx = 0; cx <= 1040; cx += 52) for (cy = 0; cy <= ROAD_HIGH; cy += 25) {
         g.z = z; g.y = U(ROAD_Y + 200); g.cx = U(cx); g.cy = U(ROAD_Y + cy); g.shake = 0; view(); if (cx % 104) g.shake = F(4);
         for (t = 0; t < 2; t++) {
             now_ = (u32)(cx * 7 + cy * 3 + t * 460) % 920; g.t = now_; behind_all = 1; behind_triangles(0x808080); k = triangle_engine_kept(); triangle_engine_frame_go(1);          /* All of it, and then only what the table says: as many have to be seen */
             host_handed = 0; behind_all = 0; behind_triangles(0x808080); if (triangle_engine_kept() != k) missing++; if (host_handed > handed) handed = host_handed; if (k > most) most = k; triangle_engine_frame_go(1); n++;
-            for (y = 0; y < 480; y += 3) if ((busy = triangle_engine_budget(y)) > line) { line = busy; at[0] = cx; at[1] = cy; at[2] = z; at[3] = y; }
+            for (y = 0; y < 480; y += pace_on ? 24 : 3) if (paces(y), (busy = triangle_engine_expected(y, -1)) > line) { line = busy; at[0] = cx; at[1] = cy; at[2] = z; at[3] = y; }
         }
     }
     printf("behind the road, %d pictures: %u had to be cut, at most %d of %d triangles handed over and %d kept, %d pictures in which one is missing, a line takes %d of 3200: line %d at %d, %d, %.3f times\n", n, behind.wrong, handed, BEHIND_TRIANGLES, most, missing, line, at[3], at[0], at[1], at[2] / 65536.);
@@ -115,7 +129,7 @@ static int city_from_everywhere(const u32 *art)
     for (back = 0; back < 2; back++) for (x = 0; x <= CITY_DOTS; x += 24) for (t = (u32)(x * 7 % 60); t < CITY_LEAVES + CITY_FLIGHT; t += 60) {
         city_all = 1; city_triangles(x * 256, t, back); triangle_engine_frame_go(1); for (y = 0; y < 480; y += 3) { triangle_engine_line(y, -1); for (k = 0; k < 640; k++) dots[y][k] = triangle_engine_dot(k); }
         host_handed = 0; city_all = 0; city_triangles(x * 256, t, back); wrong += (int)triangle_engine_cut(0); k = triangle_engine_kept(); if (k > most) most = k; if (host_handed > handed) handed = host_handed; triangle_engine_frame_go(1); n++;
-        for (y = 0; y < 480; y += 3) { triangle_engine_line(y, -1); for (k = 0; k < 640; k++) missing += (y < 338 || y >= 388) && dots[y][k] != triangle_engine_dot(k); if ((busy = triangle_engine_expected(y, -1)) > line) { line = busy; at[0] = (u32)x; at[1] = t; at[2] = (u32)y; at[3] = back; } }
+        for (y = 0; y < 480; y += 3) { triangle_engine_line(y, -1); for (k = 0; k < 640; k++) missing += (y < 338 || y >= 388) && dots[y][k] != triangle_engine_dot(k); if (y % 24 == 0) paces(y); if ((busy = triangle_engine_expected(y, -1)) > line) { line = busy; at[0] = (u32)x; at[1] = t; at[2] = (u32)y; at[3] = back; } }
     }
     printf("behind the walkway, %d pictures: %d had to be cut, at most %d of %d triangles handed over and %d kept, %d dots missing, a line takes %d of 3200: line %u at %u, picture %u, crossing %u\n", n, wrong, handed, CITY_TRIANGLES, most, missing, line, at[2], at[0], at[1], at[3] + 1);
     return wrong || missing > 9 * n || triangle_engine_lost() || line > 2900;
@@ -129,7 +143,7 @@ static int dawn_from_everywhere(const u32 *art, int ride)
     for (x = 0; x <= DAWN_WAY * 512; x += 64) {
         t = (u32)(x / 64 * 37 % 128); dawn_all = 1; dawn_triangles(x, t); triangle_engine_frame_go(1); for (y = 0; y < 480; y += 2) { triangle_engine_line(y, -1); for (k = 0; k < 640; k++) dots[y][k] = triangle_engine_dot(k); }
         host_handed = 0; dawn_all = 0; dawn_triangles(x, t); wrong += (int)triangle_engine_cut(0); k = triangle_engine_kept(); if (k > most) most = k; if (host_handed > handed) handed = host_handed; triangle_engine_frame_go(1); n++; bad = 0;
-        for (y = 0; y < 480; y += 2) { triangle_engine_line(y, -1); for (k = 0; k < 640; k++) bad += dots[y][k] != triangle_engine_dot(k); if ((busy = triangle_engine_expected(y, -1)) > line) { line = busy; at[0] = (u32)x; at[1] = t; at[2] = (u32)y; } }
+        for (y = 0; y < 480; y += 2) { triangle_engine_line(y, -1); for (k = 0; k < 640; k++) bad += dots[y][k] != triangle_engine_dot(k); if (y % 8 == 0) paces(y); if ((busy = triangle_engine_expected(y, -1)) > line) { line = busy; at[0] = (u32)x; at[1] = t; at[2] = (u32)y; } }
         missing += bad; if (bad > worst) worst = bad;
     }
     printf("ride %d, %d pictures: %d had to be cut, at most %d of %d triangles handed over and %d kept, %d dots differ, at most %d in one, a line takes %d of 3200: line %u at %u, picture %u\n", ride + 1, n, wrong, handed, RIDE->triangles, most, missing, worst, line, at[2], at[0], at[1]);
@@ -539,6 +553,10 @@ int main(int c, char **a)
     (void)sound_jump;
     if (!strcmp(a[2], "rules")) return rules();
     if (!strcmp(a[2], "watch")) return watched((u32)atoi(a[3]));
+    if (!strcmp(a[2], "paces")) {
+        pace_on = 1; if (*a[3] == 'b') { seen_from_everywhere(art); paces_say("behind the road"); } if (*a[3] == 'c') { city_from_everywhere(art); paces_say("the city"); }
+        if (*a[3] >= '0' && *a[3] <= '9') { dawn_from_everywhere(art, *a[3] - '0'); paces_say("a ride over the Styx"); } return 0;
+    }
     if (!strcmp(a[2], "behind")) return seen_from_everywhere(art);
     if (!strcmp(a[2], "city")) return city_from_everywhere(art);
     if (!strcmp(a[2], "dawn")) return dawn_from_everywhere(art, 0) | dawn_from_everywhere(art, 1);

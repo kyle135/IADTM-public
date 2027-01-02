@@ -149,6 +149,7 @@ module triangle_engine_scene_tb;
         road(170);
         end
         $display("%0d lines without a wait took %0d clocks, the model counts %0d; at most %0d more on one", free_lines, took, expected, excess);
+        check(excess <= 40, "clocks of a line over what the model counts", 64'(excess), 40);
         if (errors == 0) $display("PASS: %0d checks", checks);
         else $display("FAIL: %0d of %0d checks", errors, checks);
         $finish;

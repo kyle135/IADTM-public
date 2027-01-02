@@ -11,6 +11,8 @@ Since then it has a [geometry unit](doc/GEOMETRY_UNIT_SPEC.md) that turns and pr
 
 A line needn't be wiped any more before it is drawn, and [hidden dots](doc/HIDDEN_DOTS_SPEC.md) are passed over four at a time: behind Charon's road the busiest line takes 1,911 of 3,200 clocks instead of 2,865 (*measured* in simulation). That is in RTL and in Greek's bitstream; on the ZedBoard the title's pill and the road look as before and the lift ride is smooth, LD1 and LD2 off (reported by the author, 2027-01-01).
 
+A triangle takes at least 6 clocks of a line now instead of 11 ([TWO_DOTS_SPEC](doc/TWO_DOTS_SPEC.md)): the elevator ride's busiest line 2,394 instead of 2,896 (*simulation*). It isn't in a bitstream that has been on the board yet.
+
 What is far off can fade into [fog](doc/FOG_SPEC.md) of one colour, and what shines comes through it: in RTL, the same as its model bit for bit, not in a bitstream yet. With it the engine alone has 7,139 LUTs, 6,458 registers and 21 DSPs, and 0.492 ns to spare.
 
 Without fog, alone in Vivado 2024.2 for the ZedBoard's xc7z020-1, it meets 100 MHz with 0.450 ns to spare: 6,960 LUTs, 6,001 registers, 58.5 block RAMs, 17 DSPs. In Greek, with everything else, 0.310 ns are left.
