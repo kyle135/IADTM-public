@@ -64,7 +64,8 @@ def colour(m, p, n):
             if m == "uniform": line = (np.abs(x) < .5) & (y > 0) & (z > 60); q[line] *= .62; b_ = (np.abs(x - 1.8) < .9) & (np.abs((z + 400) % 9 - 4.5) < .9) & (y > 0); q[b_] = V(112, 112, 104)
     return q
 c.colour = colour
-REST = dict(c.REST, hands=("claw", "claw"), wrist=((21, 22, 112), (24, 30, 126)), feet=((7, 0, 0, 0), (7, 0, 0, 0)), jaw=0., needle=0., press=0., arm="syringe", at=None, aim=0., turnto=0., free=0, loose=0, hair=(0., 0.), tip=14, nod=6, only="", stay=0., lay=0., inmouth=0., hat=0., open=0., stoop=1., burn=0., flick=0.)
+import charon_roadfolk as folk
+REST = dict(c.REST, hands=("claw", "claw"), wrist=((21, 22, 112), (24, 30, 126)), feet=((7, 0, 0, 0), (7, 0, 0, 0)), jaw=0., needle=0., press=0., arm="syringe", at=None, aim=0., turnto=0., free=0, loose=0, hair=(0., 0.), tip=14, nod=6, only="", stay=0., lay=0., inmouth=0., hat=0., open=0., stoop=1., burn=0., flick=0., flash=0.)
 def placed(q, headf):
     """Where the weapon is: in his hands, in his mouth, or (stay) where it fell, whatever he does himself."""
     R, at = turn("z", q["turnto"]) @ turn("x", q["aim"]) @ turn("y", q["lay"]), V(*q["at"]); k = q["inmouth"]
@@ -75,7 +76,7 @@ def placed(q, headf):
     return R, at
 SPIN = 1
 def staff(pose={}, who="nurse"):
-    w_ = WHO[who]; q = {**REST, **pose}; old = w_.get("old", False); q["lean"] += 30 * q["stoop"] * old; q["nod"] -= 15 * q["stoop"] * old; P = []; cloth_, hair, do = w_["cloth"], w_["hair"], w_["hairdo"]; br = q["breath"]; bare = w_["dress"]; st_ = w_["stout"]; male, coat = w_.get("male", False), w_.get("coat", False); legs_ = "trouser" if coat else "check" if w_.get("cook") else cloth_
+    w_ = WHO[who]; q = {**REST, **pose}; old = w_.get("old", False); q["lean"] += 30 * q["stoop"] * old; q["nod"] -= 15 * q["stoop"] * old; P = []; cloth_, hair, do = w_["cloth"], w_["hair"], w_["hairdo"]; br = q["breath"]; bare = w_["dress"]; st_ = w_["stout"]; male, coat = w_.get("male", False), w_.get("coat", False); legs_ = w_["legs"] if "legs" in w_ else "trouser" if coat else "check" if w_.get("cook") else cloth_
     hipsf = frame(turn("z", q["hips"]) @ turn("y", q["roll"]), (0, 0, 88), (q["side"], 0, 78 + q["up"])); upf = frame(turn("z", q["twist"]) @ turn("x", -q["lean"]) @ turn("y", -q["roll"] * .6), (0, 0, 92), (q["side"], 0, 82 + q["up"]))
     headf = inside(upf, frame(turn("z", q["look"]) @ turn("x", q["lean"] * .7 - q["nod"]) @ turn("y", q["tip"]), (0, -1, 148), (0, 2.2 + .18 * q["lean"], 145.0 - .06 * abs(q["lean"])), q["big"][0])); E = (np.eye(3, dtype=F), V(0, 0, 0)); now = [headf]
     def add(*a, fr=None, **k): P.append(Part(*a, fr=now[0] if fr is None else fr, **k))
@@ -190,6 +191,8 @@ def staff(pose={}, who="nurse"):
             add("boneish", 1, ball((0, 0, 167.5), (11.0, 11.0, 11.0))); add("flesh", .1, *[cone((4.9 * math.cos(a), 9.8, 167 + 4.9 * math.sin(a)), (8.6 * math.cos(a + .2), 6.6, 167 + 8.6 * math.sin(a + .2)), .3, .55) for a in np.arange(7) * .9]); add("iris2", .3, ball((0, 9.6, 167), (4.9, 2.4, 4.9))); add("socket", .2, ball((0, 11.5, 167), (2.3, 1.2, 2.3))); add("enamel", .1, ball((1.6, 12.2, 169), (.8, .4, .8)))
             u_ = 3.0 * (1 - min(1, q["jaw"])); add("hazsand", 1.6, ball((0, -1.6, 168.4), (12.0, 11.6, 12.2)), cut=(HEM, (0, 3.4, 167.5, 0, 1, 0, 0, .2))); add("hazsand", 1.0, *[cone((11.4 * math.cos(a), 4.0 + 3.2 * math.sin(a), 169.5 + (7.4 - u_) * math.sin(a)), (11.4 * math.cos(a + .35), 4.0 + 3.2 * math.sin(a + .35), 169.5 + (7.4 - u_) * math.sin(a + .35)), 1.9) for a in np.arange(9) * .35], *[cone((11.4 * math.cos(a), 4.0 + 3.0 * math.sin(a), 165.5 - 5.6 * math.sin(a)), (11.4 * math.cos(a + .35), 4.0 + 3.0 * math.sin(a + .35), 165.5 - 5.6 * math.sin(a + .35)), 1.8) for a in np.arange(9) * .35]); add("rusty", .4, *[cone((x, 9.0 - abs(x) * .28, 177.5 - u_ - abs(x) * .22), (x * 1.3, 12.4 - abs(x) * .28, 180.5 - u_ - abs(x) * .22), .8, .3) for x in (-6, -3, 0, 3, 6)])
         add("soot", .8, *[cone((6.6 * math.cos(a), -1.2 + 6.2 * math.sin(a), 147.5), (6.6 * math.cos(a + .5), -1.2 + 6.2 * math.sin(a + .5), 147.5), 2.2) for a in np.arange(13) * .5], fr=upf); add(hz[1], .8, cone((0, -1, 141), (0, -1, 146), 7.6, 6.8), fr=upf)
+    rd = w_.get("road")
+    if rd: P[:] = []; folk.head(add, q, rd, upf); folk.neck(lambda *a, **k: add(*a, fr=upf, **k), rd)     # The people of the road: charon_roadfolk.py
     for v in P:
         if v.fr is not upf: v.size = q["big"][0]
     if q["only"] == "head": return [v for v in P if v.fr is not upf]
@@ -197,17 +200,18 @@ def staff(pose={}, who="nurse"):
         P[:] = [v for v in P if v.fr is upf]; add("flesh", .9, ball((0, .2, 150.6), (4.6, 4.5, 2.0)), *[cone((3.9 * math.cos(a), .2 + 3.8 * math.sin(a), 149.5), (4.9 * math.cos(a), .2 + 4.8 * math.sin(a), 152.6 + 1.2 * math.sin(a * 3)), 1.3, .5) for a in np.arange(7) * .9], fr=upf); add("bone", .4, cone((0, -1.4, 149), (0, -1.5, 155.0), 1.7, 1.4), ball((0, -1.5, 155.2), (2.0, 1.7, 1.0)), fr=upf); add("gum", .3, cone((0, 2.0, 150), (0, 2.2, 153.4), 1.2, 1.0), fr=upf)
     arm = q["arm"]; long_ = q["at"] is not None; wf = None
     if long_:
-        wf = placed(q, headf); back = lambda p: upf[0].T @ (V(*p) - upf[1]); near, ahead = {"pistol": (-3, -3), "case": (-2, 2), "umbrella": (-24, -18), "cleaver": (-5, 0), "ladle": (-26, -12), "pan": (-3, 2), "hammer": (-27, -14), "big": (-8, 13), "stand": (-22, 16), "scissors": (-3, 3), "thermo": (-18, 10), "gun": (-1, 9), "stiff": (0, 0), "hug": (0, 0), "scalpel": (-3, 0), "mask": (-2, 1), "leash": (-1, 1), "pills": (-5, 13), "darts": (-6, 12), "flare": (-5, 10), "frost": (-5, 12), "lens": (-4, 9), "club": (-17, -9), "laptop": (-2, 2), "chart": (-26, -12), "saw": (-6, 4), "cutter": (-6, 2), "cane": (-8, 0)}[arm]; held = tuple((lambda p, s: (p[0] * s, p[1], p[2]))(back(wf[0] @ V(0, y_, -3.5) + wf[1]), s) for y_, s in ((ahead, -1), (near, 1))); q["wrist"] = q["wrist"] if q["loose"] else (q["wrist"][0] if q["free"] else held[0], held[1])
+        wf = placed(q, headf); back = lambda p: upf[0].T @ (V(*p) - upf[1]); near, ahead = {"pistol": (-3, -3), "case": (-2, 2), "umbrella": (-24, -18), "cleaver": (-5, 0), "ladle": (-26, -12), "pan": (-3, 2), "hammer": (-27, -14), "big": (-8, 13), "stand": (-22, 16), "scissors": (-3, 3), "thermo": (-18, 10), "gun": (-1, 9), "stiff": (0, 0), "hug": (0, 0), "scalpel": (-3, 0), "mask": (-2, 1), "leash": (-1, 1), "pills": (-5, 13), "darts": (-6, 12), "flare": (-5, 10), "frost": (-5, 12), "lens": (-4, 9), "club": (-17, -9), "laptop": (-2, 2), "chart": (-26, -12), "saw": (-6, 4), "cutter": (-6, 2), "cane": (-8, 0), **folk.HOLD}[arm]; held = tuple((lambda p, s: (p[0] * s, p[1], p[2]))(back(wf[0] @ V(0, y_, -3.5) + wf[1]), s) for y_, s in ((ahead, -1), (near, 1))); q["wrist"] = q["wrist"] if q["loose"] else (q["wrist"][0] if q["free"] else held[0], held[1])
     now[0] = upf
     # Thin, her shoulders forward, and a narrow waist
     ch = cloth([((6, 9, 128), 7, .5, (.9, 0, .5)), ((-6, 9, 128), 7, .5, (-.9, 0, .5)), ((0, 7, 110), 8, .55, (.25, 0, 1.3)), ((11, 2, 112), 8, .5, (.4, 0, 1.1)), ((-11, 2, 112), 8, .5, (-.4, 0, 1.1))])
     add(cloth_, 5, ball((0, -1.2, 133), (13.4 + 1.9 * male, 8.2 + .8 * male, 12)), *(two(lambda s: ball((s * (5.3 + .5 * st_), 5.2 + .3 * br + 1.6 * st_, 127.5 - 1.6 * st_), (5.5 + 1.3 * st_, 4.8 + 1.5 * st_, 5.4 + 1.1 * st_))) if not male else two(lambda s: ball((s * 6, 3.6 + .3 * br, 132), (7, 4.4, 5.6)))), cone((-12.4, -2, 140.2), (12.4, -2, 140.2), 5.0), ball((0, 1.2 * max(st_, 0), 112), (10.2 + 2.0 * male + 2.6 * st_, 7.6 + 1.0 * male + 3.2 * st_, 13)), ball((0, -.2, 97), (13.6 + 1.4 * st_, 9.6 + 1.6 * st_, 9)), push=ch)
     pt_, ck_, mb_ = w_.get("patient", False), w_.get("cook", False), w_.get("mib", False) or bool(biz); jk, lp, ti, _ = biz or ("suit", "felt", "glass", "")
-    for s in (() if pt_ or mb_ else (-1, 1)): add("cap" if cloth_ != "uniform" else "gown", .8, cone((s * 3.6, 3.6, 146), (s * 7.4, 6.2, 141.5), 1.7, 2.0, .45), cone((s * 7.4, 6.2, 141.5), (s * 1.2, 8.8, 135.2), 2.0, .6, .45))
-    if not pt_ and not ck_ and not mb_: add("black", 1.5, *[cone(((10.8 + 2.4 * st_) * math.cos(a), (8.1 + 3.2 * st_) * math.sin(a) + .6 * max(st_, 0), 105), ((10.8 + 2.4 * st_) * math.cos(a + .45), (8.1 + 3.2 * st_) * math.sin(a + .45) + .6 * max(st_, 0), 105), .9) for a in np.arange(14) * 2 * math.pi / 14])
-    if not pt_ and not ck_ and not mb_: add("badge", .2, box((7.4, 9.1, 131.5), (2.4, .5, 1.5), .4))
+    for s in (() if pt_ or mb_ or rd else (-1, 1)): add("cap" if cloth_ != "uniform" else "gown", .8, cone((s * 3.6, 3.6, 146), (s * 7.4, 6.2, 141.5), 1.7, 2.0, .45), cone((s * 7.4, 6.2, 141.5), (s * 1.2, 8.8, 135.2), 2.0, .6, .45))
+    if not pt_ and not ck_ and not mb_ and not rd: add("black", 1.5, *[cone(((10.8 + 2.4 * st_) * math.cos(a), (8.1 + 3.2 * st_) * math.sin(a) + .6 * max(st_, 0), 105), ((10.8 + 2.4 * st_) * math.cos(a + .45), (8.1 + 3.2 * st_) * math.sin(a + .45) + .6 * max(st_, 0), 105), .9) for a in np.arange(14) * 2 * math.pi / 14])
+    if not pt_ and not ck_ and not mb_ and not rd: add("badge", .2, box((7.4, 9.1, 131.5), (2.4, .5, 1.5), .4))
     if w_.get("pet"): add("dogteal", .4, *[cone((6.2 * math.cos(a), -.8 + 6.2 * math.sin(a), 146.5), (6.2 * math.cos(a + .5), -.8 + 6.2 * math.sin(a + .5), 146.5), 1.9) for a in np.arange(13) * .5]); add("steel", .2, ball((0, -8.2, 146.5), (1.6, 1.6, 1.6)))
     if pt_ and not w_.get("mummy"): add(cloth_, .8, cone((-7, 3.8, 146), (0, 7.6, 142.4), 1.2), cone((0, 7.6, 142.4), (7, 3.8, 146), 1.2)); add("plaster", .3, cone((1.5, -9.6, 128), (-1, -11.5, 120), .7, .5), cone((-1.5, -9.6, 128), (2, -11.5, 119), .7, .5))
+    if rd: folk.torso(add, q, rd)
     if hz:                                                                                          # A suit that is too big, a belt, and what he breathes out of on his back
         kind, acc, _ = hz; o_ = max(st_, 0); push_ = cloth([((8, 8, 120), 9, .7, (.8, 0, .5)), ((-8, 8, 120), 9, .7, (-.8, 0, .5)), ((0, 8, 108), 9, .7, (.2, 0, 1.1)), ((12, 0, 100), 9, .6, (.3, 0, 1)), ((-12, 0, 100), 9, .6, (-.3, 0, 1))])
         add(jk, 5, cone((-13.4, -2, 140), (13.4, -2, 140), 6.2), ball((0, -.6, 130), (16.0 + o_, 11.0 + o_, 13)), ball((0, .4 + o_, 112), (14.6 + 2.4 * o_, 10.8 + 2.4 * o_, 12)), ball((0, 0, 95), (16.2 + 1.8 * o_, 12.0 + 1.6 * o_, 12)), push=push_)
@@ -257,7 +261,8 @@ def staff(pose={}, who="nurse"):
             e1 = np.cross(d_, V(0, 1, 0)); e1 /= np.linalg.norm(e1); e2 = np.cross(d_, e1); m_ = sh + d_ * 9; [add("thread", .2, cone(m_ + (e1 * math.cos(a) + e2 * math.sin(a)) * 8.3 - d_ * 2.4, m_ + (e1 * math.cos(a) + e2 * math.sin(a)) * 8.3 + d_ * 2.4, .55)) for a in np.arange(12) * math.pi / 6]; add("flesh", .3, *[cone(m_ + (e1 * math.cos(a) + e2 * math.sin(a)) * 7.7, m_ + (e1 * math.cos(a + .55) + e2 * math.sin(a + .55)) * 7.7, .8) for a in np.arange(12) * .53])
         if w_.get("op") and i == 0: add("glove", .8, cone(wr - u * 9, wr, 4.4, 3.5))
         if pt_ and i == 0 and not w_.get("mummy"): add("white", .3, *[cone(wr - u * 2 + V(2.9 * math.cos(a), 0, 2.9 * math.sin(a)), wr - u * 2 + V(2.9 * math.cos(a + .8), 0, 2.9 * math.sin(a + .8)), .9) for a in np.arange(8) * .8])
-        if i == 0 and not coat and not ck_ and not mb_ and not w_.get("mummy"): a_ = el + u * 8 + V(0, 2.3, .9); b_ = el + u * 15 + V(0, 1.7, .7); add("flesh", .6, cone(a_, b_, 2.0, 1.4)); add("bone", .3, cone(a_ + u * .6 + V(0, 1.2, .4), b_ - u * .4 + V(0, 1.1, .4), .95, .8))      # Down to the bone
+        if rd: folk.arm(add, rd, i, s, sh, el, wr, u)
+        if i == 0 and not coat and not ck_ and not mb_ and not rd and not w_.get("mummy"): a_ = el + u * 8 + V(0, 2.3, .9); b_ = el + u * 15 + V(0, 1.7, .7); add("flesh", .6, cone(a_, b_, 2.0, 1.4)); add("bone", .3, cone(a_ + u * .6 + V(0, 1.2, .4), b_ - u * .4 + V(0, 1.1, .4), .95, .8))      # Down to the bone
         add("ghoul", 1.0, cone((0, -1, 0), (0, 4.4, 0), 2.1, 2.7), ball((0, 5.4, 0), (3.1, 3.0, 1.7)), fr=hf); grip = (i == 1 or (long_ and not q["free"])) and not q["loose"]
         for j in range(4):
             a_ = V(-2.5 + 1.7 * j, 7.4 - .35 * abs(j - 1.4), .1); k1 = a_ + (V((j - 1.5) * .5, 3.4, .9) if not grip else V(0, 1.2, -2.6)); k2 = k1 + (V((j - 1.5) * .3, 3.0, -1.9) if not grip else V(0, -2.4, -1.7)); add("ghoul", .5, cone(a_, k1, 1.0, .85), cone(k1, k2, .85, .6), fr=hf)
@@ -334,6 +339,7 @@ def staff(pose={}, who="nurse"):
             rod("steel", (0, -38, 0), (0, 62, 0), 1.3); add("board", .6, box((0, 63, 0), (20, 15, .9), .6), fr=wf); add("black", .3, *[box(at_, e_, .2) for at_, e_ in (((0, 78, 0), (20.6, .8, 1.3)), ((0, 48, 0), (20.6, .8, 1.3)), ((-20, 63, 0), (.8, 15, 1.3)), ((20, 63, 0), (.8, 15, 1.3)))], fr=wf)
             for z_ in (-1, 1):
                 g_ = [(-15 * -z_, 53), (-6 * -z_, 61), (0, 57), (12 * -z_, 73)]; [rod("arrow", (*a, 1.5 * z_), (*b, 1.5 * z_), 1.6) for a, b in zip(g_, g_[1:])]; rod("arrow", (12 * -z_, 73, 1.5 * z_), (13.5 * -z_, 66, 1.5 * z_), 1.5); rod("arrow", (12 * -z_, 73, 1.5 * z_), (5.4 * -z_, 71, 1.5 * z_), 1.5)
+        if arm in folk.HOLD: folk.weapon(arm, rod, add, wf, q)
         for v in P:
             if v.fr is wf or (arm == "laptop" and v.fr is lid): v.size = 1.15 if q["lens"] > 1 else 1.0
     now[0] = hipsf; thigh = []
@@ -347,6 +353,7 @@ def staff(pose={}, who="nurse"):
             elif i == 0: add("stocking", .8, cone(kn + sh * 5, kn + sh * 12 - V(0, .7, 0), 4.6, 4.5), cone(kn + sh * 12 - V(0, .7, 0), an, 4.5, 3.0), fr=E)
             else: add("stocking", .8, cone(an - sh * 11, an, 3.9, 3.1), ball(an - sh * 11, (4.5, 4.5, 1.5)), fr=E)      # One has slid down
         else: add(legs_, 1.2, cone(top, kn, 7.6, 5.7), cone(kn, an, 5.7, 5.3), push=cloth([(kn, 8, .4, (.35, .3, .3)), ((kn + an) / 2, 15, .35, (.6 * s, .25, .06))]), cut=(HEM, (*kn, *sh, 30, .5)), fr=E); add("ghoul", 1, cone(kn + sh * 20, an, 2.9, 2.5), fr=E)
+        if rd: folk.leg(lambda *a, **k: add(*a, fr=E, **k), rd, i, s, top, kn, an)
         if (w_.get("barefoot") and i == 0) or (pt_ and not w_.get("mummy")): add("ghoul", 2, ball((s * .5, 6.0, 2.6), (3.7, 6.6, 2.7)), ball((0, -2.8, 3.4), (3.0, 3.8, 3.6)), fr=foot); [add("ghoul", .4, cone((-3 + 1.5 * k_, 11, 1.8), (-3.3 + 1.65 * k_, 13.8 - .5 * abs(k_ - 1), 1.3), 1.0, .8), fr=foot) for k_ in range(5)]
         else: add("glass", .6, cone((0, -4.4, 5.0), (0, -5.4, .6), 2.0, .9), fr=foot) if w_.get("fair") else None; add("glass" if mb_ else "plaster" if w_.get("mummy") else "wellie" if ck_ and bare else "brown" if old else "black" if coat else "shoe", 2.5, ball((s * .5, 7.0, 3.6), (4.6, 7.6, 3.8)), ball((0, -2.8, 4.2), (3.8, 5.0, 4.6)), fr=foot); add("rot", .8, box((s * .3, 2.6, .9), (4.4, 10.4, .9), .8), fr=foot)
         for v in P:
@@ -367,9 +374,12 @@ def staff(pose={}, who="nurse"):
             if v.m == "ghoul": v.m = biz[3] if biz else "pale"
             if v.m == "rot": v.m = "glass"
             if hz and v.m in ("glass", "linen"): v.m = {"glass": hz[1] if hz[0] != "ker" else "soot", "linen": "soot"}[v.m]
+    if rd:
+        for v in P: v.m = {"ghoul": folk.SKIN[rd], "rot": "r_boot", "shoe": "r_boot"}.get(v.m, v.m)
     if old:
         for v in P:
             if v.m == "coat": v.m = "oldcoat"
     return P
+WHO.update(folk.WHO)
 def draw(who, scale, turned, tilt, ss, pose, game=False, size=(110, 190, 182), wide=1.0):
     k = WHO[who]["tall"]; pose = {**REST, **pose}; return c.draw(scale * k, turned + pose.get("spin", 0), tilt, ss, pose, game, tuple(v / k for v in size), wide * WHO[who]["wide"], parts=staff(pose, who))

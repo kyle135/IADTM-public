@@ -216,6 +216,8 @@ def cuts(t, arm):
     return p
 ARM = {"surgeon": "saw", "director": "cutter", "nurse": "big", "nurse2": "scissors", "nurse3": "stand", "nurse4": "thermo", "doctor": "gun", "doctor2": "hammer", "patient": "cast", "patient2": "pan", "patient3": "stiff", "cook": "cleaver", "cook2": "ladle", "agent": "pistol", "agent2": "case", "agent3": "umbrella", "suit": "club", "suit2": "laptop", "suit3": "chart", "lethe": "mask", "lyssa": "leash", "pet": "pet", "ate": "hug", "ker": "frost", "ara": "scalpel"}
 def moves(who):
+    from charon_roadfolk import MOVES
+    if who in MOVES: return {"walk": (MOVES[who][0], 2), "stab": (MOVES[who][1], 2)}
     a = ARM[who]
     if a == "cutter": return {"stand": (lambda t: presides(t, a), 1), "walk": (lambda t: struts(t, a), 2), "stab": (lambda t: cuts(t, a), 2)}
     if a in ("saw", "cutter", "cane"): return {"stand": (lambda t: looms(t, a), 1), "walk": (lambda t: lumbers(t, a), 2), "stab": (lambda t: crushes(t, a), 2)}
