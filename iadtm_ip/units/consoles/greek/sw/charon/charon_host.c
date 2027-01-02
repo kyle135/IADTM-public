@@ -63,7 +63,7 @@ static int drawn(const u32 *art, long size, const char *name, int n)
         u32 t = k < (int)N(RIDE_TEXTURE) ? RIDE_TEXTURE[k] : k < (int)(N(RIDE_TEXTURE) + N(BEHIND_TEXTURE)) ? BEHIND_TEXTURE[k - (int)N(RIDE_TEXTURE)] : CITY_TEXTURE[k - (int)(N(RIDE_TEXTURE) + N(BEHIND_TEXTURE))], at = t & ~63u, bytes = 64u << (t >> 3 & 7) << (t & 7);
         for (i = 0; i < (long)bytes; i += 4) triangle_engine_poke(at + (u32)i, art[(at - 0x04040000u + (u32)i) / 4]);
     }
-    sprite_engine_write(m, 0x6C, 0, 15); for (i = 0; i < COLORS; i++) sprite_engine_write(m, 0x70, (ON_ROAD && i >= 16 * DYE_ROAD && i < 16 * DYE_ROAD + 256) || (ON_WORKS && i >= 16 * DYE_WORKS && i < 16 * DYE_WORKS + 256) || (g.mode == SPANS && i >= 16 * DYE_WALKWAY && i < 16 * DYE_WALKWAY + 256) ? host_colors[i] : PALETTE[i], 15);
+    sprite_engine_write(m, 0x6C, 0, 15); for (i = 0; i < COLORS; i++) sprite_engine_write(m, 0x70, (ON_ROAD && i >= 16 * DYE_ROAD && i < 16 * DYE_ROAD + 256) || (ON_WORKS && i >= 16 * DYE_WORKS && i < 16 * DYE_WORKS + 256) || ((g.mode == SPANS || g.mode == ROWS) && i >= 16 * DYE_WALKWAY && i < 16 * DYE_WALKWAY + 256) ? host_colors[i] : PALETTE[i], 15);
     host_engine = m;
     sprite_engine_write(m, 0x20, SE_CTRL_ON, 15); sprite_engine_write(m, 0x24, 0x03000000, 15); sprite_engine_write(m, 0x28, SIZE(640, 480), 15); sprite_engine_write(m, 0x2C, 0x06060A, 15);
     while (n--) {
@@ -71,7 +71,7 @@ static int drawn(const u32 *art, long size, const char *name, int n)
         if (THREE) { k = triangle_engine_kept(); if (k > most) most = k; if (eye.corner > corners) corners = eye.corner; lost += eye.lost + (u32)triangle_engine_lost(); }
         triangle_engine_frame_go(THREE);
         for (i = 0; i < (long)(sizeof list[0] / 4); i++) sprite_engine_poke(m, 0x03000000 + 4 * (u32)i, ((const u32 *)list[0])[i]);
-        behind_colors(); waves(); sprite_engine_background_on(m, triangle_engine_on()); sprite_engine_frame_go(m, -1);
+        behind_colors(); dawn_sky(); waves(); sprite_engine_background_on(m, triangle_engine_on()); sprite_engine_frame_go(m, -1);
         for (y = -2; y < 480; y++) {
             if (y >= 0 && triangle_engine_on()) { if (wide || y % 2 == 0) { triangle_engine_line(wide ? y : y / 2, -1); busy = triangle_engine_expected(wide ? y : y / 2, -1) * (wide ? 2 : 1); if (busy > line) line = busy; } for (x = 0; x < 640; x++) { u32 d = triangle_engine_dot(wide ? x : x / 2); sprite_engine_background(m, x, y, d & 0xFFFFFF, (int)(d >> 24)); } }
             sprite_engine_line_go(m, y);
@@ -117,9 +117,28 @@ static int wrong;
 #define T(what, ok) do { int o_ = (ok); wrong += !o_; printf("%s  %s\n", o_ ? "ok  " : "FAIL", what); } while (0)
 static void works_rules(void);
 static void calm_river(void) { s32 i; for (i = 0; i < AFLOATS; i++) afloat[i].on = 0; for (i = 0; i < DARTS; i++) dart[i].on = 0; river.next = 9999; }
+static void busiest(s32 *most, s32 *line, s32 *row) /* The clocks of the picture's lines, as in soak */
+{
+    static s32 cl[481]; s32 k = 0, j; memset(cl, 0, sizeof cl);
+    for (; list[0][k].ctrl != SPR_END; k++) { s32 w = ((s32)(list[0][k].box & 0xFFFF) + 1) * (list[0][k].ctrl & SPR_BLOCK ? 11 : 8) / 8 + 12, y = (s32)(list[0][k].xy >> 16); cl[y] += w; cl[y + (s32)(list[0][k].box >> 16 & 1023) + 1] -= w; }
+    if (k > *most) *most = k;
+    for (j = 0; j < 480; j++) { if (j) cl[j] += cl[j - 1]; if (cl[j] > *line) { *line = cl[j]; *row = j; } }
+}
+static void ferry_rules(void)                       /* The first crossing: he rows it himself */
+{
+    s32 x, h = g.health, most = 0, line = 0, row = 0, even = 0; u32 s = g.score, t, left = g.dropped;
+    T("the first crossing is the river in the morning", g.mode == ROWS && ferry.x == 0); for (t = 0; t < 120; t++) { u32 k = 0; frames(0, 1); if (ferry_light() < 128) for (; list[0][k].ctrl != SPR_END; k++) even += (list[0][k].color & 0xFFFFFF) != 0x010101 * (u32)ferry_light(); busiest(&most, &line, &row); } printf("      while it gets light, the busiest line %d clocks, row %d\n", line, row); T("it gets light, all of it alike", !even && ferry_light() == 128); T("nobody rows: the boat lies still", ferry.x == 0 && ferry.v == 0);
+    frames(PAD_LEFT, 60); T("nor does it go back", ferry.x == 0); frames(PAD_RIGHT, 400); T("right, held: he rows", ferry.v > 1000 && ferry.x > 512 * 256);
+    x = ferry.x; frames(0, 72); T("let go, the boat glides on", ferry.x > x + 256 * 256); frames(0, 1500); x = ferry.x; frames(0, 30); T("until it lies still, the oar out of the water", ferry.x == x && ferry.v == 0 && ferry.row == 3 * FERRY_RESTS);
+    frames(PAD_RIGHT, 60); frames(PAD_START, 1); frames(0, 1); x = ferry.x; frames(PAD_RIGHT, 60); T("Start holds it", ferry.x == x && g.paused); frames(PAD_START, 1); frames(0, 9); T("and lets it go", ferry.x > x && !g.paused);
+    for (t = 0; t < 6000 && g.mode == ROWS; t++) { frames(PAD_RIGHT, 1); if (g.mode == ROWS) busiest(&most, &line, &row); }
+    printf("      %u pictures from there to the far bank; at most %d sprites, the busiest line %d clocks, row %d\n", t, most, line, row); T("a line has the time for it", line < 3000 && most < MOST && g.dropped == left);
+    T("the far bank: the fare, and nothing has happened to him", g.mode == FARE && g.total == 2000 && g.health == h && g.score == s && t > 900 && t < 2700); T("Ara's people have their colours again", host_colors[16 * DYE_DAWN + 1] == PALETTE[16 * DYE_DAWN + 1]);
+}
 static void styx_rules(void)
 {
     s32 z, x, h = g.health; u32 s; afloat_t *a;
+    ferry_rules(); g.score = g.shown = 0; to_tunnel(); frames(0, 2);
     calm_river(); s = g.score; frames(0, 60); T("the ferry goes by itself, straight on", styx.z > 40 * STYX_SPEED && styx.x == 0 && g.health == h && g.score == s);
     frames(PAD_LEFT, 40); T("left steers it left", styx.x < -100 * 256); frames(PAD_LEFT, 400); T("as far as the left bank", styx.x >= -STYX_BANK * 256 && styx.x < -STYX_BANK * 200);
     frames(PAD_RIGHT, 500); T("and to the right one", styx.x <= STYX_BANK * 256 && styx.x > STYX_BANK * 200);
@@ -140,9 +159,9 @@ static void styx_rules(void)
     g.score = g.shown = 2500; g.since = g.t - STYX_LASTS + 90; for (x = 0; x < 200 && g.mode == CROSSES; x++) { calm_river(); frames(0, 1); }
     T("the far bank: the fare", g.mode == FARE && g.total == 2000); frames(0, 4); frames(PAD_START, 1); frames(0, 30); frames(PAD_START, 1); frames(0, 2); T("it comes from the score, and the level is clear", g.mode == CLEAR && g.score == 500 && !g.debt);
     frames(0, 70); frames(PAD_START, 1); frames(0, 1); T("Start: the road, with what he has left", g.mode == PLAYS && ON_ROAD && g.score == 500 && host_colors[16 * DYE_ROAD + 1] == ROAD_PALETTE[1]);
-    begin(); wake(F(140), F(130)); T("back in the hospital, Ate's people have their colours again", !ON_ROAD && host_colors[16 * DYE_ROAD + 1] == PALETTE[16 * DYE_ROAD + 1]); to_styx(); g.since = g.t - STYX_LASTS + 90; for (x = 0; x < 200 && g.mode == CROSSES; x++) { calm_river(); frames(0, 1); } frames(0, 4); frames(PAD_START, 1); frames(0, 30); frames(PAD_START, 1); frames(0, 2);
+    begin(); wake(F(140), F(130)); T("back in the hospital, Ate's people have their colours again", !ON_ROAD && host_colors[16 * DYE_ROAD + 1] == PALETTE[16 * DYE_ROAD + 1]); to_tunnel(); g.since = g.t - STYX_LASTS + 90; for (x = 0; x < 200 && g.mode == CROSSES; x++) { calm_river(); frames(0, 1); } frames(0, 4); frames(PAD_START, 1); frames(0, 30); frames(PAD_START, 1); frames(0, 2);
     T("no money: he crosses, and it is on the next bill", g.mode == CLEAR && g.score == 0 && g.debt == 2000); s = g.debt; charge(); T("there it is", g.total == g.cost + 1500 + s);
-    to_title(); frames(0, 9); frames(PAD_SELECT, 1); frames(0, 2); T("Select on the title: the Styx", g.mode == CROSSES && !g.demo); begin(); wake(F(140), F(130)); title(0); frames(0, 2);
+    to_title(); frames(0, 9); frames(PAD_SELECT, 1); frames(0, 2); T("Select on the title: the Styx", g.mode == ROWS && !g.demo); begin(); wake(F(140), F(130)); title(0); frames(0, 2);
 }
 static foe_t *stands(s32 who, s32 x, s32 y) { s32 i; for (i = 0; i < FOES; i++) foe[i].on = 0; come(who, x, y); foe[0].rest = 999; return &foe[0]; }
 static void lab_rules(void)                          /* The boss, from where it drives in */
@@ -261,7 +280,7 @@ static int crossings(int n, int asleep, int way)
     int i, k, bad = 0, most = 0;
     setup(); sound_begin(SOUND, 0); snd.moods = &mood;
     for (i = 1; i <= n; i++) {
-        s32 lost = 0, died = 0, when = 0, shown = 0, by[3] = { 0, 0, 0 }; begin(); wake(F(140), F(130)); g.demo = 0; g.score = 20000; seed = (u32)(i * 7919); g.dropped = 0; if (way) { road_begin(); g.demo = 0; g.score = 20000; seed = (u32)(i * 7919); } to_styx();
+        s32 lost = 0, died = 0, when = 0, shown = 0, by[3] = { 0, 0, 0 }; begin(); wake(F(140), F(130)); g.demo = 0; g.score = 20000; seed = (u32)(i * 7919); g.dropped = 0; if (way) { road_begin(); g.demo = 0; g.score = 20000; seed = (u32)(i * 7919); } to_tunnel();
         while (g.mode == CROSSES || g.mode == BILL || g.mode == OVER) {
             u32 pad = 0; s32 x = styx.x >> 8, best = 99999, h = g.health, j, dodge = 0, was[3] = { (s32)g.hits[0], (s32)g.hits[1], (s32)g.hits[2] };
             if (g.mode != CROSSES) { frames(g.t & 1 ? PAD_START : 0, 1); if (g.mode == OVER) break; continue; }
@@ -287,7 +306,7 @@ static int crossings(int n, int asleep, int way)
 }
 static int watched(u32 n)                           /* To watch: does it get from the basement to the end by itself, and how long does it take */
 {
-    u32 i, last = 99, floor_ = 99, still = 0, longest = 0, steps = 0; static const char *const mode[] = { "plays", "falls", "bill", "over", "clear", "title", "crosses", "fare", "walkway" };
+    u32 i, last = 99, floor_ = 99, still = 0, longest = 0, steps = 0; static const char *const mode[] = { "plays", "falls", "bill", "over", "clear", "title", "crosses", "fare", "walkway", "rows" };
     setup(); sound_begin(SOUND, 0); snd.moods = &mood; seed = n * 7919; frames(0, 3 + (int)n); pick = PICK_WATCH; frames(PAD_START, 3); seed = n * 7919;
     for (i = 0; i < 90000 && watch; i++) {
         u32 f = g.y / U(FLOOR), now = g.lit_rooms[0] * 31 + g.lit_rooms[1] + g.mode * 7 + f * 1000 + g.beaten * 77777; static u32 was;
@@ -301,16 +320,26 @@ static int rules(void)                              /* What a person can do, tri
     u32 s, t;
     setup(); sound_begin(SOUND, 0); snd.moods = &mood;
     frames(0, 200); T("first the title, with its own music", g.mode == TITLE && !g.demo && metal); frames(0, 750); T("then the demonstration, with the hospital's", g.demo && g.mode == PLAYS && !metal && snd.at); frames(0, 6000); T("and the two take turns", g.demo || g.mode == TITLE);
+    for (t = 0; t < 9000 && g.demo; t++) frames(0, 1);       /* What was going on ends first */
+    for (s = 0; s < 2 * TURNS; s++) {
+        static const u8 in[] = { PLAYS, PLAYS, SPANS, ROWS, PLAYS, CROSSES, PLAYS }; u32 k = turn_; int ok;
+        for (t = 0; t < 1200 && !g.demo; t++) frames(0, 1);
+        ok = g.demo && g.mode == in[k] && turn_ == (k + 1) % TURNS && (ON_ROAD ? 1u : 0u) == (k == TURN_ROAD || k == TURN_FIRE ? 1u : 0u) && (ON_WORKS ? 1u : 0u) == (k == TURN_WORKS ? 1u : 0u) && (k != TURN_BASEMENT || IN_THE_DARK);
+        for (t = 0; t < 9000 && g.demo; t++) frames(0, 1);
+        printf("      turn %u: %u pictures\n", k, t); T("the demonstration begins elsewhere each time, and ends at the title", ok && g.mode == TITLE && t > 300 && t < 9000);
+    }
+    for (t = 0; t < 1200 && !g.demo; t++) frames(0, 1);
     frames(PAD_A, 1); frames(0, 2); T("a button in the demonstration: the title", !g.demo && g.mode == TITLE);
     frames(PAD_RIGHT, 30); T("held, right goes one on", pick == 1 && g.mode == TITLE); frames(0, 1); frames(PAD_DOWN, 1); frames(0, 1); T("down: the other row", pick == 4); frames(PAD_RIGHT, 1); frames(0, 1); frames(PAD_RIGHT, 1); frames(0, 1); T("and round", pick == 0); frames(PAD_LEFT, 1); frames(0, 1); T("left goes back", pick == PICK_N - 1); frames(PAD_LEFT, 1); frames(0, 1);
     frames(0, 600); frames(PAD_UP, 1); frames(0, 600); T("who chooses has time", g.mode == TITLE && pick == 1); frames(0, 320); T("nobody does: the demonstration", g.demo && pick == 0);
     for (s = 0; s < PICK_WATCH; s++) {
         to_title(); frames(0, 2); while (pick != s) { frames(PAD_RIGHT, 2); frames(0, 2); } frames(PAD_START, 20); frames(0, 2);
-        T("Start, held for a while: what was chosen, and not on hold", !g.demo && !g.paused && g.mode == (s == 1 || s == 3 ? CROSSES : PLAYS) && (ON_ROAD ? 1u : 0u) == (s == 2 || s == 3 ? 1u : 0u) && (ON_WORKS ? 1u : 0u) == (s == 4 ? 1u : 0u) && g.way == (s == 3 ? 1u : 0u) && g.health == HEALTH);
+        T("Start, held for a while: what was chosen, and not on hold", !g.demo && !g.paused && g.mode == (s == 1 ? ROWS : s == 3 ? CROSSES : PLAYS) && (ON_ROAD ? 1u : 0u) == (s == 2 || s == 3 ? 1u : 0u) && (ON_WORKS ? 1u : 0u) == (s == 4 ? 1u : 0u) && g.way == (s == 3 ? 1u : 0u) && g.health == HEALTH);
     }
     to_title(); frames(0, 2); pick = PICK_WATCH; frames(PAD_START, 20); frames(0, 2); T("to watch: it plays itself, from the basement on", g.demo && watch && g.mode == PLAYS && IN_THE_DARK);
     g.safe = 0; hurt_him(99, 2); T("and he can't die", g.mode == PLAYS && g.health == 1); frames(0, 400); T("he gets better", g.health > 8 && g.mode == PLAYS); frames(PAD_B, 1); frames(0, 2); T("a button: the title", g.mode == TITLE && !watch && !g.demo);
-    to_title(); frames(0, 2); pick = PICK_WATCH; frames(PAD_START, 20); frames(0, 2); span_begin(); frames(0, 5); s = host_colors[16 * DYE_ARA + 1] == WALKWAY_PALETTE[1]; frames(PAD_B, 1); frames(0, 2); T("a button on the walkway: the title, and Ara's people have their colours again", s && g.mode == TITLE && !memcmp(host_colors + 16 * DYE_ARA, PALETTE + 16 * DYE_ARA, 1024));
+    to_title(); frames(0, 2); pick = PICK_WATCH; frames(PAD_START, 20); frames(0, 2); span_begin(0); frames(0, 5); s = host_colors[16 * DYE_ARA + 1] == WALKWAY_PALETTE[1]; frames(PAD_B, 1); frames(0, 2); T("a button on the walkway: the title, and Ara's people have their colours again", s && g.mode == TITLE && !memcmp(host_colors + 16 * DYE_ARA, PALETTE + 16 * DYE_ARA, 1024));
+    to_title(); frames(0, 2); pick = PICK_WATCH; frames(PAD_START, 20); frames(0, 2); ferry_begin(); frames(0, 5); s = host_colors[16 * DYE_ARA + 1] == DAWN_PALETTE[1]; frames(PAD_B, 1); frames(0, 2); T("a button on the river: the title, and Ara's people have their colours again", s && g.mode == TITLE && !memcmp(host_colors + 16 * DYE_ARA, PALETTE + 16 * DYE_ARA, 1024));
     pick = 0; setup(); frames(0, 60);
     frames(PAD_START, 1); frames(0, 2); T("a button starts the game", !g.demo && g.mode == PLAYS && !g.paused && g.score == 0 && g.health == HEALTH);
     s = (u32)g.x; frames(PAD_RIGHT, 20); T("right goes right", g.x > (s32)s + F(20)); frames(PAD_Y, 20); T("Y shoots left", g.aim == 6 && shot[0].vx < 0);
@@ -340,7 +369,7 @@ static int rules(void)                              /* What a person can do, tri
         for (i = 0; i < FOES; i++) n += foe[i].on && foe[i].kind == BRUTE;
         T("a boss is still there after the bill", g.mode == PLAYS && n == 1); begin(); wake(F(140), F(130));
     }
-    g.x = F(878); g.y = F(84); g.safe = 1 << 20; frames(PAD_UP, 200); T("the street is shut", g.mode == PLAYS && g.y > F(68)); g.beaten = 3; g.x = F(878); g.y = F(110); frames(0, 40); T("both bosses beaten: the Ker lies in the doorway", g.ker_there && !g.ker && g.mode == PLAYS); frames(PAD_UP, 60); T("he takes it", g.ker > 0); frames(0, KER_TAKES); T("and it gets dark, and he is on the Styx", g.mode == CROSSES && g.health > 0);
+    g.x = F(878); g.y = F(84); g.safe = 1 << 20; frames(PAD_UP, 200); T("the street is shut", g.mode == PLAYS && g.y > F(68)); g.beaten = 3; g.x = F(878); g.y = F(110); frames(0, 40); T("both bosses beaten: the Ker lies in the doorway", g.ker_there && !g.ker && g.mode == PLAYS); frames(PAD_UP, 60); T("he takes it", g.ker > 0); frames(0, KER_TAKES); T("and it gets dark, and he is on the Styx", g.mode == ROWS && g.health > 0);
     styx_rules(); road_rules();
     {                                               /* The Second Opinion, on a row of three and a hound, in the ward */
         s32 i, y = F(130), k = 0, x = F(150); foe_t *a = foe;
@@ -418,7 +447,17 @@ static int rules(void)                              /* What a person can do, tri
         }
         printf("    %d pictures over it, at most %d sprites, busiest line %d clocks\n", n, most, line); T("he keeps off the broken edge", !edge); T("every line in time", line <= 3200 && most <= MOST);
         T("and he is in the other building", g.mode == PLAYS && g.y >= U(3 * FLOOR) && abs_(g.x - F(CAME_X)) < F(9) && !wall(WALK, g.x, g.y)); frames(0, 3); T("with its muzak", !wind_on); T("and nothing in space behind", !THREE);
-        begin(); wake(F(486), U(3 * FLOOR + 215)); g.beaten = 3; for (i = 0; i < 400 && g.y > U(FLOOR); i++) { g.safe = 9; frames(PAD_UP, 1); } T("signed for: down to the reception", g.y < U(FLOOR) && room_at(g.x, g.y) == R_RECEPTION && !wall(WALK, g.x, g.y));
+        begin(); wake(F(CAME_X), U(3 * FLOOR + 216)); g.beaten = 1; frames(PAD_UP, 70); T("no way back before the Director has signed", g.mode == PLAYS);
+        begin(); wake(F(486), U(3 * FLOOR + 215)); g.beaten = 3; title(0); for (i = 0; i < 200; i++) { g.safe = 9; frames(PAD_UP, 1); } T("signed for: but these stairs don't lead out", g.y > U(3 * FLOOR) && g.title == B_BACKTO);
+        begin(); wake(F(CAME_X), U(3 * FLOOR + 216)); g.beaten = 3; for (i = 0; i < 60 && g.mode == PLAYS; i++) { g.safe = 9; frames(PAD_UP, 1); } T("back over the walkway", g.mode == SPANS && span.back && g.x > F(700)); most = line = edge = 0;
+        for (n = 0; n < 2000 && g.mode == SPANS; n++) {
+            static s32 cl[481]; s32 k = 0; frames(span_demo() | (n % 200 > 100 && g.x > F(110) ? PAD_DOWN : 0), 1); edge |= g.mode == SPANS && g.y > max_(span_low(g.x), F(186)) + F(8); memset(cl, 0, sizeof cl);
+            for (q = list[0]; q->ctrl != SPR_END; q++, k++) { cl[q->xy >> 16] += (s32)(q->box & 0xFFFF) + 13; cl[(q->xy >> 16) + (q->box >> 16 & 1023) + 1] -= (s32)(q->box & 0xFFFF) + 13; }
+            for (j = 1; j < 480; j++) { cl[j] += cl[j - 1]; line = max_(line, cl[j]); } most = max_(most, k);
+        }
+        printf("    %d pictures back, at most %d sprites, busiest line %d clocks\n", n, most, line); T("he keeps off the broken edge on the way back", !edge); T("every line in time on the way back", line <= 3200 && most <= MOST);
+        T("and he is on the second floor again", g.mode == PLAYS && g.y / U(FLOOR) == 2 && abs_(g.x - F(BRIDGE_DOOR_X)) < F(9) && !wall(WALK, g.x, g.y)); frames(PAD_UP, 60); T("once is enough", g.mode == PLAYS);
+        begin(); wake(F(486), U(2 * FLOOR + 215)); g.beaten = 3; for (i = 0; i < 400 && g.y > U(FLOOR); i++) { g.safe = 9; frames(PAD_UP, 1); } T("down to the reception", g.y < U(FLOOR) && room_at(g.x, g.y) == R_RECEPTION && !wall(WALK, g.x, g.y));
         for (i = 0; i < 400; i++) { g.safe = 9; frames(PAD_LEFT | (i / 60 & 1 ? PAD_UP : PAD_DOWN), 1); } T("the wall to the corridor is shut", g.x > F(700) && g.mode == PLAYS);
         for (i = 0; i < 6; i++) {                       /* Along all of the corridor, from both sides */
             begin(); wake(F(i & 1 ? 720 : 684), F(222 + 20 * (i / 2))); g.safe = 999; frames(i & 1 ? PAD_LEFT : PAD_RIGHT, 60); T("nobody walks through it", g.mode == PLAYS && (i & 1 ? g.x > F(706) : g.x < F(698)));
@@ -491,7 +530,7 @@ int main(int c, char **a)
         fclose(f); printf("him %d,%d health %d score %u mode %u, %u left out\n", g.x >> 16, g.y >> 16, g.health, g.score, g.mode, g.dropped); return 0;
     }
     {
-        u32 wild = c > 4 ? (u32)atoi(a[4]) : 0, most = 0, over = 0, stuck = 0, stay = 0, modes[9] = { 0 }, last = 9, longest = 0, runs = 0, road_only, works_only; s32 lx = 0, ly = 0, line = 0, late = 0; long line_at = 0;
+        u32 wild = c > 4 ? (u32)atoi(a[4]) : 0, most = 0, over = 0, stuck = 0, stay = 0, modes[10] = { 0 }, last = 10, longest = 0, runs = 0, road_only, works_only; s32 lx = 0, ly = 0, line = 0, late = 0; long line_at = 0;
         host_option[1] = wild ? 0 : 1 << 18; works_only = c > 5 && !strcmp(a[5], "works"); road_only = c > 5 && !works_only; if (road_only) host_option[1] |= 1u << 24; setup(); sound_begin(SOUND, 0); snd.moods = &mood; n = atoi(a[3]);       /* 1 << 18: no title, the demonstration goes on for ever */
         for (i = 0; i < n; i++) {
             u32 k = 0, d = g.dropped; s32 j;
@@ -508,7 +547,7 @@ int main(int c, char **a)
                 for (j = 1; j < 480; j++) clocks[j] += clocks[j - 1];
                 for (j = 0; j < 480; j++) { if (clocks[j] > line) { line = clocks[j]; line_at = i; } late += clocks[j] > 3200; }
             }
-            if (g.mode != last) { if (n < 100000 && !wild) printf("%6ld mode %u at %d,%d score %u health %d lit %08x%08x beaten %u\n", i, g.mode, g.x >> 16, g.y >> 16, g.score, g.health, g.lit_rooms[1], g.lit_rooms[0], g.beaten); if (g.mode < 9) modes[g.mode]++; last = g.mode; }
+            if (g.mode != last) { if (n < 100000 && !wild) printf("%6ld mode %u at %d,%d score %u health %d lit %08x%08x beaten %u\n", i, g.mode, g.x >> 16, g.y >> 16, g.score, g.health, g.lit_rooms[1], g.lit_rooms[0], g.beaten); if (g.mode < 10) modes[g.mode]++; last = g.mode; }
             if (g.mode == PLAYS && wall(SIGHT, g.x, g.y)) { stuck++; if (stuck == 1) printf("in a wall at %d,%d, picture %ld\n", g.x >> 16, g.y >> 16, i); }
             if (far(g.x - lx, g.y - ly) > F(20)) { lx = g.x; ly = g.y; stay = 0; } else if (++stay > longest) { longest = stay; }
             runs += alive() > 0;

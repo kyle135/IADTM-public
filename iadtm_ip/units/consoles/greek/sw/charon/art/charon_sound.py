@@ -121,6 +121,11 @@ def dart(): t = t_(.18); x = noise(t); return .7 * (x - low(x, 2500)) * np.exp(-
 def pop(): t = t_(.3); return tone(t, 260, 1050, 60) * np.exp(-26 * t) + .7 * noise(t) * np.exp(-120 * t) + .5 * low(noise(t), 1500) * np.exp(-18 * t)       # A cork, and what was behind it
 def swell(): t = t_(1.1); f = 210 + 420 * (t / 1.1) ** 1.6 + 26 * np.sin(2 * np.pi * 9 * t); return (np.sin(p := 2 * np.pi * np.cumsum(f) / RATE) + .4 * np.sin(2 * p) + .3 * low(noise(t), 1800)) * np.minimum(1, t / .08) * np.minimum(1, (1.1 - t) / .02)  # Rubber, stretched
 def pfft(): t = t_(.6); f = 175 - 90 * t + 16 * np.sin(2 * np.pi * 27 * t); s = (np.cumsum(f) / RATE) % 1; x = low(np.where(s < .3, 1.0, -.43), 2200); return (x + .35 * noise(t)) * np.minimum(1, t / .01) * np.minimum(1, (.6 - t) / .2)              # Air through a small hole
+def splash(): t = t_(.9); x = low(noise(t), 1500) - .6 * low(noise(t), 260); return x * np.minimum(1, t / .09) * np.exp(-5.5 * t) + .22 * np.sin(2 * np.pi * np.cumsum(420 + 260 * np.sin(2 * np.pi * 9 * t)) / RATE) * np.exp(-((t - .34) / .06) ** 2)              # An oar goes into still water
+def toll():
+    """One stroke of a large bell far off: its notes don't belong together, and the low ones last."""
+    t = t_(3.4); x = sum(v * np.sin(2 * np.pi * 110 * k * t + .7 * i) * np.exp(-t / d) for i, (k, v, d) in enumerate(((.5, .8, 2.2), (1, 1, 1.5), (1.003, .5, 1.6), (1.19, .7, 1.0), (1.5, .35, .7), (2, .6, .6), (2.52, .3, .35), (3.01, .25, .25), (4.1, .2, .13), (5.4, .12, .07))))
+    return x / 3 * np.minimum(1, t / .004) * np.minimum(1, (3.4 - t) / .5)
 def take(): t = t_(.5); return sum(np.where(t >= d, np.sin(2 * np.pi * hz(m) * (t - d)) * np.exp(-11 * np.maximum(0, t - d)), 0) for m, d in ((77, 0), (81, .06), (84, .12)))
 def ouch(): t = t_(.26); f = 190 * np.exp(-3 * t); s = (np.cumsum(f) / RATE) % 1; return low(2 * s - 1, 900) * np.minimum(1, t / .01) * np.exp(-9 * t) + .5 * low(noise(t), 1200) * np.exp(-40 * t)
 def groan():
@@ -141,7 +146,7 @@ def horn():
 def beep(): t = t_(.3); return (np.sin(2 * np.pi * 1180 * t) + .3 * np.sin(2 * np.pi * 2360 * t)) * np.minimum(1, t / .008) * np.minimum(1, (.3 - t) / .03)
 ROAD = {"horn": (horn, .2, .5), "beep": (beep, .12, .3)}                     # Only in the game: the recordings stay as they are
 EFFECTS = {"rifle": (rifle, .1, .34), "scatter": (scatter, .14, .55), "repeater": (repeater, .08, .27), "pistol": (pistol, .12, .4), "flamer": (flamer, .05, .34), "rocket": (rocket, .12, .5), "blast": (blast, .16, .8), "swing": (swing, 0, .4),
-           "dart": (dart, .08, .3), "pop": (pop, .15, .75), "swell": (swell, .05, .22), "pfft": (pfft, .08, .5), "take": (take, .15, .4), "ouch": (ouch, .1, .5), "groan": (groan, .25, .3), "bark": (bark, .15, .36), "stomp": (stomp, .16, .85), "ding": (ding, .2, .45), "clank": (clank, .2, .4), "quack": (quack, .12, .5), "buzz": (buzz, .15, .3)}
+           "dart": (dart, .08, .3), "pop": (pop, .15, .75), "swell": (swell, .05, .22), "pfft": (pfft, .08, .5), "take": (take, .15, .4), "splash": (splash, .2, .3), "toll": (toll, .0, .8), "ouch": (ouch, .1, .5), "groan": (groan, .25, .3), "bark": (bark, .15, .36), "stomp": (stomp, .16, .85), "ding": (ding, .2, .45), "clank": (clank, .2, .4), "quack": (quack, .12, .5), "buzz": (buzz, .15, .3)}
 
 # ---- What they say: in the game only, not in the recordings ----------------------------------------------
 VOWEL = {"a": (730, 1090, 2440), "o": (570, 840, 2410), "u": (300, 870, 2240), "e": (530, 1840, 2480), "m": (250, 1100, 2200)}
@@ -221,5 +226,5 @@ def image(put, words, raw, effects, more={}, first={}):
     print(f"sound: {len(fx) // 3} effects, {lost} more found no voice")
     return put(words([put(words(table)), put(words(out)), len(out) // 3, end, put(words(list(moods(raw)))), put(words(fx)), len(fx) // 3]))
 GUNS = ("rifle", "scatter", "repeater", "flamer", "rocket", "swing")
-MATTERS = {"blast": 3, "horn": 3, "beep": 2, "pop": 3, "pfft": 3, "stomp": 3, "ding": 3, "clank": 3, "take": 2, "swell": 2, "ouch": 2, "chime": 3}        # All others 1
+MATTERS = {"toll": 3, "blast": 3, "horn": 3, "beep": 2, "pop": 3, "pfft": 3, "stomp": 3, "ding": 3, "clank": 3, "take": 2, "swell": 2, "ouch": 2, "chime": 3}        # All others 1
 BOOM = 20                                               # The instrument that the kick becomes on Lyssa

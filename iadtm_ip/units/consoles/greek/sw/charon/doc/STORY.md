@@ -13,7 +13,7 @@ Author: Kyle D. Gilsdorf. A draft. It gives away the end. The game tells it bit 
    At its end waits the laboratory on wheels: somebody who isn't from here floats in one of its tanks, and its business plan has a page for the other planets.
 5. **There has to be a river Styx,** and it lies between every two levels. What the makers pour away ends up in it. The ferry takes a fare, from the
    score, as the hospital does. The last crossing goes up instead of across, into space. On the title he crosses it already.
-   The first two crossings can be played: [CHARON.md](CHARON.md#playing-it). On the second, after the road, the river burns, and each crossing costs more than the last.
+   The river is beautiful at first, an in-between place at dawn, and decays from crossing to crossing (the author, 2027-01-01). The first two crossings can be played: [CHARON.md](CHARON.md#playing-it). On the second, after the road, the river burns, and each crossing costs more than the last.
 6. **To get to the river he has to take a Ker,** "one pill a lifetime", as others had a coin under the tongue. So nobody knows whether the river is
    real or a side effect.
 7. **He is an anti-hero: a salesman.** He used to sell for all five makers, Lethe to people who then needed Lyssa, and was employee of the month. He doesn't

@@ -144,7 +144,10 @@ stood close by was gone, and the doors to the street would never have opened.
 
 **The Ker:** with both bosses beaten, one lies in the doorway to the street. He has to take it: ONE PILL A LIFETIME, it gets dark, and he is on the river. *THE RIVER STYX on the title goes straight there, and so does Select.*
 
-**The river Styx:** a ferry goes down a tunnel into the screen, in 3D, past what the five makers pour into the water. A crossing takes 90 seconds. He keeps his health, his gun and its shots.
+**The first crossing:** dawn, still water, lilies, and a ferry with SELF SERVICE on its side: three wheelchairs, a take-a-number post and one oar. Hold right, and he rows; let go, and he ends the stroke and the boat glides to a stop. Nothing attacks him, and nothing hurts
+him. It takes about 35 seconds if he keeps at it. The river is beautiful the first time only: each later crossing finds it worse. Its pictures are seen by one camera, 2.45 m above the water and 10 m from the boat, so what is further off goes by more slowly (`charon_ferry.h`).
+
+**The river Styx, later:** the ferry goes down a tunnel into the screen, in 3D, past what the five makers pour into the water. A crossing takes 90 seconds. He keeps his health, his gun and its shots. Since the first crossing is in the open, only the second one is down here.
 
 | Button | On the river |
 | --- | --- |
@@ -160,7 +163,6 @@ stood close by was gone, and the doors to the street would never have opened.
 | Crate | Takes 1 from who runs into it. Shot, two of three leave Lethe (health 4), a scatter gun or a repeater, to be steered over | 3 | 50 |
 
 They come faster the further he is, and after 40 seconds sometimes three in a row. The Second Opinion works here too. If he dies, the hospital bill comes; paid, he is back in the boat where he fell.
-Played by a program that aims and steers, 12 crossings cost 1 to 11 of his 12 health; one that does nothing falls three times and can't pay.
 
 **The fare:** 2,000 from his score, on a receipt: ONE CROSSING, LANTERN, SHARED, and LIFE JACKET, SOLD OUT. Without the money he crosses all the same, and it is on his next bill. The second crossing costs twice as much.
 
@@ -198,13 +200,13 @@ from behind, away from him. Until then the door stays shut, so nobody comes in.
 
 There is almost no light down there. All of the basement is only seen in a pool of light round him, 480 dots wide, and nothing beyond it is drawn at all, which makes these the cheapest pictures of the hospital. What gives
 light shines through the dark: shots, and the eyes of those who are awake. Fewer wait in the rooms than upstairs, and in the corridor there is never more than one or two. From there the lift goes up to the first floor.
-The demonstration still begins on the first floor.
+The demonstration begins in another place each time: the basement, the first floor, the walkway, the first crossing, the road, the burning river, level 3, and then from the basement again. Each lasts a minute, or less if it gets to the end of its level.
 
 **Lifts only go up, stairs only go down,** one floor at a time:
 
 | Floor | Lift | Stairs |
 | --- | --- | --- |
-| Three, in the other building | Out of order | Down to the reception, once the Director is beaten |
+| Three, in the other building | Out of order | Closed: DISCHARGE: WHERE YOU CAME IN. Once the Director is beaten, he goes back over the walkway to the second floor, and its stairs lead to the reception then |
 | Two | Out of order: it brings him here and breaks | Down to one |
 | One | Up to two | Down to the basement |
 | Basement | Up to one | Out of order |
@@ -393,15 +395,15 @@ stands for the way out, is worn.
 
 ## The walkway
 
-The hospital has two buildings. From the second floor a lit door, THE BRIDGE, leads out onto a walkway high above the street; the Head Surgeon has its key. At its other end is the third floor, and that building's stairs go down to the
-reception and the street, which can't be reached from the first floor any more.
+The hospital has two buildings. From the second floor a lit door, THE BRIDGE, leads out onto a walkway high above the street; the Head Surgeon has its key. At its other end is the third floor, and that building's stairs are closed: DISCHARGE: WHERE YOU CAME IN.
+When the Director is beaten, the door he came in by leads back over the walkway (the author, 2027-01-01), and then the second floor's stairs go down to the reception and the street, which can't be reached from the first floor any more.
 
-It is 1,600 dots long, about ten seconds. Nobody is on it, nothing is said and no joke is made: it is there to show how large the damage is. Glass and roof are whole where he comes out and mostly gone where he goes in. Clouds, rain, and a wind that blows against him; the
-muzak is silent. `charon_walkway.h` has its rules, `art/charon_walkway.py` makes its pictures, which have a set of the palette of their own in place of Ara's people.
+It is 1,600 dots long, about ten seconds. Nobody is on it, nothing is said and no joke is made: it is there to show how large the damage is. Glass and roof are whole where he comes out and mostly gone where he goes in. Clouds, rain, and a wind that blows against him, and with him on the way back; the
+muzak is silent. On the way back a bell strikes once as the clock in the city reaches twelve. By then nearly all of the glass is gone, and there are two more holes in the floor and two more gaps in the railing. `charon_walkway.h` has its rules, `art/charon_walkway.py` makes its pictures, which have a set of the palette of their own in place of Ara's people.
 
 **The city behind it is in space,** drawn by the triangle engine at 640 x 480 with haze in the distance (`art/charon_city.py` has the shapes, `charon_city.h` hands them over). What stands closest, 51 to 84 m away, turns the most as he walks by: towers at an angle, round ones with an open crown,
 a steel frame that has burnt out, a water tank on legs, a clock tower. Few houses burn; in the others there is light in a window here and there. The clock says two minutes to twelve. One and a half seconds after he has come out, an airliner comes down burning right outside the windows, once.
-The engine has what happens the second time as well, and nothing in the game asks for it yet: the plane's wreck hangs in the steel frame, the clock's hands jump to twelve, and its tower falls past the windows. The city shares the road's place in the work RAM, since the two are never there together.
+On the way back the plane's wreck hangs in the steel frame, the clock's hands jump to twelve as the bell strikes, and its tower falls past the windows. The city shares the road's place in the work RAM, since the two are never there together.
 `greek_game_host <art.bin> city` looks at 542 pictures of both crossings: nothing has to be cut, no dot is missing, and a line takes at most 2,843 of 3,200 clocks by the model. On the ZedBoard the way there runs with LD1 and LD2 off (reported by the author, 2027-01-01).
 
 ## To watch

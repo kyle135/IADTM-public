@@ -13,6 +13,7 @@ All commands are run in Greek's folder, `iadtm_ip/units/consoles/greek`.
 | --- | --- |
 | `charon.c` | The game |
 | `charon_ride.h` | The rides in the lift, in 3D |
+| `charon_ferry.h` | The first crossing of the Styx, in the morning: he rows |
 | `charon_styx.h` | The river Styx and the ferry, in 3D |
 | `charon_waders.h` | Who and what is in the river, and shooting from the boat |
 | `charon_road.h` | Level 2, the road: who comes, bystanders, houses, bridge and rain |
@@ -22,6 +23,7 @@ All commands are run in Greek's folder, `iadtm_ip/units/consoles/greek`.
 | `../greek_pill.h` | The pills on the title, in 3D; `sw/pill` shows them too |
 | `charon_host.c` | The same on a PC: its rules checked, long runs, and what `greek_game_tb` compares with |
 | `charon_sound_host.c` | The recordings' sound on a PC |
+| `art/charon_finds.py`, `art/pictures/finds` | The drugs, the weapons and the apron of lead that lie about, drawn with the furniture's tools |
 | `art/charon_furniture.py`, `charon_signs.py`, `art/pictures` | The hospital's furniture and signs: how they are drawn, and the pictures, which the build only reads. `art/pictures/labs` is for a later level |
 | `art/charon_game_image.py`, `charon_game_show.py` | Everything drawn in advance, and the map; a list of sprites as a picture |
 | `art/charon_voice.py`, `art/voice` | What the loudspeakers say: the words, the recordings, and how they are made |
@@ -30,6 +32,7 @@ All commands are run in Greek's folder, `iadtm_ip/units/consoles/greek`.
 | `art/charon_ride.py` | The rides: the hospital's front, the burning city, the lift, as textures and tables of flat shapes |
 | `art/charon_road.py`, `charon_street.py` | The road: its layout, and the materials it is made of |
 | `art/charon_backdrop.py` | What is behind the road: its textures, and its shapes as a table |
+| `art/charon_river_image.py`, `art/pictures/river/` | The first crossing's pictures, in the 255 colours they share |
 | `art/charon_styx.py` | The river: its tunnel, water and pipes as a table, and pictures of it on a PC |
 | `art/charon_people.py`, `charon_cars.py`, `charon_drops.py`, `charon_art.py` | Characters, vehicles, weapons and upgrades, scenery |
 | `art/charon_salesman.py`, `charon_salesman_image.py` | The hero: drawn for the game, a sheet and a film of him, and what `salesman.c` needs |
