@@ -246,6 +246,12 @@ everyone but the hounds, the rats and the two bosses, who only take 2 from it. I
 
 **The X-ray room** on floor three works while he is in it, 66 pictures of 110: whoever is there is bones. **Explosions** throw things at the screen.
 
+**Light and shadows.** Shots, explosions, the burning lorry on the road and whoever burns light the floor, and tint who and what stands near. It is one soft picture, `E_GLOW`, drawn as added light in
+any size and colour; six such lights at most (`glows_are()`). Shadows have soft edges, and near a light they get longer and fall away from it. These pictures have no palette but 256 steps of opacity
+(`even()` in `charon_game_image.py`). Large soft sprites take much of a line's time, so the light on the floor comes last and gets smaller where a line is full (`LIGHT_MOST`).
+After an explosion a **wave** goes up and down the picture from it for 24 pictures: lines go up to seven dots to the side, by the same line table that sways the building on Lethe. What is written on the
+screen stays still, and so do the houses behind the road, which are the triangle engine's.
+
 **Voices.** Whoever is near is heard: patients and nurses moan, those in hazmat suits talk through a mask, suits mumble, men in black have a radio, hounds growl, rats squeak, the bosses roar.
 Most cry out when they are hit or killed. Two effects at a time at most, besides his guns; idle talk never cuts anything off.
 

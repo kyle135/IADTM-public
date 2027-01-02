@@ -53,6 +53,7 @@ on_works = set()                               # And with the building's
 of_staff, of_hero = set(), set()               # And with the staff's, and his
 spoken = []                                     # What the loudspeakers say, as samples
 deep = set()                                   # Those without a palette
+bare = set()                                   # Nor these, with 256 steps of opacity
 turned = set()                                 # Those of A's that the game turns
 ONES = 1 << 24                                  # From here on: a picture of SMOOTH's
 smooth = []                                     # (who, movement, direction, number), and 1 if it is turned round
@@ -146,15 +147,20 @@ def gloom():
     """The dark round him in the basement: nothing is drawn beyond it. As black as the screen is behind all sprites, and its 16 steps are mixed."""
     Y, X = np.mgrid[:480, :480] + .5; d = np.hypot(X - 240, Y - 240) / 239; t = np.clip((d - .22) / .76, 0, 1); a = .22 + .78 * (t * t * (3 - 2 * t)); grain = np.array(((0, 8, 2, 10), (12, 4, 14, 6), (3, 11, 1, 9), (15, 7, 13, 5))) / 16 + 1 / 32
     a = np.minimum(16, np.floor(a * 16 + np.tile(grain, (120, 120)))); q = np.zeros((480, 480, 4), np.uint8); q[..., :3] = (6, 6, 10); q[..., 3] = np.round(a * 255 / 16); return Image.fromarray(q, "RGBA")
+def even(name, w, h, v, most, steep):
+    """Light and shadows: an ellipse of one grey whose opacity falls evenly to nothing at its edge, in 256 steps and so without a palette. In dots."""
+    def make():
+        y, x = np.mgrid[:h, :w] + .5; d = np.minimum(1, np.hypot(x / w * 2 - 1, y / h * 2 - 1)); q = np.full((h, w, 4), v, np.uint8); q[..., 3] = np.round(255 * most * (1 - d * d) ** steep); return Image.fromarray(q, "RGBA")
+    return A.get(("even", name), make, w / 4, h / 4, None, True)
 def effects():
     """Short things: E_<name> is the first of its images, one after the other."""
     soft, art = gs.soft, gs.art; tiny = lambda n, cs: [soft((n, i, c), 2, 2, c, ((2, 255),)) for i, c in enumerate(cs)]
     e = {**{f"DUST{s}": [gs.puff(k, s, (112, 104, 98)) for k in range(5)] for s in (12, 16, 26)}, "BOOM": [art(f"boom{k}", 64) for k in range(6)], "BOOM2": [art(f"boom{k}", 48) for k in range(6)],
-         "BLAST": [soft(("blast", o), 190, 130, (255, 150, 50), ((1, o // 3), (.7, o * 2 // 3), (.4, o))) for o in (90, 72, 48, 27)], "SPARK": [soft(("spark", k), 3 - k // 2, 3 - k // 2, c, ((2, 255),)) for k, c in enumerate(((255, 240, 160), (252, 183, 58), (238, 106, 30), (160, 42, 18)))],
+         "GLOW": [even("glow", 128, 84, 255, .95, 2)], "SPARK": [soft(("spark", k), 3 - k // 2, 3 - k // 2, c, ((2, 255),)) for k, c in enumerate(((255, 240, 160), (252, 183, 58), (238, 106, 30), (160, 42, 18)))],
          "HIT": [art(f"boom{i}", z) for i, z in ((1, 9), (2, 12), (4, 13))], "GOO": tiny("bit", ((178, 226, 92), (110, 160, 50), (60, 96, 30))), "STEEL": tiny("bit", ((255, 226, 150), (238, 130, 40), (120, 60, 30))), "BLOOD": tiny("bit", ((214, 60, 44), (150, 30, 28), (90, 16, 20))),
          "FLASH": [art(f"flash{k}", 14, 22.5 * i) for i in range(16) for k in (0, 1)], "LAMP": [soft(("lamp", o), 84, 52, (255, 170, 80), ((1, o // 3), (.65, o * 2 // 3), (.35, o))) for o in (48, 24)],
          "SPLAT": [gs.splat(k, gs.GOO) for k in range(4)], "OIL": [gs.splat(k, gs.OIL) for k in range(4)], "SCORCH": [soft("scorch", 72, 44, (10, 8, 10), ((1, 60), (.75, 110), (.45, 150)))], "CRATER": [A.get("crater", gs.crater, 24, 15)], "DENIED": [A.get("denied", gs.denied, 30, 12)],
-         "RING": [soft(("ring", o), 46, 30, (255, 226, 120), ((1, o), (.7, o // 2))) for o in (90, 60, 30)], **{f"SHADE{w}": [soft(("shade", w), w, w // 2, (0, 0, 0), ((1, 70), (.8, 120)))] for w in (14, 22, 30, 46)},
+         "RING": [soft(("ring", o), 46, 30, (255, 226, 120), ((1, o), (.7, o // 2))) for o in (90, 60, 30)], **{f"SHADE{w}": [even(f"shade{w}", w * 13 // 5 & ~1, w * 13 // 10, 0, .62, 1.3)] for w in (14, 22, 30, 46)},
          "FIND": [soft(("find", c), 34, 21, c, ((1, 26), (.72, 52), (.42, 88))) for c in ((255, 170, 60), (80, 220, 190))], "WOOD": [soft(("wood", 0), 5, 2, (147, 114, 63), ((2, 255),))], "LEASH": [soft(("leash", 0), 2, 2, (84, 52, 32), ((2, 255),))], "ICE": tiny("bit", ((214, 236, 246), (140, 180, 206), (86, 124, 158))), "RAG": [soft(("rag", 0), 5, 3, (242, 196, 48), ((2, 255),))],
          "BULLET": [art("bullet", 6, (11.25 * i + 90) % 360) for i in range(32)], "THEIRS": [gs.bullet(22.5 * i) for i in range(16)], "NEEDLE": [gs.syringe(22.5 * i) for i in range(16)], "AIR": [gs.air(k) for k in range(4)], "MISSILE": [gs.missile(22.5 * i) for i in range(16)],
          "ICON": [gs.icon(k) for k in (*ARMS, "armour", "lethe", "lyssa", "ker", "suit", "card", "permit")], "GOODS": [A.get(("goods", k), lambda q=q: q, q.width // 2, q.height - 5) for k in ("crate", "crate2", "fuel") for q in (charon_goods.goods(k),)], "GLOOM": [A.get("gloom", gloom, 120, 120, None, True)], "BED": [A.get(("thing", "bed", "empty", "clean"), lambda: gh.thing("bed", "empty", "clean"), 13.5, 57.5, None, True)], "ORDER": [A.get("order", gh.order, 15, 17, None, True)], "CITY": [A.get("city", gh.city, 0, 0, None, True)],
@@ -295,10 +301,11 @@ def main():
         n = k if isinstance(k, str) else k[1] if k[0] == "head" else k[0]; n = str(n).split(":")[0].rstrip("+-")
         if n in FOES and n not in charon_cast.MAKERS: of_staff.add(i)
     deep.update(i for k, i in A.ids.items() if k == "order" or k[0] in ("thing", "goods", "poster", "plate", "leaf", "title3") or k[0] == "road" and str(k[1]).startswith("car") or k[0] == "icon" and k[1] in ("suit", "card", "permit")); deep.intersection_update(images); assert not deep & (on_road | on_works | of_staff | of_hero | turned)
+    bare.update(i for k, i in A.ids.items() if k[0] == "even"); bare.intersection_update(images)
     ids = sorted(i for i in set(images) if i < ONES); dots = {}; street = {}; shades_ = {}; plant = {}; air = {}; dawn = {}; staff = {}; his = {}; found = {}
     group = lambda i: street if i in on_road else shades_ if i in on_light else plant if i in on_works else air if i in on_walkway else dawn if i in on_river else staff if i in of_staff else his if i in of_hero else dots
     for i in ids:
-        if i in deep: continue
+        if i in deep | bare: continue
         a = np.asarray(A.ims[i]).astype(np.int64); o = (a[..., 3] * 16 + 127) // 255; key = np.where(o > 0, a[..., 0] << 24 | a[..., 1] << 16 | a[..., 2] << 8 | o, 0); u, inv, n = np.unique(key, return_inverse=True, return_counts=True); found[i] = u.tolist(), inv, key.shape
         for k, m in zip(u.tolist(), n.tolist()):
             if k: d = group(i); d[k] = d.get(k, 0) + m
@@ -327,6 +334,9 @@ def main():
     of = {i: k for k, i in A.ids.items()}
     for i in ids:
         soft = look(of[i], bool((np.asarray(A.ims[i])[..., 3] < 8).any()))
+        if i in bare:
+            a = np.asarray(A.ims[i]); h, w = a.shape[:2]; t = np.zeros((h, w + w % 2, 4), np.uint8); t[:, :w] = a[..., (2, 1, 0, 3)]; ox, oy = A.off[i]
+            where[i] = put(t.tobytes()), h - 1 << 16 | w - 1, 1 << 28 | soft | t.shape[1] * 4, (oy & 0xFFFF) << 16 | ox & 0xFFFF; continue
         if i in deep:
             a = np.asarray(A.ims[i]).astype(float); h, w = a.shape[:2]; c = np.clip(np.round(a[..., :3] * 31 / 255 + np.tile(grain, (h // 4 + 1, w // 4 + 1))[:h, :w, None] * .8), 0, 31).astype(np.uint16); t = np.zeros((h, (w + 3) // 4 * 4), "<u2")
             t[:, :w] = np.where(a[..., 3] > 127, 1 << 15 | c[..., 0] << 10 | c[..., 1] << 5 | c[..., 2], 0); t = t.tobytes(); ox, oy = A.off[i]; where[i] = kept[t] if t in kept else kept.setdefault(t, put(t)), h - 1 << 16 | w - 1, 1 << 29 | soft | (w + 3) // 4 * 8, (oy & 0xFFFF) << 16 | ox & 0xFFFF; continue

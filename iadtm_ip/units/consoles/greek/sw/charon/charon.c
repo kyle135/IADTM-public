@@ -41,6 +41,7 @@ typedef struct { u8 kind; s16 x, y; } goods_t;
 #define FLOOR           448
 #define MOST            200                         /* Sprites in a list */
 #define LINE_MOST       3000                        /* Clocks of the 3,200 that a line has, by a rough count */
+#define LIGHT_MOST      (LINE_MOST + 150)           /* And with the light on the floor, which comes last and gets smaller where that isn't enough */
 #define BANDS           60                          /* The screen in bands of 8 lines, for that count */
 #define HEALTH          12
 
@@ -219,6 +220,7 @@ static s32  lab_look(s32 x);
 static s32  lab_y(void);
 static u32  lab_past(u32 up, u32 down, u32 left, u32 right);
 static u32  lab_demo(u32 up, u32 down, u32 left, u32 right, u32 at_left, u32 at_right, u32 at_up, u32 at_down);
+#define BLAST_LASTS     24                          /* Pictures that an explosion's light and its wave through the picture last */
 static fx_t *puff(u32 image, u32 frames, u32 ticks, s32 x, s32 y, s32 vx, s32 vy, u32 light, u32 back)
 {
     fx_t *f = &fx[fxs++ % FXS];
@@ -475,7 +477,7 @@ static void burst(s32 x, s32 y, s32 big)
     if ((s32)g.t - g.thrown > (big ? 24 : 60)) fling(x, y, big ? 4 : 2);
     heard(S_BLAST, x, y);
     for (i = 0; i < (big ? 5 : 1); i++) { fx_t *f = puff(i ? E_BOOM2 : E_BOOM, 6, 5, x + (i ? co(i * 98) * 20 : 0), y - F(12) + (i ? si(i * 98) * 14 : 0), 0, F(-.15), 0, 0); f->t = (s16)(-4 * i); }
-    puff(E_BLAST, 4, 6, x, y, 0, 0, 1, 1);
+    puff(E_GLOW, 1, BLAST_LASTS, x, y, 0, 0, 1, 1);
     for (i = 0; i < (big ? 12 : 7); i++) { s32 a = below(256), v = between(F(1), F(2.8)); puff(E_SPARK, 4, 7, x, y - F(10), mul(v, co(a)), mul(v, si(a)) - F(.4), 1, 0); }
     dust(x, y, 8, E_DUST26, F(2)); stain(E_SCORCH, x, y); g.shake = big ? F(7) : F(4);
     for (i = 0; i < FOES; i++) {
@@ -568,7 +570,7 @@ static void fire(void)
     }
     heard((u32)(g.arm == RIFLE ? S_RIFLE : g.arm == SCATTER ? S_SCATTER : g.arm == REPEATER ? S_REPEATER : g.arm == PUMP ? S_PFFT : S_ROCKET), g.x, g.y);
     if (g.arm != PUMP) puff((u32)(E_FLASH + 2 * ((((k + 8) >> 4) + 4) & 15)), 2, 2, x + 6 * co(k), y + 6 * si(k), 0, 0, 1, 0);
-    if (g.arm != PUMP) puff(E_LAMP, 2, 2, x, g.y, 0, 0, 1, 1);
+    if (g.arm != PUMP) puff(E_GLOW, 1, 4, x, g.y, 0, 0, 1, 1);
     g.gun = GUN[g.arm].every >> (g.lyssa > 0); g.recoil = 0;
     if (g.ammo && !--g.ammo) g.arm = RIFLE;
 }
@@ -1142,11 +1144,47 @@ static u32 both(u32 a, u32 b)                       /* One tint on the other */
     if (b == 0x808080) return a;
     return min_(255, (s32)((a >> 16) * (b >> 16) >> 7)) << 16 | min_(255, (s32)((a >> 8 & 255) * (b >> 8 & 255) >> 7)) << 8 | min_(255, (s32)((a & 255) * (b & 255) >> 7));
 }
+/* Light that comes and goes: of shots, explosions and fires. It lies on the floor, E_GLOW, and tints who and what is near */
+typedef struct { s32 x, y, r, f; u32 c; } glow_t;   /* How far it reaches, and how strong it is, of 256 */
+static glow_t glow[6];
+static s32 glows;
+static void glow_is(s32 x, s32 y, s32 r, s32 f, u32 c)
+{
+    glow_t *q = &glow[glows];
+    if (glows == (s32)N(glow) || abs_(x - view_x) > U(170 + r) || abs_(y - view_y) > U(130 + r)) return;
+    q->x = x; q->y = y; q->r = r; q->f = f; q->c = c; glows++;
+}
+static s32 flicker(s32 n) { return 200 + (si((s32)now_ * 9 + n * 90) >> 11) + (si((s32)now_ * 23 + n * 50) >> 12); }
+#define FIRE_LIGHT      0xFF8030u
+static void road_glows(void);
+static void glows_are(void)
+{
+    s32 i; glows = 0;
+    for (i = 0; i < FXS; i++) {
+        const fx_t *f = &fx[i];
+        if (!f->on || f->image != E_GLOW) continue;
+        if (f->ticks == BLAST_LASTS) glow_is(f->x, f->y, 110, 256 - f->t * 10, 0xFF9440); else glow_is(f->x, f->y, 90, 190 - 40 * f->t, 0xFFC070);
+    }
+    if (g.afire > 0) glow_is(g.x, g.y, 80, flicker(0), FIRE_LIGHT);
+    if (ON_ROAD) road_glows();
+    for (i = 0; i < FOES; i++) if (foe[i].on && !foe[i].down && foe[i].look == L_ATE) glow_is(foe[i].x, foe[i].y, 70, flicker(i), FIRE_LIGHT);
+}
+static s32 lit_by(const glow_t *q, s32 x, s32 y)    /* Of 256. Up and down it reaches two thirds as far, as the floor is seen from the side */
+{
+    s32 a = abs_(x - q->x) >> 16, b = (abs_(y - q->y) >> 16) * 3 / 2, d = a > b ? a + b * 3 / 8 : b + a * 3 / 8;
+    return d >= q->r ? 0 : (256 - (d << 8) / q->r) * q->f >> 8;
+}
+static u32 glowing(u32 c, s32 x, s32 y)             /* A tint, and the light there */
+{
+    s32 i, a = (s32)(c >> 16), b = (s32)(c >> 8 & 255), d = (s32)(c & 255);
+    for (i = 0; i < glows; i++) { const u32 k = (u32)lit_by(&glow[i], x, y), e = glow[i].c; a += (s32)((e >> 16) * k >> 9); b += (s32)((e >> 8 & 255) * k >> 9); d += (s32)((e & 255) * k >> 9); }
+    return (u32)min_(255, a) << 16 | (u32)min_(255, b) << 8 | (u32)min_(255, d);
+}
 static u32 shine(u32 all, s32 x, s32 y)             /* The light where somebody stands, and the tint of all that he sees */
 {
-    u32 c;
-    x >>= 16; y >>= 16; if (x < 0 || x >= LIGHT_CELL * LIGHT_W || y < 0 || y >= 4 * FLOOR) return all;
-    c = SHINES[y / LIGHT_CELL * LIGHT_W + x / LIGHT_CELL]; return both(all, c);
+    u32 c; const s32 x0 = x, y0 = y;
+    x >>= 16; y >>= 16; if (x < 0 || x >= LIGHT_CELL * LIGHT_W || y < 0 || y >= 4 * FLOOR) return glows ? glowing(all, x0, y0) : all;
+    c = both(all, SHINES[y / LIGHT_CELL * LIGHT_W + x / LIGHT_CELL]); return glows ? glowing(c, x0, y0) : c;
 }
 static void draw_at(u32 image, s32 x, s32 y, u32 how)
 {
@@ -1173,6 +1211,7 @@ static void draw_turned(u32 image, s32 x, s32 y, u32 how, s32 size, s32 angle_) 
 }
 static void draw_fx(const fx_t *f)
 {
+    if (f->image == E_GLOW) return;                 /* Is among the lights */
     u32 image = (u32)(f->image + f->t / f->ticks), how = f->light ? LIGHT : 0;
     if (f->spin) draw_turned(image, f->x, f->y, how, 256, f->at + f->spin * f->t); else draw(image, f->x, f->y, how);
 }
@@ -1307,6 +1346,22 @@ static void in_the_dark(void)                       /* Nearly all of the basemen
         block_(x - 4, y, 2, 2, 0xFF4020, 16, MUST); block_(x + 2, y, 2, 2, 0xFF4020, 16, MUST);
     }
 }
+static void light_floor(void)
+{
+    s32 i; const u32 c = colors;
+    for (i = 0; i < glows; i++) {
+        const glow_t *q = &glow[i]; const u32 k = (u32)q->f * 3 >> 3;
+        colors = (q->c >> 16) * k >> 8 << 16 | ((q->c >> 8 & 255) * k >> 8) << 8 | (q->c & 255) * k >> 8; draw_sized(E_GLOW, q->x, q->y, LIGHT, 8 * q->r, 8 * q->r);
+    }
+    colors = c;
+}
+static void shadow(u32 image, s32 x, s32 y)         /* Longer, and away from the light that is strongest there */
+{
+    s32 i, k, most = 24; const glow_t *q = 0;
+    for (i = 0; i < glows; i++) if ((k = lit_by(&glow[i], x, y)) > most) { most = k; q = &glow[i]; }
+    if (!q) { draw(image, x, y, 0); return; }
+    k = angle(x - q->x, y - q->y); draw_sized(image, x + co(k) * 12, y + si(k) * 8, 0, 340, 340);
+}
 static void scene(void)
 {
     static order_t o[90]; s32 i, k, n = 0, half_w = 40960 / (g.z >> 8) + 8, half_h = 30720 / (g.z >> 8) + 8, top = view_y / 32768 - 2 * half_h, bottom = view_y / 32768 + 2 * half_h, left = view_x / 32768 - 2 * half_w, right = view_x / 32768 + 2 * half_w, floor_ = (g.y >> 16) / FLOOR;
@@ -1321,11 +1376,12 @@ static void scene(void)
         if (t->y + (s32)(size >> 16) >= top && t->x + (s32)(size & 0xFFFF) >= left) draw_at(t->image, t->x, t->y, MUST);
     }
     for (i = 0; i < MARKS; i++) if (mark[i].image) draw(mark[i].image, mark[i].x, mark[i].y, 0);
+    glows_are(); light_floor();
     for (i = 0; i < FOES; i++) if (foe[i].on && foe[i].down && (foe[i].gone < 150 || foe[i].gone / 4 % 2)) { dye = foe[i].dye; colors = shine(all, foe[i].x, foe[i].y); if (small(&foe[i])) draw_sized(foe_image(&foe[i]), foe[i].x, foe[i].y, 0, 115, 115); else draw(foe_image(&foe[i]), foe[i].x, foe[i].y, 0); dye = 0; colors = all; }
     for (i = 0; i < (s32)N(drop); i++) if (drop[i].on && (drop[i].stays || drop[i].t < 750 || drop[i].t / 6 % 2)) { if (drop[i].t > 26) draw((u32)(E_FIND + (drop[i].what >= ARMOUR)), drop[i].x, drop[i].y, LIGHT); PUT(drop[i].y, 3, i); }
-    draw(E_SHADE22, g.x + F(2), g.y + F(1), 0); PUT(g.y, 0, 0);
-    for (i = 0; i < FOES; i++) if (foe[i].on && !foe[i].down) { draw(foe[i].kind == BRUTE ? E_SHADE46 : foe[i].kind == HOUND ? E_SHADE30 : foe[i].kind == RAT ? E_SHADE14 : E_SHADE22, foe[i].x + F(2), foe[i].y + F(1), 0); PUT(foe[i].y, 1, i); }
-    for (i = 0; i < GOODS_N; i++) if (crate[i].hp > 0 && crate[i].y / FLOOR == floor_) { draw(E_SHADE30, (crate[i].x + 3) << 16, crate[i].y << 16, 0); PUT(crate[i].y << 16, 2, i); }
+    shadow(E_SHADE22, g.x + F(2), g.y + F(1)); PUT(g.y, 0, 0);
+    for (i = 0; i < FOES; i++) if (foe[i].on && !foe[i].down) { shadow(foe[i].kind == BRUTE ? E_SHADE46 : foe[i].kind == HOUND ? E_SHADE30 : foe[i].kind == RAT ? E_SHADE14 : E_SHADE22, foe[i].x + F(2), foe[i].y + F(1)); PUT(foe[i].y, 1, i); }
+    for (i = 0; i < GOODS_N; i++) if (crate[i].hp > 0 && crate[i].y / FLOOR == floor_) { shadow(E_SHADE30, (crate[i].x + 3) << 16, crate[i].y << 16); PUT(crate[i].y << 16, 2, i); }
     for (i = 0; i < FXS; i++) if (fx[i].on && fx[i].back && fx[i].t >= 0) draw_fx(&fx[i]);
     for (i = 0; i < DOOR_N; i++) if (door[i] < 256 && DOOR[i].y0 / FLOOR == floor_) PUT((DOOR[i].y0 << 16) + F(11.9), 4, i);
     if (floor_ == 4 && lab_y()) PUT(lab_y(), 6, 0);
@@ -1337,7 +1393,7 @@ static void scene(void)
             const thing_t *t = &THING[i++]; u32 size;
             if (t->y >= bottom || t->x >= right || (t->room >= 0 && fade[t->room] == 256)) continue;
             size = IMAGES[4 * t->image + 1];
-            if (t->y + (s32)(size >> 16) >= top && t->x + (s32)(size & 0xFFFF) >= left) { colors = both(all, t->tint); draw_at(t->image, t->x, t->y, MUST); colors = all; }
+            if (t->y + (s32)(size >> 16) >= top && t->x + (s32)(size & 0xFFFF) >= left) { colors = both(all, t->tint); if (glows && (size & 0xFFFF) < 200) colors = glowing(colors, (t->x + (s32)(size & 0xFFFF) / 2) << 15, t->sort << 12); draw_at(t->image, t->x, t->y, MUST); colors = all; }
             continue;
         }
         {
@@ -1479,15 +1535,31 @@ static void screen(void)                            /* Black, with words */
 }
 
 static u16 band[BANDS];
-static s32 fits(s32 y, s32 h, s32 cost) { s32 i, e = (y + h - 1) >> 3; for (i = y >> 3; i <= e; i++) if (band[i] + cost > LINE_MOST) return 0; return 1; }
+static s32 fits(s32 y, s32 h, s32 cost, s32 most) { s32 i, e = (y + h - 1) >> 3; for (i = y >> 3; i <= e; i++) if (band[i] + cost > most) return 0; return 1; }
 static void takes(s32 y, s32 h, s32 cost) { s32 i, e = (y + h - 1) >> 3; for (i = y >> 3; i <= e; i++) band[i] = (u16)(band[i] + cost); }
 /* On Lethe the building sways, and all that is in it: each line of the screen goes to the side by its own number of dots, at most SWAY */
 #define SWAY            6
 #define SWAY_FULL       48                          /* Pictures until it does so fully, and until it has stopped */
 static s32 sway;
+/* And after an explosion a wave goes up and down the picture from where it was, three screens a second. Not on Lethe as well */
+#define SHOCK           7                           /* Dots to the side, at most */
+#define SHOCK_WIDE      48                          /* Lines on each side of where it is */
+static struct { s32 t, y; } shock;                  /* Pictures since it, -1 for none; its line on the screen */
+static void shocks(s32 y0)
+{
+    s32 i; shock.t = -1;
+    if (g.mode >= BILL || g.ride || g.lids || sway) return;
+    for (i = 0; i < FXS; i++) { const fx_t *f = &fx[i]; if (f->on && f->image == E_GLOW && f->ticks == BLAST_LASTS && (shock.t < 0 || f->t < shock.t)) { shock.t = f->t; shock.y = (y0 + 2 * mul(f->y, g.z)) >> 16; } }
+}
 static void waves(void)                             /* For the list that has just been loaded, before its first line is looked for */
 {
     s32 y;
+    if (shock.t >= 0) {
+        const s32 strong = (BLAST_LASTS - shock.t) * (SHOCK - 1) * 256 / (SHOCK_WIDE * BLAST_LASTS);
+        SE_PUT(0x74, 0);
+        for (y = 0; y < 480; y++) { const s32 d = abs_(y - shock.y) - 12 * shock.t, e = SHOCK_WIDE - abs_(d); SE_PUT(0x78, e > 0 ? (u32)((e * strong >> 2) * (si(5 * d) >> 4) >> 18) : 0); }
+        return;
+    }
     if (!sway) return;
     SE_PUT(0x74, 0);
     for (y = 0; y < 480; y++) SE_PUT(0x78, (u32)(sway * (3 * si(y + (s32)g.t * 2) + si(3 * y - (s32)g.t * 3)) >> 21));
@@ -1498,7 +1570,7 @@ static void place(s32 i, s32 x0, s32 y0)            /* Where it is on the screen
 {
     cmd_t *c = &cmd[i]; box_t *b = &box[i]; u32 size = c->how & SOLID ? (u32)(c->h - 1) << 16 | (c->w - 1u) : IMAGES[4 * c->image + 1];
     s32 z = c->how & STILL ? F(1) : g.z, l = c->x * z, t = c->y * z, zx = z, zy = z, r, e, x, y, shut = c->how & TOP ? 0 : 320 * g.lids >> 8;      /* What the lift's doors hide isn't drawn */
-    if (sway && !(c->how & STILL)) shut = -SWAY;    /* So that no edge of it comes into the picture */
+    if ((sway || shock.t >= 0) && !(c->how & STILL)) shut = -SHOCK;    /* So that no edge of it comes into the picture */
     if (!(c->how & STILL)) { l += x0; t += y0; }
     if (c->how & SIZED) { zx = (z >> 8) * c->w; zy = (z >> 8) * c->h; }
     if (c->how & TURN) {                            /* l and t: its anchor. The box is as large as what its corners need */
@@ -1575,6 +1647,7 @@ static void make_list(sprite_t *s)
     cx += mul(g.shake, co((s32)g.t * 98)); cy += mul(g.shake, si((s32)g.t * 127));
     x0 = F(320) - 2 * mul(cx, g.z); y0 = F(240) - 2 * mul(cy, g.z);
     step_ = 0x40000000 / (g.z >> 2);                                                     /* Texels a dot */
+    shocks(y0);
     for (i = 0; i < BANDS; i++) band[i] = 0;
     for (i = 0; i < cmds; i++) {
         place(i, x0, y0);
@@ -1582,7 +1655,7 @@ static void make_list(sprite_t *s)
     }
     for (i = cmds - 1; i >= 0; i--) if ((cmd[i].how & (SIZED | MUST)) == (SIZED | MUST) && box[i].w) {       /* The heads get what the lines have left: in a big crowd they swell less */
         cmd_t *c = &cmd[i]; s32 k;
-        for (k = 0; k < 4 && c->w > 256 && !fits(box[i].y, box[i].h, clocks(i)); k++) { c->w = (u16)((c->w + 256) >> 1); c->h = (u16)((c->h + 256) >> 1); resize(c); place(i, x0, y0); }
+        for (k = 0; k < 4 && c->w > 256 && !fits(box[i].y, box[i].h, clocks(i), LINE_MOST); k++) { c->w = (u16)((c->w + 256) >> 1); c->h = (u16)((c->h + 256) >> 1); resize(c); place(i, x0, y0); }
         if (box[i].w) takes(box[i].y, box[i].h, clocks(i)); else must -= parts_of(c);
     }
     for (i = cmds - 1; i >= 0 && n < MOST; i--) {
@@ -1590,20 +1663,23 @@ static void make_list(sprite_t *s)
         if (!b->w) continue;
         k = parts_of(c);
         if (c->how & MUST) { if (n + k > MOST) break; must -= k; }
-        else { if (n + must + k > MOST || !fits(b->y, b->h, clocks(i))) { g.dropped++; continue; } takes(b->y, b->h, clocks(i)); }
+        else {
+            s32 most = LINE_MOST, m;
+            if (c->image == E_GLOW && !(c->how & SOLID)) { most = LIGHT_MOST; for (m = 0; m < 4 && b->w && !fits(b->y, b->h, clocks(i), most); m++) { c->w = c->h = (u16)(c->w * 3 >> 2); resize(c); place(i, x0, y0); } if (!b->w) continue; }
+            if (n + must + k > MOST || !fits(b->y, b->h, clocks(i), most)) { g.dropped++; continue; } takes(b->y, b->h, clocks(i)); }
         s->xy = XY(b->x, b->y); s->box = SIZE(b->w, b->h); s->color = c->how & HIT ? MIX(6) | COLOR(c->alpha, 0xFFFFFF) : COLOR(c->alpha, c->tint);
         if (c->how & SOLID) { s->ctrl = SPR_SOLID | (c->how & TOP ? SPR_PRI(2) : 0); s->tex_size = s->box; s->tex_adr = 0; s->tex_row = 0; s->u0 = s->v0 = 0; }
         else {
             image = &IMAGES[4 * c->image]; a = d = c->how & STILL ? F(1) : step_;
             if (c->how & SIZED) { s32 z = (c->how & STILL ? F(1) : g.z) >> 8; a = 0x40000000 / (z * c->w >> 2); d = 0x40000000 / (z * c->h >> 2); }
-            s->ctrl = (image[2] >> 29 & 1 ? SPR_ARGB1555 : SPR_IDX8) | SPR_AFFINE | (c->how & LIGHT ? SPR_ADD : 0) | (image[2] >> 30 & 1 ? SPR_BLOCK : 0) | (g.mode == ROWS ? FERRY_PRI(c->image) : 0) | (sharp ? 0 : SPR_LOOK(image[2] >> 22)); s->tex_adr = image[0]; s->tex_size = image[1]; s->tex_row = ROW(image[2] & 0xFFFF, (image[2] >> 16 & 63) + c->dye);
+            s->ctrl = (image[2] >> 28 & 1 ? SPR_ARGB8888 : image[2] >> 29 & 1 ? SPR_ARGB1555 : SPR_IDX8) | SPR_AFFINE | (c->how & LIGHT ? SPR_ADD : 0) | (image[2] >> 30 & 1 ? SPR_BLOCK : 0) | (g.mode == ROWS ? FERRY_PRI(c->image) : 0) | (sharp ? 0 : SPR_LOOK(image[2] >> 22)); s->tex_adr = image[0]; s->tex_size = image[1]; s->tex_row = ROW(image[2] & 0xFFFF, (image[2] >> 16 & 63) + c->dye);
             s->u0 = (u32)mul(b->x * 65536 + 32768 - b->l, a); s->v0 = (u32)mul((b->y << 16) + 32768 - b->t, d); s->a = (u32)a; s->d = (u32)d; s->b = s->c = 0;
             if (c->how & TURN) {
                 s32 p = mul(a, co(c->angle)), q = mul(a, si(c->angle)), x = b->x * 65536 + 32768 - b->l, y = (b->y << 16) + 32768 - b->t;
                 s->a = s->d = (u32)p; s->b = (u32)q; s->c = (u32)-q; s->u0 = (u32)(mul(x, p) + mul(y, q) - (s16)image[3] * F(1)); s->v0 = (u32)(mul(y, p) - mul(x, q) - ((s32)image[3] >> 16) * F(1));
             } else if (image[2] >> 31) { s->u0 = (((image[1] & 0xFFFF) + 1) << 16) - 1 - s->u0; s->a = (u32)-a; }
         }
-        if (sway && !(c->how & STILL)) s->box |= BOX_WAVE;
+        if ((sway || shock.t >= 0) && !(c->how & STILL)) s->box |= BOX_WAVE;
         if (!(c->how & SOLID) && PARTS(&IMAGES[4 * c->image])) { sprite_t *e = in_parts(s, c, b, &IMAGES[4 * c->image]); n += e - s; s = e; continue; }
         s++; n++;
     }

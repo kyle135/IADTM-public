@@ -35,7 +35,14 @@ u32 sprite_engine_shown(void *h, int x);
 unsigned triangle_engine_cut(int part); int triangle_engine_lost(void);
 static int host_draws, host_handed;                 /* host_handed: triangles that the program has given the engine */
 static void *host_sprites;
-#define SE_PUT(o, v)    sprite_engine_write(host_sprites, o, v, 15)
+static int host_line, host_wave[480];               /* The line table, for the rules */
+static void host_se(u32 o, u32 v)
+{
+    if (o == 0x74) host_line = (int)v;
+    if (o == 0x78 && host_line < 480) host_wave[host_line++] = (int)v;
+    if (host_sprites) sprite_engine_write(host_sprites, o, v, 15);
+}
+#define SE_PUT(o, v)    host_se(o, v)
 #define TE_PUT(o, v)    do { if (host_draws) triangle_engine_write(o, v); if ((o) == 0x34u) host_handed++; } while (0)
 static u32 host_get(u32 o)                          /* What the program reads of the triangle engine: it is never busy here, and has the list of what is to be cut */
 {
@@ -466,6 +473,18 @@ static int rules(void)                              /* What a person can do, tri
         begin(); wake(F(140), F(130)); frames(0, 30); burst(F(170), g.y, 1); for (i = 0; i < (s32)N(flung); i++) n += flung[i].on;
         for (i = 0; i < 180; i++) { d = (s32)g.dropped; g.safe = 9; frames(0, 1); most = max_(most, (s32)g.dropped - d); } for (i = 0, d = 0; i < (s32)N(flung); i++) d += flung[i].on;
         T("an explosion throws four things at the screen, and in the end they are gone", n == 4 && !d && most < 1000);
+    }
+    {                                               /* Its light, the shadows and its wave through the picture */
+        s32 i, k, x[2], lights = 0, waved = 0, still = 0, big = 0, near_, far_; u32 tint; const u32 shade = IMAGES[4 * E_SHADE22];
+#define SHADE_AT(n)     for (k = 0; list[0][k].ctrl != SPR_END; k++) if (list[0][k].tex_adr == shade) x[n] = (s32)(list[0][k].xy & 0xFFFF) + (s32)(list[0][k].box & 0xFFFF) / 2
+        begin(); wake(F(140), F(130)); frames(0, 30); nobody(); for (i = 0; i < 40; i++) { g.safe = 0; frames(0, 1); } x[0] = x[1] = 0; SHADE_AT(0);
+        for (k = 0; list[0][k].ctrl != SPR_END; k++) still += list[0][k].box >> 31; tint = shine(0x808080, g.x, g.y); T("without an explosion there is no light of one, and nothing follows the line table", !glows && !still && shock.t < 0);
+        burst(g.x - F(40), g.y, 0); g.safe = 0; frames(0, 2); SHADE_AT(1);
+        for (k = 0; list[0][k].ctrl != SPR_END; k++) { lights += list[0][k].tex_adr == IMAGES[4 * E_GLOW] && list[0][k].ctrl & SPR_ADD && (list[0][k].ctrl >> 8 & 7) == 3; waved += list[0][k].box >> 31; }
+        T("an explosion lights the floor", lights == 1); near_ = (s32)(shine(0x808080, g.x, g.y) >> 16); far_ = (s32)(shine(0x808080, g.x + F(200), g.y) >> 16); T("and who is near, but not who is far away", near_ > (s32)(tint >> 16) + 20 && far_ <= 0x80);
+        T("his shadow falls away from it", x[0] && x[1] > x[0] + 8); T("the wave takes the place along, but not what is written on the screen", waved && waved < k);
+        waves(); for (i = 0; i < 480; i++) { const s32 v = host_wave[i]; big = max_(big, abs_(v)); } T("by at most as many dots as are drawn beyond the edges", big > 2 && big <= SHOCK);
+        for (i = 0; i < BLAST_LASTS; i++) { g.safe = 9; frames(0, 1); } for (k = 0, still = 0; list[0][k].ctrl != SPR_END; k++) still += list[0][k].box >> 31; T("and then it is over", !still && shock.t < 0);
     }
     {                                               /* The dark basement, where he wakes up, and the bed in front of the door */
         s32 i, k, n, at, lit = 0, out = 0; static const u32 way[3] = { PAD_DOWN, PAD_RIGHT, PAD_LEFT }; static const s16 from[3][2] = { { 358, 575 }, { 325, 610 }, { 405, 610 } };

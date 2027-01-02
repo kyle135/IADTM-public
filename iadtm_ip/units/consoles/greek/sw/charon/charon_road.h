@@ -114,6 +114,12 @@ static void pieces(u32 image, s32 y, s32 left, s32 right)
     s32 i;
     for (i = 0; i < 5; i++) if (ROAD_PIECE * (i + 1) > left && ROAD_PIECE * i < right) draw(image + (u32)i, (ROAD_PIECE * i) << 15, (2 * ROAD_Y + y) << 15, MUST);
 }
+static void road_glows(void)                        /* The burning lorry, and who burns */
+{
+    s32 i;
+    glow_is(U(WRECK_X), U(WRECK_Y + 10), 80, flicker(1), FIRE_LIGHT);
+    for (i = 0; i < FOES; i++) if (foe[i].on && !foe[i].down && foe[i].fire) glow_is(foe[i].x, foe[i].y, 70, flicker(i), FIRE_LIGHT);
+}
 static void street_back(void)                       /* The ground; the houses and what is behind them are charon_backdrop.h's */
 {
     s32 i, half = 2 * (40960 / (g.z >> 8) + 8), left = view_x / 32768 - half, right = view_x / 32768 + half;
