@@ -10,6 +10,8 @@
 #   make send_bit   the bitstream BIT and the scene over Ethernet, without JTAG: what runs goes on until the bitstream is there and right.
 #                   SCENE= (empty): the bitstream alone, and the console starts with what the DDR has
 #   make loader     resets the board and starts the loader and the bitstream over J17; Greek waits in reset. About 20 s
+#   make boot       build/boot/BOOT.BIN for an SD card in J12 (../boot has the jumpers): the board starts the bitstream BIT and the scene by itself, without
+#                   a PC, and the loader with them, so make send and make send_bit work at once. SCENE= (empty): Greek waits for a game over Ethernet
 #   make reset_check   Greek's DDR test over Ethernet, TIMES times (100) while it runs: does a reset in the middle of a write do harm? After make loader. RELOAD=1: the bitstream BIT each time too
 #   make budget_board   the sprite engine's own count of its clocks, in 101 scenes of its clock budget, held against
 #                   the budget: loads sw/budget, waits for a minute and reads the results back. BIT=<file> for another bitstream
@@ -67,7 +69,7 @@ SOURCES    := $(sort $(ALL_VERILOG_HDL_FILES)) $(addprefix $(ZED_ROOT)/hdl/, zed
               $(addprefix $(IP_ROOT)/units/peripheral/pmod/iCESugar_usbhost/hdl/, usbh_phy.sv usbh_xact.sv usbh_hid_host.sv) $(BOARD_ROOT)/hdl/$(TOP).sv
 INCLUDES   := $(BUILD_DIR) $(sort $(ALL_VERILOG_INCLUDE))
 
-.PHONY: bit program send send_bit loader reset_check budget_board measure_board measure_read sim clean FORCE
+.PHONY: bit program send send_bit loader boot reset_check budget_board measure_board measure_read sim clean FORCE
 
 $(BUILD_DIR)/greek_zedboard_hex.svh: $(HEX) FORCE
 	mkdir -p $(RUN_DIR)
@@ -97,6 +99,11 @@ send_bit: $(SCENE)
 loader:
 	$(MAKE) --no-print-directory -C $(ZED_ROOT)/net
 	$(XSDB) $(ZED_ROOT)/tcl/ps7_net.tcl $(ZED_ROOT)/net/build/ps7_net.elf $(PS7_INIT) $(HW_SERVER) $(BIT)
+
+boot: $(SCENE)
+	$(MAKE) --no-print-directory -C $(ZED_ROOT)/net card
+	$(MAKE) --no-print-directory -C $(ZED_ROOT)/boot image BIT="$(abspath $(BIT))" OUT=$(BUILD_DIR)/boot/BOOT.BIN \
+		APP=$(ZED_ROOT)/net/build/ps7_net_card$(if $(SCENE),,_wait).elf IMAGES="$(if $(SCENE),$(abspath $(SCENE))@0x10000000)"
 
 TIMES      ?= 100
 reset_check:

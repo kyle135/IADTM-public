@@ -2,7 +2,7 @@
 
 | | |
 | --- | --- |
-| Status | **On the board (2027-01-01):** 64 MB arrive right in 1.1 to 2.4 s, and a game of 60 MB was loaded with it. Loading while Greek runs was tried 1,000 times without harm. Bitstreams too: 0.3 s, 50 times without harm. **Reading the DDR: in tests only, not yet on the board.** `FEAT-119`, [plan](../../../../iadtm_ip/units/consoles/greek/doc/GREEK_ETHERNET_PLAN.md) |
+| Status | **On the board (2027-01-01):** 64 MB arrive right in 1.1 to 2.4 s, and a game of 60 MB was loaded with it. Loading while Greek runs was tried 1,000 times without harm. Bitstreams too: 0.3 s, 50 times without harm. So does reading the DDR while a game runs. **The start from an SD card: in QEMU only, not yet on the board.** `FEAT-119`, [plan](../../../../iadtm_ip/units/consoles/greek/doc/GREEK_ETHERNET_PLAN.md) |
 | Needs | The ARM GCC that Vivado brings, Python 3; QEMU for `make qemu` |
 
 A small program on the Zynq's own processor (CPU 0) takes files from the PC over the board's Ethernet port and writes them into the PS DDR.
@@ -12,7 +12,8 @@ It stays there while the console in the PL runs, and holds it in reset while it 
 | --- | --- |
 | `ps7_net.c`, `ps7_net.ld` | The loader: the Ethernet port and its PHY, ARP, ping and the protocol below. It starts with [`../unpack/ps7_unpack_start.S`](../unpack/ps7_unpack_start.S) |
 | `ps7_net.py` | The PC's side: `hello`, `send FILE@ADDRESS ...`, `send FILE.bit`, `read FILE@ADDRESS+BYTES`, `run` |
-| `ps7_net_pl_model.h` | For the tests: a model of the Zynq's configuration port and the PL, which QEMU doesn't have |
+| `ps7_net_card.S`, `ps7_net_card_check.py` | The loader on an SD card, and its test |
+| `ps7_net_pl_model.h` | For the tests: a model of the Zynq's configuration port and the PL: QEMU has nothing behind that port |
 | [`../tcl/ps7_net.tcl`](../tcl/ps7_net.tcl) | Starts the loader over JTAG, with or without a bitstream; the console then waits in reset for `send` or `run` |
 | `ps7_net_check.py` | The test in QEMU, with a cable that loses, doubles, delays and damages packets |
 
@@ -66,12 +67,23 @@ doesn't take one, it is empty and the console stays in reset until a good one co
 
 The PC's tool says so if the loader on the board is an older one that can't do this, or can't read; `make loader` in `../greek` replaces it once, over JTAG.
 
+## From an SD card
+
+`make boot` in [`../greek`](../greek/README.md) puts AMD's first-stage boot loader, a bitstream, this loader and a game into one `BOOT.BIN` for a card in J12; [`../boot`](../boot/README.md)
+has the jumpers. At power-up the board starts the game without a PC, and the loader answers as if it had been started over JTAG. With `SCENE=` there is no game on the
+card, and the console waits in reset for one. AMD's loader sits in the on-chip memory itself, so `ps7_net_card.S` is loaded into the DDR at D00000h and moves the loader to 0.
+The card is only read at power-up; what comes over Ethernet isn't written to it.
+
+With the card in and the jumpers set for it, a reset over JTAG starts the board from the card again. `tcl/ps7_net.tcl` (`make loader`) sees that and stops; `make program` doesn't.
+
 ## Tests
 
 - `make check`: the loader's own code on the PC, under the address and undefined-behaviour sanitizers: 4,000 files in random order, with damaged, cut and made-up frames in between.
 - `make qemu`: the board's program in QEMU's Zynq. ARP and ping; wrong frames and addresses; files of 1 byte to 64 MB, compared byte for byte; 2, 10 and 40% of all packets hit; the cable out for 5 s. `IMAGE=<file>` takes a game.
   Bitstreams too, with the model: wrong ones, damaged cables, one that the PL doesn't take; `BITSTREAM=<file>` takes a real one. Reads of 1 byte to 3 MB, also over a bad cable.
   **The model is written from AMD's sources, so it shows that the loader follows them, not that the real port behaves so;** the board has shown that, below.
+- `make card_check`: the whole start from a card's image in QEMU 9.2 or later: AMD's loader, a bitstream and a game from the card, this loader, then another bitstream and game over Ethernet; and a card
+  without a game. Three planted faults were found. The boot ROM, the DDR's own start and the time it takes are not in it.
 - 21 planted faults, one at a time: each was found by at least one of the two (2027-01-01). 22 more in the bitstreams' part: all found by `make check`. 12 in the reading: the same.
 
 - On the board (2027-01-01), from WSL over a straight cable: 64 MB of random data twelve times to ten places, every CRC right, in 1.1 to 2.4 s (28 to 59 MB/s) while the PC was
@@ -83,3 +95,5 @@ The PC's tool says so if the loader on the board is an older one that can't do t
 - Bitstreams on the board (2027-01-01), Greek's 9.37: 0.3 s in all, 32 ms of them in the port; with a game of 62,788,244 bytes 1.2 to 1.5 s. Loaded 50 times while the same program wrote
   to the DDR (`make reset_check TIMES=50 RELOAD=1`): every word right each time. One for another part was refused and the game went on. One with a wrong CRC inside was refused by the PL: the console
   stayed in reset, and a good one over Ethernet started it again. The way over JTAG works after it as before.
+- Reading on the board (2027-01-01): 456,232 bytes from four places, the same over Ethernet and over JTAG. 529,472 bytes took 0.12 s. Read without a pause for 75 s, 13 MB/s, while the sprite engine counted
+  its clocks in the 101 scenes of `make budget_board`: a scene's busiest line took at most 34 clocks more of its 3,200, 3 on average. The measuring targets read 32 bytes every 15 s.

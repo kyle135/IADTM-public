@@ -72,7 +72,7 @@ class Board:
     def hello(self):
         _, d = self.ask(HELLO, random.getrandbits(32))
         names = "version window chunk low size state unsafe link frames bad_sum refused no_room rx_lost restarts no_sum".split()
-        names += "pl_low pl_room pl_state kinds".split()
+        names += "pl_low pl_room pl_state kinds card".split()
         h = dict(zip(names, struct.unpack_from(f"<{min(len(d) // 4, len(names))}I", d)))
         if h["version"] != VERSION: raise Error(f"the loader speaks version {h['version']}, this is {VERSION}")
         return h
@@ -177,7 +177,7 @@ def main():
             h = b.hello()
             if a.all: b.can(h, READ)
             print(f"the loader at {a.board}: link {h['link']} Mbit/s, {h['frames']} frames, {h['bad_sum']} damaged, {h['no_sum']} without a sum, {h['rx_lost']} lost for want of room, "
-                                 f"{h['refused']} refused; it writes {h['low']:08X}h to {h['low'] + h['size'] - 1:08X}h" + ("; what is there is incomplete" if h["unsafe"] else ""))
+                                 f"{h['refused']} refused; it writes {h['low']:08X}h to {h['low'] + h['size'] - 1:08X}h" + {1: "; it came from the SD card", 2: "; it came from the SD card, without a game"}.get(h.get("card"), "") + ("; what is there is incomplete" if h["unsafe"] else ""))
         if a.what == "read":
             places = []
             for f in a.files:

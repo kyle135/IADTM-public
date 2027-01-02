@@ -10,6 +10,8 @@ The consoles that keep their memories in the PS DDR (Mega Drive, 32X, Neo Geo, S
 PS set up by `ps7_init` before the bitstream can use it. `make program` does that over JTAG, after every power-up.
 With a `BOOT.BIN` on a card in J12, the ZedBoard's own SD slot, the board does it alone.
 
+Greek's `make boot` also puts in the [Ethernet loader](../net/README.md), a program for the A9 that the FSBL starts at the end (`APP=<elf>`).
+
 There are two SD cards, for two slots:
 
 | Slot | Card | Holds |
@@ -39,7 +41,7 @@ The Zynq's boot ROM reads the FSBL from `BOOT.BIN` into on-chip RAM. The FSBL th
 3. The DDR files, each to its address. (Over JTAG they go before the bitstream. The FSBL refuses that order, and here it
    makes no difference: every console waits in reset for `FCLK_RESET0_N`.)
 4. `ps7_post_config`: the level shifters on and `FCLK_RESET0_N` high. The console starts.
-5. There is no ARM program, so the A9 waits for a debugger. The `xsdb` scripts that read the DDR should work as before.
+5. Without an ARM program (only Greek has one) the A9 waits for a debugger. The `xsdb` scripts that read the DDR should work as before.
 
 The FSBL is AMD's own, compiled from the sources that Vivado ships, with the `ps7_init.c` from beside the `ps7_init.tcl`
 that `make program` uses. This directory only has the build and the checks:
@@ -104,6 +106,7 @@ If DONE stays dark, connect the UART (J14, 115200 baud, 8N1) and power-cycle. Th
 | `PS7_INIT_FAIL`, `DDR_INIT_FAIL` | The PS or DDR set-up |
 | `SD_INIT_FAIL` | The FSBL cannot read the card the boot ROM read |
 | `PCAP_FPGA_DONE_FAIL` | The PL did not take the bitstream |
+| `SUCCESSFUL_HANDOFF` | With Greek's loader: all steps done, and it was started |
 | `No Execution Address JTAG handoff` | All steps done: look at the console, not at the boot |
 
 Numbers printed with `%lu` ("Partition Count", "Silicon Version") are nonsense: AMD's `xil_printf` reads them as 64 bits.

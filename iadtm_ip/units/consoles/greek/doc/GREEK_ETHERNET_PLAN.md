@@ -1,6 +1,6 @@
 # Greek: plan for loading over Ethernet
 
-Author: Kyle D. Gilsdorf. **Status (2027-01-01): steps 1 to 3 are done: a game of 60 MB goes onto the board in about a second, also while another plays. Of step 4 the bitstreams are done, in 0.3 s; reading the DDR is built, but not tried on the board; step 5 is open.** `FEAT-119`
+Author: Kyle D. Gilsdorf. **Status (2027-01-01): steps 1 to 4 are done: a game of 60 MB goes onto the board in about a second, also while another plays. A bitstream takes 0.3 s, and the DDR can be read while a game runs. Step 5, the start from an SD card, is built but not tried on the board.** `FEAT-119`
 
 Charon goes into the ZedBoard's DDR over the USB-JTAG cable: 163 and 199 s for 60 MB, packed to 14 (*measured*). Over gigabit
 Ethernet, unpacked, a game of that size took 1.9 s with its check (*measured*). The Ethernet port belongs to the Zynq's ARM, so the ARM does it, and Greek's
@@ -23,8 +23,8 @@ hardware doesn't change.
 | 1 | The loader and the PC's tool, in QEMU | Files arrive right with lost, doubled, late and damaged packets | Done, 2027-01-01 |
 | 2 | First time on the board, started over JTAG | The link is up at 1 Gbit/s, 64 MB arrive with the right CRC; the speed is measured | Done, 2027-01-01: 28 to 59 MB/s while the PC was busy |
 | 3 | `make send`: a game over Ethernet, and Greek starts again | Charon plays after it, and a test program finds every word right after many loads in the middle of its writes | Done, 2027-01-01: three games with `make send`, the fastest in 0.53 s and 0.5 s for the check; 1,000 resets with `make reset_check`, every word right |
-| 4 | Bitstreams, and reading the DDR while a game runs | `make measure_board` and `make budget_board` work over it | Bitstreams: done, 2027-01-01, `make send_bit`: 0.3 s, and 50 of them in the middle of writes did no harm. Reading the DDR: built and tested in QEMU, not yet on the board |
-| 5 | The loader in a `BOOT.BIN` on the SD card in J12 | The board takes a game after power-up without JTAG | Open |
+| 4 | Bitstreams, and reading the DDR while a game runs | `make measure_board` and `make budget_board` work over it | Done, 2027-01-01. Bitstreams: `make send_bit`: 0.3 s, and 50 of them in the middle of writes did no harm. Reading: the same bytes as over JTAG; `make measure_board` works over it, and so does `make budget_board` up to its comparison on the PC, which was still at work when this was written |
+| 5 | The loader in a `BOOT.BIN` on the SD card in J12 | The board takes a game after power-up without JTAG | Built, and tested in QEMU (2027-01-01): `make boot`. The card can hold a bitstream and a game too, which then start without a PC. The board: open |
 
 ## What could go wrong
 

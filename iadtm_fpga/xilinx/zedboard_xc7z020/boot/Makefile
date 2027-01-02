@@ -2,7 +2,7 @@
 # BOOT.BIN for the ZedBoard's own SD slot (J12): a console that uses the PS DDR starts at
 # power-up, with no PC (FEAT-084). It does what tcl/ps7_program.tcl does over JTAG.
 #   make fsbl                      the first-stage boot loader only -> ../build/boot/fsbl.elf
-#   make image BIT=<bitstream> OUT=<BOOT.BIN> [IMAGES="<file>@<hexaddr> ..."]
+#   make image BIT=<bitstream> OUT=<BOOT.BIN> [IMAGES="<file>@<hexaddr> ..."] [APP=<elf>]
 #                                  the consoles' own "make boot" calls this
 # The loader is AMD's Zynq FSBL with its drivers, compiled from the sources Vivado ships
 # (data/embeddedsw), with the ZedBoard's ps7_init.c from beside the ps7_init.tcl that the
@@ -77,7 +77,7 @@ $(FSBL): $(OBJECTS)
 # BIT, OUT and IMAGES from the caller; the DDR files' addresses as for tcl/ps7_program.tcl
 image: $(FSBL)
 	@test -n "$(BIT)" && test -n "$(OUT)" || { echo 'usage: make image BIT=<bitstream> OUT=<BOOT.BIN> [IMAGES="<file>@<hexaddr> ..."]'; exit 2; }
-	python3 $(BOOT_ROOT)/zedboard_boot_image.py --bootgen $(BOOTGEN) $(FSBL) "$(BIT)" "$(OUT)" $(IMAGES)
+	python3 $(BOOT_ROOT)/zedboard_boot_image.py --bootgen $(BOOTGEN) $(if $(APP),--app "$(APP)") $(FSBL) "$(BIT)" "$(OUT)" $(IMAGES)
 
 #----------------------------------------------------------------------------------------
 # Checks without a board
@@ -105,7 +105,8 @@ $(QEMU_DIR)/qemu_pcap.c.o: $(BOOT_ROOT)/qemu_pcap.c $(BOOT_ROOT)/Makefile
 $(QEMU_FSBL): $(QEMU_OBJS)
 	$(call link_fsbl,-Wl$(comma)--wrap=PcapLoadPartition $(QEMU_OBJS))
 
-.PHONY: ps7_check qemu_check
+.PHONY: ps7_check qemu_check qemu_fsbl
+qemu_fsbl: $(QEMU_FSBL)
 ps7_check:
 	python3 $(BOOT_ROOT)/zedboard_boot_check.py ps7 $(SDT)/ps7_init.c $(SDT)/ps7_init.tcl
 

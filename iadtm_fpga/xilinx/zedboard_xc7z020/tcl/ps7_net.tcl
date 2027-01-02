@@ -14,6 +14,12 @@ rst -system
 after 1000
 targets -set -nocase -filter {name =~ "*Cortex-A9*#0"}
 catch {stop}
+# With the boot jumpers at the SD card (BOOT_MODE 5) and one with a BOOT.BIN in J12, that has started by now: its ps7_init has set the ARM's PLL
+if {([mrd -value 0xF800025C] & 7) == 5 && (([mrd -value 0xF8000100] >> 12) & 0x7F) != 0x1A} {
+    con
+    disconnect
+    error "IADTM: the SD card in J12 starts the board, and the loader with it: use make send_bit. For this way take the card out, or set JP9 and JP10 to GND and switch the board off and on"
+}
 source $init_file
 ps7_init
 if {$bit_file ne ""} {

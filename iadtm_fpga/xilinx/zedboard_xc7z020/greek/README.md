@@ -28,10 +28,11 @@ make program SCENE=../../../../iadtm_ip/units/consoles/greek/build/corridor/corr
 make program SCENE=../../../../iadtm_ip/units/consoles/greek/build/salesman/salesman.bin   # the hero of Charon on show (make salesman there)
 make send SCENE=<as above>       # the same over Ethernet, in about two seconds: Greek keeps its bitstream. Without the loader on the board it starts that first, with BIT=<bitstream>
 make send_bit BIT=<bitstream> SCENE=<as above>   # the bitstream too, over Ethernet; about 1.5 s; SCENE= for the bitstream alone
+make boot BIT=<bitstream> SCENE=<as above>   # build/boot/BOOT.BIN for an SD card in J12: the board starts the game without a PC, and make send works at once. In QEMU only so far
 make reset_check TIMES=1000      # a test program is loaded so many times while it writes to the DDR: does a reset in the middle do harm? After make loader BIT=<bitstream>; the game has to be loaded again
-make measure_board               # how much the SH-2 and the 3D slow the sprites in Charon (4 minutes; over Ethernet, JTAG=1 for the cable on J17, which takes 3 to 11 minutes to load); then it can be played, and
+make measure_board               # how much the SH-2 and the 3D slow the sprites in Charon (3 minutes; over Ethernet, JTAG=1 for the cable on J17, which takes 3 to 11 minutes to load); then it can be played, and
 make measure_read                # tells what it has counted by then. The game has to be loaded again after it
-make budget_board                # the sprite engine's own count of its clocks against its budget (under two minutes, over Ethernet like the two above); the game has to be loaded again after it
+make budget_board                # the sprite engine's own count of its clocks against its budget (two minutes on the board, over Ethernet like the two above, then some minutes of the PC's); the game has to be loaded again after it
 make sim                         # Verilator: the board's top with the demo, the switches and the buttons
 make bit PROGRAM=demo            # the first demo instead, all on chip
 ```

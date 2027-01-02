@@ -143,6 +143,7 @@ static void answer(const u8 *in, u32 kind, u32 session, u32 word, u32 words)    
 enum { NONE, FILLS, CHECKS, CHECKED, FAILED, IN_PL, NOT_IN_PL };
 static struct { u32 state, session, at, size, crc, chunks, base, done, sum; } job;
 static u32 have[(SIZE / CHUNK + 32) / 32];
+static u32 card;                                        /* Started over JTAG: 0, from an SD card: 1, from one without a game: 2 */
 static u32 last_run, ran, unsafe;                       /* unsafe: what is in the DDR is only a part, or damaged */
 static struct { u32 state, stage, ints, status, time; } last_pl;      /* state: 0 as it was at the start, 1 from here, 2 empty */
 
@@ -254,7 +255,8 @@ static void udp_in(const u8 *in, u32 n)                 /* n: of the UDP part, 8
         a[0] = VERSION; a[1] = WINDOW; a[2] = CHUNK; a[3] = LOW; a[4] = SIZE; a[5] = job.state; a[6] = unsafe;
         a[7] = counts.link; a[8] = counts.frames; a[9] = counts.bad_sum; a[10] = counts.refused; a[11] = counts.no_room; a[12] = counts.rx_lost; a[13] = counts.restarts; a[14] = counts.no_sum;
         a[15] = PL_LOW; a[16] = PL_ROOM; a[17] = last_pl.state; a[18] = READ;       /* The last kind that it knows */
-        answer(in, HELLO, h->session, GOOD, 19); break;
+        a[19] = card;
+        answer(in, HELLO, h->session, GOOD, 20); break;
     case BEGIN:
         if (n != 12) return;
         r = begin(h->session, w); counts.refused += r != GOOD; answer(in, BEGIN, h->session, r, 0); break;
@@ -372,7 +374,8 @@ static void link_look(void)
 }
 void ps7_net(void)
 {
-    u32 looked, heard;
+    u32 looked, heard; volatile u32 *from = (volatile u32 *)0x2FFF0;       /* ps7_net_card.S */
+    card = *from - 0x43415244u < 2 ? *from - 0x43415244u + 1 : 0; *from = 0; unsafe = card == 2;
     crc_begin(); REG(0xF8F00208) |= 1; port_begin(); phy_begin(); looked = heard = now();
     for (;;) {
         u32 s = rx_ring[rx_at][0], n;
